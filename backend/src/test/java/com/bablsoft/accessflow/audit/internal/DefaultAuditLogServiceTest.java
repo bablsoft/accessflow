@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -492,6 +493,51 @@ class DefaultAuditLogServiceTest {
         assertThat(result.firstBadRowId()).isEqualTo(changed.getId());
         assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_CURRENT_HASH_MISMATCH);
         assertThat(result.rowsChecked()).isZero();
+    }
+
+    // inet holds a netmask that the entity does not read; the repository names the rows carrying one.
+    @Test
+    void verifyReportsARowWhoseAddressCarriesANetmask() {
+        var anchor = chainRow(organizationId, null);
+        var netmasked = chainRow(organizationId, anchor.getCurrentHash());
+        var last = chainRow(organizationId, netmasked.getCurrentHash());
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, netmasked, last));
+        when(repository.findIdsWithNetmask(organizationId)).thenReturn(Set.of(netmasked.getId()));
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(netmasked.getId());
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_CURRENT_HASH_MISMATCH);
+        assertThat(result.rowsChecked()).isEqualTo(1);
+    }
+
+    @Test
+    void verifyReportsTheFirstRowOfTheChainWhenItsAddressCarriesANetmask() {
+        var anchor = chainRow(organizationId, null);
+        var next = chainRow(organizationId, anchor.getCurrentHash());
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next));
+        when(repository.findIdsWithNetmask(organizationId)).thenReturn(Set.of(anchor.getId()));
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(anchor.getId());
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_CURRENT_HASH_MISMATCH);
+        assertThat(result.rowsChecked()).isZero();
+    }
+
+    @Test
+    void verifyTakesNoNoticeOfANetmaskOnARowOutsideTheWindow() {
+        var anchor = chainRow(organizationId, null);
+        var next = chainRow(organizationId, anchor.getCurrentHash());
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next));
+        when(repository.findIdsWithNetmask(organizationId)).thenReturn(Set.of(UUID.randomUUID()));
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isTrue();
+        assertThat(result.rowsChecked()).isEqualTo(2);
     }
 
     /** A row hashed over {@code hashedOver}, the request's text, and read back as {@code readBack}. */

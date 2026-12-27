@@ -40,6 +40,8 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -555,6 +557,80 @@ class AuditLogIntegrationTest {
         assertThat(result.ok()).isFalse();
         assertThat(result.firstBadRowId()).isEqualTo(third);
         assertThat(result.firstBadReason()).isEqualTo("previous_hash_mismatch");
+    }
+
+    // inet holds a netmask as well as an address, and the row is read without it, so the hash cannot
+    // see it. Nothing writes one: a row whose address carries one was changed after it was written.
+    @ParameterizedTest
+    @CsvSource({"10.0.0.1, 8", "10.0.0.1, 31", "10.0.0.1, 0", "2001:db8::1, 64", "2001:db8::1, 127",
+            "2001:db8::1, 32", "::ffff:10.0.0.1, 96"})
+    void verifyFlagsRowWhenOnlyTheNetmaskOfItsAddressIsChanged(String address, int maskLength) {
+        UUID third = null;
+        for (int i = 0; i < 5; i++) {
+            var id = auditLogService.record(new AuditEntry(
+                    AuditAction.QUERY_SUBMITTED,
+                    AuditResourceType.QUERY_REQUEST,
+                    queryRequestId,
+                    organizationId,
+                    submitterId,
+                    Map.of("i", i),
+                    address,
+                    null));
+            if (i == 2) {
+                third = id;
+            }
+        }
+        jdbcTemplate.update("UPDATE audit_log SET ip_address = set_masklen(ip_address, ?) WHERE id = ?",
+                maskLength, third);
+
+        var result = auditLogService.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(third);
+        assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
+        assertThat(result.rowsChecked()).isEqualTo(2);
+    }
+
+    @Test
+    void verifyFlagsTheFirstRowOfTheChainWhenItsAddressCarriesANetmask() {
+        var first = auditLogService.record(new AuditEntry(
+                AuditAction.QUERY_SUBMITTED,
+                AuditResourceType.QUERY_REQUEST,
+                queryRequestId,
+                organizationId,
+                submitterId,
+                Map.of(),
+                "203.0.113.5",
+                null));
+        record(1);
+        jdbcTemplate.update("UPDATE audit_log SET ip_address = set_masklen(ip_address, 24) WHERE id = ?", first);
+
+        var result = auditLogService.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(first);
+        assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
+        assertThat(result.rowsChecked()).isZero();
+    }
+
+    @Test
+    void verifyIsNotAffectedByANetmaskOnAnotherOrganizationsRow() {
+        var other = new OrganizationEntity();
+        other.setId(UUID.randomUUID());
+        other.setName("Other");
+        other.setSlug("other-" + other.getId());
+        organizationRepository.save(other);
+        var theirs = auditLogService.record(new AuditEntry(AuditAction.USER_LOGIN, AuditResourceType.USER,
+                null, other.getId(), null, Map.of(), "10.0.0.1", null));
+        record(0);
+        record(1);
+        jdbcTemplate.update("UPDATE audit_log SET ip_address = set_masklen(ip_address, 8) WHERE id = ?", theirs);
+
+        var ours = auditLogService.verify(organizationId, null, null);
+
+        assertThat(ours.ok()).isTrue();
+        assertThat(ours.rowsChecked()).isEqualTo(2);
+        assertThat(auditLogService.verify(other.getId(), null, null).firstBadRowId()).isEqualTo(theirs);
     }
 
     @Test

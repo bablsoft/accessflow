@@ -199,6 +199,9 @@ class DefaultAuditLogService implements AuditLogService {
         byte[] expectedPrev = null;
         boolean anchored = false;
         var spec = AuditLogSpecifications.forVerification(organizationId, from, to);
+        // The entity reads ip_address without its netmask, so the hash cannot see one. No row is
+        // written with a netmask: a row that carries one was changed after it was written.
+        var netmasked = repository.findIdsWithNetmask(organizationId);
         for (AuditLogEntity row : repository.findForVerification(spec)) {
             if (!anchored) {
                 if (row.getCurrentHash() == null) {
@@ -210,7 +213,7 @@ class DefaultAuditLogService implements AuditLogService {
                             rowsChecked, row.getId(), row.getCreatedAt(),
                             REASON_ANCHOR_HAS_PREVIOUS);
                 }
-                if (!hasher.verifies(row, null)) {
+                if (netmasked.contains(row.getId()) || !hasher.verifies(row, null)) {
                     return AuditLogVerificationResult.fail(
                             rowsChecked, row.getId(), row.getCreatedAt(),
                             REASON_CURRENT_HASH_MISMATCH);
@@ -230,7 +233,7 @@ class DefaultAuditLogService implements AuditLogService {
                         rowsChecked, row.getId(), row.getCreatedAt(),
                         REASON_PREVIOUS_HASH_MISMATCH);
             }
-            if (!hasher.verifies(row, row.getPreviousHash())) {
+            if (netmasked.contains(row.getId()) || !hasher.verifies(row, row.getPreviousHash())) {
                 return AuditLogVerificationResult.fail(
                         rowsChecked, row.getId(), row.getCreatedAt(),
                         REASON_CURRENT_HASH_MISMATCH);
