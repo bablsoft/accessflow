@@ -179,6 +179,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         // tables are unknown are never cached (no write-invalidation coverage).
         boolean cacheable = request.queryType() == QueryType.SELECT
                 && !request.referencedTables().isEmpty()
+                && !request.referencedTables().contains(SqlParserServiceImpl.UNNAMED_TABLE)
                 && resultCache.enabledFor(descriptor);
         String cacheKey = null;
         if (cacheable) {

@@ -843,4 +843,49 @@ class RowSecurityRewriterTest {
                 List.of(isNull("orders", "deleted_at")), List.of(soft("orders", "deleted_at")))
                 .numberedSql()).isNull();
     }
+
+    // ---- functions that reach data without naming it -------------------------------------------
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+        "SELECT query_to_xml('select * from orders', true, false, '')",
+        "SELECT id FROM customers WHERE id IN (SELECT lo_get(1)::text::int)",
+        "SELECT * FROM dblink('dbname=x', 'select * from orders') AS t(id int)",
+        "SELECT c.id, table_to_xml('orders', true, false, '') FROM customers c",
+        "UPDATE customers SET note = cast(query_to_xml('select * from orders', true, false, '')"
+            + " AS text) WHERE id = 1"})
+    void aFunctionThatCanReadAPoliciedTableUnnamedIsRefusedUnderAnyPolicy(String sql) {
+        var policy = List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU"));
+
+        assertThatThrownBy(() -> rewriter.rewrite(sql, policy))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_function_unsupported");
+    }
+
+    @Test
+    void aFunctionThatCanReadASoftDeletedTableUnnamedIsRefused() {
+        var softDelete = new SoftDeleteDirective(UUID.randomUUID(), "orders", "deleted_at");
+
+        assertThatThrownBy(() -> rewriter.rewrite(
+                "SELECT query_to_xml('select * from orders', true, false, '')", List.of(),
+                List.of(softDelete)))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_function_unsupported");
+    }
+
+    @Test
+    void withoutAnyPolicySuchAFunctionIsNotTheRewritersToRefuse() {
+        var sql = "SELECT query_to_xml('select * from orders', true, false, '')";
+
+        assertThat(rewriter.rewrite(sql, List.of()).sql()).isEqualTo(sql);
+    }
+
+    @Test
+    void anOrdinaryFunctionIsStillRewrittenAsBefore() {
+        var result = rewriter.rewrite("SELECT lower(region) FROM orders",
+                List.of(dir("orders", "region", RowSecurityOperator.EQUALS, "EU")));
+
+        assertThat(result.appliedPolicyIds()).hasSize(1);
+        assertThat(result.binds()).containsExactly("EU");
+    }
 }

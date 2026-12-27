@@ -2279,6 +2279,16 @@ single `version` input as build-arg, version-bump target, and tag name.
   its branches name. A policy on `UPDATE` or `DELETE` now applies to them, and an
   `AUTO_APPROVE` policy on `INSERT` no longer approves an upsert. Needs Snowflake engine
   `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.18`.
+- **Relational: built-in functions that run SQL text are refused for restricted users.** A
+  statement that calls `query_to_xml`, `table_to_xml`, `dblink`, `lo_get`, `load_file`,
+  `OPENROWSET` / `OPENQUERY`, an Oracle `DBMS_XMLGEN` / `UTL_HTTP` routine or another function
+  on the list reaches data it does not name. It is now refused for a user with a table
+  allow-list, a table or column deny-list, or any row-security or soft-delete policy on the
+  datasource, and its whole result is masked for a user under a column mask. Users with none
+  of those are unaffected. A user-defined function that shares one of the names is treated the
+  same way. Views and user-defined functions are still not seen, so keep database-side grants
+  where a table must be unreachable. Details:
+  [05-backend.md → Functions that reach data without naming it](05-backend.md#sql-text-functions).
 - **Elasticsearch / OpenSearch: row policies need index-name resolution.** When a row-security
   policy or a soft-delete filter applies to the user, each query first asks the cluster what its
   target stands for (`GET /_resolve/index/<target>`), so a policy on an index also covers its

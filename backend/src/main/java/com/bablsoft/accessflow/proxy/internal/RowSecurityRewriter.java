@@ -118,6 +118,7 @@ class RowSecurityRewriter {
             return RewriteResult.noop(sql);
         }
         var statement = parse(sql);
+        rejectUnnamedData(statement);
         var binds = new Binds();
         var applied = new LinkedHashSet<UUID>();
         // Soft-delete (AF-499): a DELETE against a soft-delete target becomes UPDATE … SET marker =
@@ -550,6 +551,23 @@ class RowSecurityRewriter {
 
         boolean isEmpty() {
             return names.isEmpty() && occurrences.isEmpty();
+        }
+    }
+
+    /**
+     * A function that runs SQL text or reads a relation by name ({@link SqlTextFunctions}) can
+     * return the rows of a policied table without the table appearing anywhere a predicate could
+     * be added, so under any policy the statement is refused.
+     */
+    private void rejectUnnamedData(Statement statement) {
+        boolean readsUnnamedData;
+        try {
+            readsUnnamedData = SqlStatementInspector.inspect(statement).readsUnnamedData();
+        } catch (RuntimeException ex) {
+            return; // a shape the inspector cannot walk; the per-statement checks decide it
+        }
+        if (readsUnnamedData) {
+            throw reject("error.row_security_function_unsupported");
         }
     }
 

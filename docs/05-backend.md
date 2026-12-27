@@ -972,6 +972,22 @@ exceeding it streams returns `413 CUSTOM_DRIVER_TOO_LARGE`.
 
 `SqlParserService` populates `SqlParseResult.referencedTables` by walking each parsed `Statement` with `SqlStatementInspector`, a `TablesNamesFinder` subclass that records tables itself and flags the embedded writes above in the same pass. The finder's own result is not trusted: it removes every name matching *any* derived-table, LATERAL or `WITH` alias in the statement, so an alias named like a real table erased that table (an incomplete set fails open). The inspector never lets a derived-table alias hide a table, and lets a `WITH` name hide an unqualified table only inside its declaring statement and only after its own body (all names of a `WITH RECURSIVE` list are visible throughout the list); a `WITH` item whose declaring statement it does not recognise hides nothing. It also descends into positions the finder skips — window `PARTITION BY`, a function call's aggregate `ORDER BY` / `LIMIT` / `HAVING` / keyword / named arguments, array subscripts, `TOP`, and `XMLTABLE` / `JSON_TABLE` in `FROM` (the finder's `TableFunction` visit loses their arguments). `RowSecurityRewriter` uses the same walker. Functions that execute SQL text (`query_to_xml`, `dblink`, `OPENQUERY`) remain opaque — see docs/07-security.md. If the walk throws on a `SELECT` / `INSERT` / `UPDATE` / `DELETE`, the statement is rejected with 422 `error.sql_analysis_failed`; only DDL / `OTHER` (gated by `can_ddl` / write access, not the allow-list) fall back to an empty set. Single-statement input yields the table set for that statement; a `BEGIN; …; COMMIT;` envelope yields the union across every inner statement. JSqlParser returns fully-qualified names via `Table.getFullyQualifiedName()` — `schema.table` when the writer qualified it, `table` when they didn't. The parser strips ASCII identifier quotes (`"`, `` ` ``, `[`, `]`) and ASCII-lowercases the result so admin-typed allow-list entries match user SQL regardless of quoting style.
 
+<a id="sql-text-functions"></a>**Functions that reach data without naming it.** Some built-in functions run SQL handed to them as text, read a relation or a schema given by name, query another database, or read a file or a large object on the server. `SELECT query_to_xml('select * from payroll.salaries', true, false, '')` names no table, so the allow-list, the deny-lists, a row policy and a column mask had nothing to act on. `SqlStatementInspector` checks every function call against `proxy/internal/SqlTextFunctions`, and a statement that calls one reports the marker `*` — a table that cannot be named, the marker the engine plugins already use — beside the tables it does name:
+
+| Control | A statement that calls one of these functions |
+|---|---|
+| `allowed_schemas` / `allowed_tables` | refused (`*` is covered by no entry) |
+| `denied_schemas` / `denied_tables` | refused (`*` is denied by any entry) |
+| `denied_columns` | refused: the parse reports `columnsAnalyzed = false`, which reaches every entry |
+| Row security, soft-delete filters | refused by `RowSecurityRewriter` under **any** directive, whatever table it is on (422 `error.row_security_function_unsupported`) |
+| Column masks, restricted columns | not refused: every column of the result is masked as a derived value (`***`), as for any shape `StatementMaskAnalyzer` cannot decide |
+| Routing `referenced_table` | unknown when no named table matches, as for an engine's `*` |
+| SELECT result cache | never cached (no write could invalidate it) |
+
+A user with none of those controls is unaffected. The list, by family: PostgreSQL `query_to_xml*`, `cursor_to_xml*`, `table_to_xml*`, `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`, `crosstab*`, `connectby`, `xpath_table`, `lo_*` / `loread` / `lowrite`, `pg_read_file`, `pg_read_binary_file`, `pg_stat_file`, `pg_ls_*`, `pg_logical_slot_*`; MySQL / MariaDB `load_file`; SQL Server `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `fn_dblog`, `fn_dump_dblog`, `fn_get_audit_file`, `fn_xe_file_target_read_file`, `fn_trace_gettable`; Oracle packages `DBMS_XMLGEN`, `DBMS_XMLQUERY`, `DBMS_XMLSTORE`, `DBMS_SQL`, `DBMS_UTILITY`, `DBMS_JAVA`, `DBMS_SCHEDULER`, `DBMS_LDAP`, `UTL_HTTP`, `UTL_FILE`, `UTL_TCP`, `UTL_SMTP`, `UTL_INADDR` and the types `DBURITYPE`, `XDBURITYPE`, `HTTPURITYPE`. A name is matched by its last segment (`pg_catalog.query_to_xml`), an Oracle package by any segment, quoted or not, on every dialect — a user-defined function that shares a name is refused too.
+
+**This is a list, not a proof.** A view, a user-defined function, an XQuery string that reads a table (`XMLQUERY('fn:collection("oradb:/HR/EMPLOYEES")' …)`) and any built-in missing from the list are still invisible to the syntax tree. Where a table must be unreachable whatever the statement says, keep the database-side grants on the pool account as well. Verified against a real PostgreSQL in `DefaultQueryExecutorPostgresIntegrationTest`: the function does return the unnamed table's rows, and is refused under a row policy and returned as `***` under a mask.
+
 `DefaultQuerySubmissionService.verifyAllowedTables(...)` runs after the `can_read` / `can_write` / `can_ddl` capability check. The decision is:
 
 - If both `allowed_schemas` and `allowed_tables` are null or empty → no check (status quo "all tables permitted").
@@ -1055,8 +1071,9 @@ it applies equally with no allow-list at all.
     holds a glob character, and `FLUSHDB`, and — in the SQL-shaped engines — a FROM item the
     parser does not understand, `IDENTIFIER(…)` and `TABLE('…')`. Known under-reporting that
     remains: a Neo4j statement is checked by the labels it names, not by other labels the same
-    nodes carry. On the relational path, views, function bodies and SQL-text functions are opaque,
-    as for the allow-list.
+    nodes carry. On the relational path, views and the bodies of user-defined functions are opaque,
+    as for the allow-list; the built-in SQL-text functions are reported as `*` (see
+    [Functions that reach data without naming it](#sql-text-functions)).
   - *Removing a grant can widen access.* A denial lives on a grant row. Revoking or expiring that row —
     an attestation revoke, JIT or grant expiry, an admin revoke — removes its denial with it, and another
     grant the user still holds may then expose the table. Review the remaining grants before revoking one
