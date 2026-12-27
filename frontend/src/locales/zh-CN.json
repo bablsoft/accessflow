@@ -3320,6 +3320,8 @@
       "ACCESS_REQUEST_REJECTED": "您对 {{datasource}} 的访问请求已被拒绝",
       "ACCESS_GRANT_EXPIRED": "您对 {{datasource}} 的访问授权已过期",
       "ACCESS_GRANT_REVOKED": "您对 {{datasource}} 的访问授权已被撤销",
+      "ANOMALY_DETECTED": "在 {{datasource}} 上检测到 {{user}} 的行为异常",
+      "ANOMALY_DETECTED_no_user": "在 {{datasource}} 上检测到行为异常",
       "GRANT_STALE": "对 {{datasource}} 的访问似乎未被使用 — 请审阅",
       "fallback": "新通知",
       "REVIEW_ESCALATED": "{{datasource}} 上的请求仍未处理 — 已升级给您",

@@ -17,6 +17,7 @@ import {
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { reviewHubPath } from '@/utils/reviewHubTabs';
+import { userDisplay } from '@/utils/userDisplay';
 import type { UserNotification, UserNotificationPayload } from '@/types/api';
 import './notification-bell.css';
 
@@ -245,6 +246,14 @@ function renderMessage(
       return t('notifications.events.ACCESS_GRANT_EXPIRED', { datasource: accessResource });
     case 'ACCESS_GRANT_REVOKED':
       return t('notifications.events.ACCESS_GRANT_REVOKED', { datasource: accessResource });
+    // AF-383 — the flagged user rides in `submitter` / `submitter_name`, and is named the way the
+    // anomalies page this row opens names them: display name, else email.
+    case 'ANOMALY_DETECTED': {
+      const user = userDisplay(payload.submitter_name, payload.submitter);
+      return user
+        ? t('notifications.events.ANOMALY_DETECTED', { user, datasource })
+        : t('notifications.events.ANOMALY_DETECTED_no_user', { datasource });
+    }
     // #625 — the resource name rides in the `datasource` payload field for both grant kinds.
     case 'GRANT_STALE':
       return t('notifications.events.GRANT_STALE', { datasource: accessResource });
@@ -402,6 +411,11 @@ export function routeForNotification(item: UserNotification): string | null {
   // same event's email points.
   if (item.event_type === 'GRANT_STALE') {
     return '/admin/over-provisioned-access';
+  }
+  // Admin-targeted (AF-383): the row names no single anomaly, so it opens the list, where the
+  // same event's email points too.
+  if (item.event_type === 'ANOMALY_DETECTED') {
+    return '/admin/anomalies';
   }
   // Terminal API events are submitter-targeted → the API-request detail page.
   if (

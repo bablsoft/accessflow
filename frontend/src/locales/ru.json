@@ -3320,6 +3320,8 @@
       "ACCESS_REQUEST_REJECTED": "Ваш запрос доступа к {{datasource}} был отклонён",
       "ACCESS_GRANT_EXPIRED": "Срок вашего доступа к {{datasource}} истёк",
       "ACCESS_GRANT_REVOKED": "Ваш доступ к {{datasource}} был отозван",
+      "ANOMALY_DETECTED": "Обнаружена поведенческая аномалия у пользователя {{user}} в {{datasource}}",
+      "ANOMALY_DETECTED_no_user": "Обнаружена поведенческая аномалия в {{datasource}}",
       "GRANT_STALE": "Доступ к {{datasource}} не используется — проверьте",
       "fallback": "Новое уведомление",
       "REVIEW_ESCALATED": "Решения по {{datasource}} всё ещё нет — передано вам",
