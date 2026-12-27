@@ -5253,7 +5253,9 @@ Verification entry points:
   connected client arrived before addresses were normalised (`AuditChainHasher.verifies`,
   see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)). A row whose
   `ip_address` carries a netmask is reported too: the address is read without it, so the entity
-  reads its length beside it, in the same statement (`AuditLogEntity.ipMaskLength`).
+  reads its length beside it, in the same statement (`AuditLogEntity.ipMaskLength`). A chain read
+  under row-level security is not vouched for: when `AuditLogRepository.isRowSecurityActive` is
+  true for the session, `verify` answers `row_security_active` and names no row.
 - **All organizations** (AF-458) — `AuditLogService.verifyAllOrganizations()` returns one
   `AuditChainVerificationSummary` per org. Consumed by `audit/internal/AuditChainStartupVerifier`:
   when `accessflow.audit.verify-chain-on-startup` (env `ACCESSFLOW_AUDIT_VERIFY_CHAIN_ON_STARTUP`,
