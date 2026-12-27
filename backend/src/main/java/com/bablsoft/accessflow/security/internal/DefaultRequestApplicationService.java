@@ -4,7 +4,9 @@ import com.bablsoft.accessflow.core.api.ApplicationNameSource;
 import com.bablsoft.accessflow.core.api.ClientApplication;
 import com.bablsoft.accessflow.security.api.ApiKeyAuthentication;
 import com.bablsoft.accessflow.security.api.RequestApplicationService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -26,9 +28,22 @@ class DefaultRequestApplicationService implements RequestApplicationService {
                 return Optional.of(new ClientApplication(keyName, ApplicationNameSource.API_KEY));
             }
         }
-        var headerName = sanitize(attributes.getRequest().getHeader(HEADER));
+        var headerName = sanitize(header(attributes.getRequest()));
         return Optional.ofNullable(headerName)
                 .map(name -> new ClientApplication(name, ApplicationNameSource.HEADER));
+    }
+
+    /**
+     * The HTTP firewall checks a header when it is read and throws for a control character,
+     * before {@link #sanitize} can drop the value. Such a header is no name either, so it is
+     * dropped here as {@code sanitize} would have dropped it.
+     */
+    private static String header(HttpServletRequest request) {
+        try {
+            return request.getHeader(HEADER);
+        } catch (RequestRejectedException ex) {
+            return null;
+        }
     }
 
     static String sanitize(String raw) {

@@ -7,10 +7,14 @@ import com.bablsoft.accessflow.security.api.RequestApplicationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -18,6 +22,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DefaultRequestApplicationServiceTest {
 
@@ -113,6 +118,33 @@ class DefaultRequestApplicationServiceTest {
         request.addHeader(RequestApplicationService.HEADER, "evil\u0007");
 
         assertThat(service.current()).isEmpty();
+    }
+
+    // In the application the request has been through Spring Security's firewall, which throws
+    // from getHeader for such a value before sanitize() ever sees it. It is ignored all the same.
+    @ParameterizedTest
+    @ValueSource(strings = {"evil\u0007", "billing\u0085", "\u009fbot"})
+    void headerTheFirewallRefusesIsIgnored(String header) {
+        var raw = new MockHttpServletRequest("POST", "/api/v1/queries");
+        raw.addHeader(RequestApplicationService.HEADER, header);
+        var firewalled = new StrictHttpFirewall().getFirewalledRequest(raw);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(firewalled));
+
+        assertThatThrownBy(() -> firewalled.getHeader(RequestApplicationService.HEADER))
+                .isInstanceOf(RequestRejectedException.class);
+        assertThat(service.current()).isEmpty();
+    }
+
+    @Test
+    void namedKeyStillWinsWhenTheFirewallRefusesTheHeader() {
+        var raw = new MockHttpServletRequest("POST", "/api/v1/queries");
+        raw.addHeader(RequestApplicationService.HEADER, "spoofed\u0085");
+        RequestContextHolder.setRequestAttributes(
+                new ServletRequestAttributes(new StrictHttpFirewall().getFirewalledRequest(raw)));
+        SecurityContextHolder.getContext().setAuthentication(new StubApiKeyToken("reporting"));
+
+        assertThat(service.current())
+                .contains(new ClientApplication("reporting", ApplicationNameSource.API_KEY));
     }
 
     private static final class StubApiKeyToken extends AbstractAuthenticationToken
