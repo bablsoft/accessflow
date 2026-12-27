@@ -223,6 +223,63 @@ class BigQueryResultMapperTest {
     }
 
     @Test
+    void aDotPathMaskReachesIntoAColumnReturnedAsJsonText() {
+        var fields = FieldList.of(
+                Field.of("payload", StandardSQLTypeName.JSON),
+                Field.of("doc", StandardSQLTypeName.STRING),
+                Field.of("note", StandardSQLTypeName.STRING),
+                Field.of("wrapped", StandardSQLTypeName.STRUCT,
+                        Field.of("meta", StandardSQLTypeName.JSON)),
+                Field.newBuilder("events", StandardSQLTypeName.JSON)
+                        .setMode(Field.Mode.REPEATED).build());
+        var json = "{\"n\":{\"ssn\":\"9\"},\"ssn\":\"111-11-1111\"}";
+        var row = FieldValueList.of(List.of(
+                primitive(json),
+                primitive(json),
+                primitive("ssn 111-11-1111"),
+                FieldValue.of(FieldValue.Attribute.RECORD, FieldValueList.of(
+                        List.of(primitive(json)),
+                        FieldList.of(Field.of("meta", StandardSQLTypeName.JSON)))),
+                FieldValue.of(FieldValue.Attribute.REPEATED,
+                        List.of(primitive(json), primitive("{\"id\":1}")))), fields);
+        var payload = new ColumnMaskDirective("users.payload.ssn", MaskingStrategy.FULL, Map.of(),
+                UUID.randomUUID());
+        var masks = List.of(payload,
+                new ColumnMaskDirective("doc.n.ssn", MaskingStrategy.FULL, Map.of(), null),
+                new ColumnMaskDirective("note.ssn", MaskingStrategy.FULL, Map.of(), null),
+                new ColumnMaskDirective("wrapped.meta.ssn", MaskingStrategy.FULL, Map.of(), null),
+                new ColumnMaskDirective("events.ssn", MaskingStrategy.FULL, Map.of(), null));
+
+        var result = mapper.materialize(fields, List.of(row), 10, Duration.ZERO, List.of(), masks);
+
+        var cells = result.rows().get(0);
+        assertThat(cells.get(0)).isEqualTo("{\"n\":{\"ssn\":\"9\"},\"ssn\":\"***\"}");
+        assertThat(cells.get(1)).isEqualTo("{\"n\":{\"ssn\":\"***\"},\"ssn\":\"111-11-1111\"}");
+        // Text that is not a document has nothing the path could lead to.
+        assertThat(cells.get(2)).isEqualTo("ssn 111-11-1111");
+        assertThat(cells.get(3))
+                .isEqualTo(Map.of("meta", "{\"n\":{\"ssn\":\"9\"},\"ssn\":\"***\"}"));
+        assertThat(cells.get(4)).isEqualTo(List.of(
+                "{\"n\":{\"ssn\":\"9\"},\"ssn\":\"***\"}", "{\"id\":1}"));
+        assertThat(result.columns()).extracting("restricted")
+                .containsExactly(true, true, true, true, true);
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(payload.policyId());
+    }
+
+    @Test
+    void aJsonColumnThatCannotBeReadIsFullyMaskedUnderADotPathMask() {
+        var fields = FieldList.of(Field.of("payload", StandardSQLTypeName.JSON));
+        var row = FieldValueList.of(List.of(primitive("{\"ssn\":\"111-11-1111\"")), fields);
+        var mask = new ColumnMaskDirective("payload.ssn", MaskingStrategy.PARTIAL, Map.of(),
+                UUID.randomUUID());
+
+        var result = mapper.materialize(fields, List.of(row), 10, Duration.ZERO, List.of(),
+                List.of(mask));
+
+        assertThat(result.rows().get(0)).containsExactly(ColumnMasker.FULL_MASK);
+    }
+
+    @Test
     void tableQualifiedRefRedactsTheNestedRecordLeaf() {
         // The form AF-447 tag derivation writes: <table>.<dot-path> (AF-658).
         var mask = new ColumnMaskDirective("orders.profile.ssn", MaskingStrategy.FULL, Map.of(),

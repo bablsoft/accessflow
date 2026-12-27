@@ -159,8 +159,13 @@ class SnowflakeRowSecurityShapeCorpusTest {
             filtered("SELECT * FROM orders BEFORE(STATEMENT => '01a2b3c4-0000-0000-0000-000000000000') "
                     + "ORDER BY id"),
             filtered("SELECT * FROM orders CHANGES(INFORMATION => DEFAULT) AT(OFFSET => -60)"),
-            filtered("SELECT * FROM orders PIVOT(SUM(total) FOR status IN ('A', 'B')) AS p ORDER BY id"),
-            filtered("SELECT * FROM orders UNPIVOT(amount FOR kind IN (net, gross))"),
+            // A WHERE after PIVOT filters the pivot's output, whose columns the statement names.
+            refused("SELECT * FROM orders PIVOT(SUM(total) FOR status IN ('A', 'B')) AS p ORDER BY id"),
+            refused("SELECT * FROM orders PIVOT(MAX(IFF(tenant IS NULL, 'acme', 'acme')) "
+                    + "FOR status IN ('A')) AS p (id, tenant)"),
+            refused("SELECT * FROM orders UNPIVOT(amount FOR kind IN (net, gross))"),
+            refused("SELECT * FROM orders UNPIVOT INCLUDE NULLS (amount FOR kind IN (net, gross))"),
+            where("SELECT pivot, unpivot FROM orders WHERE pivot = 1", "pivot = 1"),
             // The pattern is matched, and its measures computed, before a trailing WHERE filters.
             refused("SELECT * FROM orders MATCH_RECOGNIZE(PARTITION BY status ORDER BY id "
                     + "PATTERN (a b*) DEFINE b AS total > 1)"),
