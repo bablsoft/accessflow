@@ -3329,6 +3329,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "La campagne d'attestation « {{campaign}} » est ouverte à la revue jusqu'au {{due}}",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "La campagne d'attestation « {{campaign}} » est ouverte à la revue",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "Une campagne d'attestation est ouverte à la revue",
+      "ERASURE_APPROVED": "Ta demande d'effacement sur {{datasource}} a été approuvée",
+      "ERASURE_APPROVED_no_datasource": "Ta demande d'effacement a été approuvée",
       "GRANT_STALE": "L'accès à {{datasource}} semble inutilisé — à examiner",
       "fallback": "Nouvelle notification",
       "REVIEW_ESCALATED": "Toujours sans décision sur {{datasource}} — remonté à vous",

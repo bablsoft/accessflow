@@ -1427,6 +1427,50 @@ export async function submitErasureViaApi(
   return (await res.json()) as CreatedErasureRequest;
 }
 
+// GET /api/v1/lifecycle/erasure-requests/{id}, polled as the submitter. Scope detection moves a
+// new request to PENDING_REVIEW on another thread, and only then can it be decided.
+export async function waitForErasureStatusViaApi(
+  request: APIRequestContext,
+  accessToken: string,
+  erasureId: string,
+  expected: string,
+  timeoutMs = 30_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let last = '';
+  while (Date.now() < deadline) {
+    const res = await request.get(`${apiBase()}/api/v1/lifecycle/erasure-requests/${erasureId}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.ok()) {
+      last = ((await res.json()) as { status: string }).status;
+      if (last === expected) return;
+    } else {
+      last = `HTTP ${res.status()}`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(
+    `Erasure request ${erasureId} did not reach ${expected} within ${timeoutMs}ms (last seen: ${last || '<no response>'})`,
+  );
+}
+
+// POST /api/v1/lifecycle/erasure-reviews/{id}/approve — needs ERASURE_REVIEW and may never be the
+// submitter. On a datasource with no review plan an admin is the approver.
+export async function approveErasureViaApi(
+  request: APIRequestContext,
+  accessToken: string,
+  erasureId: string,
+): Promise<void> {
+  const res = await request.post(
+    `${apiBase()}/api/v1/lifecycle/erasure-reviews/${erasureId}/approve`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, data: {} },
+  );
+  if (!res.ok()) {
+    throw new Error(`Approve erasure failed: ${res.status()} ${await res.text()}`);
+  }
+}
+
 // --- Over-provisioned access report (#625) ---
 
 export interface OverProvisionedGrantRow {

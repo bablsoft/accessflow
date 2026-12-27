@@ -3329,6 +3329,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "Attestierungskampagne „{{campaign}}“ ist bis {{due}} zur Prüfung geöffnet",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "Attestierungskampagne „{{campaign}}“ ist zur Prüfung geöffnet",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "Eine Attestierungskampagne ist zur Prüfung geöffnet",
+      "ERASURE_APPROVED": "Deine Löschanfrage für {{datasource}} wurde genehmigt",
+      "ERASURE_APPROVED_no_datasource": "Deine Löschanfrage wurde genehmigt",
       "GRANT_STALE": "Zugriff auf {{datasource}} scheint ungenutzt — bitte prüfen",
       "fallback": "Neue Benachrichtigung",
       "REVIEW_ESCALATED": "Noch keine Entscheidung zu {{datasource}} — an Sie eskaliert",

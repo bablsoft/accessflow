@@ -967,7 +967,10 @@ emergency path and the datasource, and opens the break-glass log instead of the 
 `WEEKLY_DIGEST` row prints the digest's four counts and opens `/dashboard`. An
 `ATTESTATION_CAMPAIGN_OPENED` row names the campaign and when it is due and opens
 `/reviews/attestations`. A digest or campaign row recorded before the backend sent those fields
-gets a shorter sentence without them.
+gets a shorter sentence without them. An `ERASURE_APPROVED` row names the datasource the request was
+filed on and opens `/lifecycle/erasure`, the submitter's own list of erasure requests; the same
+notification's WebSocket push invalidates `['lifecycle','erasures']`, so a copy of that page already
+on screen shows the new status too.
 The `notification.created` WebSocket event triggers default invalidations (see the WS
 default-invalidations table) so the badge and list update in near-real-time without
 polling.

@@ -223,7 +223,7 @@ class NotificationListener {
     @ApplicationModuleListener
     void onErasureApproved(ErasureRequestApprovedEvent event) {
         try {
-            dispatcher.dispatchErasureApproved(event.organizationId(), event.requestedBy());
+            dispatcher.dispatchErasureApproved(event);
         } catch (RuntimeException ex) {
             log.error("Notification dispatch failed for approved erasure {}", event.requestId(), ex);
         }

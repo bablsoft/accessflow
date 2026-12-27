@@ -809,34 +809,71 @@ describe('NotificationBell', () => {
     }
   });
 
+  it.each([
+    [
+      'the datasource the request was filed on',
+      { datasource: 'orders-prod' },
+      'Your erasure request on orders-prod was approved',
+    ],
+    ['no datasource when the payload names none', {}, 'Your erasure request was approved'],
+    [
+      'no datasource when the name is blank',
+      { datasource: '   ' },
+      'Your erasure request was approved',
+    ],
+  ])(
+    'renders ERASURE_APPROVED with %s and opens the submitter’s erasure requests (AF-499)',
+    async (_case, payload, expected) => {
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      markNotificationReadMock.mockResolvedValue(undefined);
+      listNotificationsMock.mockResolvedValue(
+        page([
+          {
+            id: 'erasure1',
+            event_type: 'ERASURE_APPROVED',
+            query_request_id: null,
+            api_request_id: null,
+            deployment_request_id: null,
+            payload,
+            read: false,
+            created_at: new Date().toISOString(),
+            read_at: null,
+          },
+        ]),
+      );
+
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      const text = await screen.findByText(expected);
+      const row = text.closest('.ant-list-item');
+      if (!row) throw new Error('list row not found');
+      fireEvent.click(row);
+
+      await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('erasure1'));
+      expect(navigateMock).toHaveBeenCalledWith('/lifecycle/erasure');
+    },
+  );
+
   it.each(SUPPORTED_LANGUAGES)(
-    'fills every placeholder of the %s break-glass, digest and campaign strings',
+    'fills every placeholder of the %s break-glass, digest, campaign and erasure strings',
     (lng) => {
       // Parity compares key sets only: a mistyped placeholder, or an English sentence pasted into
-      // another locale, passes it.
+      // another locale, passes it. Each shorter variant is given the same values as its full one,
+      // so a placeholder it should not have comes out as text and fails below.
+      const breakGlass = { submitter: 'Ana Admin', datasource: 'orders-prod' };
+      const counts = { totalQueries: 41, pendingApprovals: 52, openAnomalies: 63, openSuggestions: 74 };
+      const campaign = { campaign: 'Q4 access review', due: '15.01.2027' };
+      const erasure = { datasource: 'orders-prod' };
       const strings = (t: ReturnType<typeof i18n.getFixedT>) => ({
-        breakGlass: t('notifications.events.BREAK_GLASS_EXECUTED', {
-          submitter: 'Ana Admin',
-          datasource: 'orders-prod',
-        }),
-        breakGlassUnnamed: t('notifications.events.BREAK_GLASS_EXECUTED_no_submitter', {
-          datasource: 'orders-prod',
-        }),
-        digest: t('notifications.events.WEEKLY_DIGEST', {
-          totalQueries: 41,
-          pendingApprovals: 52,
-          openAnomalies: 63,
-          openSuggestions: 74,
-        }),
-        digestBare: t('notifications.events.WEEKLY_DIGEST_no_counts'),
-        campaign: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED', {
-          campaign: 'Q4 access review',
-          due: '15.01.2027',
-        }),
-        campaignUndated: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_due', {
-          campaign: 'Q4 access review',
-        }),
-        campaignBare: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_campaign'),
+        breakGlass: t('notifications.events.BREAK_GLASS_EXECUTED', breakGlass),
+        breakGlassUnnamed: t('notifications.events.BREAK_GLASS_EXECUTED_no_submitter', breakGlass),
+        digest: t('notifications.events.WEEKLY_DIGEST', counts),
+        digestBare: t('notifications.events.WEEKLY_DIGEST_no_counts', counts),
+        campaign: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED', campaign),
+        campaignUndated: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_due', campaign),
+        campaignBare: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_campaign', campaign),
+        erasure: t('notifications.events.ERASURE_APPROVED', erasure),
+        erasureBare: t('notifications.events.ERASURE_APPROVED_no_datasource', erasure),
       });
       const s = strings(i18n.getFixedT(lng));
 
@@ -854,6 +891,8 @@ describe('NotificationBell', () => {
       expect(s.campaignUndated).toContain('Q4 access review');
       expect(s.campaignUndated).not.toContain('15.01.2027');
       expect(s.campaignBare).not.toContain('Q4 access review');
+      expect(s.erasure).toContain('orders-prod');
+      expect(s.erasureBare).not.toContain('orders-prod');
       expect(Object.values(s).join('')).not.toContain('{{');
       if (lng !== 'en') {
         const english = strings(i18n.getFixedT('en'));

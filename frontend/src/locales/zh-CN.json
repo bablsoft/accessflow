@@ -3329,6 +3329,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "认证活动“{{campaign}}”已开放审核，截至 {{due}}",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "认证活动“{{campaign}}”已开放审核",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "有一项认证活动已开放审核",
+      "ERASURE_APPROVED": "您在 {{datasource}} 上的删除申请已被批准",
+      "ERASURE_APPROVED_no_datasource": "您的删除申请已被批准",
       "GRANT_STALE": "对 {{datasource}} 的访问似乎未被使用 — 请审阅",
       "fallback": "新通知",
       "REVIEW_ESCALATED": "{{datasource}} 上的请求仍未处理 — 已升级给您",

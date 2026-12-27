@@ -4,6 +4,7 @@ import {
   acceptInvitationViaApi,
   acknowledgeBreakGlassEventViaApi,
   addDatasourceReviewerViaApi,
+  approveErasureViaApi,
   breakGlassViaApi,
   cancelQueryViaApi,
   createAttestationCampaignViaApi,
@@ -17,7 +18,9 @@ import {
   inviteUserViaApi,
   loginViaApi,
   openAttestationCampaignViaApi,
+  submitErasureViaApi,
   submitQueryViaApi,
+  waitForErasureStatusViaApi,
   waitForInviteToken,
   waitForNotificationViaApi,
   waitForQueryStatus,
@@ -234,9 +237,9 @@ test.describe('notification bell — behavioural anomaly entry (AF-383)', () => 
   });
 });
 
-// AF-385, AF-384 — two events a spec can raise through the real API, so these rows are written by
-// the backend and a renamed payload field fails here. (A weekly digest is raised by a daily job,
-// not by a request, so it has no case: its row is covered by unit tests on both sides.)
+// AF-385, AF-384, AF-499 — three events a spec can raise through the real API, so these rows are
+// written by the backend and a renamed payload field fails here. (A weekly digest is raised by a
+// daily job, not by a request, so it has no case: its row is covered by unit tests on both sides.)
 test.describe('notification bell — entries raised through the API', () => {
   let adminAccessToken = '';
   const datasources: CreatedDatasource[] = [];
@@ -402,5 +405,51 @@ test.describe('notification bell — entries raised through the API', () => {
       { timeout: 15_000 },
     );
     await expect(page).toHaveURL(/\/reviews\/attestations$/);
+  });
+
+  // An approved erasure notifies its submitter and nobody else, so this inbox is the submitter's
+  // alone. A job executes the request once it is approved. A request that names only a subject
+  // covers the datasource's retention policies, and this datasource has none, so no statement is
+  // sent. The subject is an address no row holds all the same: the e2e datasource is AccessFlow's
+  // own database.
+  test('submitter opens an erasure-approved entry and lands on their erasure requests', async ({
+    page,
+    request,
+  }) => {
+    const submitter = await provisionUser(
+      request,
+      'AF-499 bell submitter',
+      ['QUERY_SUBMIT_SELECT'],
+      SUBMITTER_PASSWORD,
+    );
+    const datasource = await createPostgresDatasource(request, adminAccessToken, {
+      name: `Postgres E2E bell erasure ${randomUUID()}`,
+    });
+    datasources.push(datasource);
+    const submitterToken = await loginViaApi(request, submitter.email, SUBMITTER_PASSWORD);
+    const subject = `nobody-${randomUUID()}@example.com`;
+    const erasure = await submitErasureViaApi(request, submitterToken, datasource.id, subject);
+    await waitForErasureStatusViaApi(request, submitterToken, erasure.id, 'PENDING_REVIEW');
+    await approveErasureViaApi(request, adminAccessToken, erasure.id);
+    await waitForNotificationViaApi(
+      request,
+      submitterToken,
+      (n) => n.event_type === 'ERASURE_APPROVED' && n.payload.datasource === datasource.name,
+    );
+
+    await login(page, submitter.email, SUBMITTER_PASSWORD);
+    await page.getByLabel('Notifications', { exact: true }).click();
+
+    const rows = page.locator('.af-notif-row');
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows).toContainText(`Your erasure request on ${datasource.name} was approved`);
+    await rows.click();
+
+    await expect(page.getByRole('heading', { name: 'Right to Erasure', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page).toHaveURL(/\/lifecycle\/erasure$/);
+    // The request the row is about is listed on the page it opened.
+    await expect(page.getByText(subject, { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 });

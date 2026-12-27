@@ -12,7 +12,9 @@ import com.bablsoft.accessflow.core.events.DataBudgetThresholdCrossedEvent;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.LocalizationConfigService;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
@@ -30,6 +32,7 @@ import com.bablsoft.accessflow.dashboard.events.WeeklyDigestReadyEvent;
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotificationLookupService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentNotificationView;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.schemachange.api.SchemaChangeNotificationLookupService;
@@ -74,6 +77,7 @@ class NotificationContextBuilder {
     private final SchemaChangeNotificationLookupService schemaChangeNotificationLookupService;
     private final RolePermissionHolderLookupService rolePermissionHolderLookupService;
     private final NotificationsProperties properties;
+    private final DatasourceLookupService datasourceLookupService;
 
     List<UUID> lookupPlanChannelIds(UUID datasourceId) {
         return reviewPlanLookupService.findForDatasource(datasourceId)
@@ -229,20 +233,33 @@ class NotificationContextBuilder {
     /**
      * Builds the context for an approved data-erasure request (AF-499). Not query-backed: every
      * query field is null; the single recipient is the submitter so they learn their request was
-     * approved. Returns empty when the submitter is unknown/inactive.
+     * approved, and the datasource is the one the request was filed on. Returns empty when the
+     * submitter is unknown/inactive.
+     *
+     * <p>The name comes from {@code findRef}, which answers an id it cannot find with empty: the
+     * notice then goes out unnamed. {@code DatasourceAdminService.getForAdmin} throws instead,
+     * and inside this listener's transaction a lookup that throws costs the inbox row even when
+     * the exception is caught. {@code findRef} checks no organization; the id is the request's own
+     * datasource, which the lifecycle module checked when the request was submitted.
      */
-    Optional<NotificationContext> buildLifecycleErasure(UUID organizationId, UUID requestedBy) {
-        var submitter = userQueryService.findById(requestedBy)
+    Optional<NotificationContext> buildLifecycleErasure(ErasureRequestApprovedEvent event) {
+        var submitter = userQueryService.findById(event.requestedBy())
                 .filter(UserView::active)
                 .orElse(null);
         if (submitter == null) {
             return Optional.empty();
         }
+        var organizationId = event.organizationId();
+        var datasourceName = datasourceLookupService.findRef(event.datasourceId())
+                .map(DatasourceRef::name)
+                .orElse(null);
         var locale = localizationConfigService.getOrDefault(organizationId).defaultLanguage();
         return Optional.of(new NotificationContext(
                 NotificationEventType.ERASURE_APPROVED,
                 organizationId,
-                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null,
+                event.datasourceId(),
+                datasourceName,
                 null, null, null, null, null, null, null, null,
                 List.of(toRecipient(submitter)),
                 Instant.now(),
