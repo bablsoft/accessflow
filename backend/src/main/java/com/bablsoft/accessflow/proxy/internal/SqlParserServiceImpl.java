@@ -130,7 +130,8 @@ class SqlParserServiceImpl implements SqlParserService {
         var shapes = detectShapes(statement);
         return new SqlParseResult(type, false, List.of(sql), analysis.tables(),
                 hasWhere(statement), hasLimit(statement), analysis.columns(), analysis.columnsAnalyzed(),
-                shapes.orElse(Set.of()), shapes.isPresent(), StatementWriteKinds.of(statement, type));
+                shapes.orElse(Set.of()), shapes.isPresent(), StatementWriteKinds.of(statement, type),
+                StatementWriteKinds.filtered(statement));
     }
 
     private SqlParseResult parseTransaction(String sql, TransactionMarkerScanner.Boundary boundary) {
@@ -182,17 +183,32 @@ class SqlParserServiceImpl implements SqlParserService {
         // must not answer for an unfiltered one beside it.
         boolean filteredWrite = false;
         boolean unfilteredWrite = false;
+        // An upsert's update reaches only the rows its keys collide with. That kind counts as
+        // filtered for the batch unless another statement makes the same kind of write unfiltered.
+        var narrowedKinds = EnumSet.noneOf(QueryType.class);
+        var blanketKinds = EnumSet.noneOf(QueryType.class);
         boolean anyLimit = false;
         boolean shapesAnalyzed = true;
         for (Statement statement : statements) {
             var statementType = classify(statement);
-            statementTypes.addAll(StatementWriteKinds.of(statement, statementType));
+            var kinds = StatementWriteKinds.of(statement, statementType);
+            var narrowed = StatementWriteKinds.filtered(statement);
+            statementTypes.addAll(kinds);
+            narrowedKinds.addAll(narrowed);
             var analysis = analyze(statement, statementType);
             referencedTables.addAll(analysis.tables());
             referencedColumns.addAll(analysis.columns());
             if (statement instanceof Update || statement instanceof Delete) {
                 filteredWrite = filteredWrite || hasWhere(statement);
                 unfilteredWrite = unfilteredWrite || !hasWhere(statement);
+                if (!hasWhere(statement)) {
+                    blanketKinds.add(statementType);
+                }
+            } else {
+                // INSERT OVERWRITE: a delete of everything, beside the insert the statement is.
+                kinds.stream()
+                        .filter(kind -> kind != statementType && !narrowed.contains(kind))
+                        .forEach(blanketKinds::add);
             }
             anyLimit = anyLimit || hasLimit(statement);
             var statementShapes = detectShapes(statement);
@@ -200,9 +216,10 @@ class SqlParserServiceImpl implements SqlParserService {
             shapesAnalyzed = shapesAnalyzed && statementShapes.isPresent();
         }
         // Every inner statement is INSERT / UPDATE / DELETE here, so each was fully analyzed.
+        narrowedKinds.removeAll(blanketKinds);
         return new SqlParseResult(representativeType, true, statementSlices, referencedTables,
                 filteredWrite && !unfilteredWrite, anyLimit, referencedColumns, true,
-                shapesAnalyzed ? shapes : Set.of(), shapesAnalyzed, statementTypes);
+                shapesAnalyzed ? shapes : Set.of(), shapesAnalyzed, statementTypes, narrowedKinds);
     }
 
     private List<Statement> parseStatementsOrThrow(String sql) {

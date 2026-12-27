@@ -52,6 +52,9 @@ class DecisionHookPayloadFactory {
             q.put("shapes", context.queryShapes().stream().map(Enum::name).sorted().toList());
         }
         q.put("has_where_clause", context.hasWhereClause());
+        // Kinds of write an upsert or a MERGE makes on rows it singles out with no WHERE of its own.
+        q.put("filtered_write_types",
+                context.filteredWriteTypes().stream().map(Enum::name).sorted().toList());
         q.put("has_limit_clause", context.hasLimitClause());
         q.put("transactional", context.transactional());
         if (includeSql) {

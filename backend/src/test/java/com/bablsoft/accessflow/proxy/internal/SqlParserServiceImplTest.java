@@ -110,6 +110,71 @@ class SqlParserServiceImplTest {
     }
 
     @Test
+    void theUpdateOfAnUpsertIsReportedAsFilteredAlthoughTheStatementHasNoWhere() {
+        var upsert = service.parse("INSERT INTO salaries (id, amount) VALUES (7, 0) "
+                + "ON CONFLICT (id) DO UPDATE SET amount = 0");
+        var merge = service.parse("MERGE INTO salaries t USING staging s ON (t.id = s.id) "
+                + "WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)");
+
+        assertThat(upsert.hasWhereClause()).isFalse();
+        assertThat(upsert.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+        assertThat(merge.hasWhereClause()).isFalse();
+        assertThat(merge.filteredWriteTypes()).containsExactly(QueryType.DELETE);
+    }
+
+    @Test
+    void aPlainStatementReportsNoFilteredWriteOfThatKind() {
+        assertThat(service.parse("UPDATE salaries SET amount = 0").filteredWriteTypes()).isEmpty();
+        assertThat(service.parse("UPDATE salaries SET amount = 0 WHERE id = 1")
+                .filteredWriteTypes()).isEmpty();
+        assertThat(service.parse("INSERT INTO salaries (id) VALUES (1)").filteredWriteTypes())
+                .isEmpty();
+        assertThat(service.parse("INSERT OVERWRITE TABLE salaries SELECT id FROM staging")
+                .filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
+    void anUpsertInsideATransactionKeepsItsUpdateFiltered() {
+        var result = service.parse("BEGIN; INSERT INTO a (id) VALUES (1); "
+                + "INSERT INTO b (id, v) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET v = 0; COMMIT;");
+
+        assertThat(result.hasWhereClause()).isFalse();
+        assertThat(result.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anUnfilteredUpdateBesideAnUpsertLeavesTheBatchWithAnUnfilteredUpdate() {
+        var result = service.parse("BEGIN; "
+                + "INSERT INTO b (id, v) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET v = 0; "
+                + "UPDATE b SET v = 0; COMMIT;");
+
+        assertThat(result.hasWhereClause()).isFalse();
+        assertThat(result.filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
+    void anUnfilteredDeleteBesideAnUpsertDoesNotUnfilterTheUpdate() {
+        var result = service.parse("BEGIN; "
+                + "INSERT INTO b (id, v) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET v = 0; "
+                + "DELETE FROM b; COMMIT;");
+
+        assertThat(result.hasWhereClause()).isFalse();
+        assertThat(result.statementTypes()).containsExactlyInAnyOrder(
+                QueryType.INSERT, QueryType.UPDATE, QueryType.DELETE);
+        assertThat(result.filteredWriteTypes()).containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anOverwritingInsertInsideATransactionIsABlanketDelete() {
+        var result = service.parse("BEGIN; INSERT INTO a (id) VALUES (1); "
+                + "INSERT OVERWRITE TABLE b SELECT id FROM s; COMMIT;");
+
+        assertThat(result.statementTypes())
+                .containsExactlyInAnyOrder(QueryType.INSERT, QueryType.DELETE);
+        assertThat(result.filteredWriteTypes()).isEmpty();
+    }
+
+    @Test
     void aSingleStatementReportsItsOwnTypeOnly() {
         assertThat(service.parse("DELETE FROM customers WHERE id = 1").statementTypes())
                 .containsExactly(QueryType.DELETE);

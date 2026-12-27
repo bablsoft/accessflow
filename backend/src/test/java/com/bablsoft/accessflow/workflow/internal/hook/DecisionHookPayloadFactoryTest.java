@@ -121,6 +121,23 @@ class DecisionHookPayloadFactoryTest {
     }
 
     @Test
+    void anUpsertListsTheWriteKindItNarrowsWithoutAWhere() {
+        var upsert = new ConditionContext(QueryType.INSERT, Set.of("public.orders"), RiskLevel.LOW,
+                12, "ANALYST", Set.of(groupId), LocalDateTime.now(clock), false, false, false,
+                "10.0.0.7", "curl/8", false, null, false, 1200L, "INDEX", Set.of(), true, null,
+                null, true, Set.of(QueryType.INSERT, QueryType.UPDATE), Set.of(QueryType.UPDATE));
+
+        var query = read(factory.forQuery(requestId, query(), upsert, AiOutcome.COMPLETED, false))
+                .get("query");
+
+        assertThat(query.get("has_where_clause").asBoolean()).isFalse();
+        assertThat(query.get("filtered_write_types")).hasSize(1);
+        assertThat(query.get("filtered_write_types").get(0).asString()).isEqualTo("UPDATE");
+        assertThat(read(factory.forQuery(requestId, query(), context(), AiOutcome.COMPLETED,
+                false)).get("query").get("filtered_write_types")).isEmpty();
+    }
+
+    @Test
     void theSqlIsIncludedOnlyWhenTheHookOptsIn() {
         var json = read(factory.forQuery(requestId, query(), context(), AiOutcome.COMPLETED, true));
 
