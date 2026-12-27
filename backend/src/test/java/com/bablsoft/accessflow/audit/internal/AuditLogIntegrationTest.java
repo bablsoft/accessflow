@@ -559,8 +559,8 @@ class AuditLogIntegrationTest {
         assertThat(result.firstBadReason()).isEqualTo("previous_hash_mismatch");
     }
 
-    // inet holds a netmask as well as an address, and the row is read without it, so the hash cannot
-    // see it. Nothing writes one: a row whose address carries one was changed after it was written.
+    // inet holds a netmask as well as an address, and the address is read without it, so the hash
+    // cannot see it. record() writes none, so here the row was changed after it was written.
     @ParameterizedTest
     @CsvSource({"10.0.0.1, 8", "10.0.0.1, 31", "10.0.0.1, 0", "2001:db8::1, 64", "2001:db8::1, 127",
             "2001:db8::1, 32", "::ffff:10.0.0.1, 96"})

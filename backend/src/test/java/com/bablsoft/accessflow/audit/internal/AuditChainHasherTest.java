@@ -257,6 +257,55 @@ class AuditChainHasherTest {
         assertThat(hasherA.verifies(anchor, previous)).isFalse();
     }
 
+    // inet holds a netmask as well, and the address is read without it. A row that has one is not
+    // the row that was hashed, whatever its hash says.
+    @ParameterizedTest
+    @CsvSource({
+            "10.0.0.1, 8", "10.0.0.1, 31", "10.0.0.1, 0", "10.0.0.1, 128",
+            "2001:db8::1, 64", "2001:db8::1, 127", "2001:db8::1, 32", "2001:db8::1, 0",
+            "::ffff:10.0.0.1, 96", "::ffff:10.0.0.1, 32", "1:2:3:4:5:6:7:8, 64"})
+    void aRowWhoseAddressCarriesANetmaskDoesNotVerify(String address, int maskLength) {
+        var previous = repeat((byte) 0x42, 32);
+        var row = rowHashedOver(address, address, previous);
+        assertThat(hasherA.verifies(row, previous)).isTrue();
+
+        row.setIpMaskLength(maskLength);
+
+        assertThat(hasherA.verifies(row, previous)).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10.0.0.1, 32", "0.0.0.0, 32", "2001:db8::1, 128", "::, 128", "::ffff:10.0.0.1, 128",
+            "1:2:3:4:5:6:7:8, 128"})
+    void aHostAddressReadWithItsFullMaskLengthVerifies(String address, int maskLength) {
+        var row = rowHashedOver(address, address, null);
+        row.setIpMaskLength(maskLength);
+
+        assertThat(hasherA.verifies(row, null)).isTrue();
+    }
+
+    @Test
+    void theEarlierSpellingDoesNotExcuseANetmask() {
+        var row = rowHashedOver("2001:db8:0:0:0:0:0:1", "2001:db8::1", null);
+        row.setIpMaskLength(128);
+        assertThat(hasherA.verifies(row, null)).isTrue();
+
+        row.setIpMaskLength(64);
+
+        assertThat(hasherA.verifies(row, null)).isFalse();
+    }
+
+    // A mask length with no address cannot come from the column; it is not taken for a host.
+    @Test
+    void aMaskLengthWithoutAnAddressDoesNotVerify() {
+        var row = rowHashedOver(null, null, null);
+        assertThat(hasherA.verifies(row, null)).isTrue();
+
+        row.setIpMaskLength(32);
+
+        assertThat(hasherA.verifies(row, null)).isFalse();
+    }
+
     /** A row hashed over {@code hashedOver} as the request carried it, read back with {@code readBack}. */
     private AuditLogEntity rowHashedOver(String hashedOver, String readBack, byte[] previousHash) {
         var row = baseRow();

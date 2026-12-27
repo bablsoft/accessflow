@@ -32,7 +32,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -495,14 +494,16 @@ class DefaultAuditLogServiceTest {
         assertThat(result.rowsChecked()).isZero();
     }
 
-    // inet holds a netmask that the entity does not read; the repository names the rows carrying one.
+    // inet holds a netmask that the address is read without; the row brings its length along.
     @Test
     void verifyReportsARowWhoseAddressCarriesANetmask() {
         var anchor = chainRow(organizationId, null);
         var netmasked = chainRow(organizationId, anchor.getCurrentHash());
+        netmasked.setIpAddress("10.0.0.1");
+        netmasked.setCurrentHash(hasher.hash(netmasked, anchor.getCurrentHash()));
+        netmasked.setIpMaskLength(8);
         var last = chainRow(organizationId, netmasked.getCurrentHash());
         when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, netmasked, last));
-        when(repository.findIdsWithNetmask(organizationId)).thenReturn(Set.of(netmasked.getId()));
 
         var result = service.verify(organizationId, null, null);
 
@@ -515,9 +516,11 @@ class DefaultAuditLogServiceTest {
     @Test
     void verifyReportsTheFirstRowOfTheChainWhenItsAddressCarriesANetmask() {
         var anchor = chainRow(organizationId, null);
+        anchor.setIpAddress("2001:db8::1");
+        anchor.setCurrentHash(hasher.hash(anchor, null));
         var next = chainRow(organizationId, anchor.getCurrentHash());
+        anchor.setIpMaskLength(64);
         when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next));
-        when(repository.findIdsWithNetmask(organizationId)).thenReturn(Set.of(anchor.getId()));
 
         var result = service.verify(organizationId, null, null);
 
@@ -528,14 +531,20 @@ class DefaultAuditLogServiceTest {
     }
 
     @Test
-    void verifyTakesNoNoticeOfANetmaskOnARowOutsideTheWindow() {
+    void verifyAcceptsHostAddressesReadWithTheirFullMaskLength() {
         var anchor = chainRow(organizationId, null);
+        anchor.setIpAddress("10.0.0.1");
+        anchor.setCurrentHash(hasher.hash(anchor, null));
+        anchor.setIpMaskLength(32);
         var next = chainRow(organizationId, anchor.getCurrentHash());
+        next.setIpAddress("2001:db8::1");
+        next.setCurrentHash(hasher.hash(next, anchor.getCurrentHash()));
+        next.setIpMaskLength(128);
         when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next));
-        when(repository.findIdsWithNetmask(organizationId)).thenReturn(Set.of(UUID.randomUUID()));
 
         var result = service.verify(organizationId, null, null);
 
+        assertThat(result.firstBadReason()).isNull();
         assertThat(result.ok()).isTrue();
         assertThat(result.rowsChecked()).isEqualTo(2);
     }

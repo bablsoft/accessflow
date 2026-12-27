@@ -12,7 +12,6 @@ import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 public interface AuditLogRepository
@@ -26,16 +25,6 @@ public interface AuditLogRepository
     default List<AuditLogEntity> findForVerification(Specification<AuditLogEntity> spec) {
         return findAll(spec, Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("id")));
     }
-
-    /**
-     * The organization's rows whose {@code ip_address} is not a host address. {@code inet} holds a
-     * netmask beside the address and the entity reads the column without it, so only this query
-     * can tell {@code 10.0.0.1/8} from {@code 10.0.0.1}. No row is written with a netmask.
-     */
-    @Query(value = "select id from audit_log where organization_id = :orgId "
-            + "and masklen(ip_address) <> case family(ip_address) when 4 then 32 else 128 end",
-            nativeQuery = true)
-    Set<UUID> findIdsWithNetmask(@Param("orgId") UUID orgId);
 
     /**
      * Rows for one organization strictly after the {@code (afterCreatedAt, afterId)} keyset,
