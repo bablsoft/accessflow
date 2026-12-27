@@ -267,7 +267,10 @@ public enum AuditAction {
     DATA_ERASURE_APPROVED,
     DATA_ERASURE_REJECTED,
     DATA_ERASURE_CANCELLED,
+    /** An approved erasure run in which no delete failed. */
     DATA_ERASURE_COMPLETED,
+    /** An erasure run with a failed delete; names the tables erased and the tables that failed. */
+    DATA_ERASURE_FAILED,
     DATA_PSEUDONYMIZED,
     REQUEST_GROUP_SUBMITTED,
     REQUEST_GROUP_APPROVED,

@@ -30,9 +30,9 @@ import tools.jackson.databind.node.ArrayNode;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -43,8 +43,10 @@ import java.util.stream.Stream;
  * snapshot, runs a governed, parameter-bound {@code DELETE FROM <table>} scoped to the subject (a
  * bound {@code RowSecurityDirective} — never string-concatenated) through the proxy. The datasource's
  * {@code SOFT_DELETE} policies turn matching DELETEs into marker updates automatically. Writes a
- * {@code lifecycle_runs} record and a tamper-evident {@code DATA_ERASURE_COMPLETED} proof-of-deletion
- * audit row, then transitions the request to {@link ErasureStatus#EXECUTED} (or {@code FAILED}).
+ * {@code lifecycle_runs} record and a tamper-evident audit row, then transitions the request to
+ * {@link ErasureStatus#EXECUTED} (or {@code FAILED}). The audit row is
+ * {@code DATA_ERASURE_COMPLETED} only when no delete failed; a run with a failed delete is written
+ * as {@code DATA_ERASURE_FAILED} and names the tables whose delete ran and the tables that failed.
  */
 @Service
 @RequiredArgsConstructor
@@ -90,11 +92,13 @@ public class ErasureExecutionService {
 
         long totalAffected = 0;
         var perTable = objectMapper.createArrayNode();
+        var erased = new ArrayList<String>();
         var failures = new ArrayList<String>();
         for (String table : tables) {
             try {
                 long affected = eraseTable(entity, table, softDeletes, softDeleteFilters);
                 totalAffected += affected;
+                erased.add(table);
                 perTable.add(objectMapper.createObjectNode().put("table", table)
                         .put("affected_rows", affected));
             } catch (RuntimeException ex) {
@@ -105,7 +109,7 @@ public class ErasureExecutionService {
 
         boolean ok = failures.isEmpty();
         recordRun(entity, totalAffected, perTable, ok);
-        writeAudit(entity, totalAffected, tables);
+        writeAudit(entity, totalAffected, erased, failures);
         finalizeRequest(entity, totalAffected, ok, failures);
         log.info("Erasure {} executed: {} rows across {} tables ({} failed)", requestId,
                 totalAffected, tables.size(), failures.size());
@@ -185,17 +189,31 @@ public class ErasureExecutionService {
         runRepository.save(run);
     }
 
-    private void writeAudit(DeletionRequestEntity entity, long affected, List<String> tables) {
+    /**
+     * The outcome is in the action, not only in the metadata: the audit log page's table and the
+     * CEF export show a row's action without its metadata. {@code tables} holds the tables whose
+     * delete ran.
+     */
+    private void writeAudit(DeletionRequestEntity entity, long affected, List<String> erased,
+                            List<String> failed) {
+        var metadata = new LinkedHashMap<String, Object>();
+        metadata.put("affected_rows", affected);
+        metadata.put("tables", List.copyOf(erased));
+        if (!failed.isEmpty()) {
+            metadata.put("failed_tables", List.copyOf(failed));
+        }
+        metadata.put("method", "ERASURE");
+        metadata.put("subject_identifier",
+                entity.getSubjectIdentifier() == null ? "" : entity.getSubjectIdentifier());
         try {
             auditLogService.record(new AuditEntry(
-                    AuditAction.DATA_ERASURE_COMPLETED,
+                    failed.isEmpty() ? AuditAction.DATA_ERASURE_COMPLETED
+                            : AuditAction.DATA_ERASURE_FAILED,
                     AuditResourceType.DELETION_REQUEST,
                     entity.getId(),
                     entity.getOrganizationId(),
                     null,
-                    Map.of("affected_rows", affected, "tables", tables, "method", "ERASURE",
-                            "subject_identifier",
-                            entity.getSubjectIdentifier() == null ? "" : entity.getSubjectIdentifier()),
+                    metadata,
                     null,
                     null));
         } catch (RuntimeException ex) {

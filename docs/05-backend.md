@@ -3687,11 +3687,48 @@ governed `DELETE FROM <table>` through `proxy.api.QueryExecutor`, scoping it to 
 **parameter-bound** `RowSecurityDirective` (`<subjectColumn> = <subjectIdentifier>` — the value is
 bound, never concatenated; the table is validated as a simple identifier). The datasource's
 `SOFT_DELETE` policies turn matching DELETEs into marker updates automatically (reusing the proxy
-rewrite). It writes a `lifecycle_runs` row + a tamper-evident `DATA_ERASURE_COMPLETED`
-proof-of-deletion audit row (affected rows, tables, method), then transitions the request to
-`EXECUTED` (or `FAILED` with the offending tables). Per-table failures are isolated so one bad table
-fails only that request. The subject-linking column is currently derived from `subject_type`
+rewrite). It writes a `lifecycle_runs` row and a tamper-evident audit row, then transitions the
+request to `EXECUTED` (or `FAILED` with the offending tables). Per-table failures are isolated so one
+bad table fails only that request: the other tables in scope are still attempted, and a delete that
+ran is not undone. The subject-linking column is currently derived from `subject_type`
 (`EMAIL`→`email`, `USER_ID`→`user_id`); AI-assisted per-table column detection is a follow-up.
+
+**The audit row of an erasure run.** The row's action is the outcome of the run.
+`DATA_ERASURE_COMPLETED` — the row presented as the proof of deletion — is written only when no
+delete failed; `tables` names the tables whose delete ran, and the rest of its metadata is
+`affected_rows`, `method` and `subject_identifier`. A run in which any delete failed is written as
+`DATA_ERASURE_FAILED`: `tables` then lists only the tables whose delete ran (none when every delete
+failed), `failed_tables` lists the tables whose delete failed, and `affected_rows` counts the rows of
+the erased tables alone. A table in `failed_tables` is not confirmed erased. The outcome is in the
+action, and not only in the metadata, because the audit log page's table and the syslog (CEF) sink
+show a row's action without its metadata, and a filter on `action=DATA_ERASURE_COMPLETED` must not
+return failed runs.
+
+A `DATA_ERASURE_COMPLETED` row still says less than "the subject's data is gone" in two cases, which
+its action does not tell apart:
+
+- **No table to act on.** A request's scope is empty when it names no table itself and no enabled
+  retention policy of the datasource names one, or when scope detection failed and left no snapshot,
+  and nothing stops such a request from being approved. Its run issues no delete, the request ends
+  `EXECUTED`, and the row has an empty `tables` and zero `affected_rows`. Read it as "nothing was
+  deleted".
+- **A soft-delete table.** There the delete is a marker update: rows are marked, not removed, and
+  rows already marked are left alone and not counted. The row lists the table like any other, and
+  the run row records `HARD_DELETE` either way.
+
+The request (`FAILED`, `failure_reason`) and the run row (`lifecycle_runs.status = FAILED`, the
+erased tables in `matched_tables`) normally say the same as the audit row. The three are not atomic:
+the audit row is committed on its own connection before the run's transaction, so a run whose
+transaction fails to commit is run again at the next tick and writes a second audit row, and a
+failed audit insert is only logged.
+
+Rows already in the log are not rewritten — it is insert-only. Until `DATA_ERASURE_FAILED` existed, a
+failed run was written as `DATA_ERASURE_COMPLETED` too, with every table in scope under `tables`. To
+tell such a row apart, read the request it names (`resource_id`): a `deletion_requests` row in
+`FAILED` — or its `lifecycle_runs` row with `status = FAILED` — was a failed run, and the request's
+`failure_reason` names the tables whose delete failed. Those two tables hold ordinary rows that can
+be changed, so this is a pointer for an operator and not evidence of the log's strength; no
+correcting row is appended for a past run.
 
 **Configurable & request-based erasure (AF-519).** Both the admin retention rule and the user erasure
 request share one richer configuration shape (target table/columns + structured conditions + a raw
