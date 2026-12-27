@@ -210,8 +210,7 @@ class DefaultAuditLogService implements AuditLogService {
                             rowsChecked, row.getId(), row.getCreatedAt(),
                             REASON_ANCHOR_HAS_PREVIOUS);
                 }
-                var recomputed = hasher.hash(row, null);
-                if (!Arrays.equals(recomputed, row.getCurrentHash())) {
+                if (!hasher.verifies(row, null)) {
                     return AuditLogVerificationResult.fail(
                             rowsChecked, row.getId(), row.getCreatedAt(),
                             REASON_CURRENT_HASH_MISMATCH);
@@ -231,8 +230,7 @@ class DefaultAuditLogService implements AuditLogService {
                         rowsChecked, row.getId(), row.getCreatedAt(),
                         REASON_PREVIOUS_HASH_MISMATCH);
             }
-            var recomputed = hasher.hash(row, row.getPreviousHash());
-            if (!Arrays.equals(recomputed, row.getCurrentHash())) {
+            if (!hasher.verifies(row, row.getPreviousHash())) {
                 return AuditLogVerificationResult.fail(
                         rowsChecked, row.getId(), row.getCreatedAt(),
                         REASON_CURRENT_HASH_MISMATCH);

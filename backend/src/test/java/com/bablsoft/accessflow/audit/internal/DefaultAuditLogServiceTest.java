@@ -450,6 +450,59 @@ class DefaultAuditLogServiceTest {
         assertThat(summaries.get(1).result().firstBadRowId()).isEqualTo(tamperedAnchor.getId());
     }
 
+    // A row written before record() spelled addresses the way PostgreSQL prints them carries the
+    // hash of the request's text, and an IPv6 client connected directly arrived as 0:0:0:0:0:0:0:1.
+    @Test
+    void verifyAcceptsRowsHashedWithTheSpellingAnIpv6PeerArrivedIn() {
+        var anchor = earlierRow(null, "0:0:0:0:0:0:0:1", "::1");
+        var next = earlierRow(anchor.getCurrentHash(), "2001:db8:0:0:0:0:0:1", "2001:db8::1");
+        var last = chainRow(organizationId, next.getCurrentHash());
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next, last));
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.firstBadReason()).isNull();
+        assertThat(result.ok()).isTrue();
+        assertThat(result.rowsChecked()).isEqualTo(3);
+    }
+
+    @Test
+    void verifyReportsAnEarlierRowThatNowHoldsAnotherAddress() {
+        var anchor = chainRow(organizationId, null);
+        var changed = earlierRow(anchor.getCurrentHash(), "2001:db8:0:0:0:0:0:1", "2001:db8::2");
+        var last = chainRow(organizationId, changed.getCurrentHash());
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, changed, last));
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(changed.getId());
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_CURRENT_HASH_MISMATCH);
+        assertThat(result.rowsChecked()).isEqualTo(1);
+    }
+
+    @Test
+    void verifyReportsAnEarlierAnchorRowThatNowHoldsAnotherAddress() {
+        var changed = earlierRow(null, "0:0:0:0:0:0:0:1", "::2");
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(changed));
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadRowId()).isEqualTo(changed.getId());
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_CURRENT_HASH_MISMATCH);
+        assertThat(result.rowsChecked()).isZero();
+    }
+
+    /** A row hashed over {@code hashedOver}, the request's text, and read back as {@code readBack}. */
+    private AuditLogEntity earlierRow(byte[] previousHash, String hashedOver, String readBack) {
+        var row = chainRow(organizationId, previousHash);
+        row.setIpAddress(hashedOver);
+        row.setCurrentHash(hasher.hash(row, previousHash));
+        row.setIpAddress(readBack);
+        return row;
+    }
+
     private AuditLogEntity chainRow(UUID orgId, byte[] previousHash) {
         var row = new AuditLogEntity();
         row.setId(UUID.randomUUID());

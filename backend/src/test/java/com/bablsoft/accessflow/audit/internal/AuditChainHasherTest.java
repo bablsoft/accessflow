@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.audit.internal;
 
 import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditLogEntity;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -111,6 +113,127 @@ class AuditChainHasherTest {
         var changedActor = baseRow();
         changedActor.setActorId(UUID.fromString("00000000-0000-0000-0000-000000000001"));
         assertThat(hasherA.hash(changedActor, null)).isNotEqualTo(ref);
+    }
+
+    @Test
+    void aRowVerifiesAgainstTheHashItCarries() {
+        var previous = repeat((byte) 0x42, 32);
+        var row = baseRow();
+        row.setCurrentHash(hasherA.hash(row, previous));
+
+        assertThat(hasherA.verifies(row, previous)).isTrue();
+        assertThat(hasherB.verifies(row, previous)).isFalse();
+        assertThat(hasherA.verifies(row, null)).isFalse();
+        assertThat(hasherA.verifies(row, repeat((byte) 0x43, 32))).isFalse();
+    }
+
+    @Test
+    void aRowWithoutAHashDoesNotVerify() {
+        var earlier = rowHashedOver("0:0:0:0:0:0:0:1", "::1", null);
+        earlier.setCurrentHash(null);
+
+        assertThat(hasherA.verifies(baseRow(), null)).isFalse();
+        assertThat(hasherA.verifies(earlier, null)).isFalse();
+    }
+
+    @Test
+    void aRowWhoseAddressWasChangedDoesNotVerify() {
+        for (var changedTo : new String[] {"10.0.0.2", "::ffff:10.0.0.1", "::10.0.0.1", "a00:1::", null}) {
+            var row = baseRow();
+            row.setCurrentHash(hasherA.hash(row, null));
+            row.setIpAddress(changedTo);
+
+            assertThat(hasherA.verifies(row, null)).as("10.0.0.1 changed to %s", changedTo).isFalse();
+        }
+    }
+
+    // Before addresses were written the way PostgreSQL prints them, a row was hashed over the text
+    // the request carried. An IPv6 client connected directly arrived as java.net prints it.
+    @ParameterizedTest
+    @CsvSource({
+            "0:0:0:0:0:0:0:1, ::1",
+            "0:0:0:0:0:0:0:0, ::",
+            "2001:db8:0:0:0:0:0:1, 2001:db8::1",
+            "fd00:0:0:1:0:0:0:9, fd00:0:0:1::9",
+            "fe80:0:0:0:1:2:3:4, fe80::1:2:3:4",
+            "0:0:0:0:0:0:102:304, ::1.2.3.4"})
+    void aRowHashedAsAnIpv6PeerArrivedVerifiesAsPostgresqlReturnsIt(String hashedOver, String readBack) {
+        var previous = repeat((byte) 0x42, 32);
+
+        assertThat(hasherA.verifies(rowHashedOver(hashedOver, readBack, previous), previous)).isTrue();
+        assertThat(hasherA.verifies(rowHashedOver(hashedOver, readBack, null), null)).isTrue();
+    }
+
+    // Only that one spelling: it is the one the backend produced itself. A forwarded value could
+    // be spelled without end, and such a row is reported as it always was.
+    @ParameterizedTest
+    @CsvSource({
+            "2001:DB8::1, 2001:db8::1",
+            "2001:DB8:0:0:0:0:0:1, 2001:db8::1",
+            "2001:0db8:0:0:0:0:0:1, 2001:db8::1",
+            "2001:db8::0:1, 2001:db8::1",
+            "2001:db8:0::1, 2001:db8::1",
+            "0:0:0:0:0:0:0:1%lo0, ::1",
+            "::1/128, ::1",
+            "0:0:0:0:0:0:0:1/128, ::1",
+            "::FFFF:203.0.113.5, ::ffff:203.0.113.5",
+            "::ffff:cb00:7105, ::ffff:203.0.113.5",
+            "203.0.113.5/32, 203.0.113.5",
+            "010.001.002.003, 10.1.2.3"})
+    void noOtherEarlierSpellingVerifies(String hashedOver, String readBack) {
+        assertThat(hasherA.verifies(rowHashedOver(hashedOver, readBack, null), null)).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+            "2001:db8:0:0:0:0:0:1, 2001:db8::2",
+            "2001:db8:0:0:0:0:0:1, 2001:db8::1:0",
+            "2001:db8:0:0:0:0:0:1, 2001:db8::1/64",
+            "0:0:0:0:0:0:0:1, ::",
+            "0:0:0:0:0:0:0:1, 0.0.0.1",
+            "0:0:0:0:0:0:0:1, ::0.0.0.1",
+            "0:0:0:0:0:0:0:1, NULL",
+            "0:0:0:0:0:ffff:102:304, 1.2.3.4",
+            "1:2:3:4:5:6:7:8, 1:2:3:4:5:6:7:9"})
+    void theEarlierSpellingVerifiesNoOtherAddress(String hashedOver, String readBack) {
+        assertThat(hasherA.verifies(rowHashedOver(hashedOver, readBack, null), null)).isFalse();
+    }
+
+    @Test
+    void theEarlierSpellingExcusesNoOtherField() {
+        var previous = repeat((byte) 0x42, 32);
+
+        var userAgent = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+        userAgent.setUserAgent("someone-else/1");
+        assertThat(hasherA.verifies(userAgent, previous)).isFalse();
+
+        var metadata = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+        metadata.setMetadata("{\"foo\":\"baz\"}");
+        assertThat(hasherA.verifies(metadata, previous)).isFalse();
+
+        var actor = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+        actor.setActorId(null);
+        assertThat(hasherA.verifies(actor, previous)).isFalse();
+
+        var createdAt = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+        createdAt.setCreatedAt(Instant.parse("2026-01-01T00:00:01Z"));
+        assertThat(hasherA.verifies(createdAt, previous)).isFalse();
+
+        var intact = rowHashedOver("0:0:0:0:0:0:0:1", "::1", previous);
+        assertThat(hasherA.verifies(intact, repeat((byte) 0x43, 32))).isFalse();
+        assertThat(hasherA.verifies(intact, null)).isFalse();
+        assertThat(hasherB.verifies(intact, previous)).isFalse();
+        assertThat(hasherA.verifies(intact, previous)).isTrue();
+    }
+
+    /** A row hashed over {@code hashedOver} as the request carried it, read back with {@code readBack}. */
+    private AuditLogEntity rowHashedOver(String hashedOver, String readBack, byte[] previousHash) {
+        var row = baseRow();
+        row.setIpAddress(hashedOver);
+        row.setPreviousHash(previousHash);
+        row.setCurrentHash(hasherA.hash(row, previousHash));
+        row.setIpAddress(readBack);
+        return row;
     }
 
     private static byte[] repeat(byte value, int length) {

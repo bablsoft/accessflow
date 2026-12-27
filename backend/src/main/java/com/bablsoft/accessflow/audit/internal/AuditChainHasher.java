@@ -44,11 +44,29 @@ public final class AuditChainHasher {
     }
 
     public byte[] hash(AuditLogEntity row, byte[] previousHash) {
-        var canonical = canonicalize(row);
+        var canonical = canonicalize(row, row.getIpAddress());
         return mac(canonical, previousHash);
     }
 
-    byte[] canonicalize(AuditLogEntity row) {
+    /**
+     * Whether {@code row} carries the hash of what it holds, chained to {@code previousHash}.
+     * {@code ip_address} is {@code inet}, which keeps an address and not its spelling: before
+     * {@link AuditIpAddress} a row was hashed over the text the request carried, and an IPv6
+     * client connected directly arrived as {@code 0:0:0:0:0:0:0:1} where PostgreSQL returns
+     * {@code ::1}. Such a row is intact, so one that does not match as read is compared once more
+     * with its address in that spelling; every other field still has to match as stored. Rows are
+     * never rewritten, so this stays for as long as they are kept.
+     */
+    public boolean verifies(AuditLogEntity row, byte[] previousHash) {
+        var stored = row.getCurrentHash();
+        if (equalHashes(hash(row, previousHash), stored)) {
+            return true;
+        }
+        var earlier = AuditIpAddress.uncompressed(row.getIpAddress());
+        return earlier != null && equalHashes(mac(canonicalize(row, earlier), previousHash), stored);
+    }
+
+    private byte[] canonicalize(AuditLogEntity row, String ipAddress) {
         var out = new ByteArrayOutputStream(256);
         writeField(out, row.getId() == null ? null : row.getId().toString());
         writeField(out, row.getOrganizationId() == null ? null : row.getOrganizationId().toString());
@@ -57,7 +75,7 @@ public final class AuditChainHasher {
         writeField(out, row.getResourceType());
         writeField(out, row.getResourceId() == null ? null : row.getResourceId().toString());
         writeField(out, canonicalJson(row.getMetadata()));
-        writeField(out, row.getIpAddress());
+        writeField(out, ipAddress);
         writeField(out, row.getUserAgent());
         writeField(out, row.getCreatedAt() == null
                 ? null
