@@ -42,7 +42,10 @@ import com.bablsoft.accessflow.workflow.events.ReviewDecisionMadeEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -57,9 +60,10 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Bridges domain events to the WebSocket fan-out. One {@link ApplicationModuleListener} per
- * source event builds the spec-shaped envelope (see {@code docs/04-api-spec.md}) and pushes
- * it to the targeted users via {@link SessionRegistry}. Each handler swallows its own
+ * Bridges domain events to the WebSocket fan-out. One listener per source event — an
+ * {@link ApplicationModuleListener} unless its own Javadoc says otherwise — builds the spec-shaped
+ * envelope (see {@code docs/04-api-spec.md}) and pushes it to the targeted users via
+ * {@link SessionRegistry}. Each handler swallows its own
  * exceptions so a transient WS or lookup failure never propagates back to the publishing
  * transaction. A push about a query, request group, access request or schema change promotion
  * names that record as its {@link NetworkZoneSubject}, so it reaches only the sessions whose
@@ -492,8 +496,14 @@ class RealtimeEventDispatcher {
         });
     }
 
-    @ApplicationModuleListener
-    void onAnomalyDetected(AnomalyDetectedEvent event) {
+    /**
+     * Not an {@code @ApplicationModuleListener}: the detection pass publishes
+     * {@link AnomalyDetectedEvent} with no transaction, where an after-commit listener never runs
+     * — {@code fallbackExecution} runs the handler anyway, still off the detection thread.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onAnomalyDetected(AnomalyDetectedEvent event) {
         safe("anomaly.detected", event.anomalyId(), () -> {
             ObjectNode data = objectMapper.createObjectNode();
             data.put("anomaly_id", event.anomalyId().toString());

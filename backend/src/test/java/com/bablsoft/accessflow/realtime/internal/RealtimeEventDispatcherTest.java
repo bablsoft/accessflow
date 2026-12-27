@@ -57,6 +57,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -613,6 +616,21 @@ class RealtimeEventDispatcherTest {
         assertThat(captureEnvelope(admin).get("event").asString()).isEqualTo("anomaly.detected");
         assertThat(subjectOf(admin)).isNull();
         assertThat(subjectOf(submitterId)).isNull();
+    }
+
+    /**
+     * The detection pass publishes with no transaction, so the handler must not be a plain
+     * after-commit listener — that kind never runs for such an event.
+     */
+    @Test
+    void theAnomalyHandlerRunsAsynchronouslyAndFallsBackOffTransaction() throws Exception {
+        var method = RealtimeEventDispatcher.class
+                .getDeclaredMethod("onAnomalyDetected", AnomalyDetectedEvent.class);
+
+        assertThat(method.getAnnotation(Async.class)).isNotNull();
+        var listenerAnnotation = method.getAnnotation(TransactionalEventListener.class);
+        assertThat(listenerAnnotation.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+        assertThat(listenerAnnotation.fallbackExecution()).isTrue();
     }
 
     @Test
