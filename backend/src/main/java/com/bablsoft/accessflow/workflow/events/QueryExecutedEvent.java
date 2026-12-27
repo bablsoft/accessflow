@@ -12,8 +12,9 @@ import java.util.UUID;
  * {@code effectiveSql} is the statement as actually executed — row-security / soft-delete
  * rewrite, bound values redacted as {@code ?} — or {@code null} when nothing was rewritten (#937).
  *
- * <p>Published outside any transaction, so consumers must be plain {@code @EventListener}s —
- * an {@code @ApplicationModuleListener} (AFTER_COMMIT) would silently never fire.
+ * <p>Published outside any transaction, on every execution path. A consumer must therefore not be
+ * an after-commit-only listener ({@code @ApplicationModuleListener}), which would silently never
+ * fire: use a plain {@code @EventListener}, or {@code fallbackExecution = true}.
  */
 public record QueryExecutedEvent(
         UUID queryRequestId,

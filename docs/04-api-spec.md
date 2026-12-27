@@ -2270,7 +2270,7 @@ Re-runs AI analysis on a query whose previous AI analysis failed. The request bo
 
 Authorization: only `REVIEWER` or `ADMIN` may call this endpoint.
 
-Behavior: the existing sentinel `ai_analyses` row (with `failed=true`) is removed, an `AiReanalysisRequestedEvent` is published, and the `ai` module's `@ApplicationModuleListener` runs the analysis asynchronously. The endpoint returns immediately with `202 Accepted`. The fresh analysis row is broadcast via the existing `ai.analysis_complete` WebSocket event when it succeeds (or `ai.analysis_failed` if it fails again). The controller writes a `QUERY_AI_REANALYZE_REQUESTED` audit row synchronously (capturing the caller's IP and User-Agent).
+Behavior: the existing sentinel `ai_analyses` row (with `failed=true`) is removed, an `AiReanalysisRequestedEvent` is published, and the `ai` module's listener (`AiAnalysisListener.onReanalysisRequested`) runs the analysis asynchronously. The endpoint returns immediately with `202 Accepted`. The fresh analysis row is broadcast via the existing `ai.analysis_complete` WebSocket event when it succeeds; a re-run that fails again is recorded as a new failed analysis (and a `QUERY_AI_FAILED` audit row) with no WebSocket event of its own. The controller writes a `QUERY_AI_REANALYZE_REQUESTED` audit row synchronously (capturing the caller's IP and User-Agent).
 
 Re-analysis is only valid when:
 - the query is in `PENDING_REVIEW`, **and**
@@ -9249,8 +9249,8 @@ frame. Its query watches are kept but receive nothing while out of zone.
 | `collab.comment` | An inline comment thread on a query changed (created/replied/resolved/reopened) — clients refetch | `query_id`, `comment_id`, `change_type`, `actor_id` |
 | `anomaly.detected` | A behavioural anomaly was flagged (UBA, AF-383) — pushed to org admins and the subject user | `anomaly_id`, `user_id`, `datasource_id`, `feature`, `score` |
 | `attestation.campaign_opened` | An access-recertification campaign opened (AF-384) — pushed to its eligible reviewers and org admins | `campaign_id`, `name`, `due_at` |
-| `request_group.status_changed` | A grouped request (AF-501) changed status — pushed to the submitter, and to eligible reviewers when it becomes ready for review | `group_id`, `old_status`, `new_status` |
-| `request_group.item_executed` | A member of a grouped request finished executing (AF-501) — drives the live ordered-progress view | `group_id`, `item_id`, `sequence_order`, `item_status` |
+| `request_group.status_changed` | A grouped request (AF-501) changed status — pushed to the submitter | `request_group_id`, `old_status`, `new_status` |
+| `request_group.item_executed` | A member of a grouped request finished executing (AF-501) — drives the live ordered-progress view | `request_group_id`, `item_id`, `sequence_order`, `status` |
 | `schema_change_promotion.status_changed` | A schema change promotion (#882, epic #870) changed status — pushed to the promoter on every transition, including submission (`old_status` is `null` then). Reviewers learn of it through `notification.created` (`SCHEMA_CHANGE_PROMOTION_SUBMITTED`). | `promotion_id`, `change_set_id`, `environment_id`, `old_status`, `new_status` |
 | `deployment.status_changed` | A deployment request (epic AF-682) changed status — pushed to the submitter on every transition, including `EXECUTED` and the `EXECUTED → FAILED` outcome flip. Reviewer queues refresh via `notification.created` (`DEPLOYMENT_SUBMITTED`). | `deployment_request_id`, `old_status`, `new_status` |
 

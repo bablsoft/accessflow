@@ -13,7 +13,10 @@ import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -56,8 +59,17 @@ class ApiNotificationListener {
         dispatcher.dispatchApiRequest(NotificationEventType.REVIEW_NUDGE, event.apiRequestId());
     }
 
-    @ApplicationModuleListener
-    void onConnectorTokenFailure(ApiConnectorTokenFailureEvent event) {
+    /**
+     * Not an {@code @ApplicationModuleListener}: the token is fetched while an API call is being
+     * sent, and a call is never sent inside a transaction, where an after-commit listener never
+     * runs — {@code fallbackExecution} runs the handler anyway, off the calling thread. Only a
+     * connection test fetches a token inside a transaction, and then the handler still waits for
+     * the commit. It opens no transaction of its own, so no pooled connection is held while the
+     * channels are delivered to.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onConnectorTokenFailure(ApiConnectorTokenFailureEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_OAUTH2_TOKEN_FAILED,
                 event.connectorId(), null);
     }

@@ -8,6 +8,8 @@ import com.bablsoft.accessflow.notifications.internal.codec.PagerDutyChannelConf
 import com.bablsoft.accessflow.notifications.internal.codec.PagerDutySeverity;
 import com.bablsoft.accessflow.notifications.internal.codec.PagerDutyTrigger;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.slack.api.model.block.SectionBlock;
+import com.slack.api.model.block.composition.MarkdownTextObject;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.thymeleaf.context.Context;
@@ -16,11 +18,13 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.spring6.messageresolver.SpringMessageResolver;
 import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -28,20 +32,28 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 /**
  * Covers the ANOMALY_DETECTED fan-out (UBA, AF-383) on every channel. Until its listener was given
  * {@code fallbackExecution} the event never reached the dispatcher, so nothing had rendered these
- * payloads; this class shows each channel can carry an anomaly.
+ * payloads; this class shows each channel can carry an anomaly. The four chat channels share one
+ * field set ({@link AnomalyText}), so each is held to the same three lines.
  */
 class AnomalyNotificationTest {
 
     private static final UUID ANOMALY_ID = UUID.fromString("7a0c5d1e-3b8f-4f2a-9c64-2e1d0b9a8f73");
+    private static final String ANOMALIES_URL = "https://app.example.com/admin/anomalies";
 
     private final JsonMapper json = JsonMapper.builder().build();
 
     /** An anomaly context as {@code NotificationContextBuilder.buildAnomaly} shapes it. */
-    private static NotificationContext anomalyCtx() {
+    static NotificationContext anomalyCtx() {
+        return anomalyCtx(URI.create(ANOMALIES_URL), "Alice");
+    }
+
+    /** {@code displayName} is also the user label, as it is whenever the user has a name. */
+    private static NotificationContext anomalyCtx(URI reviewUrl, String displayName) {
         return new NotificationContext(
                 NotificationEventType.ANOMALY_DETECTED,
                 UUID.randomUUID(),
@@ -51,9 +63,9 @@ class AnomalyNotificationTest {
                 "orders-prod",
                 UUID.randomUUID(),
                 "alice@example.com",
-                "Alice",
+                displayName,
                 null, null, null, null,
-                URI.create("https://app.example.com/admin/anomalies"),
+                reviewUrl,
                 List.of(new RecipientView(UUID.randomUUID(), "admin@example.com", "Admin")),
                 Instant.parse("2026-03-10T11:00:30Z"),
                 "en",
@@ -63,42 +75,115 @@ class AnomalyNotificationTest {
                 4.2,
                 200.0,
                 5.0,
-                "Alice",
+                displayName,
                 null,
                 null, null, null,
                 null);
     }
 
     @Test
-    void slackCarriesTheDatasourceFeatureAndScore() {
+    void slackNamesTheDatasourceTheFlaggedUserAndTheAnomaly() {
         var payload = new SlackBlockKitFactory().buildEventPayload(anomalyCtx(), null);
-        var text = payload.getText() + "\n" + payload.getBlocks().toString();
 
-        assertThat(text).contains("Behavioral Anomaly Detected").contains("orders-prod")
-                .contains("query_count (score 4.2)");
+        assertThat(payload.getText()).contains("Behavioral Anomaly Detected");
+        var summary = (SectionBlock) payload.getBlocks().get(1);
+        assertThat(summary.getFields()).extracting(field -> ((MarkdownTextObject) field).getText())
+                .containsExactly("*Datasource:*\norders-prod", "*User:*\nalice@example.com",
+                        "*Anomaly:*\nquery_count (score 4.2)");
+        assertThat(payload.getBlocks().toString()).contains(ANOMALIES_URL);
     }
 
     @Test
-    void discordCarriesTheAnomalyTitleAndDatasource() {
-        var body = new DiscordPayloadFactory(json).buildEventBody(anomalyCtx(),
-                new DiscordChannelConfig(URI.create("https://discord.example/hook"), null, null));
+    void discordNamesTheDatasourceTheFlaggedUserAndTheAnomaly() {
+        var embed = json.readTree(new DiscordPayloadFactory(json).buildEventBody(anomalyCtx(),
+                discordConfig())).path("embeds").path(0);
 
-        assertThat(body).contains("Behavioral Anomaly Detected").contains("orders-prod");
+        assertThat(embed.path("title").asString()).contains("Behavioral Anomaly Detected");
+        assertThat(pairs(embed.path("fields"), "name")).containsExactly(
+                "Datasource=orders-prod", "User=alice@example.com",
+                "Anomaly=query_count (score 4.2)", "Review URL=" + ANOMALIES_URL);
+        assertThat(embed.path("url").asString()).isEqualTo(ANOMALIES_URL);
     }
 
     @Test
-    void teamsCarriesTheAnomalyTitleAndDatasource() {
-        var body = new MsTeamsPayloadFactory(json).buildEventBody(anomalyCtx());
+    void teamsNamesTheDatasourceTheFlaggedUserAndTheAnomaly() {
+        var card = json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(anomalyCtx()))
+                .path("attachments").path(0).path("content");
 
-        assertThat(body).contains("Behavioral Anomaly Detected").contains("orders-prod");
+        assertThat(card.path("body").path(0).path("text").asString())
+                .contains("Behavioral Anomaly Detected");
+        assertThat(pairs(card.path("body").path(1).path("facts"), "title")).containsExactly(
+                "Datasource=orders-prod", "User=alice@example.com",
+                "Anomaly=query_count (score 4.2)");
+        assertThat(card.path("actions").path(0).path("title").asString())
+                .isEqualTo("View in AccessFlow");
+        assertThat(card.path("actions").path(0).path("url").asString()).isEqualTo(ANOMALIES_URL);
     }
 
+    /**
+     * Telegram refuses a MarkdownV2 message with an unescaped {@code _}, {@code (} or {@code .},
+     * and the anomaly line holds all three.
+     */
     @Test
-    void telegramCarriesTheAnomalyTitleAndDatasource() {
-        var body = new TelegramMessageFactory(json).buildEventBody(anomalyCtx(), "42");
+    void telegramNamesTheDatasourceTheFlaggedUserAndTheAnomaly() {
+        var text = json.readTree(new TelegramMessageFactory(json).buildEventBody(anomalyCtx(), "42"))
+                .path("text").asString();
 
-        assertThat(body.replace("\\\\", "")).contains("Behavioral Anomaly Detected")
-                .contains("orders-prod");
+        assertThat(text).contains("*Anomaly:* query\\_count \\(score 4\\.2\\)");
+        assertThat(text.replace("\\", "")).contains("Behavioral Anomaly Detected")
+                .contains("*Datasource:* orders-prod\n*User:* alice@example.com\n"
+                        + "*Anomaly:* query_count (score 4.2)\n")
+                .contains("[View in AccessFlow](" + ANOMALIES_URL + ")")
+                .doesNotContain("Submitted by");
+    }
+
+    /** {@code buildAnomaly} always sets the link; without one the fields still render. */
+    @Test
+    void chatChannelsKeepTheirFieldsWithoutAReviewUrl() {
+        var ctx = anomalyCtx(null, "Alice");
+
+        var embed = json.readTree(new DiscordPayloadFactory(json).buildEventBody(ctx,
+                discordConfig())).path("embeds").path(0);
+        assertThat(pairs(embed.path("fields"), "name")).as("Discord").containsExactly(
+                "Datasource=orders-prod", "User=alice@example.com",
+                "Anomaly=query_count (score 4.2)");
+        assertThat(embed.has("url")).as("Discord embed link").isFalse();
+
+        var card = json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(ctx))
+                .path("attachments").path(0).path("content");
+        assertThat(pairs(card.path("body").path(1).path("facts"), "title")).as("Teams")
+                .containsExactly("Datasource=orders-prod", "User=alice@example.com",
+                        "Anomaly=query_count (score 4.2)");
+        assertThat(card.has("actions")).as("Teams action").isFalse();
+
+        var text = json.readTree(new TelegramMessageFactory(json).buildEventBody(ctx, "42"))
+                .path("text").asString().replace("\\", "");
+        assertThat(text).as("Telegram").endsWith("*Anomaly:* query_count (score 4.2)\n")
+                .doesNotContain("View in AccessFlow");
+    }
+
+    /**
+     * A display name is free text its owner can edit, and Slack, Discord and Teams render a field
+     * value as markup, so the alert about a user must not carry what that user typed. The email and
+     * the JSON channels, which escape it, keep the name. The needle is a plain word because
+     * Telegram would put a backslash inside any other part of the name.
+     */
+    @Test
+    void noChatChannelRendersTheDisplayNameOfTheFlaggedUser() {
+        var ctx = anomalyCtx(URI.create(ANOMALIES_URL),
+                "<!channel> [acknowledge](https://evil.example)");
+        var slack = new SlackBlockKitFactory().buildEventPayload(ctx, null);
+
+        assertSoftly(softly -> {
+            softly.assertThat(slack.getText() + slack.getBlocks()).as("Slack")
+                    .doesNotContain("evil");
+            softly.assertThat(new DiscordPayloadFactory(json).buildEventBody(ctx, discordConfig()))
+                    .as("Discord").doesNotContain("evil");
+            softly.assertThat(new MsTeamsPayloadFactory(json).buildEventBody(ctx))
+                    .as("Teams").doesNotContain("evil");
+            softly.assertThat(new TelegramMessageFactory(json).buildEventBody(ctx, "42"))
+                    .as("Telegram").doesNotContain("evil");
+        });
     }
 
     /** One incident per anomaly: the dedup key falls back to the anomaly id, there being no query. */
@@ -176,6 +261,20 @@ class AnomalyNotificationTest {
                     .as("locale %s renders without an unresolved message key", locale)
                     .doesNotContain("??notification.email");
         }
+    }
+
+    private static DiscordChannelConfig discordConfig() {
+        return new DiscordChannelConfig(URI.create("https://discord.example/hook"), null, null);
+    }
+
+    /** Flattens Discord embed fields or Teams facts to {@code label=value}, in payload order. */
+    private static List<String> pairs(JsonNode entries, String labelField) {
+        var pairs = new ArrayList<String>();
+        for (var i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            pairs.add(entry.path(labelField).asString() + "=" + entry.path("value").asString());
+        }
+        return pairs;
     }
 
     /** The variables {@code EmailNotificationStrategy.renderHtml} sets for this event. */

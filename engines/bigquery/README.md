@@ -123,7 +123,12 @@ BigQuery specifics:
 - **Row-level security** — predicates are ANDed into the WHERE clause (spliced before
   GROUP BY / HAVING / QUALIFY / WINDOW / ORDER BY / LIMIT / OFFSET), values bound as **positional
   `?` parameters**, never concatenated; matching is by the table path's last segment, lowercased.
-  Supported operators: `=, <>, <, <=, >, >=, IN, NOT IN, IS NULL`. The rewrite **fails closed**
+  Supported operators: `=, <>, <, <=, >, >=, IN, NOT IN, IS NULL`. A policy value is text and
+  GoogleSQL does not compare a `STRING` parameter with a number or a boolean, so the engine reads
+  the table's schema (one `tables.get` per statement that binds a value) and sends each value as
+  its column's type — `INT64`, `FLOAT64`, `NUMERIC`, `BIGNUMERIC`, `BOOL`; a value that is not one
+  of that type is refused (`error.row_security_bigquery_value_type`). Without
+  `bigquery.tables.get` the values stay text. The rewrite **fails closed**
   (`error.row_security_bigquery_unrewritable`) on CTEs, subqueries anywhere, JOINs, comma-joins,
   set operations, MERGE, and multi-table statements; INSERT into a policied table is rejected
   outright (`error.row_security_bigquery_insert_unsupported`). An empty value list is a

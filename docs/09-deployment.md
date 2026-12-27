@@ -2142,6 +2142,16 @@ single `version` input as build-arg, version-bump target, and tag name.
   so review such batches from the audit log if they matter for that period. A report over the
   same period can list more rows than before. Migration `V227` adds a nullable column and
   rewrites no rows.
+- **BigQuery: a row-security policy on a number or boolean column now works.** A policy value is
+  text, and BigQuery does not compare a text parameter with an `INT64`, `FLOAT64`, `NUMERIC`,
+  `BIGNUMERIC` or `BOOL` column, so every statement that needed such a policy added failed. The
+  engine now reads the table's schema and sends the value as the column's type. A value that
+  cannot be one of that type (`acme` for an `INT64` column) is refused with **422**, naming the
+  table, the column and its type. Queries that failed under such a policy start to run, filtered;
+  check that the policy is the one you mean. The lookup is one extra metadata call per filtered
+  statement and needs `bigquery.tables.get` on the table, the permission the schema browser
+  already uses; without it the value stays text and policies on text, date and time columns work
+  as before. Needs BigQuery engine `1.0.11`, which this release's connector catalog pins.
 - **Couchbase, DynamoDB, Neo4j, Elasticsearch / OpenSearch: a "not equal" policy no longer shows
   rows it cannot compare.** A policy value is text. Under a `NOT_EQUALS` or `NOT_IN` policy these
   engines also returned every row whose policy field was not text — the number `5` under

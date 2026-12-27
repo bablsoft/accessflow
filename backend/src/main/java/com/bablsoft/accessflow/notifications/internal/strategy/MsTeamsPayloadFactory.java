@@ -162,6 +162,23 @@ class MsTeamsPayloadFactory {
             card.put("body", body);
             return card;
         }
+        // AF-383: behavioural anomalies — shared field set with the other chat channels. The
+        // flagged user submitted nothing, so the generic "Submitted by" would mislabel them.
+        if (AnomalyText.applies(ctx)) {
+            for (var field : AnomalyText.fields(ctx)) {
+                facts.add(fact(field.getKey(), field.getValue()));
+            }
+            body.add(factSet(facts));
+            card.put("body", body);
+            if (ctx.reviewUrl() != null) {
+                var action = new LinkedHashMap<String, Object>();
+                action.put("type", "Action.OpenUrl");
+                action.put("title", "View in AccessFlow");
+                action.put("url", ctx.reviewUrl().toString());
+                card.put("actions", List.of(action));
+            }
+            return card;
+        }
         facts.add(fact("Datasource", nullToDash(ctx.datasourceName())));
         facts.add(fact("Submitted by", nullToDash(ctx.submitterEmail())));
         if (ctx.queryType() != null) {
