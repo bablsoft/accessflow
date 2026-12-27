@@ -613,6 +613,70 @@ class AuditLogIntegrationTest {
         assertThat(result.rowsChecked()).isZero();
     }
 
+    // The table's owner can show one statement other rows than another, with a policy that reads the
+    // statement's text. So the netmask has to come with the row, in the statement that reads its
+    // hashes: there, hiding the netmask means hiding the row, and that breaks the chain.
+    @Test
+    void verifyFlagsANetmaskThatAPolicyShowsOnlyToTheStatementReadingTheRows() {
+        var changed = threeRowsTheSecondWithANetmask();
+        jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
+        jdbcTemplate.execute("CREATE POLICY netmask_only_with_the_hashes ON audit_log FOR SELECT TO accessflow_app "
+                + "USING (current_query() ~* 'current_hash' OR ip_address IS NULL "
+                + "OR masklen(ip_address) = CASE family(ip_address) WHEN 4 THEN 32 ELSE 128 END)");
+        try {
+            // The primary connection is a superuser, which no policy binds; read as the application role.
+            var result = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.execute("SET LOCAL ROLE accessflow_app");
+                return auditLogService.verify(organizationId, null, null);
+            });
+
+            assertThat(result.firstBadRowId()).isEqualTo(changed);
+            assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
+            assertThat(result.rowsChecked()).isEqualTo(1);
+        } finally {
+            jdbcTemplate.execute("DROP POLICY IF EXISTS netmask_only_with_the_hashes ON audit_log");
+            jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
+        }
+    }
+
+    // An unqualified function is looked up along the search_path, where another of the same name can
+    // stand in front of PostgreSQL's own.
+    @Test
+    void verifyFlagsANetmaskWhenAnotherMasklenStandsFirstOnTheSearchPath() {
+        var changed = threeRowsTheSecondWithANetmask();
+        jdbcTemplate.execute("CREATE FUNCTION public.masklen(inet) RETURNS integer LANGUAGE sql IMMUTABLE "
+                + "AS 'select case pg_catalog.family($1) when 4 then 32 else 128 end'");
+        try {
+            var result = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.execute("SET LOCAL search_path = public, pg_catalog");
+                return auditLogService.verify(organizationId, null, null);
+            });
+
+            assertThat(result.firstBadRowId()).isEqualTo(changed);
+            assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
+            assertThat(result.rowsChecked()).isEqualTo(1);
+        } finally {
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS public.masklen(inet)");
+        }
+    }
+
+    /** Three rows from 10.0.0.1, the second then given the netmask /8; returns the second row's id. */
+    private UUID threeRowsTheSecondWithANetmask() {
+        record(0);
+        var second = auditLogService.record(new AuditEntry(
+                AuditAction.QUERY_SUBMITTED,
+                AuditResourceType.QUERY_REQUEST,
+                queryRequestId,
+                organizationId,
+                submitterId,
+                Map.of("i", 1),
+                "10.0.0.1",
+                "ua"));
+        record(2);
+        jdbcTemplate.update("UPDATE audit_log SET ip_address = set_masklen(ip_address, 8) WHERE id = ?", second);
+        return second;
+    }
+
     @Test
     void verifyIsNotAffectedByANetmaskOnAnotherOrganizationsRow() {
         var other = new OrganizationEntity();
