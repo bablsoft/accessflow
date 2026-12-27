@@ -359,6 +359,7 @@ missing.
       "require_review_writes": true,
       "review_plan_id": "uuid",
       "ai_analysis_enabled": true,
+      "ai_config_id": "uuid",
       "environment": "PRODUCTION",
       "active": true,
       "created_at": "2026-05-04T10:15:00Z"
@@ -396,6 +397,7 @@ Results are scoped to the caller's organization. ADMINs see all datasources in t
   "require_review_writes": true,
   "review_plan_id": "uuid",
   "ai_analysis_enabled": true,
+  "ai_config_id": "uuid",
   "custom_driver_id": null,
   "jdbc_url_override": null,
   "read_replicas": [],
@@ -416,6 +418,24 @@ cap does with a query that has no bytes estimate: hold every automatic approval 
 refuse the query. It is stored on every datasource but only matters while a cap applies — see
 [05-backend.md → Bytes-scanned cost caps](05-backend.md#bytes-scanned-cost-caps-941). Both are
 returned on the datasource object; an unset cap is omitted.
+
+`ai_config_id` binds the AI configuration that analyses this datasource's queries and generates
+its text-to-SQL drafts. It is required while `ai_analysis_enabled` or `text_to_sql_enabled` is
+true — otherwise **422** `AI_CONFIG_REQUIRED` — and it must name a configuration of the caller's
+organization: anything else is **422** `ILLEGAL_AI_CONFIG_BINDING`. That answer is the same for an
+id that does not exist and for a configuration of another organization, so it never confirms that
+an id exists elsewhere. On `PUT`, omitted or `null` leaves the binding unchanged (and is not
+checked), `"clear_ai_config": true` removes it, and a non-null `ai_config_id` wins when both are
+sent. A `PUT` that names the configuration already bound is checked like any other. See
+[05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
+
+`review_plan_id` names the review plan that governs this datasource's queries. It must be a review
+plan of the caller's organization: any other id is **404** `REVIEW_PLAN_NOT_FOUND`, on `POST` and
+on `PUT` — the answer an API connector and a deployment pipeline give for theirs. It is the same
+for an id that does not exist and for a plan of another organization, so it never confirms that an
+id exists elsewhere. On `PUT`, omitted or `null` leaves the plan unchanged (and is not checked),
+and a `PUT` that names the plan already bound is checked like any other. This endpoint can replace
+a datasource's plan but has no field that removes it.
 
 `environment` (#861, epic #860) is optional: one of `DEVELOPMENT` / `TEST` / `STAGING` /
 `PRODUCTION`, or omitted. It selects which SQL review ruleset the datasource's queries are
@@ -462,8 +482,12 @@ The password is AES-256-GCM encrypted server-side using the `ENCRYPTION_KEY` env
 
 **Response 400:** Validation error (missing required field, port out of range, malformed JDBC URL, etc.). `error: VALIDATION_ERROR`.
 **Response 403:** Caller is not an ADMIN. `error: FORBIDDEN`.
+**Response 404:** `custom_driver_id` is not a custom driver of the caller's organization. `error: CUSTOM_DRIVER_NOT_FOUND`.
+**Response 404:** `review_plan_id` is not a review plan of the caller's organization — unknown, or another organization's; the response does not say which. `error: REVIEW_PLAN_NOT_FOUND`. `PUT /datasources/{id}` answers the same.
 **Response 409:** A datasource with this name already exists in the caller's organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** JDBC driver for `db_type` could not be resolved (download failure, checksum mismatch, or offline-mode cache miss). The `detail` field contains the resolver error. `error: DATASOURCE_DRIVER_UNAVAILABLE`.
+**Response 422:** `ai_analysis_enabled` or `text_to_sql_enabled` is true and no `ai_config_id` is bound. `error: AI_CONFIG_REQUIRED`.
+**Response 422:** `ai_config_id` is not an AI configuration of the caller's organization — unknown, or another organization's; the response does not say which. `error: ILLEGAL_AI_CONFIG_BINDING`. `PUT /datasources/{id}` answers the same two.
 **Response 422:** `jdbc_url_override` or a `read_replicas[].jdbc_url` carries a credential (#1520). `error: DATASOURCE_URL_CONTAINS_CREDENTIALS`, with `field` naming the offending field (`jdbc_url_override`, `read_replicas[1].jdbc_url`) — the value is never echoed. Put the password in `password` (or the replica's `password`) instead. `PUT /datasources/{id}` answers the same, except that sending back the masked value a read returned (`…password=<redacted>`, matched to the stored URL — for a replica, by its `id`) keeps the stored URL unchanged, so a settings form or API client that echoes a read does not fail on a row written before the release that added this check.
 
 ### GET /datasources/{id} — Response 200
@@ -508,8 +532,10 @@ sent. Setting a cap on an engine without a bytes estimate is **422** `BYTES_SCAN
 
 **Response 200:** Updated datasource object.
 **Response 404:** Datasource does not exist in the caller's organization. `error: DATASOURCE_NOT_FOUND`.
+**Response 404:** `review_plan_id` names a review plan the caller's organization does not have. `error: REVIEW_PLAN_NOT_FOUND`.
 **Response 409:** Renaming would conflict with another datasource in the same organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** A bytes-scanned cap on an engine without a bytes estimate. `error: BYTES_SCANNED_CAP_NOT_SUPPORTED`, with `dbType`.
+**Response 422:** The update would leave AI analysis or text-to-SQL on without a bound `ai_config_id` (`error: AI_CONFIG_REQUIRED`), or names an `ai_config_id` the caller's organization does not have (`error: ILLEGAL_AI_CONFIG_BINDING`).
 **Response 422:** The update would send a stored secret somewhere it has not been sent before, without that secret in the same request. `error: DATASOURCE_SECRET_REQUIRED`, with `field` naming what to supply — never a value:
 - `password` — `host`, `port`, `database_name` or `jdbc_url_override` changed. Send `password` again.
 - `api_key` — the same change on a datasource that stores an API key. Send `api_key` again, or an empty string to clear it.
@@ -2462,7 +2488,7 @@ Each delta is `current - previous`. A positive value means the new run returned 
 
 `optimizations` (AF-451) carries concrete, dialect-aware suggestions — `type` is `INDEX` (an index-definition statement) or `REWRITE` (an equivalent, more efficient query). Each `sql` is a ready-to-run statement the editor can load via the **"Apply as draft"** button; applying it pre-fills the editor and the user submits it through `POST /queries` with `submission_reason=AI_SUGGESTION`. The array is empty when the model finds no worthwhile optimization (and on older / custom analyzer prompts that omit the field). The same `optimizations` array appears on the persisted analysis in `GET /queries/{id}`.
 
-**Errors:** AI is optional, so a target without it is an ordinary answer, not a failure (#580): `409 AI_ANALYSIS_DISABLED` when the datasource has `ai_analysis_enabled = false`, `409 AI_NOT_CONFIGURED` when it is on but no usable AI configuration is bound (none, a deleted one, or one without the API key its provider needs). In addition to `503 AI_PROVIDER_UNAVAILABLE` (provider call failed) and `422 AI_RESPONSE_INVALID` (unparseable response), this endpoint enforces the per-organization AI guardrails (AF-55) — `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; the `ProblemDetail` carries `limit` and `retryAfterSeconds`) and `429 AI_BUDGET_EXCEEDED` (monthly token budget exhausted). The same two 429s apply to `POST /queries/generate-sql`, and the async submitted-query analysis records a sentinel `CRITICAL` analysis row instead. When the per-minute limit cannot be checked because Redis is unreachable, both endpoints answer `503 AI_PROVIDER_UNAVAILABLE` with the localized detail `error.ai_rate_limiter_unavailable` (en: "AI analysis is temporarily unavailable. Try again in a moment.") and the AI call is not made; a submitted query records a sentinel row summarised `AI rate limiter unavailable` and goes to human review.
+**Errors:** AI is optional, so a target without it is an ordinary answer, not a failure (#580): `409 AI_ANALYSIS_DISABLED` when the datasource has `ai_analysis_enabled = false`, `409 AI_NOT_CONFIGURED` when it is on but no usable AI configuration is bound (none, a deleted one, one of another organization, or one without the API key its provider needs). In addition to `503 AI_PROVIDER_UNAVAILABLE` (provider call failed) and `422 AI_RESPONSE_INVALID` (unparseable response), this endpoint enforces the per-organization AI guardrails (AF-55) — `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; the `ProblemDetail` carries `limit` and `retryAfterSeconds`) and `429 AI_BUDGET_EXCEEDED` (monthly token budget exhausted). The same two 429s apply to `POST /queries/generate-sql`, and the async submitted-query analysis records a sentinel `CRITICAL` analysis row instead. When the per-minute limit cannot be checked because Redis is unreachable, both endpoints answer `503 AI_PROVIDER_UNAVAILABLE` with the localized detail `error.ai_rate_limiter_unavailable` (en: "AI analysis is temporarily unavailable. Try again in a moment.") and the AI call is not made; a submitted query records a sentinel row summarised `AI rate limiter unavailable` and goes to human review.
 
 **Same inputs as the submitted analysis.** The preview is given what the analysis after submission
 gets, including a pre-flight cost estimate from a governed dry-run of the statement as the caller.
@@ -2678,7 +2704,7 @@ for a `db.coll.find({…})` draft or `json` for a JSON command document.
 **Errors:**
 - `400 VALIDATION_ERROR` — blank/oversized prompt or missing `datasource_id`.
 - `400 TEXT_TO_SQL_NOT_CONFIGURED` — no `ai_config` is bound to the datasource.
-- `409 AI_NOT_CONFIGURED` — one is bound, but it was deleted or lacks the API key its provider needs (#580).
+- `409 AI_NOT_CONFIGURED` — one is bound, but it was deleted, belongs to another organization, or lacks the API key its provider needs (#580). The response does not say which.
 - `409 TEXT_TO_SQL_DISABLED` — the datasource has `text_to_sql_enabled = false`.
 - `422 AI_RESPONSE_INVALID` — the provider returned no usable query, or the draft did not parse for the engine. The `ProblemDetail` carries a `reason` property with the specific cause (e.g. `Generated query did not parse for MONGODB: …`, `AI response was not valid JSON: …`) so the editor can tell the user what went wrong; the backend also logs it at `WARN`.
 - `429 AI_RATE_LIMIT_EXCEEDED` — the organization exceeded its per-minute AI request limit (`accessflow.ai.rate-limit.requests-per-minute`, AF-55). The `ProblemDetail` carries `limit` and `retryAfterSeconds` properties.
@@ -9397,6 +9423,15 @@ routed to review on this connector; without a plan the default is a single appro
 unassign the plan (persists `review_plan_id = NULL`) — the flag wins over any `review_plan_id` sent in
 the same request.
 
+**AI configuration binding.** `ai_config_id` must name an AI configuration of the caller's
+organization. Any other id is refused on create and update with `422 ILLEGAL_AI_CONFIG_BINDING` —
+the same answer for an id that does not exist and for a configuration of another organization. On
+update, `ai_config_id = null` (or omitted) leaves the binding unchanged and is not checked, and
+neither is the id already stored. The column has no foreign key, so a configuration deleted later
+leaves its id behind: the connector's analyses then fail and its requests go to human review (see
+`POST /api-requests/analyze` below), and sending that id back — as the settings form does with
+every save — does not fail the update.
+
 **Outbound OAuth2 token sourcing (#506).** When `auth_method = OAUTH2_CLIENT_CREDENTIALS`, the
 create/update requests also accept (no new endpoints): `oauth2_token_uri` (≤2048), `oauth2_client_id`
 (≤512), `oauth2_client_secret` (≤1024, **write-only**), `oauth2_scopes` (≤1024), `oauth2_audience`
@@ -9902,7 +9937,7 @@ covers exactly what will execute.
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
 | `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. `409 API_REQUEST_EXECUTION_IN_PROGRESS` once a run has started sending the request. |
 | `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. When the connector has been deactivated since approval, or the submitter's account has (an admin running it for them), nothing is sent: the answer is `200` with the request `FAILED` and an `error_message` saying which. `409 API_REQUEST_EXECUTION_IN_PROGRESS` when another run (a second call, or a job) already sent it or is sending it: nothing is sent and no rate-limit slot is used. A request whose run died answers the same until it moves to `FAILED` on its own. A recurring series and its occurrences are run by the job only and answer `409` (#979). **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. The final URL — after dynamic-variable substitution — is re-checked against the connector's base URL origin: a call that would leave it is never sent, and the request ends `FAILED` with the reason in `error_message` (#1523). |
-| `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `409 AI_ANALYSIS_DISABLED` (the connector has AI analysis off) and `409 AI_NOT_CONFIGURED` (no usable AI configuration is bound); neither takes a rate-limit slot, unless the bound configuration was deleted or lacks its API key (#580), `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
+| `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `409 AI_ANALYSIS_DISABLED` (the connector has AI analysis off) and `409 AI_NOT_CONFIGURED` (no usable AI configuration is bound — none, a deleted one, or one of another organization); neither takes a rate-limit slot, unless the bound configuration lacks its API key (#580), `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same codes as `/api-requests/analyze`, except `409 AI_ANALYSIS_DISABLED`: text-to-API has its own switch. |
 | `POST` | `/api-requests/{id}/replay` | **Submitter only.** Clone a **terminal** request into a new governed submission (`202`, #886); the response adds `dropped_variable_override_count` — see below. |
 | `GET` | `/api-requests/{id}/diff` | Structural JSON / XML diff of this request's stored (masked) response snapshot against the previous run of the same connector + operation, or against `?against=<id>` (#887). Same visibility guard as the detail endpoint — see below. |
@@ -10221,6 +10256,13 @@ id is rejected with `404 REVIEW_PLAN_NOT_FOUND` (create and update). On update, 
 null` (or omitted) leaves the assignment unchanged; pass `clearReviewPlan: true` to unassign
 (persists `review_plan_id = NULL`) — the flag wins over any `reviewPlanId` sent in the same
 request. `clearAiConfig: true` unassigns `aiConfigId` the same way.
+
+**AI configuration binding.** `aiConfigId` must name an AI configuration of the caller's
+organization. Any other id is refused on create and update with `422 ILLEGAL_AI_CONFIG_BINDING` —
+the same answer for an id that does not exist and for a configuration of another organization. On
+update, an omitted or `null` `aiConfigId` leaves the binding unchanged and is not checked, and
+neither is the id already stored: the column has no foreign key, so a deleted configuration leaves
+its id behind, and sending it back does not fail the update.
 
 ### Environments
 

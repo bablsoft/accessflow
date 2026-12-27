@@ -104,7 +104,9 @@ Schema and column detail live in
 A **deployment pipeline** is the governed unit: a name unique within the organization, a
 `provider` (`GITHUB_ACTIONS`, `GITLAB_CI`, `AZURE_PIPELINES`, `JENKINS`, `CIRCLECI`,
 `BITBUCKET_PIPELINES`, `GENERIC`), an optional repository URL and project ref, an optional
-`review_plan_id`, and its own AI switch (`ai_analysis_enabled` + optional `ai_config_id`).
+`review_plan_id`, and its own AI switch (`ai_analysis_enabled` + optional `ai_config_id`). Both ids
+must belong to the pipeline's organization; setting or changing `ai_config_id` to any other is
+refused with `422 ILLEGAL_AI_CONFIG_BINDING`.
 Deleting a pipeline cascades to its **configuration** — environments, freeze windows and grants.
 Its governed deployment history does not go with it: `deployment_requests.pipeline_id` is a bare
 UUID with no foreign key, so past requests, decisions and rollback reviews survive as evidence.
@@ -276,7 +278,9 @@ level and score. **The listener lives in `deploygov`, not in `ai`.** `deploygov`
 
 **Without an analysis.** A pipeline with AI off, or on but with no `ai_config_id` bound, skips the
 analysis and is decided without a risk level. A failed analysis — a bound configuration that was
-deleted counts as one — goes to human review. When the process stops before the analysis has an
+deleted counts as one, and so does one that belongs to another organization, which is never used
+([details](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization)) — goes to human
+review. When the process stops before the analysis has an
 outcome, `StrandedDeploymentAnalysisJob` applies the same two rules once the request has waited
 `ACCESSFLOW_DEPLOYGOV_STRANDED_ANALYSIS_AFTER` (default one hour). It never calls a model
 ([details](05-backend.md#running-without-ai-580)).

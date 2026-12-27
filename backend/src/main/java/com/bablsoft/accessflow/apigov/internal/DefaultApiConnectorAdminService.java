@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.ai.api.AiConfigLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectionTestResult;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorCredentialRotationView;
@@ -40,6 +41,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRoutingPolicy
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUserPermissionRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiSchemaRepository;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
@@ -99,6 +101,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     private final ApiRoutingPolicyRepository routingPolicyRepository;
     private final ApiPaginationConfigCodec paginationCodec;
     private final ApiPaginationConfigValidator paginationValidator;
+    private final AiConfigLookupService aiConfigLookupService;
 
     @Override
     @Transactional(readOnly = true)
@@ -184,6 +187,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         requireReviewPlanInOrganization(command.reviewPlanId(), command.organizationId());
         entity.setReviewPlanId(command.reviewPlanId());
         entity.setAiAnalysisEnabled(command.aiAnalysisEnabled() == null || command.aiAnalysisEnabled());
+        requireAiConfigInOrganization(command.aiConfigId(), command.organizationId());
         entity.setAiConfigId(command.aiConfigId());
         entity.setTextToApiEnabled(Boolean.TRUE.equals(command.textToApiEnabled()));
         entity.setRequireReviewReads(Boolean.TRUE.equals(command.requireReviewReads()));
@@ -274,7 +278,11 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         if (command.aiAnalysisEnabled() != null) {
             entity.setAiAnalysisEnabled(command.aiAnalysisEnabled());
         }
-        if (command.aiConfigId() != null) {
+        // Only a new or changed id is a binding to check. The settings form sends the stored id
+        // back with every save, and with no foreign key a deleted configuration leaves its id
+        // behind: checking that again would refuse every later save of the connector.
+        if (command.aiConfigId() != null && !command.aiConfigId().equals(entity.getAiConfigId())) {
+            requireAiConfigInOrganization(command.aiConfigId(), organizationId);
             entity.setAiConfigId(command.aiConfigId());
         }
         if (command.textToApiEnabled() != null) {
@@ -611,6 +619,17 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         reviewPlanLookupService.findById(reviewPlanId)
                 .filter(plan -> organizationId.equals(plan.organizationId()))
                 .orElseThrow(() -> new ReviewPlanNotFoundException(reviewPlanId));
+    }
+
+    /**
+     * The column has no foreign key, so nothing else stops an id of another organization — whose
+     * provider key would then pay for this connector's analyses and see its calls. An unknown id is
+     * refused the same way, so the answer does not confirm that an id exists elsewhere.
+     */
+    private void requireAiConfigInOrganization(UUID aiConfigId, UUID organizationId) {
+        if (aiConfigId != null && !aiConfigLookupService.existsInOrganization(aiConfigId, organizationId)) {
+            throw new IllegalAiConfigBindingException(aiConfigId);
+        }
     }
 
     private ApiConnectorView toView(ApiConnectorEntity e) {

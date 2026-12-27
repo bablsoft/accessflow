@@ -14,6 +14,13 @@ import java.util.UUID;
 class DefaultAiConfigLookupService implements AiConfigLookupService {
 
     private final AiConfigRepository aiConfigRepository;
+    private final AiConfigOrganizationGuard organizationGuard;
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsInOrganization(UUID aiConfigId, UUID organizationId) {
+        return organizationGuard.isOwnedBy(aiConfigId, organizationId);
+    }
 
     @Override
     @Transactional(readOnly = true)

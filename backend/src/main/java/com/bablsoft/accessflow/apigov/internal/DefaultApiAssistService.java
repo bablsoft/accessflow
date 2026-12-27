@@ -82,7 +82,7 @@ public class DefaultApiAssistService implements ApiAssistService {
         return new GeneratedApiCallView(generated.draft());
     }
 
-    /** Checked before the analyzer, which spends a rate-limit slot before it looks at the config. */
+    /** The analyzer would refuse a missing configuration too; this says which connector lacks one. */
     private static void requireAiConfig(ApiConnectorEntity connector) {
         if (connector.getAiConfigId() == null) {
             throw new AiNotConfiguredException("No AI configuration bound to this connector");

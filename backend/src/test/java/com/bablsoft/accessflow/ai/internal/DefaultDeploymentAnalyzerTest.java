@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
+import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisResult;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.DeploymentAnalyzer;
@@ -18,10 +19,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DefaultDeploymentAnalyzerTest {
@@ -31,24 +34,39 @@ class DefaultDeploymentAnalyzerTest {
 
     private AiAnalyzerStrategy strategy;
     private AiRateLimiter rateLimiter;
+    private AiConfigOrganizationGuard aiConfigGuard;
     private DefaultDeploymentAnalyzer analyzer;
 
     @BeforeEach
     void setUp() {
         strategy = mock(AiAnalyzerStrategy.class);
         rateLimiter = mock(AiRateLimiter.class);
-        analyzer = new DefaultDeploymentAnalyzer(strategy, rateLimiter);
+        aiConfigGuard = mock(AiConfigOrganizationGuard.class);
+        analyzer = new DefaultDeploymentAnalyzer(strategy, rateLimiter, aiConfigGuard);
     }
 
     @Test
-    void enforcesTheRateLimitBeforeCallingTheProvider() {
+    void asksWhoseConfigurationItIsThenEnforcesTheRateLimitBeforeCallingTheProvider() {
         when(strategy.analyze(any(), any(), any(), any(), any())).thenReturn(result());
 
         analyzer.analyzeDeployment(input("changelog: fix things"));
 
-        var order = inOrder(rateLimiter, strategy);
+        var order = inOrder(aiConfigGuard, rateLimiter, strategy);
+        order.verify(aiConfigGuard).requireOwnedBy(aiConfigId, orgId);
         order.verify(rateLimiter).enforce(orgId);
         order.verify(strategy).analyze(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void neverReachesTheProviderWithAConfigurationOfAnotherOrganization() {
+        doThrow(new AiNotConfiguredException("not here")).when(aiConfigGuard)
+                .requireOwnedBy(aiConfigId, orgId);
+
+        assertThatThrownBy(() -> analyzer.analyzeDeployment(input("changelog: fix things")))
+                .isInstanceOf(AiNotConfiguredException.class);
+
+        // No rate-limit slot is spent on a call that is refused.
+        verifyNoInteractions(rateLimiter, strategy);
     }
 
     @Test

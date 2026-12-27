@@ -143,7 +143,8 @@ class ApiConnectorController {
             + "secrets are write-only and never returned)")
     @ApiResponse(responseCode = "201", description = "Connector created")
     @ApiResponse(responseCode = "409", description = "A connector with this name already exists")
-    @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key (API_CONNECTOR_MTLS_INVALID)")
+    @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key (API_CONNECTOR_MTLS_INVALID), "
+            + "or an AI configuration that is not one of this organization (ILLEGAL_AI_CONFIG_BINDING)")
     ApiConnectorResponse create(@Valid @RequestBody CreateApiConnectorRequest body,
                                 Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
@@ -164,7 +165,8 @@ class ApiConnectorController {
     @ApiResponse(responseCode = "409", description = "A connector with this name already exists")
     @ApiResponse(responseCode = "400", description = "Unreadable body, or an unknown field in pagination_defaults")
     @ApiResponse(responseCode = "422", description = "Invalid mTLS client certificate or key "
-            + "(API_CONNECTOR_MTLS_INVALID) or pagination default (API_PAGINATION_CONFIG_INVALID)")
+            + "(API_CONNECTOR_MTLS_INVALID) or pagination default (API_PAGINATION_CONFIG_INVALID), "
+            + "or a new AI configuration that is not one of this organization (ILLEGAL_AI_CONFIG_BINDING)")
     ApiConnectorResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateApiConnectorRequest body,
                                 Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
