@@ -81,10 +81,11 @@ class ComplianceCsvWriter {
                     CsvCell.of(row.runId()),
                     CsvCell.of(row.datasourceId()),
                     CsvCell.text(row.datasourceName()),
-                    // kind, action and status are enum names; method names a customer column.
-                    CsvCell.verbatim(row.kind()),
-                    CsvCell.verbatim(row.action()),
-                    CsvCell.verbatim(row.status()),
+                    // kind, action and status hold enum names, but arrive as strings: text all
+                    // the same. method names a customer column.
+                    CsvCell.text(row.kind()),
+                    CsvCell.text(row.action()),
+                    CsvCell.text(row.status()),
                     CsvCell.text(row.method()),
                     CsvCell.of(row.affectedRows()),
                     CsvCell.of(row.policyId()),
@@ -110,8 +111,8 @@ class ComplianceCsvWriter {
                     CsvCell.of(row.deployments()),
                     CsvCell.of(row.leadTimeP50Seconds()),
                     CsvCell.of(row.leadTimeP95Seconds()),
-                    // An enum name.
-                    CsvCell.verbatim(row.leadTimeSource()),
+                    // An enum name that arrives as a string: text all the same.
+                    CsvCell.text(row.leadTimeSource()),
                     CsvCell.verbatim(decimal(row.changeFailureRate())),
                     CsvCell.of(row.failed()),
                     CsvCell.of(row.rolledBack()),

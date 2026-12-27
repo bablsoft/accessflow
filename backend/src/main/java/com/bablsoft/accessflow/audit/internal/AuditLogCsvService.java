@@ -113,9 +113,9 @@ public class AuditLogCsvService {
                 CsvCell.of(entity.getCreatedAt()),
                 CsvCell.of(entity.getOrganizationId()),
                 CsvCell.text(actor == null ? null : actor.email()),
-                // Names the application defines.
-                CsvCell.verbatim(entity.getAction()),
-                CsvCell.verbatim(entity.getResourceType()),
+                // Names the application defines, but read back from the table: text all the same.
+                CsvCell.text(entity.getAction()),
+                CsvCell.text(entity.getResourceType()),
                 CsvCell.of(entity.getResourceId()),
                 // Both come from request headers, and a failed sign-in is audited too: whoever
                 // sent the request chose the user agent.
