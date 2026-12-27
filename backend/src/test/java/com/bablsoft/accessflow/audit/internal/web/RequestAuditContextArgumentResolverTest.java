@@ -4,6 +4,9 @@ import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.web.context.request.NativeWebRequest;
 
@@ -104,6 +107,74 @@ class RequestAuditContextArgumentResolverTest {
         var result = resolver.resolveArgument(parameterFor("withContext"), null, webRequest, null);
 
         assertThat(result.ipAddress()).isEqualTo("198.51.100.7");
+    }
+
+    // The value goes into an inet column and a row's HMAC: only an address may come out of here.
+    @ParameterizedTest
+    @ValueSource(strings = {"x", "unknown", "example.com", "203.0.113.5:8080", "[2001:db8::1]",
+            "203.0.113.5/32", "010.001.002.003", "1.2.3"})
+    void aForwardedValueThatIsNotAnAddressFallsBackToRemoteAddr(String forwarded) throws Exception {
+        var result = resolve(forwarded, "198.51.100.7");
+
+        assertThat(result.ipAddress()).isEqualTo("198.51.100.7");
+    }
+
+    @Test
+    void onlyTheFirstForwardedValueIsRead() throws Exception {
+        assertThat(resolve("x, 203.0.113.5", "198.51.100.7").ipAddress()).isEqualTo("198.51.100.7");
+        assertThat(resolve("2001:db8::1, x", "198.51.100.7").ipAddress()).isEqualTo("2001:db8::1");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2001:DB8:0:0:0:0:0:1, 2001:db8::1",
+            "::FFFF:203.0.113.5, ::ffff:203.0.113.5",
+            "fe80::1%eth0, fe80::1"})
+    void aForwardedAddressComesOutTheWayPostgresqlPrintsIt(String forwarded, String printed)
+            throws Exception {
+        assertThat(resolve(forwarded, "198.51.100.7").ipAddress()).isEqualTo(printed);
+    }
+
+    // Tomcat reports an IPv6 peer the way java.net prints it, zone included.
+    @ParameterizedTest
+    @CsvSource({
+            "0:0:0:0:0:0:0:1, ::1",
+            "2001:db8:0:0:0:0:0:1, 2001:db8::1",
+            "fe80:0:0:0:0:0:0:1%en0, fe80::1"})
+    void remoteAddrComesOutTheWayPostgresqlPrintsIt(String remoteAddr, String printed) throws Exception {
+        assertThat(resolve(null, remoteAddr).ipAddress()).isEqualTo(printed);
+    }
+
+    // Behind Tomcat's RemoteIpValve getRemoteAddr() is itself a value of the forwarded header.
+    @Test
+    void thereIsNoAddressWhenNeitherTheHeaderNorRemoteAddrIsOne() throws Exception {
+        assertThat(resolve("x", "unknown").ipAddress()).isNull();
+        assertThat(resolve(null, "unknown").ipAddress()).isNull();
+        assertThat(resolve(null, null).ipAddress()).isNull();
+    }
+
+    @Test
+    void theUserAgentIsPassedOnWhateverTheAddressIs() throws Exception {
+        var request = mock(HttpServletRequest.class);
+        when(request.getHeader("X-Forwarded-For")).thenReturn("x");
+        when(request.getHeader("User-Agent")).thenReturn("ua/1");
+        when(request.getRemoteAddr()).thenReturn("unknown");
+        var webRequest = mock(NativeWebRequest.class);
+        when(webRequest.getNativeRequest(HttpServletRequest.class)).thenReturn(request);
+
+        var result = resolver.resolveArgument(parameterFor("withContext"), null, webRequest, null);
+
+        assertThat(result.ipAddress()).isNull();
+        assertThat(result.userAgent()).isEqualTo("ua/1");
+    }
+
+    private RequestAuditContext resolve(String forwardedFor, String remoteAddr) throws Exception {
+        var request = mock(HttpServletRequest.class);
+        when(request.getHeader("X-Forwarded-For")).thenReturn(forwardedFor);
+        when(request.getRemoteAddr()).thenReturn(remoteAddr);
+        var webRequest = mock(NativeWebRequest.class);
+        when(webRequest.getNativeRequest(HttpServletRequest.class)).thenReturn(request);
+        return resolver.resolveArgument(parameterFor("withContext"), null, webRequest, null);
     }
 
     private static MethodParameter parameterFor(String methodName) throws NoSuchMethodException {

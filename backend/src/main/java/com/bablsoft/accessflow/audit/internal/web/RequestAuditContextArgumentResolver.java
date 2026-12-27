@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.audit.internal.web;
 
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
+import com.bablsoft.accessflow.audit.internal.AuditIpAddress;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.MethodParameter;
 import org.springframework.stereotype.Component;
@@ -32,14 +33,20 @@ class RequestAuditContextArgumentResolver implements HandlerMethodArgumentResolv
         return new RequestAuditContext(extractIp(request), request.getHeader(USER_AGENT));
     }
 
+    /**
+     * The first {@code X-Forwarded-For} value when it is an IP address literal, else the address
+     * of the connection, else nothing. Both are checked: the header is whatever the client sent,
+     * and behind Tomcat's {@code RemoteIpValve} {@code getRemoteAddr()} is a value of that header
+     * too. What comes back is safe for an {@code inet} column and for a row's HMAC.
+     */
     private static String extractIp(HttpServletRequest request) {
         var forwarded = request.getHeader(FORWARDED_FOR);
-        if (forwarded != null && !forwarded.isBlank()) {
-            var first = forwarded.split(",", 2)[0].trim();
-            if (!first.isEmpty()) {
+        if (forwarded != null) {
+            var first = AuditIpAddress.canonical(forwarded.split(",", 2)[0]);
+            if (first != null) {
                 return first;
             }
         }
-        return request.getRemoteAddr();
+        return AuditIpAddress.canonical(request.getRemoteAddr());
     }
 }
