@@ -10,10 +10,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Default {@link ApiCallAnalyzer}: enforces the per-org AI guardrails, then frames the API call (or
- * the text-to-API prompt) and delegates to the provider {@link AiAnalyzerStrategy}. The framed text
- * is passed as the analyzer's primary input; {@link DbType#CUSTOM} marks the non-SQL path so adapters
- * do not assume a SQL dialect.
+ * Default {@link ApiCallAnalyzer}: refuses an AI configuration the calling organization does not
+ * own, enforces the per-org AI guardrails, then frames the API call (or the text-to-API prompt) and
+ * delegates to the provider {@link AiAnalyzerStrategy}. The framed text is passed as the analyzer's
+ * primary input; {@link DbType#CUSTOM} marks the non-SQL path so adapters do not assume a SQL
+ * dialect.
  */
 @Service
 @RequiredArgsConstructor
@@ -21,9 +22,13 @@ class DefaultApiCallAnalyzer implements ApiCallAnalyzer {
 
     private final AiAnalyzerStrategy strategy;
     private final AiRateLimiter rateLimiter;
+    private final AiConfigOrganizationGuard aiConfigGuard;
 
     @Override
     public AiAnalysisResult analyzeApiCall(ApiCallAnalysisInput input) {
+        // First, so a refused configuration costs no rate-limit slot. The connector stores its
+        // ai_config_id without a foreign key, and the strategy resolves it by id alone.
+        aiConfigGuard.requireOwnedBy(input.aiConfigId(), input.organizationId());
         rateLimiter.enforce(input.organizationId());
         var framed = """
                 Analyze the risk of the following outbound API call made through a governed API proxy.
@@ -42,6 +47,7 @@ class DefaultApiCallAnalyzer implements ApiCallAnalyzer {
 
     @Override
     public GeneratedApiCall generateApiCall(ApiCallGenerationInput input) {
+        aiConfigGuard.requireOwnedBy(input.aiConfigId(), input.organizationId());
         rateLimiter.enforce(input.organizationId());
         var framed = """
                 You are drafting a single outbound API call for a %s API. Using ONLY the operations in

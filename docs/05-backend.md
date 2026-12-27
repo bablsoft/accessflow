@@ -2111,9 +2111,23 @@ introduces no module cycle. (It cannot live in `audit`: `workflow` already depen
   folds both sides (lowercase, strip quotes) and matches a schema-qualified name against a bare tag
   (and vice-versa) while never matching across different schemas. Snapshots with no classified match are
   dropped. Submitter emails are batch-resolved via `UserAdminService.findByIds`.
-- **Regulatory audit-trail report.** Snapshots with `query_type ∈ {DDL, DELETE}`; approver names are
+- **Regulatory audit-trail report.** Snapshots whose `query_type` is `DDL` or `DELETE`, **or whose
+  `statement_types` holds one of the two**; approver names are
   parsed from the snapshot's embedded `review_decisions` JSON by `ReviewDecisionsParser` (tolerant —
   malformed JSON yields no approvers, never throws; JSON parsing stays in `internal`, never in `api`).
+  `query_type` is one kind per request: a `BEGIN … COMMIT` batch stores its first statement's, and
+  a statement that writes in two ways stores one of them. Selecting on it alone left out
+  `BEGIN; INSERT …; DELETE …; COMMIT;` (stored `INSERT`), a `MERGE` with a `DELETE` branch (stored
+  `OTHER` on the relational engines, `UPDATE` on the warehouses), MySQL / MariaDB `REPLACE INTO`
+  and Snowflake / Databricks `INSERT OVERWRITE` (stored `INSERT`), each of which deletes rows. `DefaultQuerySnapshotService` now records every kind the engine's parser reports
+  (`SqlParseResult.statementTypes`, the set routing reads —
+  [details](#routing-a-batch-that-mixes-kinds-of-write)) in `query_snapshots.statement_types`, and
+  `QuerySnapshotRepository.findForPeriodByType` matches on either column. Such a row keeps its
+  stored `query_type` in the report (`INSERT`); the SQL beside it shows the delete. **Not
+  covered:** a snapshot written before the column existed has no `statement_types` and is still
+  selected on `query_type` alone — there is no backfill, so a report over an earlier period can
+  still miss such a batch — and so is one whose SQL could not be parsed again when the snapshot
+  was taken.
 - **Signed export + audit chaining.** `DefaultComplianceExportService` renders the report
   (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter`, whose cells are built by the
   shared `core.api.CsvCell` — see [docs/07-security.md](07-security.md) → "CSV exports opened in a
@@ -3072,6 +3086,8 @@ The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW`
 - **Request groups.** `GroupReviewPlanResolver` treats a `QUERY` member on a plan-less datasource as requiring review (one approval), matching the single-query path. Before #1517 such a member was skipped, so a group made only of them was auto-approved. The plan-less member adds no approvers of its own: group eligibility stays the union of the member plans' approvers plus `REVIEW_OVERRIDE`, so in a group that mixes it with a planned member, that member's approvers can approve the whole bundle — the same union rule that already applies between planned members. An `API_CALL` member on a plan-less connector follows apigov's own rule, read through `apigov.api.ApiCallAccessPolicy.reviewNeed`: it requires review (one approval, no approver of its own) when the connector's `require_review_reads` / `require_review_writes` flag for that kind of call is on. Before that lookup existed the resolver read only the plan, so a group of API calls on a plan-less connector was auto-approved whatever the flags said. `REVIEW_OVERRIDE` holders can already decide any group, and `GroupTimeoutJob`'s global timeout ends it otherwise.
 
 Plan-less requests are not escalated or nudged — `ReviewEscalationJob` reads the plan's escalation settings.
+
+**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. Code that reads a datasource's plan must therefore not assume the two organizations match.
 
 The `GET /queries/{id}` response surfaces the active plan via `review_plan_name` and `approval_timeout_hours` so clients can render the timeout reason on the detail page (and, for queries still in `PENDING_REVIEW`, an "auto-rejects in N hours" hint).
 
@@ -4071,10 +4087,75 @@ opt-out paths exist:
   `failed=true` and publishes `AiAnalysisFailedEvent`, so a human reviewer sees the broken
   binding on `QueryDetailPage` and can fix it. Admins are prevented from saving an inconsistent
   state — `DatasourceAdminServiceImpl.create/update` throws
-  `MissingAiConfigForDatasourceException` (HTTP 422) when AI analysis is enabled but no config
-  is bound, and `IllegalAiConfigBindingException` (HTTP 422) when the requested `ai_config_id`
-  belongs to a different organization. The editor preview throws `AiNotConfiguredException`
+  `MissingAiConfigForDatasourceException` (HTTP 422 `AI_CONFIG_REQUIRED`) when AI analysis is
+  enabled but no config is bound. The editor preview throws `AiNotConfiguredException`
   (HTTP 409 `AI_NOT_CONFIGURED`).
+
+#### An AI configuration is used only by its own organization
+
+A configuration carries a provider key, an endpoint, a prompt, a knowledge base and a tracing
+target. Used for another organization's request it would spend its owner's key and show its
+owner's provider the other organization's SQL. `AiAnalyzerStrategyHolder` resolves a configuration
+**by id alone**, so the organization is checked twice, by two different callers:
+
+- **When a binding is saved.** A datasource, an API connector and a deployment pipeline each hold an
+  `ai_config_id`. Creating or updating any of them with an id their organization does not have
+  throws `core.api.IllegalAiConfigBindingException` (HTTP 422 `ILLEGAL_AI_CONFIG_BINDING`). An
+  unknown id and a configuration of another organization get the same answer, so it never confirms
+  that an id exists elsewhere. `core` may not depend on `ai`, so the datasource service asks through
+  the `core.api.DatasourceAiBindingPolicy` SPI, which `ai` implements
+  (`DefaultDatasourceAiBindingPolicy`); `apigov` and `deploygov` already depend on `ai` and call
+  `ai.api.AiConfigLookupService.existsInOrganization`. An update that leaves `ai_config_id` out
+  does not ask. One that names the id already stored is treated differently, for a reason:
+  - a **datasource** asks every time. Its column has a foreign key, so a stored id always names a
+    live configuration, and one that fails the check is a binding saved before the check existed —
+    refused the next time a save names it, until an admin binds a configuration of their own
+    organization or clears the binding (`clear_ai_config`, which the settings page sends when AI
+    analysis and text-to-SQL are both switched off);
+  - a **connector** or a **pipeline** asks only for an id that differs from the stored one. Their
+    columns have no foreign key, so deleting a configuration leaves its id behind, and the settings
+    forms send the stored id back with every save. Checking it again would refuse every later save
+    of a connector whose configuration was deleted — and a connector has no flag that clears the
+    binding. The id that stays is not used: the next check is the one below.
+- **When a configuration is about to be used.** Every path that calls the strategy for a stored
+  binding first calls `AiConfigOrganizationGuard.requireOwnedBy(aiConfigId, organizationId)` — the
+  editor preview, the submitted-query analysis, text-to-SQL, and the API-call and deployment
+  analyzers (which request groups go through too). It does not rely on the check above: a binding
+  can predate it, and the two columns outside `core` have no foreign key. The one other caller is
+  the admin smoke test `POST /admin/ai-configs/{id}/test`, which loads the configuration in the
+  caller's organization before it calls. A refusal is an `AiNotConfiguredException`, the
+  same as for a deleted configuration, so the asynchronous paths record a **failed** analysis and
+  the request goes to human review — never to an automatic approval, and never left in
+  `PENDING_AI` — and a synchronous endpoint answers `409 AI_NOT_CONFIGURED`. It is thrown before
+  the rate limiter on every path, so a refused call costs no slot, and on the three datasource
+  paths before the customer schema is read. If the lookup itself fails, nothing is sent either:
+  the failure propagates as it is, and a request it leaves in `PENDING_AI` is moved to review by
+  its `Stranded*AnalysisJob`.
+
+Neither check tells the caller whether the id exists elsewhere. The server's log does: when the id
+names a configuration of another organization, `AiConfigOrganizationGuard` writes a `WARN` with the
+configuration and the organization that asked for it — at a refused save and at a refused use
+alike. An unknown id is not logged.
+
+The failure row of a submitted query names a provider and model. `DefaultAiAnalyzerService` looks
+them up within the datasource's organization, so the row a reviewer sees never names what another
+organization runs.
+
+Add a path that calls `AiAnalyzerStrategy` and it must ask the guard first; the strategy will not
+do it. `AiConfigOrganizationChokepointTest` (ArchUnit) keeps the list of callers closed, so a new
+one fails the build until it is added there. To find bindings stored before the check, compare the
+two organizations directly:
+
+```sql
+SELECT d.id, d.name FROM datasources d JOIN ai_config c ON c.id = d.ai_config_id
+ WHERE c.organization_id <> d.organization_id;
+```
+
+The same join on `api_connectors` and `deployment_pipelines` (both carry `organization_id`) covers
+the other two. Such a row no longer reaches a provider — its analyses fail and go to review — but a
+datasource row still counts as a use of the configuration for its owner: it is in the owner's
+`in_use_count`, and `DELETE /admin/ai-configs/{id}` answers `409 AI_CONFIG_IN_USE` naming that
+datasource until its binding is changed or cleared. Clear such rows when you find them.
 
 If the looked-up `ai_config` row has no API key set (and the provider needs one — Anthropic /
 OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiNotConfiguredException`
@@ -4083,11 +4164,12 @@ whose message is resolved via `MessageSource` (`error.ai.not_configured` in
 text as the `detail` of `{"status":"ERROR", ...}`.
 
 A bound row can also be gone: API connectors and deployment pipelines hold their `ai_config_id`
-without a foreign key, and deleting a configuration only checks datasources. The holder reports a
-missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`. Any other failure to
-build the delegate, such as an API key that no longer decrypts, is a plain `AiAnalysisException`. The
-asynchronous listeners treat both as a failed analysis and send the request to human review. Letting
-another exception type out of the holder would strand it in `PENDING_AI`.
+without a foreign key, and deleting a configuration only checks datasources. The organization guard
+above reports a missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`, and
+so does the holder for a row deleted between the two. Any other failure to build the delegate, such
+as an API key that no longer decrypts, is a plain `AiAnalysisException`. The asynchronous listeners
+treat both as a failed analysis and send the request to human review. Letting another exception type
+out of the holder would leave the request in `PENDING_AI` until its `Stranded*AnalysisJob` runs.
 
 ### Running without AI (#580)
 

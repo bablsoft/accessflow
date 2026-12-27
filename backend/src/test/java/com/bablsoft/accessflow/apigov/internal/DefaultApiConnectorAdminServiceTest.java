@@ -39,6 +39,7 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.SecretProviderDisabledException;
 import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
 import com.bablsoft.accessflow.core.api.SortOrder;
@@ -96,6 +97,7 @@ class DefaultApiConnectorAdminServiceTest {
     @Mock private SecretResolutionService secretResolutionService;
     @Mock private ApiConnectorCredentialAgeService credentialAgeService;
     @Mock private ApiRoutingPolicyRepository routingPolicyRepository;
+    @Mock private com.bablsoft.accessflow.ai.api.AiConfigLookupService aiConfigLookupService;
 
     private static final Instant NOW = Instant.parse("2026-12-15T10:00:00Z");
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -115,7 +117,8 @@ class DefaultApiConnectorAdminServiceTest {
                 permissionRepository, groupPermissionRepository, permissionResolver, userGroupService,
                 encryptionService, secretResolutionService, userQueryService, reviewPlanLookupService, prober,
                 sslContextProvider, oauth2TokenService, messageSource, JsonMapper.builder().build(),
-                credentialAgeService, clock, routingPolicyRepository, paginationCodec, paginationValidator);
+                credentialAgeService, clock, routingPolicyRepository, paginationCodec, paginationValidator,
+                aiConfigLookupService);
         lenient().when(secretResolutionService.isReference(any()))
                 .thenAnswer(i -> i.getArgument(0) instanceof String v && v.startsWith("vault:"));
         lenient().when(schemaRepository.findFirstByConnectorIdOrderByCreatedAtDesc(any()))
@@ -297,6 +300,123 @@ class DefaultApiConnectorAdminServiceTest {
 
         assertThat(view.name()).isEqualTo("Renamed");
         assertThat(view.active()).isFalse();
+    }
+
+    // ── An AI configuration is bound only within its own organization ─────────
+
+    @Test
+    void createBindsAnAiConfigOfTheCallersOrganization() {
+        var aiConfigId = UUID.randomUUID();
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Stripe")).thenReturn(false);
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(true);
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.create(createCommandWithAiConfig(aiConfigId));
+
+        assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
+    }
+
+    @Test
+    void createRefusesAnAiConfigTheOrganizationDoesNotHave() {
+        // The lookup answers false for an unknown id and for another organization's alike.
+        var aiConfigId = UUID.randomUUID();
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Stripe")).thenReturn(false);
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.create(createCommandWithAiConfig(aiConfigId)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithoutAnAiConfigAsksNothing() {
+        when(connectorRepository.existsByOrganizationIdAndName(orgId, "Stripe")).thenReturn(false);
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.create(createCommandWithAiConfig(null));
+
+        verify(aiConfigLookupService, never()).existsInOrganization(any(), any());
+    }
+
+    @Test
+    void updateBindsAnAiConfigOfTheCallersOrganization() {
+        var entity = persistedConnector();
+        var aiConfigId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(true);
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.update(entity.getId(), orgId, updateAiConfigCommand(aiConfigId));
+
+        assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
+    }
+
+    @Test
+    void updateRefusesAnAiConfigTheOrganizationDoesNotHave() {
+        var entity = persistedConnector();
+        var aiConfigId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, updateAiConfigCommand(aiConfigId)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        assertThat(entity.getAiConfigId()).isNull();
+        verify(connectorRepository, never()).save(any());
+    }
+
+    @Test
+    void updateThatLeavesTheAiConfigAloneAsksNothing() {
+        var entity = persistedConnector();
+        var bound = UUID.randomUUID();
+        entity.setAiConfigId(bound);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.update(entity.getId(), orgId, updateAiConfigCommand(null));
+
+        assertThat(view.aiConfigId()).isEqualTo(bound);
+        verify(aiConfigLookupService, never()).existsInOrganization(any(), any());
+    }
+
+    @Test
+    void updateThatSendsBackTheStoredAiConfigAsksNothing() {
+        // What the settings form does on every save; the stored id may be of a deleted configuration.
+        var entity = persistedConnector();
+        var bound = UUID.randomUUID();
+        entity.setAiConfigId(bound);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(connectorRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var view = service.update(entity.getId(), orgId, updateAiConfigCommand(bound));
+
+        assertThat(view.aiConfigId()).isEqualTo(bound);
+        verify(aiConfigLookupService, never()).existsInOrganization(any(), any());
+    }
+
+    @Test
+    void updateThatReplacesTheStoredAiConfigIsChecked() {
+        var entity = persistedConnector();
+        entity.setAiConfigId(UUID.randomUUID());
+        var replacement = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(aiConfigLookupService.existsInOrganization(replacement, orgId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.update(entity.getId(), orgId, updateAiConfigCommand(replacement)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        assertThat(entity.getAiConfigId()).isNotEqualTo(replacement);
+    }
+
+    private CreateApiConnectorCommand createCommandWithAiConfig(UUID aiConfigId) {
+        return new CreateApiConnectorCommand(orgId, "Stripe", ApiProtocol.REST, "https://api.stripe.com",
+                null, null, null, null, ApiAuthMethod.NONE, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, true, aiConfigId, false, false, true, 2048L, null, null, null, null, null, null, null, null);
+    }
+
+    private static UpdateApiConnectorCommand updateAiConfigCommand(UUID aiConfigId) {
+        return new UpdateApiConnectorCommand(null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, aiConfigId, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     @Test

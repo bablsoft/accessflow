@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.deploygov.internal;
 
+import com.bablsoft.accessflow.ai.api.AiConfigLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
@@ -56,6 +58,7 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
     private final DeploymentVerificationConfigCodec verificationCodec;
     private final DeploymentVerificationConfigValidator verificationValidator;
     private final VerificationCredentialResolver credentialResolver;
+    private final AiConfigLookupService aiConfigLookupService;
 
     @Override
     @Transactional(readOnly = true)
@@ -78,6 +81,7 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
             throw new DuplicateDeploymentPipelineNameException(command.name());
         }
         requireReviewPlanInOrganization(command.reviewPlanId(), command.organizationId());
+        requireAiConfigInOrganization(command.aiConfigId(), command.organizationId());
         var entity = new DeploymentPipelineEntity();
         entity.setId(UUID.randomUUID());
         entity.setOrganizationId(command.organizationId());
@@ -123,7 +127,12 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
         }
         if (Boolean.TRUE.equals(command.clearAiConfig())) {
             entity.setAiConfigId(null);
-        } else if (command.aiConfigId() != null) {
+        } else if (command.aiConfigId() != null
+                && !command.aiConfigId().equals(entity.getAiConfigId())) {
+            // Only a new or changed id is a binding to check. The settings form sends the stored id
+            // back with every save, and with no foreign key a deleted configuration leaves its id
+            // behind: checking that again would refuse every later save of the pipeline.
+            requireAiConfigInOrganization(command.aiConfigId(), organizationId);
             entity.setAiConfigId(command.aiConfigId());
         }
         if (command.active() != null) {
@@ -274,6 +283,17 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
         reviewPlanLookupService.findById(reviewPlanId)
                 .filter(plan -> organizationId.equals(plan.organizationId()))
                 .orElseThrow(() -> new ReviewPlanNotFoundException(reviewPlanId));
+    }
+
+    /**
+     * The column has no foreign key, so nothing else stops an id of another organization — whose
+     * provider key would then pay for this pipeline's analyses and see its release metadata. An
+     * unknown id is refused the same way, so the answer does not confirm that an id exists elsewhere.
+     */
+    private void requireAiConfigInOrganization(UUID aiConfigId, UUID organizationId) {
+        if (aiConfigId != null && !aiConfigLookupService.existsInOrganization(aiConfigId, organizationId)) {
+            throw new IllegalAiConfigBindingException(aiConfigId);
+        }
     }
 
     /**

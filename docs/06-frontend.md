@@ -975,6 +975,44 @@ The `notification.created` WebSocket event triggers default invalidations (see t
 default-invalidations table) so the badge and list update in near-real-time without
 polling.
 
+The panel is a disclosure, not a menu: the bell button carries `aria-expanded` and
+`aria-controls`, and the panel has no `menu` role. The inbox is a `<ul>` in which every row holds
+two sibling buttons, the row's main area (message and relative time) and its delete button. The
+main button's hit area is stretched over the row, so a click anywhere on the row but the delete
+button opens it. Activating a row marks it read if it was unread, closes the panel and navigates
+to the page `routeForNotification` returns. A row whose event has no page to open (the function
+returns `null`) is still a button: activating it marks it read and closes the panel, and nothing
+else. An unread row carries a visually hidden, translated "Unread" (`notifications.unread`)
+beside its dot, so the state is part of the button's accessible name and not only a dot and a
+background.
+
+Keyboard: Enter or Space on the bell opens the panel and leaves the focus on the bell. Tab and
+Shift+Tab then walk the header actions and, row by row, the main button and the delete button;
+Enter or Space activates the focused one, and Escape closes the panel. The panel also closes when
+the focus moves to a control outside the bell and the panel, and the **Delete all** confirmation
+closes with it. A control that goes away under the focus hands it on instead of letting it fall
+to the page:
+
+- an opened row, **Mark all read**, a confirmed **Delete all**, and whatever holds the focus when
+  Escape closes the panel hand it to the bell;
+- a deleted row hands it to the row that takes its place, or to the bell after the last one;
+- **Cancel** in the confirmation hands it back to **Delete all**.
+
+Because the focus moves on the first keydown, a held Enter would repeat onto the control that
+just received it; repeated Enter keydowns are ignored inside the bell and the panel. The panel
+and the confirmation are each hidden at once when they close (`styles.root`), so neither offers a
+Tab stop while Ant Design fades it out.
+
+Two things make this work on top of Ant Design's `Dropdown`, which is built for menus: its
+window-level key handler reads Tab as leaving the menu, moves the focus onto the popup once, and
+on the next Tab closes it and refocuses the trigger. The panel is mounted right after the bell
+(`getPopupContainer`), so the document order is the Tab order; the **Delete all** `Popconfirm` is
+mounted right after its trigger for the same reason. And the wrapper around both keeps Tab key
+events from reaching that handler. A new control in the panel must be a real `<button>`; one that
+disappears or is disabled when used must hand its focus on as above, and one that opens a popup
+must mount it beside itself. Do not let the panel render into `document.body` again: that puts
+every control in it out of reach of Tab.
+
 ---
 
 ## API Access Governance pages (AF-500)

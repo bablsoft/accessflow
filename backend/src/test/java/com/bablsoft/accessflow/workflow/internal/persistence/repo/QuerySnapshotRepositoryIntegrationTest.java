@@ -148,9 +148,30 @@ class QuerySnapshotRepositoryIntegrationTest {
 
         // Restricted to DDL/DELETE types
         var writes = snapshotRepository.findForPeriodByType(organization.getId(), from, to, null,
-                java.util.Set.of(QueryType.DDL, QueryType.DELETE), page);
+                java.util.Set.of(QueryType.DDL, QueryType.DELETE), new String[]{"DELETE", "DDL"}, page);
         assertThat(writes).hasSize(2);
         assertThat(writes).allMatch(s -> s.getQueryType() == QueryType.DDL || s.getQueryType() == QueryType.DELETE);
+    }
+
+    @Test
+    void findForPeriodByTypeAlsoMatchesAKindOfStatementTheSnapshotMade() {
+        var t = Instant.parse("2026-05-01T10:00:00Z");
+        var batch = saveSnapshot(QueryType.INSERT, t, datasource, "INSERT", "DELETE");
+        saveSnapshot(QueryType.INSERT, t.plusSeconds(1), datasource, "INSERT", "UPDATE");
+        saveSnapshot(QueryType.INSERT, t.plusSeconds(2), datasource, "INSERT");
+        // Written before the column existed: only the stored type is known.
+        var old = saveSnapshot(QueryType.DELETE, t.plusSeconds(3), datasource);
+        saveSnapshot(QueryType.INSERT, t.plusSeconds(4), datasource);
+
+        var matched = snapshotRepository.findForPeriodByType(organization.getId(),
+                Instant.parse("2026-04-01T00:00:00Z"), Instant.parse("2026-06-01T00:00:00Z"), null,
+                java.util.Set.of(QueryType.DDL, QueryType.DELETE), new String[]{"DELETE", "DDL"},
+                org.springframework.data.domain.PageRequest.of(0, 100));
+
+        assertThat(matched).extracting(QuerySnapshotEntity::getId).containsExactly(batch, old);
+        assertThat(snapshotRepository.findById(batch).orElseThrow().getStatementTypes())
+                .containsExactly("INSERT", "DELETE");
+        assertThat(snapshotRepository.findById(old).orElseThrow().getStatementTypes()).isNull();
     }
 
     @Test
@@ -168,7 +189,8 @@ class QuerySnapshotRepositoryIntegrationTest {
         assertThat(capped).hasSize(2);
     }
 
-    private void saveSnapshot(QueryType type, Instant executedAt, DatasourceEntity ds) {
+    private UUID saveSnapshot(QueryType type, Instant executedAt, DatasourceEntity ds,
+                              String... statementTypes) {
         var q = new QueryRequestEntity();
         q.setId(UUID.randomUUID());
         q.setDatasource(ds);
@@ -189,8 +211,10 @@ class QuerySnapshotRepositoryIntegrationTest {
         snapshot.setDbType(DbType.POSTGRESQL);
         snapshot.setReferencedTables(new String[0]);
         snapshot.setReviewDecisionsJson("[]");
+        snapshot.setStatementTypes(statementTypes.length == 0 ? null : statementTypes);
         snapshot.setExecutedAt(executedAt);
         snapshotRepository.save(snapshot);
+        return snapshot.getId();
     }
 
     private QuerySnapshotEntity newSnapshot() {

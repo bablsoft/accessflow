@@ -3295,6 +3295,7 @@
     "empty": "아직 알림이 없습니다.",
     "mark_all_read": "모두 읽음으로 표시",
     "mark_read": "읽음으로 표시",
+    "unread": "읽지 않음",
     "delete": "알림 삭제",
     "delete_all": "모두 삭제",
     "delete_all_confirm": "모든 알림을 삭제할까요? 되돌릴 수 없습니다.",

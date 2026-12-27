@@ -1,9 +1,11 @@
 package com.bablsoft.accessflow.deploygov.internal;
 
+import com.bablsoft.accessflow.ai.api.AiConfigLookupService;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.PageRequest;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.ReviewPlanSnapshot;
@@ -76,6 +78,9 @@ class DefaultDeploymentPipelineAdminServiceTest {
 
     @Mock
     private DatasourceAdminService datasourceAdminService;
+
+    @Mock
+    private AiConfigLookupService aiConfigLookupService;
 
     @Spy
     private DeploymentVerificationConfigCodec verificationCodec =
@@ -294,6 +299,132 @@ class DefaultDeploymentPipelineAdminServiceTest {
                 null, null, null, null, null, null, null, null, true, null));
 
         assertThat(view.aiConfigId()).isNull();
+        verifyNoInteractions(aiConfigLookupService);
+    }
+
+    // ── An AI configuration is bound only within its own organization ─────────
+
+    @Test
+    void createBindsAnAiConfigOfTheCallersOrganization() {
+        var aiConfigId = UUID.randomUUID();
+        when(pipelineRepository.existsByOrganizationIdAndName(orgId, "payments-api"))
+                .thenReturn(false);
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(true);
+        when(pipelineRepository.save(any(DeploymentPipelineEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.create(new CreateDeploymentPipelineCommand(orgId, "payments-api",
+                PipelineProvider.GITHUB_ACTIONS, null, null, null, true, aiConfigId));
+
+        assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
+    }
+
+    @Test
+    void createRefusesAnAiConfigTheOrganizationDoesNotHave() {
+        // The lookup answers false for an unknown id and for another organization's alike.
+        var aiConfigId = UUID.randomUUID();
+        when(pipelineRepository.existsByOrganizationIdAndName(orgId, "payments-api"))
+                .thenReturn(false);
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.create(new CreateDeploymentPipelineCommand(orgId,
+                "payments-api", PipelineProvider.GITHUB_ACTIONS, null, null, null, true, aiConfigId)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        verify(pipelineRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithoutAnAiConfigAsksNothing() {
+        when(pipelineRepository.existsByOrganizationIdAndName(orgId, "payments-api"))
+                .thenReturn(false);
+        when(pipelineRepository.save(any(DeploymentPipelineEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(new CreateDeploymentPipelineCommand(orgId, "payments-api",
+                PipelineProvider.GITHUB_ACTIONS, null, null, null, false, null));
+
+        verifyNoInteractions(aiConfigLookupService);
+    }
+
+    @Test
+    void updateBindsAnAiConfigOfTheCallersOrganization() {
+        var aiConfigId = UUID.randomUUID();
+        when(pipelineRepository.findByIdAndOrganizationId(pipelineId, orgId))
+                .thenReturn(Optional.of(pipeline()));
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(true);
+        when(pipelineRepository.save(any(DeploymentPipelineEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.update(pipelineId, orgId, new UpdateDeploymentPipelineCommand(
+                null, null, null, null, null, null, null, aiConfigId, null, null));
+
+        assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
+    }
+
+    @Test
+    void updateRefusesAnAiConfigTheOrganizationDoesNotHave() {
+        var entity = pipeline();
+        var aiConfigId = UUID.randomUUID();
+        when(pipelineRepository.findByIdAndOrganizationId(pipelineId, orgId))
+                .thenReturn(Optional.of(entity));
+        when(aiConfigLookupService.existsInOrganization(aiConfigId, orgId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.update(pipelineId, orgId,
+                new UpdateDeploymentPipelineCommand(null, null, null, null, null, null, null,
+                        aiConfigId, null, null)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        assertThat(entity.getAiConfigId()).isNull();
+        verify(pipelineRepository, never()).save(any());
+    }
+
+    @Test
+    void updateThatSendsBackTheStoredAiConfigAsksNothing() {
+        // What the settings form does on every save; the stored id may be of a deleted configuration.
+        var entity = pipeline();
+        var bound = UUID.randomUUID();
+        entity.setAiConfigId(bound);
+        when(pipelineRepository.findByIdAndOrganizationId(pipelineId, orgId))
+                .thenReturn(Optional.of(entity));
+        when(pipelineRepository.save(any(DeploymentPipelineEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.update(pipelineId, orgId, new UpdateDeploymentPipelineCommand(
+                null, null, null, null, null, null, null, bound, null, null));
+
+        assertThat(view.aiConfigId()).isEqualTo(bound);
+        verifyNoInteractions(aiConfigLookupService);
+    }
+
+    @Test
+    void updateThatReplacesTheStoredAiConfigIsChecked() {
+        var entity = pipeline();
+        entity.setAiConfigId(UUID.randomUUID());
+        var replacement = UUID.randomUUID();
+        when(pipelineRepository.findByIdAndOrganizationId(pipelineId, orgId))
+                .thenReturn(Optional.of(entity));
+        when(aiConfigLookupService.existsInOrganization(replacement, orgId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.update(pipelineId, orgId,
+                new UpdateDeploymentPipelineCommand(null, null, null, null, null, null, null,
+                        replacement, null, null)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        assertThat(entity.getAiConfigId()).isNotEqualTo(replacement);
+    }
+
+    @Test
+    void updateClearAiConfigWinsOverAProvidedConfigWithoutAskingForIt() {
+        var entity = pipeline();
+        entity.setAiConfigId(UUID.randomUUID());
+        when(pipelineRepository.findByIdAndOrganizationId(pipelineId, orgId))
+                .thenReturn(Optional.of(entity));
+        when(pipelineRepository.save(any(DeploymentPipelineEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.update(pipelineId, orgId, new UpdateDeploymentPipelineCommand(
+                null, null, null, null, null, null, null, UUID.randomUUID(), true, null));
+
+        assertThat(view.aiConfigId()).isNull();
+        verifyNoInteractions(aiConfigLookupService);
     }
 
     @Test

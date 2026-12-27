@@ -1,9 +1,14 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { ConfigProvider } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import type { UserNotificationPage, UserNotificationPayload } from '@/types/api';
+import type {
+  UserNotification,
+  UserNotificationPage,
+  UserNotificationPayload,
+} from '@/types/api';
 import i18n, { SUPPORTED_LANGUAGES } from '@/i18n';
 
 const {
@@ -65,6 +70,99 @@ function page(content: UserNotificationPage['content']): UserNotificationPage {
   };
 }
 
+// A row's main area: the button that holds the message, beside the row's delete button.
+function rowOf(text: HTMLElement): HTMLButtonElement {
+  const row = text.closest('button');
+  if (!row) throw new Error('row button not found');
+  return row;
+}
+
+// Old enough that the relative time reads the same for the whole run.
+const threeHoursAgo = () => new Date(Date.now() - 3 * 3_600_000).toISOString();
+
+function notification(fields: Partial<UserNotification> & { id: string }): UserNotification {
+  return {
+    event_type: 'QUERY_APPROVED',
+    query_request_id: `q-${fields.id}`,
+    api_request_id: null,
+    deployment_request_id: null,
+    payload: { datasource: fields.id },
+    read: false,
+    created_at: threeHoursAgo(),
+    read_at: null,
+    ...fields,
+  };
+}
+
+// No page to open: a terminal API event that lost its request id.
+const noTarget = (fields: Partial<UserNotification> & { id: string }) =>
+  notification({ event_type: 'API_REQUEST_FAILED', query_request_id: null, ...fields });
+
+// Opens the bell on the given inbox and returns the bell plus each row's two buttons, in order.
+// Motion is off: Ant Design's enter and leave animations never finish in jsdom, which leaves a
+// popup neither shown nor hidden. Without them it is one or the other, and toBeVisible can tell.
+async function openBell(content: UserNotification[], extra?: ReactNode) {
+  fetchUnreadCountMock.mockResolvedValue({ count: content.filter((n) => !n.read).length });
+  listNotificationsMock.mockResolvedValue(page(content));
+  markNotificationReadMock.mockResolvedValue(undefined);
+  deleteNotificationMock.mockResolvedValue(undefined);
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      {wrap(
+        <>
+          <NotificationBell />
+          {extra}
+        </>,
+      )}
+    </ConfigProvider>,
+  );
+  const bell = screen.getByLabelText('Notifications');
+  fireEvent.click(bell);
+  const rows = await Promise.all(
+    content.map(async (n) => {
+      const main = rowOf(await screen.findByText(new RegExp(`on ${n.id} `)));
+      const item = main.closest('li');
+      if (!item) throw new Error('row is not a list item');
+      return { main, item, remove: within(item).getByLabelText('Delete notification') };
+    }),
+  );
+  return { bell, rows };
+}
+
+// jsdom does not carry out a button's keyboard activation, so this does what a browser does:
+// Enter clicks on keydown and Space on keyup, unless a handler cancelled the key. The real key
+// presses run in e2e/tests/notifications-bell.spec.ts.
+function press(el: HTMLElement, key: 'Enter' | ' ') {
+  act(() => el.focus());
+  const down = fireEvent.keyDown(el, { key });
+  const up = fireEvent.keyUp(el, { key });
+  const activates = key === 'Enter' ? down : down && up;
+  if (el instanceof HTMLButtonElement && !el.disabled && activates) {
+    fireEvent.click(el);
+  }
+}
+
+const TAB = { key: 'Tab', keyCode: 9 };
+const ESCAPE = { key: 'Escape', keyCode: 27 };
+
+// A mutation reaches its mock a few microtasks after the click that starts it, so "was not
+// called" says nothing until those have run.
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+// What Tab visits inside the bell's wrapper, in document order: jsdom cannot press Tab, but this
+// is the order a browser follows.
+function tabStops(bell: HTMLElement): HTMLElement[] {
+  const anchor = bell.parentElement;
+  if (!anchor) throw new Error('the bell has no wrapper');
+  return [...anchor.querySelectorAll<HTMLElement>('button, a[href], [tabindex]')].filter(
+    (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled'),
+  );
+}
+const stopNames = (stops: HTMLElement[]) =>
+  stops.map((el) => el.getAttribute('aria-label') ?? el.textContent);
+
+const CONFIRM_QUESTION = 'Delete all notifications? This cannot be undone.';
+
 describe('NotificationBell', () => {
   beforeEach(() => {
     fetchUnreadCountMock.mockReset();
@@ -119,9 +217,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/orders-prod/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('n2'));
     expect(navigateMock).toHaveBeenCalledWith('/reviews?tab=queries');
@@ -150,9 +246,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText('A query on orders-prod has reached your review stage');
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/reviews?tab=queries'));
   });
@@ -189,9 +283,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(/orders-prod/);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(expected));
     },
@@ -224,9 +316,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expectedText);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/reviews?tab=deployments'));
     },
@@ -254,9 +344,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/orders-prod/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('n1'));
     expect(navigateMock).toHaveBeenCalledWith('/queries/q-42');
@@ -311,9 +399,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/submitted an API request on payments-api/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('a1'));
     expect(navigateMock).toHaveBeenCalledWith('/reviews?tab=api');
@@ -342,9 +428,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/API request on payments-api was executed/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('a2'));
     expect(navigateMock).toHaveBeenCalledWith('/api-requests/api-22');
@@ -378,9 +462,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/carol@acme\.com requested access to orders-prod/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('ar1'));
     expect(navigateMock).toHaveBeenCalledWith('/admin/access-requests');
@@ -441,9 +523,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(expected);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('ar3'));
     expect(navigateMock).toHaveBeenCalledWith('/access-requests');
@@ -476,9 +556,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/Sensitive data \(PCI, PHI\) exported from billing-prod/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('sre1'));
     expect(navigateMock).toHaveBeenCalledWith('/queries/q-626');
@@ -547,9 +625,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expected);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('anomaly1'));
       expect(navigateMock).toHaveBeenCalledWith('/admin/anomalies');
@@ -631,9 +707,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expected);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('bg1'));
       expect(navigateMock).toHaveBeenCalledWith('/admin/break-glass');
@@ -697,9 +771,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expected);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('digest1'));
       expect(navigateMock).toHaveBeenCalledWith('/dashboard');
@@ -764,9 +836,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expected);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('campaign1'));
       expect(navigateMock).toHaveBeenCalledWith('/reviews/attestations');
@@ -845,9 +915,7 @@ describe('NotificationBell', () => {
       render(wrap(<NotificationBell />));
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expected);
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('erasure1'));
       expect(navigateMock).toHaveBeenCalledWith('/lifecycle/erasure');
@@ -1050,9 +1118,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(expected);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('dep1'));
     expect(navigateMock).toHaveBeenCalledWith(expectedRoute);
@@ -1121,9 +1187,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(expected);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('sc1'));
     expect(navigateMock).toHaveBeenCalledWith(expectedRoute);
@@ -1163,9 +1227,7 @@ describe('NotificationBell', () => {
     fireEvent.click(screen.getByLabelText('Notifications'));
     await screen.findByText('1 new schema drift finding on billing / staging');
     const text = await screen.findByText('3 new schema drift findings on billing / prod');
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('drift-many'));
     expect(navigateMock).toHaveBeenCalledWith('/schema-drift');
@@ -1211,9 +1273,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(expected);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('budget1'));
     expect(navigateMock).toHaveBeenCalledWith('/editor');
@@ -1293,9 +1353,7 @@ describe('NotificationBell', () => {
       fireEvent.click(screen.getByLabelText('Notifications'));
       const text = await screen.findByText(expected);
       expect(screen.queryByText('New notification')).toBeNull();
-      const row = text.closest('.ant-list-item');
-      if (!row) throw new Error('list row not found');
-      fireEvent.click(row);
+      fireEvent.click(rowOf(text));
 
       await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('conn1'));
       expect(navigateMock).toHaveBeenCalledWith(expectedRoute);
@@ -1341,9 +1399,7 @@ describe('NotificationBell', () => {
     render(wrap(<NotificationBell />));
     fireEvent.click(screen.getByLabelText('Notifications'));
     const text = await screen.findByText(/reported failed/);
-    const row = text.closest('.ant-list-item');
-    if (!row) throw new Error('list row not found');
-    fireEvent.click(row);
+    fireEvent.click(rowOf(text));
 
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/deployments/dr-9'));
   });
@@ -1386,6 +1442,390 @@ describe('NotificationBell', () => {
       expect(
         screen.getByText('A break-glass deployment was released on payments-pipeline'),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe('keyboard and screen readers', () => {
+    afterEach(async () => {
+      await i18n.changeLanguage('en');
+    });
+
+    it('renders the inbox as a list of buttons, not a menu', async () => {
+      const { rows } = await openBell([notification({ id: 'alpha' }), notification({ id: 'beta' })]);
+      const [first] = rows;
+      if (!first) throw new Error('no rows');
+
+      expect(document.querySelector('[role="menu"], [role="menuitem"]')).toBeNull();
+      const list = first.item.parentElement;
+      expect(list?.tagName).toBe('UL');
+      expect(list).toHaveAttribute('role', 'list');
+      expect(list?.children).toHaveLength(2);
+
+      // The row's main area is a real button; the delete button is beside it, not inside it.
+      expect(first.main.tagName).toBe('BUTTON');
+      expect(first.main).toHaveAttribute('type', 'button');
+      expect(first.remove.tagName).toBe('BUTTON');
+      expect(first.main).not.toContainElement(first.remove);
+      expect(first.main.parentElement).toBe(first.item);
+      expect(first.remove.parentElement).toBe(first.item);
+    });
+
+    it('says on the bell whether the panel is open and which element it is', async () => {
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha' })]));
+      render(wrap(<NotificationBell />));
+      const bell = screen.getByLabelText('Notifications');
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+      expect(bell).not.toHaveAttribute('aria-controls');
+
+      fireEvent.click(bell);
+      const row = rowOf(await screen.findByText(/on alpha /));
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+      const panel = document.getElementById(bell.getAttribute('aria-controls') ?? '');
+      expect(panel).toContainElement(row);
+
+      fireEvent.click(bell);
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+      expect(bell).not.toHaveAttribute('aria-controls');
+    });
+
+    it('puts the panel after the bell, so Tab reaches each row and then its delete button', async () => {
+      const { bell, rows } = await openBell([
+        notification({ id: 'alpha' }),
+        notification({ id: 'beta', read: true }),
+      ]);
+      const stops = tabStops(bell);
+      expect(stopNames(stops)).toEqual([
+        'Notifications',
+        'Mark all as read',
+        'Delete all',
+        expect.stringContaining('on alpha '),
+        'Delete notification',
+        expect.stringContaining('on beta '),
+        'Delete notification',
+      ]);
+      expect(stops[3]).toBe(rows[0]?.main);
+      expect(stops[5]).toBe(rows[1]?.main);
+      // The scrolling panel can take focus from a click, but is no stop of its own.
+      expect(document.getElementById(bell.getAttribute('aria-controls') ?? '')).toHaveAttribute(
+        'tabindex',
+        '-1',
+      );
+    });
+
+    it('keeps the panel open when Tab is pressed on the bell or inside the panel', async () => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha' })]);
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+
+      fireEvent.keyDown(bell, TAB);
+      fireEvent.keyDown(row.main, TAB);
+      fireEvent.keyDown(row.remove, { ...TAB, shiftKey: true });
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('would lose the panel to a Tab that Ant Design sees', async () => {
+      // Why Tab is kept from the Dropdown: its own handler reads Tab as leaving a menu. This pins
+      // that behaviour, so an Ant Design upgrade that changes it fails here and the Tab branch of
+      // the component's onKeyDown gets another look.
+      const { bell } = await openBell([notification({ id: 'alpha' })]);
+
+      fireEvent.keyDown(document.body, TAB); // Its first Tab moves the focus into the popup,
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.keyDown(document.body, TAB); // and the next one closes the popup.
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('closes on Escape and returns the focus to the bell', async () => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha' })]);
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+      act(() => row.main.focus());
+
+      fireEvent.keyDown(row.main, ESCAPE);
+
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+      expect(bell).toHaveFocus();
+      expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Enter', 'Enter'],
+      ['Space', ' '],
+    ] as const)('opens a row with %s', async (_name, key) => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha' })]);
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+
+      press(row.main, key);
+
+      await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('alpha'));
+      expect(navigateMock).toHaveBeenCalledWith('/queries/q-alpha');
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+      expect(bell).toHaveFocus();
+    });
+
+    it('does not mark an already read row again when it is opened', async () => {
+      const { rows } = await openBell([notification({ id: 'alpha', read: true })]);
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+
+      press(row.main, 'Enter');
+      await settle();
+
+      expect(navigateMock).toHaveBeenCalledWith('/queries/q-alpha');
+      expect(markNotificationReadMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['unread', false, 1],
+      ['read', true, 0],
+    ] as const)(
+      'keeps a row with no page to open a button that only closes the panel (%s)',
+      async (_state, read, markReadCalls) => {
+        const { bell, rows } = await openBell([noTarget({ id: 'alpha', read })]);
+        const [row] = rows;
+        if (!row) throw new Error('no rows');
+        expect(routeForNotification(noTarget({ id: 'alpha', read }))).toBeNull();
+        expect(row.main.tagName).toBe('BUTTON');
+
+        press(row.main, 'Enter');
+        await settle();
+
+        expect(markNotificationReadMock).toHaveBeenCalledTimes(markReadCalls);
+        expect(navigateMock).not.toHaveBeenCalled();
+        expect(bell).toHaveAttribute('aria-expanded', 'false');
+        expect(bell).toHaveFocus();
+      },
+    );
+
+    it.each([
+      ['Enter', 'Enter'],
+      ['Space', ' '],
+    ] as const)('deletes with %s on the delete button without opening the row', async (_name, key) => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha' }), notification({ id: 'beta' })]);
+      const [first, second] = rows;
+      if (!first || !second) throw new Error('no rows');
+
+      press(first.remove, key);
+
+      await waitFor(() => expect(deleteNotificationMock).toHaveBeenCalledWith('alpha'));
+      expect(navigateMock).not.toHaveBeenCalled();
+      expect(markNotificationReadMock).not.toHaveBeenCalled();
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+      // The deleted row's focus goes to the row that takes its place.
+      expect(second.main).toHaveFocus();
+    });
+
+    it('moves the focus to the row above when the last row is deleted', async () => {
+      const { rows } = await openBell([notification({ id: 'alpha' }), notification({ id: 'beta' })]);
+      const [first, second] = rows;
+      if (!first || !second) throw new Error('no rows');
+
+      press(second.remove, 'Enter');
+      expect(first.main).toHaveFocus();
+    });
+
+    it('moves the focus to the bell when the only row is deleted', async () => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha' })]);
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+
+      press(row.remove, 'Enter');
+
+      await waitFor(() => expect(deleteNotificationMock).toHaveBeenCalledWith('alpha'));
+      expect(bell).toHaveFocus();
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('hands the focus to the bell when "Mark all as read" is used', async () => {
+      markAllReadMock.mockResolvedValue(undefined);
+      const { bell } = await openBell([notification({ id: 'alpha' })]);
+
+      press(screen.getByRole('button', { name: 'Mark all as read' }), 'Enter');
+
+      await waitFor(() => expect(markAllReadMock).toHaveBeenCalledTimes(1));
+      expect(bell).toHaveFocus();
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('puts the delete-all confirmation right after its button in the Tab order', async () => {
+      const { bell } = await openBell([notification({ id: 'alpha', read: true })]);
+      const trigger = screen.getByRole('button', { name: 'Delete all' });
+
+      press(trigger, 'Enter');
+      await screen.findByText(CONFIRM_QUESTION);
+
+      expect(stopNames(tabStops(bell))).toEqual([
+        'Notifications',
+        'Delete all',
+        'Cancel',
+        'Delete all',
+        expect.stringContaining('on alpha '),
+        'Delete notification',
+      ]);
+      expect(tabStops(bell)[1]).toBe(trigger);
+    });
+
+    it('hands the focus to the bell when the delete-all confirmation is confirmed', async () => {
+      deleteAllNotificationsMock.mockResolvedValue(undefined);
+      const { bell } = await openBell([notification({ id: 'alpha' })]);
+      const trigger = screen.getByRole('button', { name: 'Delete all' });
+
+      press(trigger, 'Enter');
+      await screen.findByText(CONFIRM_QUESTION);
+      const confirm = screen.getAllByRole('button', { name: 'Delete all' }).at(-1);
+      if (!confirm || confirm === trigger) throw new Error('confirm button not found');
+      press(confirm, 'Enter');
+
+      await waitFor(() => expect(deleteAllNotificationsMock).toHaveBeenCalledTimes(1));
+      expect(bell).toHaveFocus();
+    });
+
+    it('returns the focus to "Delete all" when its confirmation is cancelled', async () => {
+      const { bell } = await openBell([notification({ id: 'alpha' })]);
+      const trigger = screen.getByRole('button', { name: 'Delete all' });
+
+      press(trigger, 'Enter');
+      const question = await screen.findByText(CONFIRM_QUESTION);
+      await waitFor(() => expect(question).toBeVisible());
+      press(screen.getByRole('button', { name: 'Cancel' }), 'Enter');
+      await settle();
+
+      expect(trigger).toHaveFocus();
+      expect(question).not.toBeVisible();
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+      expect(deleteAllNotificationsMock).not.toHaveBeenCalled();
+    });
+
+    it('closes the delete-all confirmation with the panel, and does not bring it back', async () => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha', read: true })]);
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+
+      press(screen.getByRole('button', { name: 'Delete all' }), 'Enter');
+      const question = await screen.findByText(CONFIRM_QUESTION);
+      await waitFor(() => expect(question).toBeVisible());
+
+      // The panel closes under the open confirmation, here because a row is opened.
+      press(row.main, 'Enter');
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+      await waitFor(() => expect(row.main).not.toBeVisible());
+
+      fireEvent.click(bell);
+      await waitFor(() => expect(row.main).toBeVisible());
+      expect(question).not.toBeVisible();
+    });
+
+    it('hides a cancelled confirmation at once, while Ant Design is still fading it out', async () => {
+      // Motion on, as in the app: in jsdom the fade never ends, which is the moment in question.
+      fetchUnreadCountMock.mockResolvedValue({ count: 0 });
+      listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha', read: true })]));
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      await screen.findByText(/on alpha /);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
+      const popup = (await screen.findByText(CONFIRM_QUESTION)).closest('.ant-popconfirm');
+      expect(popup).not.toHaveStyle({ visibility: 'hidden' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      // Still in the document, and no longer a place Tab can stop.
+      expect(popup).toBeInTheDocument();
+      expect(popup).toHaveStyle({ visibility: 'hidden' });
+    });
+
+    it('hides a closed panel at once, while Ant Design is still fading it out', async () => {
+      // Motion on, as in the app: until the fade ends the panel's controls would still be Tab stops.
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha' })]));
+      render(wrap(<NotificationBell />));
+      const bell = screen.getByLabelText('Notifications');
+      fireEvent.click(bell);
+      const row = rowOf(await screen.findByText(/on alpha /));
+      const popup = row.closest('.ant-dropdown');
+      expect(popup).not.toHaveStyle({ visibility: 'hidden' });
+
+      fireEvent.keyDown(row, ESCAPE);
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+      expect(popup).toBeInTheDocument();
+      expect(popup).toHaveStyle({ visibility: 'hidden' });
+
+      fireEvent.click(bell);
+      expect(popup).not.toHaveStyle({ visibility: 'hidden' });
+    });
+
+    it('ignores a held Enter, so the repeat does not press what just took the focus', async () => {
+      const { bell, rows } = await openBell([notification({ id: 'alpha' }), notification({ id: 'beta' })]);
+      const [first, second] = rows;
+      if (!first || !second) throw new Error('no rows');
+
+      // The first keydown deletes and moves the focus to the next row; the repeats land there.
+      press(first.remove, 'Enter');
+      expect(second.main).toHaveFocus();
+      const repeatOnRow = fireEvent.keyDown(second.main, { key: 'Enter', repeat: true });
+      // Cancelled, so the browser clicks nothing.
+      expect(repeatOnRow).toBe(false);
+
+      // The same after a row is opened: the repeats land on the bell.
+      press(second.main, 'Enter');
+      expect(bell).toHaveFocus();
+      expect(fireEvent.keyDown(bell, { key: 'Enter', repeat: true })).toBe(false);
+
+      // A first press is never cancelled, and neither is Space, which acts on keyup.
+      expect(fireEvent.keyDown(bell, { key: 'Enter' })).toBe(true);
+      expect(fireEvent.keyDown(bell, { key: ' ', repeat: true })).toBe(true);
+    });
+
+    it('closes when the focus moves to a control outside the bell and its panel', async () => {
+      const { bell, rows } = await openBell(
+        [notification({ id: 'alpha' })],
+        <button type="button">Elsewhere</button>,
+      );
+      const [row] = rows;
+      if (!row) throw new Error('no rows');
+
+      // From one control of the panel to another, and to nowhere at all: still open.
+      act(() => row.main.focus());
+      act(() => row.remove.focus());
+      fireEvent.blur(row.remove);
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+
+      act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('names an unread row as unread and leaves the dot to sighted users', async () => {
+      const { rows } = await openBell([
+        notification({ id: 'alpha' }),
+        notification({ id: 'beta', read: true }),
+      ]);
+      const [unread, read] = rows;
+      if (!unread || !read) throw new Error('no rows');
+
+      expect(unread.main).toHaveAccessibleName('Unread Your query on alpha was approved 3 hours ago');
+      expect(read.main).toHaveAccessibleName('Your query on beta was approved 3 hours ago');
+      expect(unread.main.querySelector('.af-notif-dot')).toHaveAttribute('aria-hidden', 'true');
+      expect(read.main.querySelector('.af-notif-dot')).toBeNull();
+      expect(unread.remove).toHaveAccessibleName('Delete notification');
+    });
+
+    it.each(SUPPORTED_LANGUAGES)('has its own word for an unread row in %s', (lng) => {
+      const label = i18n.getFixedT(lng)('notifications.unread');
+      expect(label.trim()).not.toBe('');
+      expect(label).not.toBe('notifications.unread');
+      if (lng !== 'en') expect(label).not.toBe('Unread');
+    });
+
+    it('renders the unread word in the current language', async () => {
+      await i18n.changeLanguage('de');
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha' })]));
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Benachrichtigungen'));
+
+      const row = rowOf(await screen.findByText(/alpha/));
+      expect(within(row).getByText('Ungelesen')).toBeInTheDocument();
     });
   });
 });

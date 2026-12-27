@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.EmailAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.DeniedColumnsNotSupportedException;
 import com.bablsoft.accessflow.core.api.DeniedShapesNotSupportedException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapNotSupportedException;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
 import com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
@@ -868,6 +869,19 @@ class GlobalExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
                 msg("error.datasource.ai_config_required"));
         pd.setProperty("error", "AI_CONFIG_REQUIRED");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    /**
+     * One answer for an unknown id and for a configuration of another organization: the body carries
+     * nothing that tells them apart, so it never confirms that an id exists elsewhere.
+     */
+    @ExceptionHandler(IllegalAiConfigBindingException.class)
+    ProblemDetail handleIllegalAiConfigBinding(IllegalAiConfigBindingException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.ai_config.illegal_binding"));
+        pd.setProperty("error", "ILLEGAL_AI_CONFIG_BINDING");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

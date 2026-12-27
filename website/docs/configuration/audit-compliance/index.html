@@ -424,7 +424,10 @@
             <strong>regulatory audit trail</strong> of DDL / DELETE operations with the approvers'
             names and, where a row-security filter or a soft-delete rule rewrote the statement, the
             <em>effective SQL</em> that actually ran (filter values shown as <code>?</code>, never
-            stored). A third report covers software delivery: <strong>deployment metrics
+            stored). The trail also lists a query that deletes rows beside something else — a
+            transaction that inserts and then deletes, or a <code>MERGE</code> that removes matched
+            rows — for queries run after this was introduced; earlier ones are listed only when
+            the query as a whole was a delete or a schema change. A third report covers software delivery: <strong>deployment metrics
             (DORA, after the DevOps Research and Assessment delivery measures)</strong> lists every
             deployment pipeline and environment with its deployment count, lead time, change failure
             rate, time to restore, approval latency and break-glass count for the period. Use them

@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.CreatePermissionCommand;
 import com.bablsoft.accessflow.core.api.CustomDriverNotFoundException;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DatasourceAiBindingPolicy;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNameAlreadyExistsException;
@@ -37,6 +38,7 @@ import com.bablsoft.accessflow.core.api.JdbcCoordinatesFactory;
 import com.bablsoft.accessflow.core.api.MissingAiConfigForDatasourceException;
 import com.bablsoft.accessflow.core.api.QuotaService;
 import com.bablsoft.accessflow.core.api.ResolvedDriver;
+import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.TestReplicaCommand;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
@@ -54,6 +56,7 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceReadReplicaEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceGroupPermissionEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceUserPermissionEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserGroupEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceGroupPermissionRepository;
@@ -129,6 +132,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     private final MessageSource messageSource;
     private final DatasourceUserPermissionLookupService permissionLookupService;
     private final ConnectionFailureDiagnostics connectionFailureDiagnostics;
+    private final DatasourceAiBindingPolicy aiBindingPolicy;
 
     @Override
     @Transactional(readOnly = true)
@@ -267,6 +271,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             entity.setAiAnalysisEnabled(command.aiAnalysisEnabled());
         }
         if (command.aiConfigId() != null) {
+            aiBindingPolicy.requireBindable(command.aiConfigId(), command.organizationId());
             entity.setAiConfigId(command.aiConfigId());
         }
         if (command.textToSqlEnabled() != null) {
@@ -277,7 +282,8 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             throw new MissingAiConfigForDatasourceException();
         }
         if (command.reviewPlanId() != null) {
-            entity.setReviewPlan(reviewPlanRepository.getReferenceById(command.reviewPlanId()));
+            entity.setReviewPlan(reviewPlanInOrganization(command.reviewPlanId(),
+                    command.organizationId()));
         }
         applyReplicasOnCreate(entity, command.readReplicas());
         if (command.resultCacheEnabled() != null) {
@@ -362,6 +368,9 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             entity.setAiConfigId(null);
         }
         if (command.aiConfigId() != null) {
+            // Asked even when the id is the one already stored: a binding saved before this check
+            // existed is then refused on the next save that names it, rather than kept.
+            aiBindingPolicy.requireBindable(command.aiConfigId(), organizationId);
             entity.setAiConfigId(command.aiConfigId());
         }
         if (command.textToSqlEnabled() != null) {
@@ -390,7 +399,8 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
                 entity.getPort(),
                 entity.getDatabaseName());
         if (command.reviewPlanId() != null) {
-            entity.setReviewPlan(reviewPlanRepository.getReferenceById(command.reviewPlanId()));
+            // Looked up on every save that names it, the plan already bound included.
+            entity.setReviewPlan(reviewPlanInOrganization(command.reviewPlanId(), organizationId));
         }
         requireSecretsForAMovedTarget(entity, targetBefore, command);
         applyReplicasOnUpdate(entity, command.readReplicas(), command.password() != null);
@@ -952,6 +962,17 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
             throw new DatasourceNotFoundException(id);
         }
         return entity;
+    }
+
+    /**
+     * The plan to bind. A plan of another organization reads as not found, like an id that does
+     * not exist: its approvers and its policy would otherwise govern this datasource's queries, and
+     * the answer must not confirm that the id exists elsewhere.
+     */
+    private ReviewPlanEntity reviewPlanInOrganization(UUID reviewPlanId, UUID organizationId) {
+        return reviewPlanRepository.findById(reviewPlanId)
+                .filter(plan -> plan.getOrganization().getId().equals(organizationId))
+                .orElseThrow(() -> new ReviewPlanNotFoundException(reviewPlanId));
     }
 
     private DatasourceView toView(DatasourceEntity entity) {

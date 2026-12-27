@@ -721,6 +721,25 @@ A deployment hosts one or more `organizations`, each a fully isolated tenant. Is
   principal's org. The **only** endpoints that legitimately take a foreign org id by path are the
   platform-admin management plane at `/api/v1/platform/organizations`, gated by the `PLATFORM_ADMIN`
   authority.
+- **An AI configuration is bound and used only within its own org.** Filtering by the
+  principal's org covers the object a request addresses, not an id the request carries to
+  *another* object. A datasource, an API connector and a deployment pipeline each store an
+  `ai_config_id`, and a configuration holds a provider key, an endpoint, a prompt, a knowledge base
+  and a tracing target: binding one of another organization would spend that organization's key
+  and send it the binder's SQL. So the id is refused when the binding is saved —
+  `422 ILLEGAL_AI_CONFIG_BINDING`, the same answer for an unknown id and for another
+  organization's — and checked again before a provider is called with it, where a mismatch is a
+  failed analysis that sends the request to human review. See
+  [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
+- **A datasource accepts only a review plan of its own org.** A review plan names the
+  approvers of a datasource's queries and settles whether a human is asked at all. One of another
+  organization would put that organization's administrators in charge of the datasource's review
+  policy, with their own users as its named approvers. So a `review_plan_id` on a datasource is
+  refused when it is saved unless the plan belongs to the caller's organization —
+  `404 REVIEW_PLAN_NOT_FOUND`, the same answer for an unknown id and for another organization's,
+  and the one an API connector and a deployment pipeline give for theirs. The check applies when
+  a datasource is saved: it does not correct a binding an earlier release stored, which stays in
+  effect until an administrator replaces the plan.
 - **Disabled-org kill-switch.** `organizations.disabled` blocks a tenant in two places: at
   authentication (login, refresh, SSO exchange — local and SSO) and at request time. The JWT and
   API-key auth filters perform a lightweight per-request org-status lookup and reject any request
