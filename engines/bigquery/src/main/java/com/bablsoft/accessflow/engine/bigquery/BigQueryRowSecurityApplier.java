@@ -57,9 +57,19 @@ class BigQueryRowSecurityApplier {
      * @param appliedPolicyIds the policy ids that matched (for audit)
      * @param denyAll          true when a matching policy resolves to "no permitted rows"; the
      *                         executor returns an empty result without executing the statement
+     * @param targetPath       the filtered table as the statement spells it, case kept
+     *                         ({@code table}, {@code dataset.table} or
+     *                         {@code project.dataset.table}); {@code null} when nothing is bound
+     * @param parameterColumns the policy column each of {@code parameters} is compared with, in
+     *                         the same order
      */
     record Applied(String statement, List<Object> parameters, Set<UUID> appliedPolicyIds,
-                   boolean denyAll) {
+                   boolean denyAll, String targetPath, List<String> parameterColumns) {
+
+        Applied(String statement, List<Object> parameters, Set<UUID> appliedPolicyIds,
+                boolean denyAll) {
+            this(statement, parameters, appliedPolicyIds, denyAll, null, List.of());
+        }
     }
 
     private final EngineMessages messages;
@@ -111,6 +121,7 @@ class BigQueryRowSecurityApplier {
         }
         requireRewritable(statement);
         var parameters = new ArrayList<Object>();
+        var parameterColumns = new ArrayList<String>();
         var policyIds = new LinkedHashSet<UUID>();
         var fragments = new ArrayList<String>(matching.size());
         boolean denyAll = false;
@@ -126,6 +137,9 @@ class BigQueryRowSecurityApplier {
                 continue;
             }
             fragments.add(toFragment(directive, parameters));
+            while (parameterColumns.size() < parameters.size()) {
+                parameterColumns.add(directive.columnName());
+            }
         }
         if (denyAll) {
             // Fail closed: a deny-all predicate makes the AND unsatisfiable; the executor short
@@ -134,7 +148,8 @@ class BigQueryRowSecurityApplier {
         }
         var predicate = "(" + String.join(" AND ", fragments) + ")";
         return new Applied(splice(statement, matching, predicate, target), List.copyOf(parameters),
-                Set.copyOf(policyIds), false);
+                Set.copyOf(policyIds), false, targetPath(tokens, target),
+                List.copyOf(parameterColumns));
     }
 
     /**
@@ -269,6 +284,16 @@ class BigQueryRowSecurityApplier {
             i += 2;
         }
         return i;
+    }
+
+    /** The dotted path that ends at token {@code last}, in the case the statement spells it. */
+    private static String targetPath(List<Token> tokens, int last) {
+        var path = new StringBuilder(tokens.get(last).identifier());
+        for (int i = last; i >= 2 && tokens.get(i - 1).isSymbol(".")
+                && isIdentifier(tokens.get(i - 2)); i -= 2) {
+            path.insert(0, tokens.get(i - 2).identifier() + ".");
+        }
+        return path.toString();
     }
 
     private static boolean isIdentifier(Token token) {

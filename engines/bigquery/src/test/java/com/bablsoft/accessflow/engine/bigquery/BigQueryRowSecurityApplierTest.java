@@ -132,6 +132,38 @@ class BigQueryRowSecurityApplierTest {
     }
 
     @Test
+    void reportsTheColumnOfEachBoundValueAndTheTableAsWritten() {
+        var applied = apply("SELECT * FROM `My-Proj`.Sales.Users WHERE x = 1",
+                directive("users", "tenant", RowSecurityOperator.IN, "a", "b"),
+                directive("users", "deleted_at", RowSecurityOperator.IS_NULL),
+                directive("users", "info.level", RowSecurityOperator.GREATER_THAN, "5"));
+
+        assertThat(applied.parameters()).containsExactly("a", "b", "5");
+        assertThat(applied.parameterColumns()).containsExactly("tenant", "tenant", "info.level");
+        assertThat(applied.targetPath()).isEqualTo("My-Proj.Sales.Users");
+    }
+
+    @Test
+    void theTablePathKeepsItsCaseHoweverItIsQuoted() {
+        var policy = directive("Users", "tenant", RowSecurityOperator.EQUALS, "a");
+
+        assertThat(apply("SELECT * FROM Users", policy).targetPath()).isEqualTo("Users");
+        assertThat(apply("DELETE FROM Sales.Users WHERE TRUE", policy).targetPath())
+                .isEqualTo("Sales.Users");
+        assertThat(apply("UPDATE `proj.Sales.Users` SET a = 1 WHERE TRUE", policy).targetPath())
+                .isEqualTo("proj.Sales.Users");
+    }
+
+    @Test
+    void aStatementThatBindsNothingReportsNoTable() {
+        var applied = apply("SELECT * FROM ds.other",
+                directive("users", "tenant", RowSecurityOperator.EQUALS, "a"));
+
+        assertThat(applied.targetPath()).isNull();
+        assertThat(applied.parameterColumns()).isEmpty();
+    }
+
+    @Test
     void isNullBindsNoParameter() {
         var applied = apply("SELECT * FROM ds.t",
                 directive("t", "deleted_at", RowSecurityOperator.IS_NULL));
