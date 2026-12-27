@@ -60,12 +60,20 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Bridges domain events to the WebSocket fan-out. One listener per source event — an
- * {@link ApplicationModuleListener} unless its own Javadoc says otherwise — builds the spec-shaped
- * envelope (see {@code docs/04-api-spec.md}) and pushes it to the targeted users via
+ * Bridges domain events to the WebSocket fan-out. One listener per source event builds the
+ * spec-shaped envelope (see {@code docs/04-api-spec.md}) and pushes it to the targeted users via
  * {@link SessionRegistry}. Each handler swallows its own
  * exceptions so a transient WS or lookup failure never propagates back to the publishing
- * transaction. A push about a query, request group, access request or schema change promotion
+ * transaction.
+ *
+ * <p>A handler is an {@link ApplicationModuleListener} only when every publisher of its event holds
+ * a transaction: that kind runs after a commit and is silently never called for an event published
+ * without one. The handlers of events that have such a publisher are declared
+ * {@code @Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)} instead, and
+ * their Javadoc names the publisher. They still run after the commit when there is one, and need no
+ * transaction of their own: they only read, through lookups that open theirs.
+ *
+ * <p>A push about a query, request group, access request or schema change promotion
  * names that record as its {@link NetworkZoneSubject}, so it reaches only the sessions whose
  * network zone reaches the record's datasources (#1536). The rest go to every session of the
  * recipient; they are listed as not filtered under docs/07-security.md, Network zones, Not covered.
@@ -182,8 +190,13 @@ class RealtimeEventDispatcher {
         });
     }
 
-    @ApplicationModuleListener
-    void onRequestGroupStatusChanged(RequestGroupStatusChangedEvent event) {
+    /**
+     * A group's run ({@code GroupExecutionService}) and its review timeout
+     * ({@code RequestGroupStateService.markTimedOut}) change the status with no transaction.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onRequestGroupStatusChanged(RequestGroupStatusChangedEvent event) {
         safe("request_group.status_changed", event.requestGroupId(), () -> {
             ObjectNode data = objectMapper.createObjectNode();
             data.put("request_group_id", event.requestGroupId().toString());
@@ -216,8 +229,10 @@ class RealtimeEventDispatcher {
         });
     }
 
-    @ApplicationModuleListener
-    void onRequestGroupItemExecuted(RequestGroupItemExecutedEvent event) {
+    /** {@code GroupExecutionService} runs the members, and publishes this, with no transaction. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onRequestGroupItemExecuted(RequestGroupItemExecutedEvent event) {
         safe("request_group.item_executed", event.requestGroupId(), () -> {
             ObjectNode data = objectMapper.createObjectNode();
             data.put("request_group_id", event.requestGroupId().toString());
@@ -229,8 +244,13 @@ class RealtimeEventDispatcher {
         });
     }
 
-    @ApplicationModuleListener
-    void onQueryExecuted(QueryExecutedEvent event) {
+    /**
+     * {@link QueryExecutedEvent} is published with no transaction on every execution path, after
+     * the outcome is committed.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryExecuted(QueryExecutedEvent event) {
         safe("query.executed", event.queryRequestId(), () -> {
             var snapshot = queryRequestLookupService.findById(event.queryRequestId()).orElse(null);
             if (snapshot == null) {
@@ -273,13 +293,21 @@ class RealtimeEventDispatcher {
         });
     }
 
-    @ApplicationModuleListener
-    void onQueryEstimateCompleted(QueryEstimateCompletedEvent event) {
+    /**
+     * The estimate started by a submission ({@code QueryCostEstimateListener}), or by the
+     * bytes-scanned cap check at execution, runs with no transaction, so both of its outcomes are
+     * published without one.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryEstimateCompleted(QueryEstimateCompletedEvent event) {
         sendEstimateComplete(event.queryRequestId(), event.supported());
     }
 
-    @ApplicationModuleListener
-    void onQueryEstimateFailed(QueryEstimateFailedEvent event) {
+    /** See {@link #onQueryEstimateCompleted}. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryEstimateFailed(QueryEstimateFailedEvent event) {
         sendEstimateComplete(event.queryRequestId(), false);
     }
 
@@ -413,8 +441,13 @@ class RealtimeEventDispatcher {
         });
     }
 
-    @ApplicationModuleListener
-    void onReviewDecisionMade(ReviewDecisionMadeEvent event) {
+    /**
+     * A bulk decision ({@code DefaultReviewService.bulkDecide}) decides each row with no
+     * transaction of its own, so its decisions are published without one.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onReviewDecisionMade(ReviewDecisionMadeEvent event) {
         safe("review.decision_made", event.queryRequestId(), () -> {
             var reviewerEmail = userQueryService.findById(event.reviewerId())
                     .map(UserView::email)

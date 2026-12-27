@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.realtime.internal;
 
+import com.bablsoft.accessflow.EventListenerDeclarations;
 import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
 import com.bablsoft.accessflow.access.api.AccessRequestLookupService;
@@ -54,6 +55,8 @@ import com.bablsoft.accessflow.workflow.events.ReviewDecisionMadeEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -631,6 +634,19 @@ class RealtimeEventDispatcherTest {
         var listenerAnnotation = method.getAnnotation(TransactionalEventListener.class);
         assertThat(listenerAnnotation.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
         assertThat(listenerAnnotation.fallbackExecution()).isTrue();
+    }
+
+    /**
+     * Each of these events has a publisher that holds no transaction — every execution path, the
+     * estimate a submission starts, a group's run and timeout, a bulk decision — so its handler
+     * must not be a plain after-commit listener: that kind never runs for such an event.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"onQueryExecuted", "onQueryEstimateCompleted", "onQueryEstimateFailed",
+            "onRequestGroupStatusChanged", "onRequestGroupItemExecuted", "onReviewDecisionMade"})
+    void aHandlerWhoseEventIsPublishedWithoutATransactionFallsBack(String handler) {
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                RealtimeEventDispatcher.class, handler);
     }
 
     @Test

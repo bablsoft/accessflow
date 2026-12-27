@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.notifications.internal;
 
+import com.bablsoft.accessflow.EventListenerDeclarations;
 import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RiskLevel;
@@ -264,5 +265,17 @@ class NotificationListenerTest {
         org.assertj.core.api.Assertions.assertThatCode(() ->
                 listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(id, 1)))
                 .doesNotThrowAnyException();
+    }
+
+    /**
+     * A bulk decision publishes these with no transaction, so the handlers must not be plain
+     * after-commit listeners — that kind never runs for such an event.
+     */
+    @Test
+    void theDecisionHandlersFallBackWhenPublishedWithoutATransaction() {
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                NotificationListener.class, "onQueryApproved");
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                NotificationListener.class, "onQueryRejected");
     }
 }

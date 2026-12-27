@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.ai.internal;
 
+import com.bablsoft.accessflow.EventListenerDeclarations;
 import com.bablsoft.accessflow.ai.api.ApprovalPredictionService;
 import com.bablsoft.accessflow.core.events.QueryEstimateCompletedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
@@ -41,5 +42,16 @@ class ApprovalPredictionListenerTest {
 
         verify(approvalPredictionService).refreshForLateEstimate(queryRequestId);
         verifyNoMoreInteractions(approvalPredictionService);
+    }
+
+    /**
+     * The estimate that lands late is computed with no transaction, so the handler must not be a
+     * plain after-commit listener — that kind never runs for such an event. The re-score still
+     * needs a transaction of its own.
+     */
+    @Test
+    void theLateEstimateHandlerFallsBackWhenPublishedWithoutATransaction() {
+        EventListenerDeclarations.assertRunsInItsOwnTransactionWithoutAPublisherTransaction(
+                ApprovalPredictionListener.class, "onEstimateCompleted");
     }
 }
