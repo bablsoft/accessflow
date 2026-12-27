@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "5b3a0915cee7",
-  "generatedAt": "2026-12-27T12:01:48.700Z",
-  "sourceCommit": "9dc8342d2a5cb19a00982020ca900ec2083125b1",
+  "corpusVersion": "3a602fef1f9b",
+  "generatedAt": "2026-12-27T12:51:20.062Z",
+  "sourceCommit": "1f81845c4022fd68a7e858fdc45bd30edb831a37",
   "chunkCount": 673,
-  "sha256": "5b3a0915cee74f96a2ad7a5aade655d7f60f380efc6e4190a7ac1f25d28404c4",
+  "sha256": "3a602fef1f9bb8439c22aea6e8f68d17bd5bd729c7ad85ad8bbf57fee12d9381",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -181,7 +181,7 @@
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "section": "Reference",
       "chunks": 8,
-      "sha256": "c0950e5f624158aa6b533f0baf2dc6ddcb8c29bca59315bfd2caeae0489ded06"
+      "sha256": "77117b609d0bd62846ca33dcbc439536d70f5f381af885c50c014a3764ac9b3d"
     },
     {
       "path": "website/docs/configuration/auth/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 117,
-      "sha256": "e0b966e308c19a83909cd7425ef64ae8e5081cbc5ac565b369aa07aa39bc4bbc"
+      "sha256": "d73bac04ea595753ffc3a124f9a697891984530f0d7427df28289043e8cd69a7"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

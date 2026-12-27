@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SchemaFingerprintService;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
@@ -78,7 +79,8 @@ class DefaultQuerySnapshotService implements QuerySnapshotService {
         var pageable = PageRequest.of(0, Math.max(1, limit));
         var rows = queryTypes == null || queryTypes.isEmpty()
                 ? repository.findForPeriod(organizationId, from, to, datasourceId, pageable)
-                : repository.findForPeriodByType(organizationId, from, to, datasourceId, queryTypes, pageable);
+                : repository.findForPeriodByType(organizationId, from, to, datasourceId, queryTypes,
+                        names(queryTypes), pageable);
         return rows.stream().map(QuerySnapshotMapper::toView).toList();
     }
 
@@ -93,7 +95,10 @@ class DefaultQuerySnapshotService implements QuerySnapshotService {
         entity.setQueryType(query.queryType());
         entity.setTransactional(query.transactional());
         entity.setDbType(detail.dbType());
-        entity.setReferencedTables(referencedTables(query, detail));
+        var parsed = parse(query, detail);
+        entity.setReferencedTables(parsed == null
+                ? new String[0] : parsed.referencedTables().toArray(String[]::new));
+        entity.setStatementTypes(parsed == null ? null : names(parsed.statementTypes()));
         entity.setSchemaHash(computeSchemaHash(query));
         entity.setAiAnalysisJson(serialize(detail.aiAnalysis(), null));
         entity.setReviewDecisionsJson(serialize(
@@ -104,15 +109,19 @@ class DefaultQuerySnapshotService implements QuerySnapshotService {
         return entity;
     }
 
-    private String[] referencedTables(QueryRequestSnapshot query, QueryDetailView detail) {
+    /** Null when the SQL does not parse again: the snapshot then records only what the request stored. */
+    private SqlParseResult parse(QueryRequestSnapshot query, QueryDetailView detail) {
         try {
-            var parsed = queryParser.parse(query.sqlText(), detail.dbType());
-            return parsed.referencedTables().toArray(String[]::new);
+            return queryParser.parse(query.sqlText(), detail.dbType());
         } catch (RuntimeException ex) {
-            log.debug("Could not re-parse SQL for snapshot of query {}; storing no referenced tables",
-                    query.id());
-            return new String[0];
+            log.debug("Could not re-parse SQL for snapshot of query {}; storing no referenced tables"
+                    + " and no statement types", query.id());
+            return null;
         }
+    }
+
+    private static String[] names(Set<QueryType> types) {
+        return types.stream().sorted().map(QueryType::name).toArray(String[]::new);
     }
 
     private String computeSchemaHash(QueryRequestSnapshot query) {

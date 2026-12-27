@@ -2111,9 +2111,23 @@ introduces no module cycle. (It cannot live in `audit`: `workflow` already depen
   folds both sides (lowercase, strip quotes) and matches a schema-qualified name against a bare tag
   (and vice-versa) while never matching across different schemas. Snapshots with no classified match are
   dropped. Submitter emails are batch-resolved via `UserAdminService.findByIds`.
-- **Regulatory audit-trail report.** Snapshots with `query_type ∈ {DDL, DELETE}`; approver names are
+- **Regulatory audit-trail report.** Snapshots whose `query_type` is `DDL` or `DELETE`, **or whose
+  `statement_types` holds one of the two**; approver names are
   parsed from the snapshot's embedded `review_decisions` JSON by `ReviewDecisionsParser` (tolerant —
   malformed JSON yields no approvers, never throws; JSON parsing stays in `internal`, never in `api`).
+  `query_type` is one kind per request: a `BEGIN … COMMIT` batch stores its first statement's, and
+  a statement that writes in two ways stores one of them. Selecting on it alone left out
+  `BEGIN; INSERT …; DELETE …; COMMIT;` (stored `INSERT`), a `MERGE` with a `DELETE` branch (stored
+  `OTHER` on the relational engines, `UPDATE` on the warehouses), MySQL / MariaDB `REPLACE INTO`
+  and Snowflake / Databricks `INSERT OVERWRITE` (stored `INSERT`), each of which deletes rows. `DefaultQuerySnapshotService` now records every kind the engine's parser reports
+  (`SqlParseResult.statementTypes`, the set routing reads —
+  [details](#routing-a-batch-that-mixes-kinds-of-write)) in `query_snapshots.statement_types`, and
+  `QuerySnapshotRepository.findForPeriodByType` matches on either column. Such a row keeps its
+  stored `query_type` in the report (`INSERT`); the SQL beside it shows the delete. **Not
+  covered:** a snapshot written before the column existed has no `statement_types` and is still
+  selected on `query_type` alone — there is no backfill, so a report over an earlier period can
+  still miss such a batch — and so is one whose SQL could not be parsed again when the snapshot
+  was taken.
 - **Signed export + audit chaining.** `DefaultComplianceExportService` renders the report
   (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter` — its own RFC-4180 copy, since
   `audit.internal.CsvWriter` can't cross the module boundary), computes the SHA-256, signs the exact

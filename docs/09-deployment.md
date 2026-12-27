@@ -2133,6 +2133,15 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Regulatory audit trail: a delete inside a batch is now listed.** The report selected executed
+  queries by their one stored type, so it left out a `BEGIN … COMMIT` batch stored as an `INSERT`
+  or `UPDATE` that also deleted rows, a `MERGE` with a `DELETE` branch, MySQL / MariaDB
+  `REPLACE INTO`, and Snowflake / Databricks `INSERT OVERWRITE`. Every kind of statement a query makes is now recorded when it executes, and
+  the report lists the query when one of them is `DELETE` or `DDL`. **Only queries executed after
+  the upgrade are covered**: for an earlier period the report still selects by the stored type,
+  so review such batches from the audit log if they matter for that period. A report over the
+  same period can list more rows than before. Migration `V227` adds a nullable column and
+  rewrites no rows.
 - **Couchbase, DynamoDB, Neo4j, Elasticsearch / OpenSearch: a "not equal" policy no longer shows
   rows it cannot compare.** A policy value is text. Under a `NOT_EQUALS` or `NOT_IN` policy these
   engines also returned every row whose policy field was not text — the number `5` under

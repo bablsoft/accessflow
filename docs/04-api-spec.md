@@ -6747,7 +6747,7 @@ The period is validated: `from`/`to` are required, `from` must be on or before `
 }
 ```
 
-`GET /admin/compliance/reports/regulatory-audit-trail` has the same envelope but populates `audit_trail` (rows carry `sql_text`, `effective_sql` — the redacted statement as executed, #937, omitted when no rewrite occurred — and an `approvers` array of `{email, display_name, decision, decided_at}`) and leaves `classified_access` empty. `truncated` is `true` when the snapshot scan hit `accessflow.compliance.max-rows` (default 50,000).
+`GET /admin/compliance/reports/regulatory-audit-trail` has the same envelope but populates `audit_trail` (rows carry `sql_text`, `effective_sql` — the redacted statement as executed, #937, omitted when no rewrite occurred — and an `approvers` array of `{email, display_name, decision, decided_at}`) and leaves `classified_access` empty. A row is an executed query whose type is `DDL` or `DELETE`, or that made a statement of one of those kinds beside its own: a `BEGIN … COMMIT` batch that inserts and then deletes is listed with `query_type: "INSERT"`, a `MERGE` with a `DELETE` branch with `"OTHER"` (`"UPDATE"` on a warehouse). Queries executed before this was recorded are listed by `query_type` alone. `truncated` is `true` when the snapshot scan hit `accessflow.compliance.max-rows` (default 50,000).
 
 #### GET /admin/compliance/reports/export — Signed export
 
