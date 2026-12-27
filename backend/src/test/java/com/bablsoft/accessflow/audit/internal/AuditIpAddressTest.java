@@ -5,6 +5,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.net.Inet6Address;
+import java.net.UnknownHostException;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,7 +147,87 @@ class AuditIpAddressTest {
                 assertThat(printed).as("printed for [%s]", value).matches("[0-9a-f:.]{2,39}");
                 assertThat(AuditIpAddress.canonical(printed)).isEqualTo(printed);
             }
+            var uncompressed = AuditIpAddress.uncompressed(value.toString());
+            if (uncompressed != null) {
+                assertThat(uncompressed).as("uncompressed for [%s]", value).matches("[0-9a-f]{1,4}(:[0-9a-f]{1,4}){7}");
+                assertThat(AuditIpAddress.canonical(uncompressed)).isEqualTo(value.toString());
+            }
         }
+    }
+
+    /** What PostgreSQL prints for an address, and what java.net prints for the same one. */
+    @ParameterizedTest
+    @CsvSource({
+            "::, 0:0:0:0:0:0:0:0",
+            "::1, 0:0:0:0:0:0:0:1",
+            "1::, 1:0:0:0:0:0:0:0",
+            "2001:db8::1, 2001:db8:0:0:0:0:0:1",
+            "2001:db8::1:0:0:1, 2001:db8:0:0:1:0:0:1",
+            "1:0:0:2::3, 1:0:0:2:0:0:0:3",
+            "1::2:0:0:3, 1:0:0:0:2:0:0:3",
+            "0:1::, 0:1:0:0:0:0:0:0",
+            "fe80::1:2:3:4, fe80:0:0:0:1:2:3:4",
+            "1:2:3:4:5:6::, 1:2:3:4:5:6:0:0",
+            "::ffff:1.2.3.4, 0:0:0:0:0:ffff:102:304",
+            "::1.2.3.4, 0:0:0:0:0:0:102:304",
+            "::ffff:1:2:3, 0:0:0:0:ffff:1:2:3"})
+    void theSpellingJavaNetPrintsHasAllEightGroups(String printed, String uncompressed) {
+        assertThat(AuditIpAddress.uncompressed(printed)).isEqualTo(uncompressed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // IPv4 has one spelling
+            "10.0.0.1", "203.0.113.5", "0.0.0.0",
+            // no run of zero groups to shorten, so java.net prints what PostgreSQL prints
+            "1:2:3:4:5:6:7:8", "1:0:3:4:5:6:7:8", "1:2:3:4:5:6:7:0", "0:2:3:4:5:6:7:8", "1:0:3:0:5:0:7:0",
+            "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            // an IPv6 address, but not the way PostgreSQL prints it
+            "0:0:0:0:0:0:0:1", "2001:DB8::1", "2001:0db8::1", "2001:db8:0:0:0:0:0:1", "::0:1", "1::0",
+            "::ffff:102:304", "::102:304", "::0.0.0.1", "1:0:0:2:0:0:0:3", "1::2:0:0:0:3",
+            // not one host address
+            "::1/128", "2001:db8::/32", "::1%eth0", " ::1", "::1 ", "[::1]", "::1, ::2", "", "x", "::g", ":::"})
+    void nothingElseHasAnotherSpelling(String value) {
+        assertThat(AuditIpAddress.uncompressed(value)).isNull();
+    }
+
+    @Test
+    void aMissingOrOverLongValueHasNoOtherSpelling() {
+        assertThat(AuditIpAddress.uncompressed(null)).isNull();
+        assertThat(AuditIpAddress.uncompressed("1:".repeat(4_000))).isNull();
+    }
+
+    // The earlier rows were hashed over what java.net printed, so the JDK is the reference: for
+    // every address either PostgreSQL prints the same text, or uncompressed() gives the JDK's back.
+    @Test
+    void theSpellingIsTheJdksForEveryArrangementOfZeroGroups() throws UnknownHostException {
+        int[][] groupValues = {
+                {0x2001, 0xdb8, 0x85a3, 0x8, 0xa0b, 0xffff, 0xc0a8, 0x101},
+                {0xabcd, 0x12, 0x3, 0xfff, 0x1000, 0x10, 0x7f00, 0xff}};
+        int respelled = 0;
+        for (var values : groupValues) {
+            for (int zeros = 0; zeros < 256; zeros++) {
+                var bytes = new byte[16];
+                for (int group = 0; group < 8; group++) {
+                    int value = (zeros >> group & 1) == 1 ? 0 : values[group];
+                    bytes[2 * group] = (byte) (value >> 8);
+                    bytes[2 * group + 1] = (byte) value;
+                }
+                var javaNet = Inet6Address.getByAddress(null, bytes, -1).getHostAddress();
+
+                var printed = AuditIpAddress.canonical(javaNet);
+
+                assertThat(printed).as("printed for %s", javaNet).isNotNull();
+                if (printed.equals(javaNet)) {
+                    assertThat(AuditIpAddress.uncompressed(printed)).as("for %s", printed).isNull();
+                } else {
+                    assertThat(AuditIpAddress.uncompressed(printed)).as("for %s", printed).isEqualTo(javaNet);
+                    respelled++;
+                }
+            }
+        }
+        // 201 of the 256 arrangements have two zero groups in a row somewhere
+        assertThat(respelled).isEqualTo(2 * 201);
     }
 
     @Test

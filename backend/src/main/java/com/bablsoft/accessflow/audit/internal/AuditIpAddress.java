@@ -43,6 +43,27 @@ public final class AuditIpAddress {
         return groups == null ? null : printIpv6(groups);
     }
 
+    /**
+     * The spelling {@code java.net} prints an IPv6 address in — all eight groups, no {@code ::} —
+     * for the address {@code printed} names. A row written before {@link #canonical} existed was
+     * hashed over this text when an IPv6 client connected directly, because it is what
+     * {@code HttpServletRequest#getRemoteAddr} returned for that client.
+     *
+     * @return {@code null} when {@code printed} is not an IPv6 address the way PostgreSQL prints
+     *         it, or the two spellings are the same
+     */
+    static String uncompressed(String printed) {
+        if (printed == null || printed.length() > MAX_LENGTH) {
+            return null;
+        }
+        var groups = parseIpv6(printed);
+        if (groups == null || !printIpv6(groups).equals(printed)) {
+            return null;
+        }
+        var uncompressed = join(groups, 0, GROUPS, false);
+        return uncompressed.equals(printed) ? null : uncompressed;
+    }
+
     private static int[] parseIpv4(String text) {
         var parts = text.split("\\.", -1);
         if (parts.length != 4) {
