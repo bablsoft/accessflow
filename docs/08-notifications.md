@@ -158,6 +158,7 @@ Messages use **Block Kit** formatting:
 - Action buttons: **View in AccessFlow** (link to UI query detail page)
 - For `QUERY_SUBMITTED` events without a Slack app configured (incoming-webhook only): a single **View in AccessFlow** deep link (reviewers approve in the UI).
 - For `REVIEW_TIMEOUT` events: the header uses `⌛ Query Auto-Rejected (review timeout)` and the summary section adds an `*Auto-rejected after:*` field showing the configured `approval_timeout_hours` so the submitter can tell the message apart from a reviewer rejection. Slack header text and field labels remain English in this release; localising the Slack channel is tracked as a follow-up.
+- For `ANOMALY_DETECTED` events: the summary section is `*Datasource:*`, `*User:*` and `*Anomaly:*`. *User* is the flagged user's email — never `*Submitted by:*`, since nobody submitted anything. *Anomaly* is the feature with its score to one decimal, e.g. `query_count (score 4.2)`. Discord, Microsoft Teams and Telegram show the same three lines in the same order (`AnomalyText`). These four channels name the user by email and not by display name: a display name is free text its owner can edit, and Slack, Discord and Teams render a field value as markup. The email, which HTML-escapes it, and the webhook and PagerDuty payloads, which carry it as a JSON value, use the display name when the user has one.
 
 #### Slack app (interactive Approve / Reject) — AF-362
 
@@ -313,7 +314,7 @@ Generic **HTTP POST** to a Discord [Incoming Webhook](https://discord.com/develo
 - `username` (optional) — overrides the bot's display name on a per-message basis.
 - `avatar_url` (optional) — overrides the bot's avatar on a per-message basis.
 
-The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection.
+The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection. For `ANOMALY_DETECTED` the embed's fields are `Datasource`, `User` and `Anomaly` — the same three lines as [Slack](#slack) — followed by `Review URL`, which opens the anomalies page.
 
 Non-2xx Discord responses raise `NotificationDeliveryException`; the dispatcher logs the failure and moves on to the next channel. Discord does not currently use the webhook retry scheduler that the generic `WEBHOOK` channel uses.
 
@@ -334,7 +335,7 @@ Posts to the Telegram Bot API's [`sendMessage`](https://core.telegram.org/bots/a
 - `bot_token` (required, AES-encrypted at rest, masked on read).
 - `chat_id` (required) — numeric chat/channel ID or a `@channelname` mention.
 
-The message uses MarkdownV2 formatting with the SQL preview rendered inside a fenced code block. The Telegram API base URL is configurable via `accessflow.notifications.telegram-api-base-url` (default `https://api.telegram.org/`) so air-gapped installs can route through an internal proxy.
+The message uses MarkdownV2 formatting with the SQL preview rendered inside a fenced code block. For `ANOMALY_DETECTED` it lists `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), above the *View in AccessFlow* link. The Telegram API base URL is configurable via `accessflow.notifications.telegram-api-base-url` (default `https://api.telegram.org/`) so air-gapped installs can route through an internal proxy.
 
 ---
 
@@ -351,7 +352,7 @@ Posts an [Adaptive Card](https://learn.microsoft.com/en-us/adaptive-cards/) (sch
 
 - `webhook_url` (required) — Teams Incoming Webhook URL (legacy O365 connector or Power Automate flow URL).
 
-The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`.
+The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`. For `ANOMALY_DETECTED` the fact set is `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), and the button opens the anomalies page.
 
 ---
 
