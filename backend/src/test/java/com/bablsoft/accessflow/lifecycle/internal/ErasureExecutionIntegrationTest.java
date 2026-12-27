@@ -130,8 +130,9 @@ class ErasureExecutionIntegrationTest {
         assertThat(audit.action()).isEqualTo(AuditAction.DATA_ERASURE_FAILED);
         assertThat(audit.actorId()).isNull();
         assertThat(audit.metadata()).containsAllEntriesOf(Map.of("affected_rows", 3,
-                "tables", List.of(USERS, SESSIONS), "failed_tables", List.of(ORDERS),
-                "method", "ERASURE", "subject_identifier", SUBJECT));
+                "tables", List.of(USERS, SESSIONS), "reason", "delete_failed",
+                "failed_tables", List.of(ORDERS), "method", "ERASURE",
+                "subject_identifier", SUBJECT));
     }
 
     /** The datasource was switched off after the approval: no delete can run. */
@@ -155,8 +156,31 @@ class ErasureExecutionIntegrationTest {
         var audit = auditRow(requestId);
         assertThat(audit.action()).isEqualTo(AuditAction.DATA_ERASURE_FAILED);
         assertThat(audit.metadata()).containsAllEntriesOf(Map.of("affected_rows", 0,
-                "tables", List.of(), "failed_tables", List.of(USERS, SESSIONS),
-                "method", "ERASURE", "subject_identifier", SUBJECT));
+                "tables", List.of(), "reason", "delete_failed",
+                "failed_tables", List.of(USERS, SESSIONS), "method", "ERASURE",
+                "subject_identifier", SUBJECT));
+    }
+
+    /** Nothing in scope: no statement is sent, so the request is not recorded as an erasure. */
+    @Test
+    void aRunWithNoTableInScopeIsStoredAsFailed() {
+        var requestId = approvedRequest();
+
+        assertThat(executionService.execute(requestId)).isTrue();
+
+        assertThat(emails(USERS)).containsExactly(SUBJECT, OTHER);
+        assertThat(emails(SESSIONS)).containsExactly(SUBJECT, SUBJECT, OTHER);
+        var request = requestRepository.findById(requestId).orElseThrow();
+        assertThat(request.getStatus()).isEqualTo(ErasureStatus.FAILED);
+        assertThat(request.getFailureReason()).isEqualTo("No table in scope");
+        assertThat(request.getAffectedRows()).isZero();
+        assertThat(run(requestId).getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        var audit = auditRow(requestId);
+        assertThat(audit.action()).isEqualTo(AuditAction.DATA_ERASURE_FAILED);
+        assertThat(audit.metadata()).containsAllEntriesOf(Map.of("affected_rows", 0,
+                        "tables", List.of(), "reason", "no_table_in_scope", "method", "ERASURE",
+                        "subject_identifier", SUBJECT))
+                .doesNotContainKey("failed_tables");
     }
 
     private UUID approvedRequest(String... tables) {
@@ -169,7 +193,8 @@ class ErasureExecutionIntegrationTest {
         request.setTargetColumns(new String[0]);
         request.setStatus(ErasureStatus.APPROVED);
         request.setRequestedBy(UUID.randomUUID());
-        request.setScopeSnapshot("{\"tables\":[\"" + String.join("\",\"", tables) + "\"]}");
+        request.setScopeSnapshot(tables.length == 0 ? "{\"tables\":[]}"
+                : "{\"tables\":[\"" + String.join("\",\"", tables) + "\"]}");
         return requestRepository.save(request).getId();
     }
 

@@ -20,6 +20,9 @@ import com.bablsoft.accessflow.proxy.api.QueryExecutor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -225,7 +228,8 @@ class ErasureExecutionServiceTest {
 
         assertThat(recordedAudit()).extracting(AuditEntry::action, AuditEntry::metadata)
                 .containsExactly(AuditAction.DATA_ERASURE_FAILED, Map.of("affected_rows", 6L,
-                        "tables", List.of("users", "sessions"), "failed_tables", List.of("orders"),
+                        "tables", List.of("users", "sessions"), "reason", "delete_failed",
+                        "failed_tables", List.of("orders"),
                         "method", "ERASURE", "subject_identifier", "user@example.com"));
         // The run row and the request tell the same story as the audit row.
         var run = recordedRun();
@@ -245,7 +249,8 @@ class ErasureExecutionServiceTest {
 
         assertThat(recordedAudit()).extracting(AuditEntry::action, AuditEntry::metadata)
                 .containsExactly(AuditAction.DATA_ERASURE_FAILED, Map.of("affected_rows", 0L,
-                        "tables", List.of(), "failed_tables", List.of("users", "orders"),
+                        "tables", List.of(), "reason", "delete_failed",
+                        "failed_tables", List.of("users", "orders"),
                         "method", "ERASURE", "subject_identifier", "user@example.com"));
         assertThat(recordedRun().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
         assertThat(entity.getStatus()).isEqualTo(ErasureStatus.FAILED);
@@ -268,17 +273,26 @@ class ErasureExecutionServiceTest {
         assertThat(recordedAudit().action()).isEqualTo(AuditAction.DATA_ERASURE_FAILED);
     }
 
-    @Test
-    void execute_emptyScopeCompletesWithZeroRows() {
-        var entity = request(ErasureStatus.APPROVED, null);
+    /** No table in scope: no delete is issued, so the run erased nothing and did not complete. */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "{}", "{\"tables\":[]}", "{\"tables\":[\" \"]}", "not json"})
+    void execute_failsARunWithNoTableInScope(String scopeSnapshot) {
+        var entity = request(ErasureStatus.APPROVED, scopeSnapshot);
         when(requestRepository.findByIdForUpdate(REQ)).thenReturn(Optional.of(entity));
         lenient().when(directiveResolutionService.resolveSoftDeletes(ORG, DS)).thenReturn(List.of());
 
         assertThat(service.execute(REQ)).isTrue();
 
-        assertThat(entity.getStatus()).isEqualTo(ErasureStatus.EXECUTED);
-        assertThat(entity.getAffectedRows()).isZero();
         verify(queryExecutor, never()).execute(any());
+        assertThat(entity.getStatus()).isEqualTo(ErasureStatus.FAILED);
+        assertThat(entity.getFailureReason()).isEqualTo("No table in scope");
+        assertThat(entity.getAffectedRows()).isZero();
+        assertThat(recordedRun().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        assertThat(recordedAudit()).extracting(AuditEntry::action, AuditEntry::metadata)
+                .containsExactly(AuditAction.DATA_ERASURE_FAILED, Map.of("affected_rows", 0L,
+                        "tables", List.of(), "reason", "no_table_in_scope",
+                        "method", "ERASURE", "subject_identifier", "user@example.com"));
     }
 
     @Test
