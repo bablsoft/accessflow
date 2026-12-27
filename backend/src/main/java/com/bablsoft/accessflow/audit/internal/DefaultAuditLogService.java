@@ -76,6 +76,7 @@ class DefaultAuditLogService implements AuditLogService {
         long lockKey = orgId.getMostSignificantBits() ^ orgId.getLeastSignificantBits();
         var id = UUID.randomUUID();
         var metadataJson = serializeMetadata(mergeContributed(entry.metadata()));
+        var ipAddress = printedIpAddress(entry, id);
 
         auditTransactionTemplate.executeWithoutResult(status -> {
             // pg_advisory_xact_lock returns void — wrap in a ResultSetExtractor so the
@@ -114,7 +115,7 @@ class DefaultAuditLogService implements AuditLogService {
             row.setResourceType(entry.resourceType().dbValue());
             row.setResourceId(entry.resourceId());
             row.setMetadata(metadataJson);
-            row.setIpAddress(entry.ipAddress());
+            row.setIpAddress(ipAddress);
             row.setUserAgent(entry.userAgent());
             row.setCreatedAt(createdAt);
             row.setPreviousHash(prevHash);
@@ -248,6 +249,22 @@ class DefaultAuditLogService implements AuditLogService {
         return repository.findDistinctOrganizationIds().stream()
                 .map(orgId -> new AuditChainVerificationSummary(orgId, verify(orgId, null, null)))
                 .toList();
+    }
+
+    /**
+     * {@code ip_address} is {@code inet}: PostgreSQL refuses a value that is not an address, and
+     * rewrites one it reads ({@code 0:0:0:0:0:0:0:1} becomes {@code ::1}), so the caller's text
+     * can neither be inserted nor hashed as it is. The row is hashed and written with the form
+     * PostgreSQL prints, and without an address when the value is not one — never dropped.
+     */
+    private static String printedIpAddress(AuditEntry entry, UUID rowId) {
+        var printed = AuditIpAddress.canonical(entry.ipAddress());
+        if (printed == null && entry.ipAddress() != null) {
+            // The value is whatever a request said, so it stays out of the log.
+            log.warn("Audit row {} ({}, organization {}) carried an ip_address that is not an IP address; "
+                    + "written without one", rowId, entry.action(), entry.organizationId());
+        }
+        return printed;
     }
 
     /**

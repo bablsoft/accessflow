@@ -168,6 +168,57 @@ class AuditLogIntegrationTest {
         assertThat(rows.get(0).get("user_agent")).isEqualTo("ua/1");
     }
 
+    // ip_address is an inet column: a value that is not an address must cost the row its
+    // address, never the row.
+    @Test
+    void recordWritesTheRowWithoutAnAddressWhenTheIpIsNotOne() {
+        auditLogService.record(new AuditEntry(
+                AuditAction.USER_LOGIN_FAILED,
+                AuditResourceType.USER,
+                submitterId,
+                organizationId,
+                null,
+                Map.of("email", "alice@example.com"),
+                "not-an-address",
+                "ua/1"));
+
+        var rows = jdbcTemplate.queryForList(
+                "SELECT action, ip_address, user_agent FROM audit_log WHERE organization_id = ?",
+                organizationId);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).get("action")).isEqualTo("USER_LOGIN_FAILED");
+        assertThat(rows.get(0).get("ip_address")).isNull();
+        assertThat(rows.get(0).get("user_agent")).isEqualTo("ua/1");
+        assertThat(auditLogService.verify(organizationId, null, null).ok()).isTrue();
+    }
+
+    // PostgreSQL stores one form of an address and returns that; the hash must cover the same
+    // text, or the row fails verification for good.
+    @Test
+    void recordStoresAnAddressInTheFormTheChainIsVerifiedWith() {
+        for (var written : List.of("2001:DB8:0:0:0:0:0:1", "0:0:0:0:0:0:0:1", "::FFFF:203.0.113.5",
+                "fe80:0:0:0:0:0:0:1%en0")) {
+            auditLogService.record(new AuditEntry(
+                    AuditAction.USER_LOGIN,
+                    AuditResourceType.USER,
+                    submitterId,
+                    organizationId,
+                    submitterId,
+                    Map.of(),
+                    written,
+                    null));
+        }
+
+        var stored = jdbcTemplate.queryForList(
+                "SELECT host(ip_address) FROM audit_log WHERE organization_id = ? ORDER BY created_at, id",
+                String.class, organizationId);
+        assertThat(stored).containsExactly("2001:db8::1", "::1", "::ffff:203.0.113.5", "fe80::1");
+        var result = auditLogService.verify(organizationId, null, null);
+        assertThat(result.firstBadReason()).isNull();
+        assertThat(result.ok()).isTrue();
+        assertThat(result.rowsChecked()).isEqualTo(4);
+    }
+
     @Test
     void aiCompletedListenerWritesQueryAiAnalyzedRow() {
         // The AI module persists the AiAnalysisEntity; we need it to exist for the event.

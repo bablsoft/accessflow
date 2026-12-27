@@ -88,22 +88,79 @@ class DefaultAuditLogServiceTest {
                 auditTransactionTemplate, provider(List.of(beans)));
     }
 
-    /** Runs the captured insert against a mock connection and returns the JSON bound at index 7. */
+    /** The JSON the captured insert bound at index 7. */
     private String insertedMetadataJson() throws SQLException {
-        var captor = ArgumentCaptor.forClass(PreparedStatementCreator.class);
-        verify(auditJdbcTemplate).update(captor.capture());
-        var connection = mock(Connection.class);
-        var statement = mock(PreparedStatement.class);
-        when(connection.prepareStatement(any(String.class))).thenReturn(statement);
-        captor.getValue().createPreparedStatement(connection);
         var json = ArgumentCaptor.forClass(String.class);
-        verify(statement).setString(eq(7), json.capture());
+        verify(insertedStatement()).setString(eq(7), json.capture());
         return json.getValue();
     }
 
     private AuditEntry entryWith(Map<String, Object> metadata) {
         return new AuditEntry(AuditAction.QUERY_SUBMITTED, AuditResourceType.QUERY_REQUEST,
                 resourceId, organizationId, actorId, metadata, null, null);
+    }
+
+    private AuditEntry entryFrom(String ipAddress) {
+        return new AuditEntry(AuditAction.USER_LOGIN_FAILED, AuditResourceType.USER,
+                resourceId, organizationId, null, Map.of(), ipAddress, "ua/1");
+    }
+
+    /** Runs the captured insert against a mock connection and returns the statement it filled in. */
+    private PreparedStatement insertedStatement() throws SQLException {
+        var captor = ArgumentCaptor.forClass(PreparedStatementCreator.class);
+        verify(auditJdbcTemplate).update(captor.capture());
+        var connection = mock(Connection.class);
+        var statement = mock(PreparedStatement.class);
+        when(connection.prepareStatement(any(String.class))).thenReturn(statement);
+        captor.getValue().createPreparedStatement(connection);
+        return statement;
+    }
+
+    /** The row {@link #entryFrom} produces, as the verifier reads it back with {@code ipAddress}. */
+    private byte[] hashOfRowReadBackWith(UUID id, String ipAddress) {
+        var row = new AuditLogEntity();
+        row.setId(id);
+        row.setOrganizationId(organizationId);
+        row.setAction(AuditAction.USER_LOGIN_FAILED.name());
+        row.setResourceType(AuditResourceType.USER.dbValue());
+        row.setResourceId(resourceId);
+        row.setMetadata("{}");
+        row.setIpAddress(ipAddress);
+        row.setUserAgent("ua/1");
+        row.setCreatedAt(Instant.parse("2026-01-01T00:00:00Z"));
+        return hasher.hash(row, null);
+    }
+
+    // ip_address is inet: PostgreSQL stores and returns one form of an address, so that form is
+    // what must be bound and hashed, whatever spelling the caller passed.
+    @Test
+    void recordBindsAndHashesTheAddressInTheFormPostgresqlPrints() throws SQLException {
+        var id = service.record(entryFrom("2001:DB8:0:0:0:0:0:1"));
+
+        var statement = insertedStatement();
+        verify(statement).setString(8, "2001:db8::1");
+        var hash = ArgumentCaptor.forClass(byte[].class);
+        verify(statement).setBytes(eq(12), hash.capture());
+        assertThat(hash.getValue()).isEqualTo(hashOfRowReadBackWith(id, "2001:db8::1"));
+    }
+
+    @Test
+    void recordWritesTheRowWithoutAnAddressWhenTheValueIsNotOne() throws SQLException {
+        var id = service.record(entryFrom("not-an-address"));
+
+        var statement = insertedStatement();
+        verify(statement).setString(8, null);
+        verify(statement).setString(9, "ua/1");
+        var hash = ArgumentCaptor.forClass(byte[].class);
+        verify(statement).setBytes(eq(12), hash.capture());
+        assertThat(hash.getValue()).isEqualTo(hashOfRowReadBackWith(id, null));
+    }
+
+    @Test
+    void recordKeepsAMissingAddressMissing() throws SQLException {
+        service.record(entryFrom(null));
+
+        verify(insertedStatement()).setString(8, null);
     }
 
     @Test

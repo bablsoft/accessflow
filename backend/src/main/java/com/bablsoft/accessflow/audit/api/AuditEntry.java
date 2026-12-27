@@ -6,7 +6,8 @@ import java.util.UUID;
 /**
  * Input to {@link AuditLogService#record(AuditEntry)}. {@code actorId} is null for system-driven
  * rows; {@code ipAddress} / {@code userAgent} are null when the call originates outside an HTTP
- * request thread (e.g. async event listeners).
+ * request thread (e.g. async event listeners). {@code ipAddress} is an IPv4 or IPv6 address
+ * literal: the row is written without an address when it is anything else.
  */
 public record AuditEntry(
         AuditAction action,
