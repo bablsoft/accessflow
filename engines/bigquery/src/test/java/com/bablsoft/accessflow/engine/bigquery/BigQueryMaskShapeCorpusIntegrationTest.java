@@ -213,6 +213,61 @@ class BigQueryMaskShapeCorpusIntegrationTest {
         }
     }
 
+    /**
+     * A JSON column comes back as text. A mask on a field inside it has to hold when the column
+     * is returned whole, not only when the statement reads the field out.
+     */
+    @Test
+    void aNestedMaskReachesIntoAJsonColumnReturnedWhole() throws Exception {
+        adminQuery("CREATE TABLE " + DATASET + ".documents "
+                + "(id INT64, payload JSON, doc STRING, wrapped STRUCT<meta JSON>)");
+        var json = "{\"n\":{\"ssn\":\"" + OTHER_SSN + "\"},\"ssn\":\"" + SSN + "\"}";
+        adminQuery("INSERT INTO " + DATASET + ".documents VALUES (1, JSON '" + json + "', '" + json
+                + "', STRUCT(JSON '" + json + "' AS meta))");
+        var mask = new ColumnMaskDirective(DATASET + ".documents.payload.ssn",
+                MaskingStrategy.FULL, Map.of(), UUID.randomUUID());
+        var masks = List.of(mask,
+                new ColumnMaskDirective("documents.payload.n.ssn", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()),
+                new ColumnMaskDirective("documents.doc.ssn", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()),
+                new ColumnMaskDirective("documents.doc.n", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()),
+                new ColumnMaskDirective("documents.wrapped.meta.ssn", MaskingStrategy.FULL,
+                        Map.of(), UUID.randomUUID()),
+                new ColumnMaskDirective("documents.wrapped.meta.n.ssn", MaskingStrategy.FULL,
+                        Map.of(), UUID.randomUUID()));
+
+        for (var sql : List.of(
+                "SELECT payload, doc, wrapped FROM documents",
+                "SELECT payload AS p, doc AS d, wrapped AS w FROM documents",
+                "SELECT * EXCEPT (id) FROM documents",
+                "SELECT d.payload, d.doc, d.wrapped FROM documents d",
+                "SELECT payload, doc, wrapped FROM (SELECT * FROM documents)",
+                "SELECT payload.ssn AS a, payload.n.ssn AS b, JSON_VALUE(doc, '$.ssn') AS c "
+                        + "FROM documents",
+                "SELECT TO_JSON_STRING(payload) AS a, wrapped.meta AS b, wrapped.meta.ssn AS c "
+                        + "FROM documents")) {
+            var result = execute(sql, masks);
+            assertThat(result.rows()).as(sql).hasSize(1);
+            assertThat(String.valueOf(result.rows().get(0))).as(sql)
+                    .doesNotContain(SSN).doesNotContain(OTHER_SSN);
+            assertThat(result.columns()).as(sql).extracting("restricted")
+                    .containsExactly(true, true, true);
+        }
+
+        var whole = execute("SELECT payload, doc, wrapped, id FROM documents", masks);
+        assertThat(whole.rows().get(0).subList(0, 2)).containsExactly(
+                "{\"n\":{\"ssn\":\"***\"},\"ssn\":\"***\"}",
+                "{\"n\":\"***\",\"ssn\":\"***\"}");
+        // The emulator returns a JSON field of a STRUCT as a JSON string holding the document,
+        // so only what the document says is compared.
+        assertThat(String.valueOf(whole.rows().get(0).get(2)).replace("\\", "").replace("\"", ""))
+                .isEqualTo("{meta={n:{ssn:***},ssn:***}}");
+        assertThat(whole.rows().get(0).get(3)).isEqualTo(1L);
+        assertThat(whole.appliedMaskingPolicyIds()).contains(mask.policyId());
+    }
+
     // ---- one statement, masked, against the secrets ---------------------------------------------
 
     static Probe probe(Shape shape) {

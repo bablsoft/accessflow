@@ -193,6 +193,12 @@ class SnowflakeMaskShapeCorpusTest {
             shape("SELECT IDENTIFIER('ssn') AS x FROM users", "X", "*"),
             shape("SELECT IDENTIFIER('users.ssn') AS x, IDENTIFIER('name') AS y FROM users",
                     "X,Y", "*-"),
+            shape("SELECT IDENTIFIER($$ssn$$) AS x, IDENTIFIER($$name$$) AS y FROM users",
+                    "X,Y", "*-"),
+            shape("SELECT IDENTIFIER($$u.ssn$$) AS x, id FROM users u", "X,ID", "*-"),
+            shape("SELECT IDENTIFIER('\"SSN\"') AS x, id FROM users", "X,ID", "*-"),
+            // Not a plain dotted name: it is read as any column of the row.
+            shape("SELECT IDENTIFIER('ssn -- c') AS x, id FROM users", "X,ID", "*-"),
             shape("SELECT $3 AS x FROM users", "X", "*"),
             shape("SELECT u.$3, id FROM users u", "$3,ID", "*-"),
             shape("SELECT SYS_CONNECT_BY_PATH(ssn, '/') AS p FROM users START WITH id = 1 "
