@@ -244,4 +244,29 @@ class ColumnMaskResolverTest {
 
         assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.FULL);
     }
+
+    /** A stored result keeps its labels, not the schema and table each column came from. */
+    @Test
+    void aStoredResultIsMaskedByTheStatementAndByItsLabels() {
+        var plan = StatementMaskAnalyzer.plan("SELECT ssn AS x, name, ssn FROM users", List.of(),
+                List.of(SSN_PARTIAL));
+
+        var resolver = ColumnMaskResolver.build(java.util.Arrays.asList("X", "name", "SSN"),
+                List.of(SSN_PARTIAL), plan);
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.PARTIAL);
+        assertThat(resolver.isMasked(2)).isFalse();
+        assertThat(resolver.maskFor(3).strategy()).isEqualTo(MaskingStrategy.PARTIAL);
+        assertThat(resolver.appliedPolicyIds()).containsExactly(SSN_POLICY);
+    }
+
+    @Test
+    void aStoredResultWithNoStatementIsMaskedByLabelAlone() {
+        var resolver = ColumnMaskResolver.build(java.util.Arrays.asList("ssn", null, "x"),
+                List.of(SSN_PARTIAL), StatementMaskPlan.NONE);
+
+        assertThat(resolver.maskFor(1).strategy()).isEqualTo(MaskingStrategy.PARTIAL);
+        assertThat(resolver.isMasked(2)).isFalse();
+        assertThat(resolver.isMasked(3)).isFalse();
+    }
 }
