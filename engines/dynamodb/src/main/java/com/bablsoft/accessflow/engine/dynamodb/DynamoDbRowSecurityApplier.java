@@ -124,7 +124,8 @@ class DynamoDbRowSecurityApplier {
         return switch (directive.operator()) {
             case IS_NULL -> column + " IS MISSING"; // unreachable (handled in apply loop)
             case EQUALS -> bind(column, "=", directive.values().get(0), parameters);
-            case NOT_EQUALS -> bind(column, "<>", directive.values().get(0), parameters);
+            case NOT_EQUALS -> "(" + sameType(column, directive.values().subList(0, 1)) + " AND "
+                    + bind(column, "<>", directive.values().get(0), parameters) + ")";
             case LESS_THAN -> bind(column, "<", directive.values().get(0), parameters);
             case LESS_THAN_OR_EQUAL -> bind(column, "<=", directive.values().get(0), parameters);
             case GREATER_THAN -> bind(column, ">", directive.values().get(0), parameters);
@@ -147,7 +148,25 @@ class DynamoDbRowSecurityApplier {
             placeholders.add("?");
         }
         var in = column + " IN [" + String.join(", ", placeholders) + "]";
-        return negate ? "NOT (" + in + ")" : in;
+        return negate ? "(" + sameType(column, values) + " AND NOT (" + in + "))" : in;
+    }
+
+    /**
+     * The test a negated comparison is joined to: the attribute holds a value of the type of one
+     * of {@code values}. The server answers {@code <>} between values of two types with true, and
+     * for an attribute the item lacks, so without it an item whose attribute is a number, or is
+     * missing, passes every negated policy that carries text.
+     */
+    private static String sameType(String column, List<Object> values) {
+        var types = new LinkedHashSet<String>();
+        for (var value : values) {
+            types.add(DynamoDbQueryExecutor.attributeType(value));
+        }
+        var tests = new ArrayList<String>(types.size());
+        for (var type : types) {
+            tests.add("attribute_type(" + column + ", '" + type + "')");
+        }
+        return tests.size() == 1 ? tests.get(0) : "(" + String.join(" OR ", tests) + ")";
     }
 
     private static String escapeIdent(String name) {

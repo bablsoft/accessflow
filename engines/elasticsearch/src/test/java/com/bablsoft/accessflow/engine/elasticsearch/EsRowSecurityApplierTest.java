@@ -129,7 +129,8 @@ class EsRowSecurityApplierTest {
     @Test
     void mapsEachOperatorToTheRightClause() {
         assertThat(filterJson(RowSecurityOperator.NOT_EQUALS, "x"))
-                .isEqualTo("{\"bool\":{\"must_not\":{\"term\":{\"tenant\":\"x\"}}}}");
+                .isEqualTo("{\"bool\":{\"filter\":[{\"exists\":{\"field\":\"tenant\"}}],"
+                        + "\"must_not\":[{\"term\":{\"tenant\":\"x\"}}]}}");
         assertThat(filterJson(RowSecurityOperator.LESS_THAN, 5))
                 .isEqualTo("{\"range\":{\"tenant\":{\"lt\":5}}}");
         assertThat(filterJson(RowSecurityOperator.GREATER_THAN_OR_EQUAL, 5))
@@ -137,7 +138,8 @@ class EsRowSecurityApplierTest {
         assertThat(filterJson(RowSecurityOperator.IN, "a", "b"))
                 .isEqualTo("{\"terms\":{\"tenant\":[\"a\",\"b\"]}}");
         assertThat(filterJson(RowSecurityOperator.NOT_IN, "a", "b"))
-                .isEqualTo("{\"bool\":{\"must_not\":{\"terms\":{\"tenant\":[\"a\",\"b\"]}}}}");
+                .isEqualTo("{\"bool\":{\"filter\":[{\"exists\":{\"field\":\"tenant\"}}],"
+                        + "\"must_not\":[{\"terms\":{\"tenant\":[\"a\",\"b\"]}}]}}");
     }
 
     @Test

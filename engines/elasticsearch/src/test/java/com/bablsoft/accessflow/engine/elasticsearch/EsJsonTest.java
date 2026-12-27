@@ -41,6 +41,9 @@ class EsJsonTest {
                 .isEqualTo("{\"terms\":{\"g\":[\"a\",\"b\"]}}");
         assertThat(EsJson.write(EsJson.not(EsJson.term("f", "v"))))
                 .isEqualTo("{\"bool\":{\"must_not\":{\"term\":{\"f\":\"v\"}}}}");
+        assertThat(EsJson.write(EsJson.presentAndNot("f", EsJson.term("f", "v"))))
+                .isEqualTo("{\"bool\":{\"filter\":[{\"exists\":{\"field\":\"f\"}}],"
+                        + "\"must_not\":[{\"term\":{\"f\":\"v\"}}]}}");
         assertThat(EsJson.write(EsJson.notMatchAll()))
                 .isEqualTo("{\"bool\":{\"must_not\":{\"match_all\":{}}}}");
         assertThat(EsJson.write(EsJson.idsQuery(List.of("1", "2"))))
