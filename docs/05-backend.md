@@ -5251,7 +5251,9 @@ Verification entry points:
   recomputing every HMAC; pre-V26 NULL-hash rows are skipped as pre-chain. A row that does
   not match as read is compared once more with its IPv6 address spelled the way a directly
   connected client arrived before addresses were normalised (`AuditChainHasher.verifies`,
-  see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)).
+  see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)). A row whose
+  `ip_address` carries a netmask is reported too: the entity reads the column without it, so the
+  rows that have one come from `AuditLogRepository.findIdsWithNetmask`.
 - **All organizations** (AF-458) — `AuditLogService.verifyAllOrganizations()` returns one
   `AuditChainVerificationSummary` per org. Consumed by `audit/internal/AuditChainStartupVerifier`:
   when `accessflow.audit.verify-chain-on-startup` (env `ACCESSFLOW_AUDIT_VERIFY_CHAIN_ON_STARTUP`,
