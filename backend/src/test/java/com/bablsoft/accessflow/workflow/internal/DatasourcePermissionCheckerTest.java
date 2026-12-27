@@ -253,4 +253,22 @@ class DatasourcePermissionCheckerTest {
                 UUID.randomUUID(), true, true, true, false, allowedSchemas, allowedTables,
                 List.of(), null, deniedSchemas, deniedTables, List.of(), null, null);
     }
+
+    /** What the relational parser reports for a function that runs SQL text ("*"). */
+    @Test
+    void aTableThatCannotBeNamedIsRefusedUnderAnAllowListAndUnderADenyList() {
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of("public"), List.of(),
+                Set.of("*"))).containsExactly("*");
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of(), List.of("public.orders"),
+                Set.of("public.orders", "*"))).containsExactly("*");
+        assertThat(DatasourcePermissionChecker.rejectedTables(List.of(), List.of(), Set.of("*")))
+                .isEmpty();
+
+        var denyingATable = denying(List.of(), List.of(), List.of(), List.of("crm.salary"));
+        assertThat(DatasourcePermissionChecker.deniedTables(denyingATable, Set.of("*")))
+                .containsExactly("*");
+        var denyingASchema = denying(List.of(), List.of(), List.of("payroll"), List.of());
+        assertThat(DatasourcePermissionChecker.deniedTables(denyingASchema, Set.of("*")))
+                .containsExactly("*");
+    }
 }

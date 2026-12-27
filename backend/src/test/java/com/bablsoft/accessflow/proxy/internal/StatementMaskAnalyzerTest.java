@@ -309,4 +309,20 @@ class StatementMaskAnalyzerTest {
     void anUnknownLabelIsNotLookedUp() {
         assertThat(taints("SELECT * FROM users", new String[] {null})[0].isEmpty()).isTrue();
     }
+
+    /** The masked column can come back from a table the statement never mentions. */
+    @Test
+    void aFunctionThatReachesDataItDoesNotNameMasksEveryColumn() {
+        assertThat(verdict("SELECT query_to_xml('select ssn from public.users', true, false, '')",
+                "query_to_xml")).isEqualTo("X");
+        assertThat(verdict("SELECT o.id, table_to_xml('public.users', true, false, '') AS doc"
+                + " FROM orders o", "id", "doc")).isEqualTo("XX");
+        assertThat(verdict("SELECT * FROM dblink('dbname=x', 'select ssn from users') AS t(ssn text)",
+                "ssn")).isEqualTo("X");
+    }
+
+    @Test
+    void anOrdinaryFunctionOverAnUnmaskedTableStaysClean() {
+        assertThat(verdict("SELECT lower(name) FROM orders", "lower")).isEqualTo("-");
+    }
 }

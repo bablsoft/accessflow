@@ -162,6 +162,11 @@ final class StatementMaskAnalyzer {
         if (!(statement instanceof Select select)) {
             return StatementMaskPlan.NONE;
         }
+        if (inspection.readsUnnamedData()) {
+            // A function that runs SQL text or reads a relation by name can return a masked
+            // column of a table the statement never mentions: no column can be shown to be clean.
+            return StatementMaskPlan.maskingAll(masks);
+        }
         var relevant = new ArrayList<MaskRef>();
         for (MaskRef mask : masks) {
             if (coversAny(mask, inspection.tables())) {

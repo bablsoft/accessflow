@@ -43,6 +43,12 @@ class SqlParserServiceImpl implements SqlParserService {
 
     private static final String DDL_PACKAGE_PREFIX = "net.sf.jsqlparser.statement.";
 
+    /**
+     * Reported among the referenced tables when the statement reaches data it does not name. The
+     * same marker the engine plugins use: an allow-list and a deny-list refuse it.
+     */
+    static final String UNNAMED_TABLE = "*";
+
     private static final List<String> DDL_SUBPACKAGES =
             List.of("create", "alter", "drop", "truncate");
 
@@ -253,6 +259,13 @@ class SqlParserServiceImpl implements SqlParserService {
         var out = new HashSet<String>(inspection.tables().size());
         for (String name : inspection.tables()) {
             out.add(normalizeIdentifier(name));
+        }
+        if (inspection.readsUnnamedData()) {
+            // A function that runs SQL text or reads a relation by name: what it reaches is not
+            // in the syntax tree, so the statement answers for a table that cannot be named and
+            // its columns count as not analyzed.
+            out.add(UNNAMED_TABLE);
+            return new Analysis(out, inspection.columns(), false);
         }
         // OTHER is never column-analysed; DDL is, so CREATE TABLE … AS SELECT and CREATE VIEW … AS
         // SELECT answer for the columns their query reads (#935).

@@ -129,6 +129,7 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
     private final Set<AllColumns> rowCountingStars = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean writesData;
     private boolean misparsed;
+    private boolean readsUnnamedData;
 
     private SqlStatementInspector() {
     }
@@ -140,10 +141,12 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
      * @param tableNodes every table reference, one entry per occurrence — {@code tables} cannot
      *     tell a second reference to a table from the first
      * @param selectItems what each select item references, keyed by identity
+     * @param readsUnnamedData the statement calls a function that reaches data it does not name
+     *     ({@link SqlTextFunctions}), so {@code tables} and {@code columns} are not all it reads
      */
     record Inspection(Set<String> tables, boolean writesData, Set<ColumnReference> columns,
                       boolean misparsed, List<Table> tableNodes,
-                      Map<SelectItem<?>, ItemColumns> selectItems) {
+                      Map<SelectItem<?>, ItemColumns> selectItems, boolean readsUnnamedData) {
     }
 
     /**
@@ -173,7 +176,8 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         var inspector = new SqlStatementInspector();
         var tables = inspector.union(inspector.getTables(statement));
         return new Inspection(tables, inspector.writesData, Set.copyOf(inspector.columns),
-                inspector.misparsed, List.copyOf(inspector.tableNodes), inspector.selectItems);
+                inspector.misparsed, List.copyOf(inspector.tableNodes), inspector.selectItems,
+                inspector.readsUnnamedData);
     }
 
     /**
@@ -185,7 +189,8 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         var inspector = new SqlStatementInspector();
         var tables = inspector.union(inspector.getTables(expression));
         return new Inspection(tables, inspector.writesData, Set.copyOf(inspector.columns),
-                inspector.misparsed, List.copyOf(inspector.tableNodes), inspector.selectItems);
+                inspector.misparsed, List.copyOf(inspector.tableNodes), inspector.selectItems,
+                inspector.readsUnnamedData);
     }
 
     /**
@@ -740,6 +745,9 @@ final class SqlStatementInspector extends TablesNamesFinder<Void> {
         // XMLTABLE / JSON_TABLE in FROM would lose its PASSING / context expressions.
         if (function instanceof XmlTableFunction || function instanceof JsonTableFunction) {
             return function.accept(this, context);
+        }
+        if (SqlTextFunctions.reads(function.getName())) {
+            readsUnnamedData = true;
         }
         // COUNT(*) counts rows; any other *, even nested under COUNT (CHECKSUM(*)), reads every
         // column. Only COUNT's own direct * argument is exempt.
