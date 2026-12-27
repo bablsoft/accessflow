@@ -3,24 +3,56 @@ package com.bablsoft.accessflow.notifications.internal.strategy;
 import com.bablsoft.accessflow.notifications.internal.NotificationContext;
 
 /**
- * Shared plain-text summary / description rendering for the ticketing channels (AF-453). Both
- * ServiceNow ({@code short_description} / {@code description}) and Jira ({@code summary} /
- * {@code description}, REST v2 plain text) consume the same shape. A deployment context (#991)
- * renders the change-ticket shape: pipeline, environment, version, run provenance and freeze status.
+ * Shared summary / description rendering for the ticketing channels (AF-453). ServiceNow
+ * ({@code short_description} / {@code description}) and Jira ({@code summary} /
+ * {@code description}) get the same lines; {@link TicketText} says how each of them reads a value.
+ * A deployment context (#991) renders the change-ticket shape: pipeline, environment, version, run
+ * provenance and freeze status.
+ *
+ * <p>The summary is a plain one-line field on both systems, so its values are only put on one
+ * line, and cut short when the headline would not fit the field. A new line of the description
+ * must take its value through {@link Body#line} or {@link Body#value}, or the value is sent raw,
+ * and must write a space before it: an escape that opens one value must not be glued to an
+ * address that ends another.
  */
 final class TicketDescriptionBuilder {
 
-    private static final int SUMMARY_MAX_LENGTH = 255;
+    /** What every value of a summary is first cut to when the headline does not fit the field. */
+    static final int LONG_SUMMARY_VALUE_LENGTH = 128;
+
+    /**
+     * What every value is first cut to when the description would otherwise be longer than the
+     * ticketing system accepts. The ten values of a change ticket still fit Jira at this length
+     * with every character escaped.
+     */
+    static final int LONG_VALUE_LENGTH = 1_000;
 
     private TicketDescriptionBuilder() {
     }
 
-    static String summary(NotificationContext ctx) {
-        var hasDatasource = ctx.datasourceName() != null && !ctx.datasourceName().isBlank();
-        var datasource = hasDatasource ? ctx.datasourceName() : "a datasource";
+    /**
+     * The headline as {@code text} holds it. A field cuts what does not fit off the end, and the
+     * end is where the headline says what happened: so when it would not fit, it is written again
+     * with every value cut short, and shorter still until it fits. The ticket's own words are
+     * never what is lost.
+     */
+    static String summary(NotificationContext ctx, TicketText text) {
+        var summary = headline(ctx, Integer.MAX_VALUE);
+        for (var length = LONG_SUMMARY_VALUE_LENGTH;
+                summary.length() > text.summaryLimit() && length > 0; length /= 2) {
+            summary = headline(ctx, length);
+        }
+        return summary;
+    }
+
+    private static String headline(NotificationContext ctx, int valueLength) {
+        var hasDatasource = isPresent(ctx.datasourceName());
+        var datasource = hasDatasource
+                ? TicketText.oneLine(ctx.datasourceName(), valueLength)
+                : "a datasource";
         var headline = switch (ctx.eventType()) {
-            case DEPLOYMENT_SUBMITTED -> deploymentHeadline(ctx, "awaiting approval");
-            case DEPLOYMENT_APPROVED -> deploymentHeadline(ctx, "approved");
+            case DEPLOYMENT_SUBMITTED -> deploymentHeadline(ctx, "awaiting approval", valueLength);
+            case DEPLOYMENT_APPROVED -> deploymentHeadline(ctx, "approved", valueLength);
             case QUERY_REJECTED -> "Query rejected on " + datasource;
             case QUERY_ESCALATED -> "Query escalated for review on " + datasource;
             case REVIEW_ESCALATED -> "Review escalated — no decision yet on " + datasource;
@@ -43,93 +75,127 @@ final class TicketDescriptionBuilder {
                     ? ctx.eventType().name() + " on " + datasource
                     : ctx.eventType().name();
         };
-        var summary = "[AccessFlow] " + headline;
-        return summary.length() > SUMMARY_MAX_LENGTH
-                ? summary.substring(0, SUMMARY_MAX_LENGTH)
-                : summary;
+        return "[AccessFlow] " + headline;
     }
 
-    private static String deploymentHeadline(NotificationContext ctx, String state) {
-        return "Deployment " + orUnknown(ctx.deploymentVersion()) + " to "
-                + orUnknown(ctx.environmentName()) + " " + state + " ("
-                + orUnknown(ctx.datasourceName()) + ")";
+    private static String deploymentHeadline(NotificationContext ctx, String state, int valueLength) {
+        return "Deployment " + orUnknown(ctx.deploymentVersion(), valueLength) + " to "
+                + orUnknown(ctx.environmentName(), valueLength) + " " + state + " ("
+                + orUnknown(ctx.datasourceName(), valueLength) + ")";
     }
 
-    private static String orUnknown(String value) {
-        return value == null || value.isBlank() ? "unknown" : value;
+    private static String orUnknown(String value, int valueLength) {
+        return isPresent(value) ? TicketText.oneLine(value, valueLength) : "unknown";
     }
 
-    static String description(NotificationContext ctx) {
+    /**
+     * The description as {@code text} reads it. When it would be longer than the system accepts,
+     * which would lose the whole ticket, it is written again with every value cut short, and
+     * shorter still until it fits.
+     */
+    static String description(NotificationContext ctx, TicketText text) {
+        var description = render(ctx, new Body(text, Integer.MAX_VALUE));
+        for (var length = LONG_VALUE_LENGTH;
+                description.length() > text.descriptionLimit() && length > 0; length /= 4) {
+            description = render(ctx, new Body(text, length));
+        }
+        return description;
+    }
+
+    private static String render(NotificationContext ctx, Body body) {
         if (ctx.queryRequestId() == null && ctx.deploymentRequestId() != null) {
-            return deploymentDescription(ctx);
+            return deploymentDescription(ctx, body);
         }
-        var sb = new StringBuilder();
-        sb.append("Event: ").append(ctx.eventType().name()).append('\n');
+        body.written("Event", ctx.eventType().name());
         if (ctx.queryRequestId() != null) {
-            sb.append("Query request: ").append(ctx.queryRequestId()).append('\n');
+            body.written("Query request", ctx.queryRequestId());
         }
-        if (ctx.datasourceName() != null) {
-            sb.append("Datasource: ").append(ctx.datasourceName()).append('\n');
-        }
-        appendSubmitterAndRisk(sb, ctx);
-        appendLine(sb, "Justification", ctx.justification());
-        if (ctx.reviewerComment() != null && !ctx.reviewerComment().isBlank()) {
-            sb.append("Reviewer comment: ").append(ctx.reviewerComment()).append('\n');
-        }
+        body.line("Datasource", ctx.datasourceName());
+        appendSubmitterAndRisk(body, ctx);
+        body.line("Justification", ctx.justification());
+        body.line("Reviewer comment", ctx.reviewerComment());
         if (ctx.sqlPreview300() != null) {
-            sb.append('\n').append("Query preview:\n").append(ctx.sqlPreview300()).append('\n');
+            body.sqlPreview(ctx.sqlPreview300());
         }
-        if (ctx.reviewUrl() != null) {
-            sb.append('\n').append("Review in AccessFlow: ").append(ctx.reviewUrl());
-        }
-        return sb.toString();
+        return body.endingWith(ctx);
     }
 
-    private static String deploymentDescription(NotificationContext ctx) {
+    private static String deploymentDescription(NotificationContext ctx, Body body) {
         var details = ctx.deployment();
-        var sb = new StringBuilder();
-        sb.append("Event: ").append(ctx.eventType().name()).append('\n');
-        sb.append("Deployment request: ").append(ctx.deploymentRequestId()).append('\n');
-        appendLine(sb, "Pipeline", ctx.datasourceName());
-        appendLine(sb, "Environment", ctx.environmentName());
-        appendLine(sb, "Version", ctx.deploymentVersion());
+        body.written("Event", ctx.eventType().name());
+        body.written("Deployment request", ctx.deploymentRequestId());
+        body.line("Pipeline", ctx.datasourceName());
+        body.line("Environment", ctx.environmentName());
+        body.line("Version", ctx.deploymentVersion());
         if (details != null) {
-            appendLine(sb, "Commit", details.commitSha());
-            appendLine(sb, "Artifact", details.artifactRef());
-            appendLine(sb, "CI run", details.runUrl());
+            body.line("Commit", details.commitSha());
+            body.line("Artifact", details.artifactRef());
+            body.line("CI run", details.runUrl());
         }
-        appendSubmitterAndRisk(sb, ctx);
+        appendSubmitterAndRisk(body, ctx);
         var freeze = details != null ? details.activeFreezeReason() : null;
-        sb.append("Freeze: ").append(freeze != null ? freeze : "none").append('\n');
-        appendLine(sb, "Justification", ctx.justification());
-        if (ctx.reviewUrl() != null) {
-            sb.append('\n').append("Review in AccessFlow: ").append(ctx.reviewUrl());
-        }
-        return sb.toString();
+        body.written("Freeze", freeze != null ? body.value(freeze) : "none");
+        body.line("Justification", ctx.justification());
+        return body.endingWith(ctx);
     }
 
-    private static void appendLine(StringBuilder sb, String label, String value) {
-        if (value != null && !value.isBlank()) {
-            sb.append(label).append(": ").append(value).append('\n');
-        }
-    }
-
-    private static void appendSubmitterAndRisk(StringBuilder sb, NotificationContext ctx) {
-        if (ctx.submitterDisplayName() != null || ctx.submitterEmail() != null) {
-            sb.append("Submitted by: ")
-                    .append(ctx.submitterDisplayName() != null
-                            ? ctx.submitterDisplayName() : ctx.submitterEmail());
-            if (ctx.submitterDisplayName() != null && ctx.submitterEmail() != null) {
-                sb.append(" <").append(ctx.submitterEmail()).append('>');
-            }
-            sb.append('\n');
+    private static void appendSubmitterAndRisk(Body body, NotificationContext ctx) {
+        var name = isPresent(ctx.submitterDisplayName()) ? ctx.submitterDisplayName() : null;
+        var email = isPresent(ctx.submitterEmail()) ? ctx.submitterEmail() : null;
+        if (name != null && email != null) {
+            body.written("Submitted by", body.value(name) + " <" + body.value(email) + ">");
+        } else {
+            body.line("Submitted by", name != null ? name : email);
         }
         if (ctx.riskLevel() != null) {
-            sb.append("AI risk: ").append(ctx.riskLevel().name());
-            if (ctx.riskScore() != null) {
-                sb.append(" (score: ").append(ctx.riskScore()).append(')');
+            body.written("AI risk", ctx.riskScore() != null
+                    ? ctx.riskLevel().name() + " (score: " + ctx.riskScore() + ")"
+                    : ctx.riskLevel().name());
+        }
+    }
+
+    /** True when the value has something to show: not only spaces or characters nobody sees. */
+    private static boolean isPresent(String value) {
+        return value != null && !ChatValue.BLANK.equals(TicketText.oneLine(value));
+    }
+
+    /** The lines of one description. Whatever AccessFlow did not write goes through {@link #value}. */
+    private static final class Body {
+
+        private final StringBuilder lines = new StringBuilder();
+        private final TicketText text;
+        private final int valueLength;
+
+        Body(TicketText text, int valueLength) {
+            this.text = text;
+            this.valueLength = valueLength;
+        }
+
+        /** {@code Label: value} for a value AccessFlow did not write; nothing when there is none. */
+        void line(String label, String value) {
+            if (isPresent(value)) {
+                written(label, value(value));
             }
-            sb.append('\n');
+        }
+
+        /** {@code Label: text} for text AccessFlow wrote, or a value already made plain. */
+        void written(String label, Object written) {
+            lines.append(label).append(": ").append(written).append('\n');
+        }
+
+        String value(String value) {
+            return text.value(value, valueLength);
+        }
+
+        void sqlPreview(String sql) {
+            lines.append('\n').append("Query preview:\n").append(text.sqlPreview(sql)).append('\n');
+        }
+
+        String endingWith(NotificationContext ctx) {
+            if (ctx.reviewUrl() != null) {
+                lines.append('\n').append("Review in AccessFlow: ").append(ctx.reviewUrl());
+            }
+            return lines.toString();
         }
     }
 }

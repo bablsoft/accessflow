@@ -75,6 +75,12 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
       `addField(fields, label, value)`, Teams `fact(label, value)`, Telegram
       `appendField(sb, label, value)`. A value the message did not show before is added to
       `ChatMarkupInjectionTest.SLOTS`. See `docs/08-notifications.md` → "Values in chat messages".
+- [ ] Every value a ServiceNow or Jira ticket shows goes through `Body.line(label, value)` in
+      `TicketDescriptionBuilder`, as it is. When two values share a line, each goes through
+      `body.value(...)` and a space is written before it (`name + " <" + email + ">"`): an
+      escape that opens one value must not touch an address that ends the other. Jira reads the
+      description as wiki markup and both systems keep its line breaks. See
+      `docs/08-notifications.md` → "Values in ticket text".
 
 ## Anti-patterns
 
@@ -114,6 +120,12 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
   lets a display name, an error text or SQL add a link, a mention or a forged field to the alert.
   `mrkdwn(...)`, `addLinkField(...)` and `textBlock(...)` are for text the builder wrote itself.
   `ChatMarkupInjectionTest.everyStringAnEventCarriesIsShownAsTextOnEveryChannel` fails on it.
+- **Concatenating a value into ticket text** → `body.written("Label", ctx.someValue())` in
+  `TicketDescriptionBuilder` compiles and reads fine in a test with an ordinary value. In Jira
+  the value can then add a link with its own label, a mention that emails someone or an image,
+  and on both systems a line break in it starts a line that reads as the ticket's own.
+  `written(...)` is for text the builder wrote itself.
+  `TicketDescriptionBuilderTest.everyStringAContextCarriesIsTextInATicket` fails on it.
 
 ## Extending
 

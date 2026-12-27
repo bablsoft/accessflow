@@ -138,6 +138,33 @@ class ServiceNowNotificationStrategyTest {
         assertThat(strategy.supports()).isEqualTo(NotificationChannelType.SERVICENOW);
     }
 
+    /** ServiceNow shows both fields as typed: nothing is escaped, but a value stays on its line. */
+    @Test
+    void valuesAreSentAsTheTextServiceNowWillShow() {
+        stubConfig(EnumSet.of(TicketingTrigger.QUERY_REJECTED));
+        strategy.deliver(ctx(NotificationEventType.QUERY_REJECTED, "Prod\n[db]",
+                "[~admin]\n*approved*"), channel);
+
+        var body = JsonMapper.builder().build().readTree(requests.peek().body);
+        assertThat(body.path("short_description").asString())
+                .isEqualTo("[AccessFlow] Query rejected on Prod [db]");
+        assertThat(body.path("description").asString())
+                .contains("\nDatasource: Prod [db]\n")
+                .contains("\nSubmitted by: [~admin] *approved* <alice@example.com>\n")
+                .contains("\nQuery preview:\n    UPDATE x\n");
+    }
+
+    /** A task table's short_description holds 160 characters by default, fewer than Jira's summary. */
+    @Test
+    void aSummaryIsCutToWhatServiceNowHolds() {
+        stubConfig(EnumSet.of(TicketingTrigger.REVIEW_TIMEOUT));
+        strategy.deliver(ctx(NotificationEventType.REVIEW_TIMEOUT, "X".repeat(300), "Bob"), channel);
+
+        var body = JsonMapper.builder().build().readTree(requests.peek().body);
+        assertThat(body.path("short_description").asString())
+                .isEqualTo("[AccessFlow] Query review timed out on " + "X".repeat(64) + "…");
+    }
+
     @Test
     void matchingRejectedEventCreatesIncidentAndRecordsTicket() {
         stubConfig(EnumSet.of(TicketingTrigger.QUERY_REJECTED));
@@ -433,13 +460,18 @@ class ServiceNowNotificationStrategyTest {
     }
 
     private NotificationContext ctx(NotificationEventType eventType) {
+        return ctx(eventType, "Production", "Alice");
+    }
+
+    private NotificationContext ctx(NotificationEventType eventType, String datasourceName,
+                                    String displayName) {
         return new NotificationContext(
                 eventType,
                 UUID.randomUUID(), UUID.randomUUID(), QueryType.UPDATE,
                 "UPDATE x", "UPDATE x", "UPDATE x",
                 RiskLevel.HIGH, 80, "risky",
-                UUID.randomUUID(), "Production",
-                UUID.randomUUID(), "alice@example.com", "Alice",
+                UUID.randomUUID(), datasourceName,
+                UUID.randomUUID(), "alice@example.com", displayName,
                 "cleanup", null, null, "not ok",
                 URI.create("https://app.example.test/queries/abc"),
                 List.of(), Instant.now(), "en", null);
