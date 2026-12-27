@@ -349,12 +349,21 @@ classloader — that is a plugin escaping its sandbox.
 
 ### 9. The rest of the real surface
 
-- **CSV formula injection — no defense anywhere.** Eight writers (`audit/internal/CsvWriter`,
-  `workflow/internal/CsvWriter`, `AuditLogCsvService`, `ComplianceCsvWriter`,
-  `ResultExportCsvWriter`, `GrantUsageCsvWriter`, `AttestationCsvWriter`,
-  `DashboardSummaryCsvWriter`) quote only for `, " \n \r` — never for a leading `= + - @ \t \r`.
-  `AuditLogCsvService` writes `entity.getUserAgent()`, a fully attacker-controlled HTTP header, into
-  a CSV an ADMIN or AUDITOR opens in Excel. Any new CSV writer inherits this.
+- **CSV formula injection — one encoder, `core.api.CsvCell`.** A spreadsheet reads a cell that
+  begins with `= + - @` as a formula, and `AuditLogCsvService` writes `entity.getUserAgent()`, a
+  fully attacker-controlled HTTP header, into a CSV an ADMIN or AUDITOR opens in Excel. So every
+  export builds its cells with `CsvCell`: `text(...)` for anything a person or a customer database
+  supplied, `of(...)` / `verbatim(...)` for what the writer formed itself. `text` puts a single
+  quote in front of the cell, and of whatever follows a `;`, a tab or a line end inside it, when
+  that begins with one of the four: a reader that separates on `;` or tabs cuts a cell there
+  whatever the quoting. **A regression looks like:** an export that joins strings with commas or
+  carries its own escaping; `CsvCell.verbatim(...)` on a string that was stored or passed in, enum
+  names included; a result cell or a result column name that does not go through `text`; the check
+  after `;`, tab and line ends being dropped as redundant. **Still open:** nothing was checked in
+  Excel or Google Sheets, only LibreOffice; a reader set to separate on a space or another
+  character, or to use `'` as its text delimiter, is not covered; `GET /api-requests/{id}/response`
+  passes a stored upstream CSV body through as it is, by design. Nothing but the writers' own tests
+  gates any of this. Rule and limits: `docs/07-security.md` → "CSV exports opened in a spreadsheet".
 - **LLM output is an authorization input.** `workflow/internal/QueryReviewStateMachine`'s fast-path
   approval reads a `riskLevel` that came from the model, over a prompt containing the submitter's
   own SQL text. The only mitigation is `GuardrailAiAnalyzerStrategy`'s admin-configured regex list,

@@ -608,7 +608,10 @@
             reason, a watermarked download carries the exporter, timestamp, and query id baked into
             the signed bytes (the modal previews the exact stamp), and every export lands in the
             audit log as <code>RESULT_EXPORTED</code> — with an admin notification whenever a
-            classified result leaves.
+            classified result leaves. A CSV download is not always an exact copy of the result: a
+            text cell that a spreadsheet would read as a formula arrives with a single quote in
+            front. See <a href="/docs/configuration/audit-compliance/#cfg-csv-spreadsheets">Opening
+            a CSV export in a spreadsheet</a>.
           </p>
           <h3 id="cfg-data-classifications">Data classification</h3>
           <p>
