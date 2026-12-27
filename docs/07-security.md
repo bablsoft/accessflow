@@ -729,7 +729,13 @@ A deployment hosts one or more `organizations`, each a fully isolated tenant. Is
   and send it the binder's SQL. So the id is refused when the binding is saved —
   `422 ILLEGAL_AI_CONFIG_BINDING`, the same answer for an unknown id and for another
   organization's — and checked again before a provider is called with it, where a mismatch is a
-  failed analysis that sends the request to human review. See
+  failed analysis that sends the request to human review. The other direction is closed too: what
+  counts as a use of a configuration — its `in_use_count`, and the datasources named when its
+  delete is refused with `409 AI_CONFIG_IN_USE` — is read within the configuration's organization,
+  so a binding saved before these checks never shows the owner another organization's datasource
+  and never keeps them from deleting the configuration. That delete clears the id on the other
+  organization's datasource. No audit row records it; the server's log identifies the datasource
+  and its organization, by id, in a `WARN`. See
   [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 - **A datasource accepts only a review plan of its own org.** A review plan names the
   approvers of a datasource's queries and settles whether a human is asked at all. One of another

@@ -76,7 +76,7 @@ class DefaultAiConfigServiceTest {
         var b = build(UUID.randomUUID(), orgId, "OpenAI", AiProviderType.OPENAI);
         when(repository.findAllByOrganizationIdOrderByNameAsc(orgId))
                 .thenReturn(List.of(a, b));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(a.getId(), b.getId())))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(a.getId(), b.getId()), orgId))
                 .thenReturn(Map.of(a.getId(), 2, b.getId(), 0));
 
         var views = service.list(orgId);
@@ -93,14 +93,14 @@ class DefaultAiConfigServiceTest {
         var views = service.list(orgId);
 
         assertThat(views).isEmpty();
-        verify(datasourceLookupService, never()).countsByAiConfigIds(any());
+        verify(datasourceLookupService, never()).countsByAiConfigIds(any(), any());
     }
 
     @Test
     void getReturnsViewWhenInOrg() {
         var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 1));
 
         var view = service.get(configId, orgId);
@@ -165,7 +165,8 @@ class DefaultAiConfigServiceTest {
         var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null,
                 null, null, null, 5);
@@ -181,7 +182,8 @@ class DefaultAiConfigServiceTest {
         entity.setFallbackPriority(3);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null,
                 null, null, null, -1);
@@ -197,7 +199,8 @@ class DefaultAiConfigServiceTest {
         entity.setFallbackPriority(2);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, "gpt-4o", null, null, null, null, null,
                 null, null, null);
@@ -263,7 +266,7 @@ class DefaultAiConfigServiceTest {
         var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null,
@@ -282,7 +285,7 @@ class DefaultAiConfigServiceTest {
         entity.setLangfusePromptLabel("production");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, "", null);
@@ -379,7 +382,7 @@ class DefaultAiConfigServiceTest {
         entity.setModel("claude-sonnet-4-20250514");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, AiProviderType.OPENAI, "gpt-4o", null, null,
@@ -401,7 +404,7 @@ class DefaultAiConfigServiceTest {
         var entity = build(configId, orgId, "Prod", AiProviderType.OPENAI);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, CUSTOM_PROMPT, null, null);
@@ -420,7 +423,7 @@ class DefaultAiConfigServiceTest {
         entity.setSystemPromptTemplate(CUSTOM_PROMPT);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, "", null, null);
@@ -438,7 +441,7 @@ class DefaultAiConfigServiceTest {
         entity.setSystemPromptTemplate(CUSTOM_PROMPT);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         // Only the name changes — prompt arg is null (= unchanged), nothing connectivity-relevant.
@@ -468,7 +471,7 @@ class DefaultAiConfigServiceTest {
         entity.setApiKeyEncrypted("ENC(existing)");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null,
@@ -486,7 +489,7 @@ class DefaultAiConfigServiceTest {
         entity.setApiKeyEncrypted("ENC(existing)");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, "", null, null, null, null, null, null);
@@ -524,7 +527,7 @@ class DefaultAiConfigServiceTest {
     void deleteEmitsDeletedEventWhenUnused() {
         var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
-        when(datasourceLookupService.findRefsByAiConfigId(configId)).thenReturn(List.of());
+        when(datasourceLookupService.findRefsByAiConfigId(configId, orgId)).thenReturn(List.of());
 
         service.delete(configId, orgId);
 
@@ -537,7 +540,7 @@ class DefaultAiConfigServiceTest {
         var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         var dsId = UUID.randomUUID();
-        when(datasourceLookupService.findRefsByAiConfigId(configId))
+        when(datasourceLookupService.findRefsByAiConfigId(configId, orgId))
                 .thenReturn(List.of(new DatasourceRef(dsId, "primary-db")));
 
         assertThatThrownBy(() -> service.delete(configId, orgId))
@@ -548,6 +551,21 @@ class DefaultAiConfigServiceTest {
                     assertThat(inUse.boundDatasources().get(0).id()).isEqualTo(dsId);
                     assertThat(inUse.boundDatasources().get(0).name()).isEqualTo("primary-db");
                 });
+        verify(repository, never()).delete(any(AiConfigEntity.class));
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    /** The lookup also records what the delete clears elsewhere, so without it nothing is deleted. */
+    @Test
+    void deleteDeletesNothingWhenTheInUseLookupFails() {
+        var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
+        when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
+        var down = new IllegalStateException("lookup unavailable");
+        when(datasourceLookupService.findRefsByAiConfigId(configId, orgId)).thenThrow(down);
+
+        assertThatThrownBy(() -> service.delete(configId, orgId)).isSameAs(down);
+
+        verify(modelRepository, never()).deleteByAiConfigId(any());
         verify(repository, never()).delete(any(AiConfigEntity.class));
         verify(eventPublisher, never()).publishEvent(any());
     }
@@ -566,7 +584,7 @@ class DefaultAiConfigServiceTest {
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(encryptionService.encrypt("sk-new")).thenReturn("ENC(sk-new)");
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         service.update(configId, orgId, new UpdateAiConfigCommand(
@@ -661,7 +679,8 @@ class DefaultAiConfigServiceTest {
         var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null, null,
                 true, RagStoreType.PGVECTOR, 4, 0.5, null, null, null,
@@ -681,7 +700,8 @@ class DefaultAiConfigServiceTest {
         when(encryptionService.encrypt("embed-key")).thenReturn("ENC(embed)");
         var captor = ArgumentCaptor.forClass(AiConfigEntity.class);
         when(repository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null, null,
                 true, RagStoreType.QDRANT, 9, 0.8, "http://qdrant:6334", "kb", "rag-key",
@@ -710,7 +730,8 @@ class DefaultAiConfigServiceTest {
         entity.setEmbeddingApiKeyEncrypted("ENC(old-embed)");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, UpdateAiConfigCommand.MASKED_API_KEY,
@@ -784,7 +805,8 @@ class DefaultAiConfigServiceTest {
         var entity = build(configId, orgId, "Prod", AiProviderType.ANTHROPIC);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
@@ -815,7 +837,8 @@ class DefaultAiConfigServiceTest {
         when(modelRepository.findByAiConfigIdOrderBySortOrderAsc(configId))
                 .thenReturn(List.of(existing, stale));
         when(modelRepository.save(any(AiConfigModelEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of(configId, 0));
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of(configId, 0));
 
         var keep = new AiConfigModelCommand(existing.getId(), AiProviderType.OLLAMA, "llama3", null,
                 UpdateAiConfigCommand.MASKED_API_KEY, 3.0, true);
@@ -995,7 +1018,8 @@ class DefaultAiConfigServiceTest {
         entity.setEmbeddingDimensions(2048);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of());
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of());
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, 0,
                 null, null, null, null, null, null);
@@ -1009,7 +1033,8 @@ class DefaultAiConfigServiceTest {
         entity.setEmbeddingDimensions(1024);
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId))).thenReturn(Map.of());
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
+                .thenReturn(Map.of());
         var cmd = new UpdateAiConfigCommand(null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, 512,
                 null, null, null, null, null, null);
@@ -1083,7 +1108,7 @@ class DefaultAiConfigServiceTest {
         entity.setApiKeyEncrypted("ENC(existing)");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
 
         for (var same : new String[]{"https://LLM.internal.example/v2", "https://llm.internal.example:443/"}) {
@@ -1104,7 +1129,7 @@ class DefaultAiConfigServiceTest {
         entity.setApiKeyEncrypted("ENC(existing)");
         when(repository.findByIdAndOrganizationId(configId, orgId)).thenReturn(Optional.of(entity));
         when(repository.save(any(AiConfigEntity.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId)))
+        when(datasourceLookupService.countsByAiConfigIds(Set.of(configId), orgId))
                 .thenReturn(Map.of(configId, 0));
         when(encryptionService.encrypt("new-key")).thenReturn("ENC(new)");
 
