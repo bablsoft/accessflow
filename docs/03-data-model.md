@@ -1153,7 +1153,7 @@ Unique index `(template_id, version_number)` enforces contiguous, non-duplicated
 
 ## query_snapshots
 
-Immutable, sanitized snapshot of an **executed** query (AF-449). Exactly one row is written when a query transitions to `EXECUTED` — `DefaultQuerySnapshotService.recordOnExecution`, invoked by the workflow module's `@ApplicationModuleListener` on `QueryExecutedEvent` (only when `finalStatus = EXECUTED`; FAILED executions get no snapshot). Rows are INSERT-only and never updated. The snapshot is a forensic/compliance record **and** the exact-replay artifact for `POST /queries/{id}/replay` (see [docs/05-backend.md → "Query snapshots & replay"](05-backend.md)).
+Immutable, sanitized snapshot of an **executed** query (AF-449). Exactly one row is written when a query transitions to `EXECUTED` — `DefaultQuerySnapshotService.recordOnExecution`, invoked by the workflow module's synchronous `@EventListener` on `QueryExecutedEvent` (only when `finalStatus = EXECUTED`; FAILED executions get no snapshot). Rows are INSERT-only and never updated. The snapshot is a forensic/compliance record **and** the exact-replay artifact for `POST /queries/{id}/replay` (see [docs/05-backend.md → "Query snapshots & replay"](05-backend.md)).
 
 | Column | Type / Notes |
 |--------|-------------|

@@ -24,7 +24,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -284,8 +287,15 @@ class AuditEventListener {
         };
     }
 
-    @ApplicationModuleListener
-    void onNotificationDeliveryExhausted(NotificationDeliveryExhaustedEvent event) {
+    /**
+     * Not an {@code @ApplicationModuleListener}: a delivery is given up on after its last retry,
+     * which runs on the retry scheduler with no transaction, where an after-commit listener never
+     * runs — {@code fallbackExecution} runs the handler anyway, off the scheduler thread. The
+     * audit write opens its own transaction.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onNotificationDeliveryExhausted(NotificationDeliveryExhaustedEvent event) {
         try {
             var metadata = new HashMap<String, Object>();
             metadata.put("source", "DISPATCHER");

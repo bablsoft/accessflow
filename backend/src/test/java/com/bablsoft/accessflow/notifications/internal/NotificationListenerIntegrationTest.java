@@ -104,6 +104,11 @@ class NotificationListenerIntegrationTest {
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
+        server.createContext("/unavailable", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
         server.start();
         SERVER.set(server);
         serverPort = server.getAddress().getPort();
@@ -327,6 +332,33 @@ class NotificationListenerIntegrationTest {
                     assertThat(req.body()).contains(anomaly.getId().toString());
                     assertThat(req.body()).contains("\"feature\":\"query_count\"");
                 }));
+    }
+
+    /**
+     * The first attempt runs on the notification listener's thread; every retry, and so the
+     * exhaustion that follows the last one, runs on the retry scheduler. Neither holds a
+     * transaction.
+     */
+    @Test
+    void aWebhookThatKeepsFailingIsAuditedOnceItsRetriesAreSpent() {
+        var channel = channelRepository.findById(channelId).orElseThrow();
+        channel.setConfigJson("{\"url\":\"http://127.0.0.1:" + serverPort + "/unavailable\","
+                + "\"secret_encrypted\":\"" + encryptionService.encrypt("topsecret")
+                + "\",\"timeout_seconds\":5}");
+        channelRepository.save(channel);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new QueryApprovedEvent(queryRequestId, UUID.randomUUID())));
+
+        Awaitility.await().atMost(Duration.ofSeconds(15))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT (metadata ->> 'channel_type') || ' ' || (metadata ->> 'event_type')
+                               || ' attempts=' || (metadata ->> 'attempt_count')
+                               || ' status=' || (metadata ->> 'last_http_status')
+                          FROM audit_log
+                         WHERE action = 'NOTIFICATION_DELIVERY_EXHAUSTED' AND resource_id = ?
+                        """, String.class, channelId))
+                        .containsExactly("WEBHOOK QUERY_APPROVED attempts=4 status=503"));
     }
 
     private record CapturedRequest(String event, String signature, String delivery, String body) {
