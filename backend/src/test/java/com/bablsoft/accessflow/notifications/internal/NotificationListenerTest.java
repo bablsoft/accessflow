@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.core.events.AnomalyDetectedEvent;
 import com.bablsoft.accessflow.core.events.QueryAutoApprovedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
 import com.bablsoft.accessflow.core.events.QueryTimedOutEvent;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.workflow.events.QueryApprovedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryExecutedEvent;
@@ -265,6 +266,26 @@ class NotificationListenerTest {
         org.assertj.core.api.Assertions.assertThatCode(() ->
                 listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(id, 1)))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void approvedErasureIsHandedToTheDispatcher() {
+        var event = erasureApproved();
+        listener.onErasureApproved(event);
+        verify(dispatcher).dispatchErasureApproved(event);
+    }
+
+    @Test
+    void approvedErasureDispatchExceptionIsSwallowed() {
+        doThrow(new RuntimeException("boom")).when(dispatcher).dispatchErasureApproved(any());
+
+        assertThatCode(() -> listener.onErasureApproved(erasureApproved()))
+                .doesNotThrowAnyException();
+    }
+
+    private static ErasureRequestApprovedEvent erasureApproved() {
+        return new ErasureRequestApprovedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
     }
 
     /**

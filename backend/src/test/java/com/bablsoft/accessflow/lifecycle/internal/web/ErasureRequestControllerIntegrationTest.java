@@ -126,6 +126,28 @@ class ErasureRequestControllerIntegrationTest {
                 .contains("approve@example.com");
     }
 
+    /**
+     * The notice is written after the approval commits, on another thread, by the notifications
+     * module. It names the datasource the request was filed on.
+     */
+    @Test
+    void approvalReachesTheSubmittersInbox() {
+        var id = submitAndAwaitReview(userToken, "notify@example.com");
+        var datasourceName = datasourceRepository.findById(datasourceId).orElseThrow().getName();
+
+        assertThat(mvc.post().uri("/api/v1/lifecycle/erasure-reviews/{id}/approve", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(200);
+
+        Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(jdbcTemplate.queryForList("""
+                        SELECT n.payload ->> 'datasource'
+                          FROM user_notifications n JOIN users u ON u.id = n.user_id
+                         WHERE u.email = 'user@example.com'
+                           AND n.event_type = 'ERASURE_APPROVED'
+                        """, String.class)).containsExactly(datasourceName));
+    }
+
     @Test
     void adminRejects() {
         var id = submitAndAwaitReview(userToken, "reject@example.com");

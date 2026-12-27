@@ -80,7 +80,8 @@ class DefaultErasureReviewService implements ErasureReviewService {
         var result = stateService.recordApprovalAndAdvance(command);
         if (result.resultingStatus() == ErasureStatus.APPROVED && !result.wasIdempotentReplay()) {
             eventPublisher.publishEvent(new ErasureRequestApprovedEvent(
-                    requestId, context.organizationId(), context.reviewerId(), prep.requestedBy()));
+                    requestId, context.organizationId(), context.reviewerId(), prep.requestedBy(),
+                    prep.datasourceId()));
         }
         return mapper.toView(reload(requestId));
     }
@@ -120,14 +121,15 @@ class DefaultErasureReviewService implements ErasureReviewService {
                 && isInDatasourceScope(entity.getDatasourceId(), context.reviewerId())
                 && isApproverAtStage(plan, currentStage, context);
         if (planEligible) {
-            return new DecisionPreparation(plan, currentStage, entity.getRequestedBy(), false);
+            return new DecisionPreparation(plan, currentStage, entity.getRequestedBy(),
+                    entity.getDatasourceId(), false);
         }
         // Admin backstop: when the datasource's plan does not route the request to the caller (no
         // plan, foreign-org plan, out of scope, or not a named approver) an ADMIN may still decide
         // it. Non-admin reviewers stay strictly plan-gated.
         if (has(context, Permission.REVIEW_OVERRIDE)) {
             return new DecisionPreparation(sameOrgPlan ? plan : null, currentStage,
-                    entity.getRequestedBy(), true);
+                    entity.getRequestedBy(), entity.getDatasourceId(), true);
         }
         throw new ErasureReviewerNotEligibleException(context.reviewerId(), requestId);
     }
@@ -209,6 +211,6 @@ class DefaultErasureReviewService implements ErasureReviewService {
     }
 
     private record DecisionPreparation(ReviewPlanSnapshot plan, int currentStage, UUID requestedBy,
-                                       boolean adminOverride) {
+                                       UUID datasourceId, boolean adminOverride) {
     }
 }
