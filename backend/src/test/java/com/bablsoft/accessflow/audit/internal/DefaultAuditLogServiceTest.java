@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -547,6 +548,60 @@ class DefaultAuditLogServiceTest {
         assertThat(result.firstBadReason()).isNull();
         assertThat(result.ok()).isTrue();
         assertThat(result.rowsChecked()).isEqualTo(2);
+    }
+
+    // Under row-level security a policy decides which rows each statement is shown.
+    @Test
+    void verifyNamesNoRowWhenRowLevelSecurityAppliesToItsReads() {
+        var anchor = chainRow(organizationId, null);
+        var next = chainRow(organizationId, anchor.getCurrentHash());
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next));
+        when(repository.isRowSecurityActive()).thenReturn(true);
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ACTIVE);
+        assertThat(result.firstBadRowId()).isNull();
+        assertThat(result.firstBadCreatedAt()).isNull();
+        assertThat(result.rowsChecked()).isZero();
+    }
+
+    @Test
+    void verifyNamesNoRowWhenRowLevelSecurityShowsItNothing() {
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of());
+        when(repository.isRowSecurityActive()).thenReturn(true);
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ACTIVE);
+    }
+
+    // The read's lock on the table is what keeps a policy from being dropped before the question.
+    @Test
+    void verifyAsksAboutRowLevelSecurityAfterReadingTheRows() {
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of());
+
+        service.verify(organizationId, null, null);
+
+        var order = inOrder(repository);
+        order.verify(repository).findForVerification(any(Specification.class));
+        order.verify(repository).isRowSecurityActive();
+    }
+
+    @Test
+    void verifyAllOrganizationsReportsRowLevelSecurityForEveryOrganization() {
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        when(repository.findDistinctOrganizationIds()).thenReturn(List.of(first, second));
+        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of());
+        when(repository.isRowSecurityActive()).thenReturn(true);
+
+        var summaries = service.verifyAllOrganizations();
+
+        assertThat(summaries).hasSize(2).allSatisfy(summary -> assertThat(summary.result().firstBadReason())
+                .isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ACTIVE));
     }
 
     /** A row hashed over {@code hashedOver}, the request's text, and read back as {@code readBack}. */

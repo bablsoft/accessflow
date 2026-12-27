@@ -46,6 +46,7 @@ class DefaultAuditLogService implements AuditLogService {
     static final String REASON_NULL_HASH_IN_CHAIN = "null_hash_in_chain";
     static final String REASON_PREVIOUS_HASH_MISMATCH = "previous_hash_mismatch";
     static final String REASON_CURRENT_HASH_MISMATCH = "current_hash_mismatch";
+    static final String REASON_ROW_SECURITY_ACTIVE = "row_security_active";
 
     private final AuditLogRepository repository;
     private final ObjectMapper objectMapper;
@@ -199,7 +200,14 @@ class DefaultAuditLogService implements AuditLogService {
         byte[] expectedPrev = null;
         boolean anchored = false;
         var spec = AuditLogSpecifications.forVerification(organizationId, from, to);
-        for (AuditLogEntity row : repository.findForVerification(spec)) {
+        var rows = repository.findForVerification(spec);
+        // Under row-level security a policy can show this read other rows than it shows the next
+        // statement, so the chain it was shown proves nothing. Asked after the read and in its
+        // transaction: the read's lock on the table keeps a policy from being dropped in between.
+        if (repository.isRowSecurityActive()) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_ROW_SECURITY_ACTIVE);
+        }
+        for (AuditLogEntity row : rows) {
             if (!anchored) {
                 if (row.getCurrentHash() == null) {
                     // pre-chain row written before V26 — skip without counting

@@ -12,6 +12,9 @@ import java.util.UUID;
  * hold, {@code firstBadCreatedAt} is its {@code created_at}, and {@code firstBadReason} is a
  * stable, machine-readable string describing which invariant failed ({@code current_hash_mismatch},
  * {@code previous_hash_mismatch}, {@code anchor_has_previous}, or {@code null_hash_in_chain}).
+ *
+ * <p>One failure names no row: {@code row_security_active}. Row-level security applies to the
+ * verifier's reads of the table, so it cannot know which rows it was shown and checks none.
  */
 public record AuditLogVerificationResult(
         boolean ok,

@@ -27,6 +27,14 @@ public interface AuditLogRepository
     }
 
     /**
+     * Whether row-level security applies to this session's reads of {@code audit_log}. Under it a
+     * policy decides, statement by statement, which rows the reader is shown. False for a reader
+     * the policies do not bind: the table's owner, a superuser, a role with {@code BYPASSRLS}.
+     */
+    @Query(value = "select pg_catalog.row_security_active('audit_log')", nativeQuery = true)
+    boolean isRowSecurityActive();
+
+    /**
      * Rows for one organization strictly after the {@code (afterCreatedAt, afterId)} keyset,
      * oldest first — the audit-sink drain read (#628). Org-scoped so it rides
      * {@code idx_audit_log_org_created_id}; {@code Pageable} supplies the batch cap. The

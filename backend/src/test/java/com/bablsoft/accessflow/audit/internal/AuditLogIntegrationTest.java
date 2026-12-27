@@ -63,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -613,30 +614,114 @@ class AuditLogIntegrationTest {
         assertThat(result.rowsChecked()).isZero();
     }
 
-    // The table's owner can show one statement other rows than another, with a policy that reads the
-    // statement's text. So the netmask has to come with the row, in the statement that reads its
-    // hashes: there, hiding the netmask means hiding the row, and that breaks the chain.
+    // The table's owner can show the verifier other rows than it shows another statement, with a
+    // policy that reads the statement's text. Here a forged row is kept out of the chain walk and
+    // shown to the paged list. A chain read under row-level security proves nothing, and the verifier
+    // says so instead of answering for the rows it was shown.
     @Test
-    void verifyFlagsANetmaskThatAPolicyShowsOnlyToTheStatementReadingTheRows() {
-        var changed = threeRowsTheSecondWithANetmask();
+    void verifyDoesNotVouchForAChainWhenAPolicyHidesAForgedRowFromIt() {
+        record(0);
+        record(1);
+        record(2);
+        var forged = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO audit_log (id, organization_id, actor_id, action, resource_type, "
+                + "resource_id, metadata, created_at, previous_hash, current_hash) "
+                + "SELECT ?, organization_id, actor_id, 'QUERY_APPROVED', resource_type, resource_id, "
+                + "'{}'::jsonb, clock_timestamp(), decode(repeat('ab', 32), 'hex'), decode(repeat('cd', 32), 'hex') "
+                + "FROM audit_log WHERE organization_id = ? LIMIT 1", forged, organizationId);
+        assertThat(asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null)).firstBadRowId())
+                .isEqualTo(forged);
         jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
-        jdbcTemplate.execute("CREATE POLICY netmask_only_with_the_hashes ON audit_log FOR SELECT TO accessflow_app "
-                + "USING (current_query() ~* 'current_hash' OR ip_address IS NULL "
-                + "OR masklen(ip_address) = CASE family(ip_address) WHEN 4 THEN 32 ELSE 128 END)");
+        jdbcTemplate.execute("CREATE POLICY forged_row_only_in_the_list ON audit_log FOR SELECT TO accessflow_app "
+                + "USING (id <> '" + forged + "' OR current_query() ~* 'fetch first|count\\(')");
         try {
-            // The primary connection is a superuser, which no policy binds; read as the application role.
-            var result = new TransactionTemplate(transactionManager).execute(status -> {
-                jdbcTemplate.execute("SET LOCAL ROLE accessflow_app");
-                return auditLogService.verify(organizationId, null, null);
-            });
+            var listed = asTheApplicationRole(() -> auditLogService.query(organizationId, AuditLogQuery.empty(),
+                    PageRequest.of(0, 10)));
+            var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
 
-            assertThat(result.firstBadRowId()).isEqualTo(changed);
-            assertThat(result.firstBadReason()).isEqualTo("current_hash_mismatch");
-            assertThat(result.rowsChecked()).isEqualTo(1);
+            assertThat(listed.content()).extracting(row -> row.id()).contains(forged);
+            assertThat(result.ok()).isFalse();
+            assertThat(result.firstBadReason()).isEqualTo("row_security_active");
+            assertThat(result.firstBadRowId()).isNull();
+            assertThat(result.firstBadCreatedAt()).isNull();
+            assertThat(result.rowsChecked()).isZero();
         } finally {
-            jdbcTemplate.execute("DROP POLICY IF EXISTS netmask_only_with_the_hashes ON audit_log");
+            jdbcTemplate.execute("DROP POLICY IF EXISTS forged_row_only_in_the_list ON audit_log");
             jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
         }
+    }
+
+    // With row-level security on and no policy for the reader, the reader is shown no row at all.
+    @Test
+    void verifyDoesNotAnswerOkForAChainItIsShownNothingOf() {
+        record(0);
+        record(1);
+        jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
+        try {
+            var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.firstBadReason()).isEqualTo("row_security_active");
+            assertThat(result.rowsChecked()).isZero();
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
+        }
+    }
+
+    // A policy that hides nothing is refused all the same: the verifier cannot read a policy's mind.
+    @Test
+    void verifyDoesNotVouchForAChainReadUnderAPolicyThatShowsEveryRow() {
+        record(0);
+        record(1);
+        jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
+        jdbcTemplate.execute("CREATE POLICY every_row ON audit_log FOR SELECT TO accessflow_app USING (true)");
+        try {
+            var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.firstBadReason()).isEqualTo("row_security_active");
+        } finally {
+            jdbcTemplate.execute("DROP POLICY IF EXISTS every_row ON audit_log");
+            jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
+        }
+    }
+
+    // Row-level security does not bind a superuser or the table's owner, so a reader of that kind is
+    // shown every row and the chain is verified as usual. The tests' own connection is a superuser.
+    @Test
+    void verifyGoesAheadWhenRowLevelSecurityDoesNotBindTheReader() {
+        record(0);
+        record(1);
+        jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
+        try {
+            var result = auditLogService.verify(organizationId, null, null);
+
+            assertThat(result.firstBadReason()).isNull();
+            assertThat(result.ok()).isTrue();
+            assertThat(result.rowsChecked()).isEqualTo(2);
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
+        }
+    }
+
+    @Test
+    void verifyAnswersForTheApplicationRoleWhenRowLevelSecurityIsOff() {
+        record(0);
+        record(1);
+
+        var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
+
+        assertThat(result.firstBadReason()).isNull();
+        assertThat(result.ok()).isTrue();
+        assertThat(result.rowsChecked()).isEqualTo(2);
+    }
+
+    /** Runs {@code read} as the role policies bind: the tests' own connection is a superuser. */
+    private <T> T asTheApplicationRole(Supplier<T> read) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            jdbcTemplate.execute("SET LOCAL ROLE accessflow_app");
+            return read.get();
+        });
     }
 
     // An unqualified function is looked up along the search_path, where another of the same name can
