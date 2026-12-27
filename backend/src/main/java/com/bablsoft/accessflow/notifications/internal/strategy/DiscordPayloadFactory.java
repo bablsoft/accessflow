@@ -197,7 +197,8 @@ class DiscordPayloadFactory {
                 && ctx.approvalTimeoutHours() != null) {
             addField(fields, "Auto-rejected after", ctx.approvalTimeoutHours() + " hours");
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             addField(fields, "Classifications", ctx.exportClassifications());
         }
@@ -205,6 +206,9 @@ class DiscordPayloadFactory {
             addField(fields, "Export", ctx.executionRowsAffected() != null
                     ? ctx.exportFormat() + " · " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat());
+        }
+        if (ExportDeliveryText.applies(ctx)) {
+            addField(fields, ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT);
         }
         if (ctx.reviewUrl() != null) {
             addLinkField(fields, "Review URL", ctx.reviewUrl().toString());

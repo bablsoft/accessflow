@@ -212,7 +212,8 @@ class MsTeamsPayloadFactory {
                 && ctx.approvalTimeoutHours() != null) {
             facts.add(fact("Auto-rejected after", ctx.approvalTimeoutHours() + " hours"));
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             facts.add(fact("Classifications", ctx.exportClassifications()));
         }
@@ -220,6 +221,9 @@ class MsTeamsPayloadFactory {
             facts.add(fact("Export", ctx.executionRowsAffected() != null
                     ? ctx.exportFormat() + " · " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat()));
+        }
+        if (ExportDeliveryText.applies(ctx)) {
+            facts.add(fact(ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT));
         }
         body.add(factSet(facts));
 

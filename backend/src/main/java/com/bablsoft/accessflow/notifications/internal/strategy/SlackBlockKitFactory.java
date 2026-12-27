@@ -128,7 +128,8 @@ class SlackBlockKitFactory {
                 && ctx.approvalTimeoutHours() != null) {
             fields.add(field("Auto-rejected after", ctx.approvalTimeoutHours() + " hours"));
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             fields.add(field("Classifications", ctx.exportClassifications()));
         }
@@ -137,6 +138,9 @@ class SlackBlockKitFactory {
                     ? ctx.exportFormat() + " · " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat();
             fields.add(field("Export", export));
+        }
+        if (ExportDeliveryText.applies(ctx)) {
+            fields.add(field(ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT));
         }
         return SectionBlock.builder().fields(fields).build();
     }

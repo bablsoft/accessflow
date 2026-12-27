@@ -170,7 +170,8 @@ class TelegramMessageFactory {
                 && ctx.approvalTimeoutHours() != null) {
             appendField(sb, "Auto-rejected after", ctx.approvalTimeoutHours() + " hours");
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             appendField(sb, "Classifications", ctx.exportClassifications());
         }
@@ -178,6 +179,9 @@ class TelegramMessageFactory {
             appendField(sb, "Export", ctx.executionRowsAffected() != null
                     ? ctx.exportFormat() + " - " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat());
+        }
+        if (ExportDeliveryText.applies(ctx)) {
+            appendField(sb, ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT);
         }
         if (ctx.fullSqlText() != null && !ctx.fullSqlText().isBlank()) {
             var preview = ctx.sqlPreview300() != null ? ctx.sqlPreview300() : "";

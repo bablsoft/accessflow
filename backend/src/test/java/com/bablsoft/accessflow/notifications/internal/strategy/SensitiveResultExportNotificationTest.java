@@ -10,6 +10,7 @@ import com.slack.api.model.block.ActionsBlock;
 import com.slack.api.model.block.SectionBlock;
 import com.slack.api.model.block.composition.MarkdownTextObject;
 import com.slack.api.model.block.element.ButtonElement;
+import com.slack.api.webhook.Payload;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.thymeleaf.context.Context;
@@ -31,6 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 /**
  * Covers the #626 SENSITIVE_RESULT_EXPORTED fan-out sites the compiler cannot: the Thymeleaf
@@ -80,6 +82,10 @@ class SensitiveResultExportNotificationTest {
     }
 
     private static NotificationContext eventContext() {
+        return eventContext("endpoint");
+    }
+
+    private static NotificationContext eventContext(String trigger) {
         return new NotificationContext(
                 NotificationEventType.SENSITIVE_RESULT_EXPORTED,
                 UUID.randomUUID(),
@@ -102,7 +108,7 @@ class SensitiveResultExportNotificationTest {
                 null, null, null,
                 "CSV",
                 "PCI, PHI",
-                "endpoint");
+                trigger);
     }
 
     @Test
@@ -152,8 +158,7 @@ class SensitiveResultExportNotificationTest {
         var payload = new SlackBlockKitFactory().buildEventPayload(eventContext(), null);
 
         assertThat(payload.getText()).isEqualTo("📤 Sensitive Data Exported");
-        var summary = (SectionBlock) payload.getBlocks().get(1);
-        assertThat(summary.getFields()).extracting(field -> ((MarkdownTextObject) field).getText())
+        assertThat(slackFields(payload))
                 .containsExactly("*Datasource:*\nanalytics-prod",
                         "*Exported by:*\nanalyst@example.com", "*Classifications:*\nPCI, PHI",
                         "*Export:*\nCSV · 128 rows");
@@ -163,9 +168,7 @@ class SensitiveResultExportNotificationTest {
 
     @Test
     void discordNamesTheExporterTheClassificationsAndTheExport() {
-        var embed = json.readTree(new DiscordPayloadFactory(json).buildEventBody(eventContext(),
-                new DiscordChannelConfig(URI.create("https://discord.com/api/webhooks/x"), null,
-                        null))).path("embeds").path(0);
+        var embed = discordEmbed(eventContext());
 
         assertThat(embed.path("title").asString()).isEqualTo("📤 Sensitive Data Exported");
         assertThat(pairs(embed.path("fields"), "name")).containsExactly(
@@ -176,8 +179,7 @@ class SensitiveResultExportNotificationTest {
 
     @Test
     void teamsNamesTheExporterTheClassificationsAndTheExport() {
-        var card = json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(eventContext()))
-                .path("attachments").path(0).path("content");
+        var card = teamsCard(eventContext());
 
         assertThat(card.path("body").path(0).path("text").asString())
                 .isEqualTo("📤 Sensitive Data Exported");
@@ -196,13 +198,44 @@ class SensitiveResultExportNotificationTest {
      */
     @Test
     void telegramNamesTheExporterTheClassificationsAndTheExport() {
-        var text = json.readTree(new TelegramMessageFactory(json).buildEventBody(eventContext(),
-                "chat-1")).path("text").asString();
-
-        assertThat(text).isEqualTo("*📤 Sensitive Data Exported*\n\n"
+        assertThat(telegramText(eventContext())).isEqualTo("*📤 Sensitive Data Exported*\n\n"
                 + "*Datasource:* analytics\\-prod\n*Exported by:* analyst@example\\.com\n"
                 + "*Classifications:* PCI, PHI\n*Export:* CSV \\- 128 rows\n"
                 + "\n[View in AccessFlow](" + QUERY_URL + ")");
+    }
+
+    /**
+     * A mailed attachment was downloaded by nobody: the person under "Exported by" is the mail's
+     * recipient. Every channel says so in a fifth line, after the lines it shows for any export.
+     */
+    @Test
+    void everyChatChannelSaysWhenTheResultLeftAsAnEmailAttachment() {
+        var ctx = eventContext("email_attachment");
+        var slack = slackFields(new SlackBlockKitFactory().buildEventPayload(ctx, null));
+
+        assertSoftly(softly -> {
+            softly.assertThat(slack).as("Slack").containsExactly("*Datasource:*\nanalytics-prod",
+                    "*Exported by:*\nanalyst@example.com", "*Classifications:*\nPCI, PHI",
+                    "*Export:*\nCSV · 128 rows",
+                    "*Delivered as:*\nResults attachment on a recurring-execution email");
+            softly.assertThat(pairs(discordEmbed(ctx).path("fields"), "name")).as("Discord")
+                    .containsExactly("Datasource=analytics-prod", "Exported by=analyst@example.com",
+                            "Classifications=PCI, PHI", "Export=CSV · 128 rows",
+                            "Delivered as=Results attachment on a recurring-execution email",
+                            "Review URL=" + QUERY_URL);
+            softly.assertThat(pairs(teamsCard(ctx).path("body").path(1).path("facts"), "title"))
+                    .as("Teams")
+                    .containsExactly("Datasource=analytics-prod", "Exported by=analyst@example.com",
+                            "Classifications=PCI, PHI", "Export=CSV · 128 rows",
+                            "Delivered as=Results attachment on a recurring-execution email");
+            softly.assertThat(telegramText(ctx)).as("Telegram")
+                    .isEqualTo("*📤 Sensitive Data Exported*\n\n"
+                            + "*Datasource:* analytics\\-prod\n"
+                            + "*Exported by:* analyst@example\\.com\n"
+                            + "*Classifications:* PCI, PHI\n*Export:* CSV \\- 128 rows\n"
+                            + "*Delivered as:* Results attachment on a recurring\\-execution email\n"
+                            + "\n[View in AccessFlow](" + QUERY_URL + ")");
+        });
     }
 
     /** A policy-permitted export is oversight, not an outage — it must never page on-call. */
@@ -224,6 +257,28 @@ class SensitiveResultExportNotificationTest {
         assertThat(EmailNotificationStrategy
                 .hasTemplateFor(NotificationEventType.SENSITIVE_RESULT_EXPORTED))
                 .isTrue();
+    }
+
+    private static List<String> slackFields(Payload payload) {
+        return ((SectionBlock) payload.getBlocks().get(1)).getFields().stream()
+                .map(field -> ((MarkdownTextObject) field).getText())
+                .toList();
+    }
+
+    private JsonNode discordEmbed(NotificationContext ctx) {
+        return json.readTree(new DiscordPayloadFactory(json).buildEventBody(ctx,
+                new DiscordChannelConfig(URI.create("https://discord.com/api/webhooks/x"), null,
+                        null))).path("embeds").path(0);
+    }
+
+    private JsonNode teamsCard(NotificationContext ctx) {
+        return json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(ctx))
+                .path("attachments").path(0).path("content");
+    }
+
+    private String telegramText(NotificationContext ctx) {
+        return json.readTree(new TelegramMessageFactory(json).buildEventBody(ctx, "chat-1"))
+                .path("text").asString();
     }
 
     /** Flattens Discord embed fields or Teams facts to {@code label=value}, in payload order. */
