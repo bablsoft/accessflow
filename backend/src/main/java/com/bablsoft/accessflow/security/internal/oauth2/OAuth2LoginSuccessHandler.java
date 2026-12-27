@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.core.api.UserProvisioningService;
 import com.bablsoft.accessflow.security.api.OAuth2ConfigService;
 import com.bablsoft.accessflow.security.api.OAuth2ConfigView;
 import com.bablsoft.accessflow.security.api.OAuth2ProviderType;
+import com.bablsoft.accessflow.security.internal.SignInUserAgent;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -237,8 +238,16 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private void recordAudit(java.util.UUID userId, java.util.UUID organizationId,
                              OAuth2ProviderType provider, HttpServletRequest request) {
+        // Read ahead of the block below: what the request holds must not be able to cost the row.
+        var ipAddress = request.getRemoteAddr();
+        var userAgent = SignInUserAgent.of(request);
         try {
             var metadata = new HashMap<String, Object>();
+            if (userAgent.refused()) {
+                log.warn("OAuth2 sign-in of user {} sent a User-Agent header the firewall refuses; "
+                        + "none is recorded with the sign-in", userId);
+                metadata.put(SignInUserAgent.REFUSED_METADATA_KEY, true);
+            }
             metadata.put("provider", provider.name());
             auditLogService.record(new AuditEntry(
                     AuditAction.USER_LOGIN,
@@ -247,8 +256,8 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
                     organizationId,
                     userId,
                     metadata,
-                    request.getRemoteAddr(),
-                    request.getHeader("User-Agent")));
+                    ipAddress,
+                    userAgent.value()));
         } catch (RuntimeException ex) {
             log.error("Audit write failed for OAuth2 login user {}", userId, ex);
         }

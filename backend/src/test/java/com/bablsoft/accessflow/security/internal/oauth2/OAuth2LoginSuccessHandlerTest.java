@@ -1,5 +1,11 @@
 package com.bablsoft.accessflow.security.internal.oauth2;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.ExternalLocalAccountConflictException;
@@ -17,8 +23,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
@@ -29,6 +38,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2UserAuthority;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -37,6 +47,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -60,6 +71,7 @@ class OAuth2LoginSuccessHandlerTest {
     @Mock OAuth2AccessToken accessToken;
     @Mock com.bablsoft.accessflow.core.api.UserGroupService userGroupService;
 
+    private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
     private OAuth2LoginSuccessHandler handler;
     private OAuth2RedirectProperties properties;
     private final UUID orgId = UUID.randomUUID();
@@ -73,11 +85,22 @@ class OAuth2LoginSuccessHandlerTest {
                 userProvisioningService, oauth2ConfigService, organizationLookupService,
                 exchangeCodeStore, authorizedClientService, emailResolver, membershipResolver,
                 properties, auditLogService, userGroupService);
+        logged.start();
+        handlerLogger().addAppender(logged);
     }
 
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();
+        handlerLogger().detachAppender(logged);
+    }
+
+    private List<ILoggingEvent> warnings() {
+        return logged.list.stream().filter(event -> event.getLevel().isGreaterOrEqual(Level.WARN)).toList();
+    }
+
+    private static Logger handlerLogger() {
+        return (Logger) LoggerFactory.getLogger(OAuth2LoginSuccessHandler.class);
     }
 
     @Test
@@ -136,7 +159,44 @@ class OAuth2LoginSuccessHandlerTest {
 
         verify(response).sendRedirect(
                 "https://app.example.com/auth/oauth/callback?code=CODE_XYZ");
-        verify(auditLogService).record(any());
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().metadata()).containsOnlyKeys("provider");
+        assertThat(warnings()).isEmpty();
+    }
+
+    // Spring Security's firewall refuses a header when it is read, by throwing. Read next to the
+    // audit write, that left the sign-in without its row.
+    @Test
+    void signInIsAuditedWithoutAUserAgentWhenTheFirewallRefusesTheHeader() throws Exception {
+        stubAuthorizedClient("google");
+        var token = oauth2Token("google", Map.of("sub", "1", "email", "u@x.com"));
+        when(emailResolver.resolve(eq(OAuth2ProviderType.GOOGLE), any(), anyString(), any(), any(), any(), any()))
+                .thenReturn(new OAuth2EmailResolver.Resolved("u@x.com", "User", true));
+        when(organizationLookupService.singleOrganization()).thenReturn(orgId);
+        when(oauth2ConfigService.getOrDefault(orgId, OAuth2ProviderType.GOOGLE))
+                .thenReturn(view(OAuth2ProviderType.GOOGLE, UserRoleType.REVIEWER, List.of(), List.of()));
+        when(userProvisioningService.findOrProvision(eq(orgId), eq("u@x.com"), eq("User"),
+                eq(AuthProviderType.OAUTH2), eq(UserRoleType.REVIEWER)))
+                .thenReturn(provisionedUser());
+        when(exchangeCodeStore.issue(userId)).thenReturn("CODE_XYZ");
+        var callback = new MockHttpServletRequest("GET", "/api/v1/auth/oauth2/callback/google");
+        callback.setRemoteAddr("198.51.100.4");
+        callback.addHeader("User-Agent", "probe\u0085");
+
+        handler.onAuthenticationSuccess(new StrictHttpFirewall().getFirewalledRequest(callback), response, token);
+
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().action()).isEqualTo(AuditAction.USER_LOGIN);
+        assertThat(entry.getValue().metadata()).containsEntry("user_agent_refused", true);
+        assertThat(warnings()).singleElement().satisfies(event -> {
+            assertThat(event.getFormattedMessage()).contains(userId.toString()).doesNotContain("probe");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+        assertThat(entry.getValue().ipAddress()).isEqualTo("198.51.100.4");
+        assertThat(entry.getValue().userAgent()).isNull();
+        verify(response).sendRedirect("https://app.example.com/auth/oauth/callback?code=CODE_XYZ");
     }
 
     @Test

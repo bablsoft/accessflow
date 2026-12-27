@@ -1,5 +1,10 @@
 package com.bablsoft.accessflow.security.internal.saml;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
@@ -14,15 +19,19 @@ import com.bablsoft.accessflow.security.api.SamlConfigService;
 import com.bablsoft.accessflow.security.api.SamlConfigView;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.saml2.provider.service.authentication.Saml2AssertionAuthentication;
 import org.springframework.security.saml2.provider.service.authentication.Saml2ResponseAssertion;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -47,6 +56,7 @@ class SamlLoginSuccessHandlerTest {
     @Mock AuditLogService auditLogService;
     @Mock com.bablsoft.accessflow.core.api.UserGroupService userGroupService;
 
+    private final ListAppender<ILoggingEvent> logged = new ListAppender<>();
     private SamlLoginSuccessHandler handler;
     private final UUID orgId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
@@ -57,6 +67,21 @@ class SamlLoginSuccessHandlerTest {
         handler = new SamlLoginSuccessHandler(userProvisioningService, samlConfigService,
                 organizationLookupService, exchangeCodeStore, props, auditLogService,
                 userGroupService);
+        logged.start();
+        handlerLogger().addAppender(logged);
+    }
+
+    @AfterEach
+    void detachAppender() {
+        handlerLogger().detachAppender(logged);
+    }
+
+    private List<ILoggingEvent> warnings() {
+        return logged.list.stream().filter(event -> event.getLevel().isGreaterOrEqual(Level.WARN)).toList();
+    }
+
+    private static Logger handlerLogger() {
+        return (Logger) LoggerFactory.getLogger(SamlLoginSuccessHandler.class);
     }
 
     @Test
@@ -79,7 +104,46 @@ class SamlLoginSuccessHandlerTest {
         var captor = ArgumentCaptor.forClass(String.class);
         verify(response).sendRedirect(captor.capture());
         assertThat(captor.getValue()).startsWith("http://frontend/auth/saml/callback?code=CODE_XYZ");
-        verify(auditLogService).record(any(AuditEntry.class));
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().metadata()).containsOnlyKeys("provider", "registration_id");
+        assertThat(entry.getValue().userAgent()).isEqualTo("AccessFlow-Test/1.0");
+        assertThat(warnings()).isEmpty();
+    }
+
+    // Spring Security's firewall refuses a header when it is read, by throwing. Read next to the
+    // audit write, that left the sign-in without its row.
+    @Test
+    void signInIsAuditedWithoutAUserAgentWhenTheFirewallRefusesTheHeader() throws Exception {
+        var auth = samlAuth("alice", Map.of(
+                "email", List.<Object>of("alice@example.com"),
+                "displayName", List.<Object>of("Alice")));
+        var acs = new MockHttpServletRequest("POST", "/api/v1/auth/saml/acs/accessflow");
+        acs.setRemoteAddr("198.51.100.4");
+        acs.addHeader("User-Agent", "probe\u0085");
+        var response = org.mockito.Mockito.mock(HttpServletResponse.class);
+
+        when(organizationLookupService.singleOrganization()).thenReturn(orgId);
+        when(samlConfigService.getOrDefault(orgId)).thenReturn(activeConfig());
+        when(userProvisioningService.findOrProvision(eq(orgId), eq("alice@example.com"), eq("Alice"),
+                eq(AuthProviderType.SAML), eq(UserRoleType.ANALYST)))
+                .thenReturn(view(userId, "alice@example.com"));
+        when(exchangeCodeStore.issue(userId)).thenReturn("CODE_XYZ");
+
+        handler.onAuthenticationSuccess(new StrictHttpFirewall().getFirewalledRequest(acs), response, auth);
+
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().action()).isEqualTo(AuditAction.USER_LOGIN);
+        assertThat(entry.getValue().metadata()).containsEntry("user_agent_refused", true);
+        assertThat(warnings()).singleElement().satisfies(event -> {
+            assertThat(event.getFormattedMessage()).contains(userId.toString()).doesNotContain("probe");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+        assertThat(entry.getValue().metadata()).containsEntry("registration_id", "accessflow");
+        assertThat(entry.getValue().ipAddress()).isEqualTo("198.51.100.4");
+        assertThat(entry.getValue().userAgent()).isNull();
+        assertThat(lastRedirect(response)).startsWith("http://frontend/auth/saml/callback?code=CODE_XYZ");
     }
 
     @Test
