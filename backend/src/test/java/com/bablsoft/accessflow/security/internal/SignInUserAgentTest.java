@@ -28,8 +28,9 @@ class SignInUserAgentTest {
         assertThat(SignInUserAgent.of(firewalled(null))).isEqualTo(new SignInUserAgent(null, false));
     }
 
-    // The application runs behind Spring Security's default firewall, which checks a header's
-    // value when it is read. U+0080 to U+009F is what Tomcat makes of bytes 0x80 to 0x9F.
+    // The application's firewall refuses what Spring Security's strict one does, and that one
+    // checks a header's value when it is read. U+0080 to U+009F is what Tomcat makes of bytes
+    // 0x80 to 0x9F.
     @ParameterizedTest
     @ValueSource(strings = {"probe\u0085", "\u0080", "curl/8\u009f", "a\u0007b"})
     void reportsAHeaderTheFirewallRefusesAsRefused(String userAgent) {

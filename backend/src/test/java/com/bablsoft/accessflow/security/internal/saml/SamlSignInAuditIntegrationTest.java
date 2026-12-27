@@ -16,7 +16,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.saml2.provider.service.authentication.Saml2AssertionAuthentication;
 import org.springframework.security.saml2.provider.service.authentication.Saml2ResponseAssertion;
-import org.springframework.security.web.firewall.StrictHttpFirewall;
+import org.springframework.security.web.firewall.HttpFirewall;
 
 import java.util.HashMap;
 import java.util.List;
@@ -28,8 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * {@link SamlLoginSuccessHandler} as the application wires it, with the real provisioning, exchange
  * code store and audit service on PostgreSQL. The assertion is handed over already validated: what
- * is under test starts where Spring Security's SAML filter ends. The request comes through Spring
- * Security's default firewall, as every request to the application does.
+ * is under test starts where Spring Security's SAML filter ends. The request comes through the
+ * application's HTTP firewall, as every request to the application does.
  */
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -41,6 +41,7 @@ class SamlSignInAuditIntegrationTest {
     @Autowired OrganizationRepository organizationRepository;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired AuditLogService auditLogService;
+    @Autowired HttpFirewall firewall;
 
     private UUID organizationId;
 
@@ -102,7 +103,7 @@ class SamlSignInAuditIntegrationTest {
                 .attributes(Map.of("displayName", List.<Object>of("Sam L")))
                 .build();
 
-        handler.onAuthenticationSuccess(new StrictHttpFirewall().getFirewalledRequest(acs), response,
+        handler.onAuthenticationSuccess(firewall.getFirewalledRequest(acs), response,
                 new Saml2AssertionAuthentication(assertion, List.of(), "accessflow"));
 
         assertThat(jdbcTemplate.queryForList("SELECT auth_provider::text FROM users WHERE email = ?",
