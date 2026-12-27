@@ -5248,7 +5248,10 @@ Verification entry points:
 
 - **Per organization** — `AuditLogService.verify(orgId, from, to)`, exposed to admins as
   `GET /api/v1/admin/audit-log/verify`. Walks the chain ASC by `(created_at, id)`,
-  recomputing every HMAC; pre-V26 NULL-hash rows are skipped as pre-chain.
+  recomputing every HMAC; pre-V26 NULL-hash rows are skipped as pre-chain. A row that does
+  not match as read is compared once more with its IPv6 address spelled the way a directly
+  connected client arrived before addresses were normalised (`AuditChainHasher.verifies`,
+  see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)).
 - **All organizations** (AF-458) — `AuditLogService.verifyAllOrganizations()` returns one
   `AuditChainVerificationSummary` per org. Consumed by `audit/internal/AuditChainStartupVerifier`:
   when `accessflow.audit.verify-chain-on-startup` (env `ACCESSFLOW_AUDIT_VERIFY_CHAIN_ON_STARTUP`,
