@@ -111,6 +111,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -1141,6 +1142,24 @@ class GlobalExceptionHandler {
     ProblemDetail handleNoResourceFound(NoResourceFoundException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
         pd.setProperty("error", "NOT_FOUND");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    /**
+     * Spring Security's firewall checks a header's value, a header's name and a parameter's name
+     * when it is read, and throws from wherever that is: an argument resolver, a controller, a
+     * service. That is the client's error, so it is the 400 that {@link SecurityExceptionHandler}
+     * answers when the firewall refuses a request on arrival or in a filter, not the catch-all's
+     * 500. Neither the message nor the exception is logged or returned, whichever firewall worded
+     * it: as Spring Security words it, the message quotes what the client sent, control
+     * characters included.
+     */
+    @ExceptionHandler(RequestRejectedException.class)
+    ProblemDetail handleRequestRejected(RequestRejectedException ex) {
+        log.debug("A request was refused by the HTTP firewall while it was being handled");
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, msg("error.request_rejected"));
+        pd.setProperty("error", "REQUEST_REJECTED");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

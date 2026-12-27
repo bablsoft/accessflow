@@ -9,14 +9,17 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Renders every {@code /scim/v2/**} failure as the SCIM error envelope (#621) — never RFC 9457
- * ProblemDetail. Scoped by {@code assignableTypes}, so the rest of the application keeps its
- * ProblemDetail contract. Detail strings are intentionally not localized (IdP consumer).
+ * Renders every failure of a {@code /scim/v2/**} controller as the SCIM error envelope (#621) —
+ * never RFC 9457 ProblemDetail. Scoped by {@code assignableTypes}, so the rest of the application
+ * keeps its ProblemDetail contract. Detail strings are intentionally not localized (IdP
+ * consumer). One answer on these paths is not this class's: a request the HTTP firewall refuses
+ * before a SCIM controller is reached gets {@code SecurityExceptionHandler}'s ProblemDetail.
  */
 @RestControllerAdvice(assignableTypes = {
         ScimUserController.class, ScimGroupController.class, ScimDiscoveryController.class})
@@ -52,6 +55,19 @@ class ScimErrorHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .contentType(ScimMediaTypes.SCIM_JSON)
                 .body(ScimError.of(403, null, "Organization user quota exceeded"));
+    }
+
+    /**
+     * The HTTP firewall throws when a header it refuses is read, here by the audit context
+     * resolved before a controller runs. The client's error, so a 400; nothing of the exception
+     * is logged or returned.
+     */
+    @ExceptionHandler(RequestRejectedException.class)
+    ResponseEntity<ScimError> handleRequestRejected(RequestRejectedException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .contentType(ScimMediaTypes.SCIM_JSON)
+                .body(ScimError.of(400, null,
+                        "Request rejected: a header or parameter holds a character that is not allowed"));
     }
 
     @ExceptionHandler(RuntimeException.class)

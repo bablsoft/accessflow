@@ -44,6 +44,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -82,7 +83,30 @@ class GlobalExceptionHandlerTest {
     @AfterEach
     void tearDown() {
         handlerLogger.detachAppender(logAppender);
+        handlerLogger.setLevel(null);
         logAppender.stop();
+    }
+
+    // The firewall's message quotes what the client sent, control characters included. The
+    // handler's one line is written at DEBUG, so that is the level it is read at here: at the
+    // suite's own level there would be no line to look at.
+    @Test
+    void requestTheFirewallRefusesReturns400AndLogsNothingOfIt() {
+        handlerLogger.setLevel(Level.DEBUG);
+        var ex = new RequestRejectedException("The request was rejected because the header: "
+                + "\"User-Agent \" has a value \"probe-marker\u0085\" that is not allowed.");
+
+        var pd = handler.handleRequestRejected(ex);
+
+        assertThat(pd.getStatus()).isEqualTo(400);
+        assertThat(pd.getDetail()).isEqualTo("error.request_rejected");
+        assertThat(pd.getProperties()).containsEntry("error", "REQUEST_REJECTED").containsKey("timestamp");
+        assertThat(pd.toString()).doesNotContain("probe-marker");
+        assertThat(logAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+            assertThat(event.getFormattedMessage()).doesNotContain("probe-marker");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
     }
 
     @Test
