@@ -2248,7 +2248,7 @@ events are skipped.
 | `api_request_id` | FK → `api_requests` ON DELETE CASCADE, nullable (V109, AF-529) |
 | `deployment_request_id` | FK → `deployment_requests` ON DELETE CASCADE, nullable (V155, #695) |
 | `schema_change_promotion_id` | FK → `schema_change_set_promotions` ON DELETE CASCADE, nullable (V182, #882). Set on the `SCHEMA_CHANGE_PROMOTION_*` rows; a `SCHEMA_DRIFT_DETECTED` row names no target |
-| `payload` | JSONB — denormalised render context (datasource/pipeline name, submitter, risk_level, reviewer comment; deployment rows add `deployment_id`, `environment`, `version`, `outcome`; schema-change rows add `schema_change_promotion_id`, `change_set`, `environment`, `promotion_status`, and `new_finding_count` for drift; data-budget rows add `datasource_id`, `budget`, `used_percent` and name no target column) |
+| `payload` | JSONB — denormalised render context (datasource/pipeline name, submitter, risk_level, reviewer comment; deployment rows add `deployment_id`, `environment`, `version`, `outcome`; schema-change rows add `schema_change_promotion_id`, `change_set`, `environment`, `promotion_status`, and `new_finding_count` for drift; data-budget rows add `datasource_id`, `budget`, `used_percent` and name no target column; an attestation-campaign row adds `campaign` and `due_at`, and a weekly-digest row `total_queries`, `pending_approvals`, `open_anomalies`, `open_suggestions`) |
 | `is_read` | BOOLEAN DEFAULT false |
 | `created_at` | TIMESTAMPTZ DEFAULT now() |
 | `read_at` | TIMESTAMPTZ, nullable |

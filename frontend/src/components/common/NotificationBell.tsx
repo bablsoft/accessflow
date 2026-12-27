@@ -132,7 +132,9 @@ export function NotificationBell() {
               <div className="af-notif-row-body">
                 {!item.read && <span className="af-notif-dot" aria-hidden />}
                 <div className="af-notif-row-text">
-                  <div className="af-notif-message">{renderMessage(item, t)}</div>
+                  <div className="af-notif-message">
+                    {renderMessage(item, t, i18n.language)}
+                  </div>
                   <div className="af-notif-time">
                     {formatRelative(item.created_at, i18n.language)}
                   </div>
@@ -178,6 +180,7 @@ export function NotificationBell() {
 function renderMessage(
   item: UserNotification,
   t: TFunction,
+  locale: string,
 ): string {
   const payload: UserNotificationPayload = item.payload ?? {};
   const datasource = payload.datasource ?? '—';
@@ -253,6 +256,34 @@ function renderMessage(
       return user
         ? t('notifications.events.ANOMALY_DETECTED', { user, datasource })
         : t('notifications.events.ANOMALY_DETECTED_no_user', { datasource });
+    }
+    // AF-385 — whoever took the emergency path rides in `submitter` / `submitter_name`, and is
+    // named the way the break-glass log this row opens names them: display name, else email.
+    case 'BREAK_GLASS_EXECUTED': {
+      const submitter = userDisplay(payload.submitter_name, payload.submitter);
+      return submitter
+        ? t('notifications.events.BREAK_GLASS_EXECUTED', { submitter, datasource })
+        : t('notifications.events.BREAK_GLASS_EXECUTED_no_submitter', { datasource });
+    }
+    // AF-498 — the digest is the recipient's own numbers. A row recorded before the payload
+    // carried them has only the sentence.
+    case 'WEEKLY_DIGEST': {
+      const counts = digestCounts(payload);
+      return counts
+        ? t('notifications.events.WEEKLY_DIGEST', counts)
+        : t('notifications.events.WEEKLY_DIGEST_no_counts');
+    }
+    // AF-384 — a campaign row has no target id: its name and deadline ride in the payload, and a
+    // row recorded before they did names no campaign.
+    case 'ATTESTATION_CAMPAIGN_OPENED': {
+      const campaign = payload.campaign?.trim();
+      if (!campaign) {
+        return t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_campaign');
+      }
+      const due = formatDeadline(payload.due_at, locale);
+      return due
+        ? t('notifications.events.ATTESTATION_CAMPAIGN_OPENED', { campaign, due })
+        : t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_due', { campaign });
     }
     // #625 — the resource name rides in the `datasource` payload field for both grant kinds.
     case 'GRANT_STALE':
@@ -417,6 +448,20 @@ export function routeForNotification(item: UserNotification): string | null {
   if (item.event_type === 'ANOMALY_DETECTED') {
     return '/admin/anomalies';
   }
+  // Admin-targeted (AF-385): the mandatory retro-review is acknowledged on the break-glass log,
+  // which shows the statement and links on to the query. The query page has no way back to it.
+  if (item.event_type === 'BREAK_GLASS_EXECUTED') {
+    return '/admin/break-glass';
+  }
+  // AF-498 — where the digest's own email points.
+  if (item.event_type === 'WEEKLY_DIGEST') {
+    return '/dashboard';
+  }
+  // AF-384 — the worklist is where a campaign's grants are certified or revoked, and where the
+  // same event's email points. It has no per-campaign view to open instead.
+  if (item.event_type === 'ATTESTATION_CAMPAIGN_OPENED') {
+    return '/reviews/attestations';
+  }
   // Terminal API events are submitter-targeted → the API-request detail page.
   if (
     item.event_type === 'API_REQUEST_APPROVED' ||
@@ -482,6 +527,36 @@ export function routeForNotification(item: UserNotification): string | null {
     return item.event_type === 'API_CONNECTOR_DRIFT' ? `${settings}?tab=drift` : settings;
   }
   return item.query_request_id ? `/queries/${item.query_request_id}` : null;
+}
+
+/** The digest's four counts as interpolation values, or null unless the row carries them all. */
+function digestCounts(payload: UserNotificationPayload) {
+  const {
+    total_queries: totalQueries,
+    pending_approvals: pendingApprovals,
+    open_anomalies: openAnomalies,
+    open_suggestions: openSuggestions,
+  } = payload;
+  if (
+    typeof totalQueries !== 'number' ||
+    typeof pendingApprovals !== 'number' ||
+    typeof openAnomalies !== 'number' ||
+    typeof openSuggestions !== 'number'
+  ) {
+    return null;
+  }
+  return { totalQueries, pendingApprovals, openAnomalies, openSuggestions };
+}
+
+/**
+ * A deadline in the reader's language and time zone, or null when `iso` is unusable. The time of
+ * day is part of it: a campaign closes at that instant and settles whatever is still undecided.
+ */
+function formatDeadline(iso: string | undefined, locale: string): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
 function formatRelative(iso: string, locale: string): string {

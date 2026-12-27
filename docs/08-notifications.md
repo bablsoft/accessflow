@@ -591,6 +591,8 @@ in `NotificationContextBuilder`:
 | `QUERY_REJECTED` | The original submitter |
 | `REVIEW_TIMEOUT` | The original submitter and every active org admin (de-duplicated) |
 | `AI_HIGH_RISK` | All active org admins |
+| `BREAK_GLASS_EXECUTED` | All active org admins — the submitter too, when they are one |
+| `WEEKLY_DIGEST` | The digest's owner |
 | `ANOMALY_DETECTED` | All active org admins (not the flagged user) |
 | `GRANT_STALE` | All active org admins (never the grant holder) |
 | `SENSITIVE_RESULT_EXPORTED` | All active org admins (never the exporter alone) |

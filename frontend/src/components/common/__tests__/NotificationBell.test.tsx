@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import type { UserNotificationPage } from '@/types/api';
+import type { UserNotificationPage, UserNotificationPayload } from '@/types/api';
 import i18n, { SUPPORTED_LANGUAGES } from '@/i18n';
 
 const {
@@ -575,6 +575,292 @@ describe('NotificationBell', () => {
       expect(unnamed).toContain('orders-prod');
       expect(unnamed).not.toContain('Ana Flagged');
       expect(`${named}${unnamed}`).not.toContain('{{');
+    },
+  );
+
+  it.each([
+    [
+      'the display name',
+      { datasource: 'orders-prod', submitter: 'ana@acme.com', submitter_name: 'Ana Admin' },
+      'Ana Admin used break-glass access on orders-prod',
+    ],
+    [
+      'the email when there is no display name',
+      { datasource: 'orders-prod', submitter: 'ana@acme.com' },
+      'ana@acme.com used break-glass access on orders-prod',
+    ],
+    [
+      'the email when the display name is blank',
+      { datasource: 'orders-prod', submitter: 'ana@acme.com', submitter_name: '  ' },
+      'ana@acme.com used break-glass access on orders-prod',
+    ],
+    [
+      'no user when the payload names none',
+      { datasource: 'orders-prod' },
+      'Break-glass access was used on orders-prod',
+    ],
+    [
+      'a placeholder when the payload names no datasource',
+      { submitter: 'ana@acme.com' },
+      'ana@acme.com used break-glass access on —',
+    ],
+    ['only a placeholder when the payload is empty', {}, 'Break-glass access was used on —'],
+  ])(
+    'renders BREAK_GLASS_EXECUTED with %s and opens the break-glass log (AF-385)',
+    async (_case, payload, expected) => {
+      // The row is query-backed, so without a route of its own it would open /queries/{id} —
+      // a page with no way to the retro-review the notification is about.
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      markNotificationReadMock.mockResolvedValue(undefined);
+      listNotificationsMock.mockResolvedValue(
+        page([
+          {
+            id: 'bg1',
+            event_type: 'BREAK_GLASS_EXECUTED',
+            query_request_id: 'q-bg-1',
+            api_request_id: null,
+            deployment_request_id: null,
+            payload,
+            read: false,
+            created_at: new Date().toISOString(),
+            read_at: null,
+          },
+        ]),
+      );
+
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      const text = await screen.findByText(expected);
+      const row = text.closest('.ant-list-item');
+      if (!row) throw new Error('list row not found');
+      fireEvent.click(row);
+
+      await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('bg1'));
+      expect(navigateMock).toHaveBeenCalledWith('/admin/break-glass');
+    },
+  );
+
+  const DIGEST_COUNTS = {
+    total_queries: 12,
+    pending_approvals: 2,
+    open_anomalies: 1,
+    open_suggestions: 3,
+  };
+
+  const digestCases: [string, UserNotificationPayload, string][] = [
+    [
+      'its four counts',
+      DIGEST_COUNTS,
+      'Your weekly digest — queries submitted: 12, pending approvals: 2, open anomalies: 1, open suggestions: 3',
+    ],
+    [
+      'zeros as counts, not as missing values',
+      { total_queries: 0, pending_approvals: 0, open_anomalies: 0, open_suggestions: 0 },
+      'Your weekly digest — queries submitted: 0, pending approvals: 0, open anomalies: 0, open suggestions: 0',
+    ],
+    [
+      'only the sentence for a row recorded before the counts were sent',
+      { submitter: 'me@acme.com', submitter_name: 'Me' },
+      'Your weekly digest is ready',
+    ],
+    ['only the sentence when the payload is empty', {}, 'Your weekly digest is ready'],
+    ...(Object.keys(DIGEST_COUNTS) as (keyof typeof DIGEST_COUNTS)[]).map(
+      (missing): [string, UserNotificationPayload, string] => [
+        `only the sentence when ${missing} is missing`,
+        { ...DIGEST_COUNTS, [missing]: undefined },
+        'Your weekly digest is ready',
+      ],
+    ),
+  ];
+
+  it.each(digestCases)(
+    'renders WEEKLY_DIGEST with %s and opens the dashboard (AF-498)',
+    async (_case, payload, expected) => {
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      markNotificationReadMock.mockResolvedValue(undefined);
+      listNotificationsMock.mockResolvedValue(
+        page([
+          {
+            id: 'digest1',
+            event_type: 'WEEKLY_DIGEST',
+            query_request_id: null,
+            api_request_id: null,
+            deployment_request_id: null,
+            payload,
+            read: false,
+            created_at: new Date().toISOString(),
+            read_at: null,
+          },
+        ]),
+      );
+
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      const text = await screen.findByText(expected);
+      const row = text.closest('.ant-list-item');
+      if (!row) throw new Error('list row not found');
+      fireEvent.click(row);
+
+      await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('digest1'));
+      expect(navigateMock).toHaveBeenCalledWith('/dashboard');
+    },
+  );
+
+  // The expected text is built with the formatter the bell uses: the day and the hour an instant
+  // falls on depend on the time zone the tests happen to run in.
+  const CAMPAIGN_DUE = '2027-01-15T12:00:00Z';
+  const dueIn = (lng: string) =>
+    new Intl.DateTimeFormat(lng, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(CAMPAIGN_DUE),
+    );
+
+  it.each([
+    [
+      'the campaign and its due date',
+      { campaign: 'Q4 access review', due_at: CAMPAIGN_DUE },
+      `Attestation campaign “Q4 access review” is open for review until ${dueIn('en')}`,
+    ],
+    [
+      'the campaign alone when the payload has no due date',
+      { campaign: 'Q4 access review' },
+      'Attestation campaign “Q4 access review” is open for review',
+    ],
+    [
+      'the campaign alone when the due date cannot be parsed',
+      { campaign: 'Q4 access review', due_at: 'soon' },
+      'Attestation campaign “Q4 access review” is open for review',
+    ],
+    [
+      'no campaign for a row recorded before the name was sent',
+      {},
+      'An attestation campaign is open for review',
+    ],
+    [
+      'no campaign when the name is blank',
+      { campaign: '   ', due_at: CAMPAIGN_DUE },
+      'An attestation campaign is open for review',
+    ],
+  ])(
+    'renders ATTESTATION_CAMPAIGN_OPENED with %s and opens the worklist (AF-384)',
+    async (_case, payload, expected) => {
+      fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+      markNotificationReadMock.mockResolvedValue(undefined);
+      listNotificationsMock.mockResolvedValue(
+        page([
+          {
+            id: 'campaign1',
+            event_type: 'ATTESTATION_CAMPAIGN_OPENED',
+            query_request_id: null,
+            api_request_id: null,
+            deployment_request_id: null,
+            payload,
+            read: false,
+            created_at: new Date().toISOString(),
+            read_at: null,
+          },
+        ]),
+      );
+
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      const text = await screen.findByText(expected);
+      const row = text.closest('.ant-list-item');
+      if (!row) throw new Error('list row not found');
+      fireEvent.click(row);
+
+      await waitFor(() => expect(markNotificationReadMock).toHaveBeenCalledWith('campaign1'));
+      expect(navigateMock).toHaveBeenCalledWith('/reviews/attestations');
+    },
+  );
+
+  it('writes the campaign deadline in the active language, with its time of day', async () => {
+    // The time is not decoration: the campaign closes at that instant and settles what is left.
+    expect(dueIn('en')).toMatch(/^Jan 1[456], 2027, \d{1,2}:\d{2}\s[AP]M$/);
+    expect(dueIn('de')).not.toBe(dueIn('en'));
+    fetchUnreadCountMock.mockResolvedValue({ count: 0 });
+    listNotificationsMock.mockResolvedValue(
+      page([
+        {
+          id: 'campaign2',
+          event_type: 'ATTESTATION_CAMPAIGN_OPENED',
+          query_request_id: null,
+          api_request_id: null,
+          deployment_request_id: null,
+          payload: { campaign: 'Q4 access review', due_at: CAMPAIGN_DUE },
+          read: true,
+          created_at: new Date().toISOString(),
+          read_at: new Date().toISOString(),
+        },
+      ]),
+    );
+
+    await i18n.changeLanguage('de');
+    try {
+      render(wrap(<NotificationBell />));
+      fireEvent.click(screen.getByLabelText(i18n.t('notifications.title')));
+
+      expect(
+        await screen.findByText(
+          `Attestierungskampagne „Q4 access review“ ist bis ${dueIn('de')} zur Prüfung geöffnet`,
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it.each(SUPPORTED_LANGUAGES)(
+    'fills every placeholder of the %s break-glass, digest and campaign strings',
+    (lng) => {
+      // Parity compares key sets only: a mistyped placeholder, or an English sentence pasted into
+      // another locale, passes it.
+      const strings = (t: ReturnType<typeof i18n.getFixedT>) => ({
+        breakGlass: t('notifications.events.BREAK_GLASS_EXECUTED', {
+          submitter: 'Ana Admin',
+          datasource: 'orders-prod',
+        }),
+        breakGlassUnnamed: t('notifications.events.BREAK_GLASS_EXECUTED_no_submitter', {
+          datasource: 'orders-prod',
+        }),
+        digest: t('notifications.events.WEEKLY_DIGEST', {
+          totalQueries: 41,
+          pendingApprovals: 52,
+          openAnomalies: 63,
+          openSuggestions: 74,
+        }),
+        digestBare: t('notifications.events.WEEKLY_DIGEST_no_counts'),
+        campaign: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED', {
+          campaign: 'Q4 access review',
+          due: '15.01.2027',
+        }),
+        campaignUndated: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_due', {
+          campaign: 'Q4 access review',
+        }),
+        campaignBare: t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_campaign'),
+      });
+      const s = strings(i18n.getFixedT(lng));
+
+      expect(s.breakGlass).toContain('Ana Admin');
+      expect(s.breakGlass).toContain('orders-prod');
+      expect(s.breakGlassUnnamed).toContain('orders-prod');
+      expect(s.breakGlassUnnamed).not.toContain('Ana Admin');
+      // In the order the labels are written, so a count under the wrong label fails too.
+      const positions = ['41', '52', '63', '74'].map((count) => s.digest.indexOf(count));
+      expect(positions.every((at) => at >= 0)).toBe(true);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+      expect(s.digestBare).not.toMatch(/\d/);
+      expect(s.campaign).toContain('Q4 access review');
+      expect(s.campaign).toContain('15.01.2027');
+      expect(s.campaignUndated).toContain('Q4 access review');
+      expect(s.campaignUndated).not.toContain('15.01.2027');
+      expect(s.campaignBare).not.toContain('Q4 access review');
+      expect(Object.values(s).join('')).not.toContain('{{');
+      if (lng !== 'en') {
+        const english = strings(i18n.getFixedT('en'));
+        for (const key of Object.keys(s) as (keyof typeof s)[]) {
+          expect(s[key], `${lng} ${key} is still the English sentence`).not.toBe(english[key]);
+        }
+      }
     },
   );
 

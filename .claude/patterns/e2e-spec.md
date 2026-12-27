@@ -70,7 +70,10 @@ test.describe.serial('attestation campaigns (AF-384)', () => {
       `userId`. Not the seeded admin, and not a system `REVIEWER` either: every org-wide fan-out
       targets `ADMIN` (AI_HIGH_RISK, escalations, break-glass, anomalies) or `REVIEWER + ADMIN`
       (API_REQUEST_SUBMITTED, plan-less deployment submissions), so concurrent specs keep
-      refilling both. Canonical: `notifications-bell.spec.ts`.
+      refilling both. Canonical: `notifications-bell.spec.ts`. An event that **only** admins
+      receive (break-glass) has no such user: read the seeded admin's bell, find the row by a
+      run-unique name, count nothing, and sign the page in before raising the event — the bell
+      lists only the 20 newest rows.
 - [ ] An explicit generous `test.describe.configure({ timeout })` for multi-user setups.
 - [ ] Reaching a page through its **sidebar link** → `expandNavSection(page, group, section)`
       from `helpers/nav.ts` first. Sub-sections start collapsed; only the one holding the current

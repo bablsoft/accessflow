@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   acceptInvitationViaApi,
+  acknowledgeBreakGlassEventViaApi,
+  addDatasourceReviewerViaApi,
+  breakGlassViaApi,
   cancelQueryViaApi,
+  createAttestationCampaignViaApi,
   createPostgresDatasource,
   createReviewPlanViaApi,
   createRoleViaApi,
   deleteDatasource,
   deleteRoleViaApi,
   findUserByEmailViaApi,
+  grantPermissionViaApi,
   inviteUserViaApi,
   loginViaApi,
+  openAttestationCampaignViaApi,
   submitQueryViaApi,
   waitForInviteToken,
+  waitForNotificationViaApi,
   waitForQueryStatus,
   type CreatedDatasource,
   type CreatedReviewPlan,
@@ -23,6 +30,7 @@ import { login } from '../helpers/login';
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
 const REVIEWER_PASSWORD = 'Reviewer-Pwd!123';
+const SUBMITTER_PASSWORD = 'BreakGlass-Pwd!123';
 
 // Provisioning the reviewer via Mailcrab (invite → wait → accept) plus seeding
 // queries costs a few seconds; give the same headroom ws-realtime.spec.ts uses.
@@ -223,5 +231,176 @@ test.describe('notification bell — behavioural anomaly entry (AF-383)', () => 
       timeout: 15_000,
     });
     await expect(page).toHaveURL(/\/admin\/anomalies$/);
+  });
+});
+
+// AF-385, AF-384 — two events a spec can raise through the real API, so these rows are written by
+// the backend and a renamed payload field fails here. (A weekly digest is raised by a daily job,
+// not by a request, so it has no case: its row is covered by unit tests on both sides.)
+test.describe('notification bell — entries raised through the API', () => {
+  let adminAccessToken = '';
+  const datasources: CreatedDatasource[] = [];
+  const roles: RoleSummary[] = [];
+  const breakGlassEventIds: string[] = [];
+
+  test.beforeAll(async ({ request }) => {
+    adminAccessToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+  });
+
+  test.afterAll(async ({ request }) => {
+    // The retro-review would otherwise stay open for good on the shared break-glass log.
+    for (const id of breakGlassEventIds) {
+      await acknowledgeBreakGlassEventViaApi(request, adminAccessToken, id);
+    }
+    for (const ds of datasources) {
+      await deleteDatasource(request, adminAccessToken, ds.id);
+    }
+    // Best-effort, as in the suite above: a role still assigned to a user answers 409.
+    for (const role of roles) {
+      await deleteRoleViaApi(request, adminAccessToken, role.id);
+    }
+  });
+
+  // Provisions a user through a run-unique custom role. Invited by role id: that is the form of
+  // the invite helper that stores a display name.
+  async function provisionUser(
+    request: APIRequestContext,
+    label: string,
+    permissions: string[],
+    password: string,
+  ): Promise<{ id: string; email: string; name: string }> {
+    const suffix = randomUUID();
+    const role = await createRoleViaApi(
+      request,
+      adminAccessToken,
+      `${label} ${suffix}`,
+      permissions,
+      'notifications-bell.spec.ts',
+    );
+    roles.push(role);
+    const name = `${label} ${suffix.slice(0, 8)}`;
+    const email = `bell-${suffix}@e2e.local`;
+    await inviteUserViaApi(request, adminAccessToken, email, name, null, role.id);
+    const inviteToken = await waitForInviteToken(request, email);
+    await acceptInvitationViaApi(request, inviteToken, password);
+    const user = await findUserByEmailViaApi(request, adminAccessToken, email);
+    return { id: user.id, email, name };
+  }
+
+  // Break-glass notifies the org admins and nobody else, so this row cannot have an inbox of its
+  // own: it is read in the seeded admin's bell, which concurrent specs keep refilling. The row is
+  // found by a datasource name only this run uses and nothing is counted. The bell lists the 20
+  // newest rows, so the page is signed in first and the bell opened as soon as the row exists.
+  test('admin opens a break-glass entry and lands on the break-glass log', async ({
+    page,
+    request,
+  }) => {
+    // A provisioned submitter, not the admin: the row names whoever broke glass, and a
+    // run-unique name cannot be changed under the spec by another one.
+    const submitter = await provisionUser(
+      request,
+      'AF-385 bell submitter',
+      ['QUERY_SUBMIT_SELECT'],
+      SUBMITTER_PASSWORD,
+    );
+    const datasource = await createPostgresDatasource(request, adminAccessToken, {
+      name: `Postgres E2E bell break-glass ${randomUUID()}`,
+    });
+    datasources.push(datasource);
+    await grantPermissionViaApi(request, adminAccessToken, datasource.id, submitter.id, {
+      canRead: true,
+      canBreakGlass: true,
+    });
+    const submitterToken = await loginViaApi(request, submitter.email, SUBMITTER_PASSWORD);
+
+    await login(page);
+    const execution = await breakGlassViaApi(
+      request,
+      submitterToken,
+      datasource.id,
+      'SELECT 1',
+      'notifications-bell.spec.ts — bell entry',
+    );
+    breakGlassEventIds.push(execution.event_id);
+    await waitForNotificationViaApi(
+      request,
+      adminAccessToken,
+      (n) => n.event_type === 'BREAK_GLASS_EXECUTED' && n.payload.datasource === datasource.name,
+    );
+    await page.getByLabel('Notifications', { exact: true }).click();
+
+    const row = page.locator('.af-notif-row').filter({ hasText: datasource.name });
+    await expect(row).toHaveCount(1, { timeout: 15_000 });
+    await expect(row).toContainText(
+      `${submitter.name} used break-glass access on ${datasource.name}`,
+    );
+    await row.click();
+
+    // The heading, not the URL, is what proves the log rendered. The row is on a query, so a
+    // bell with no route for the event would have opened /queries/{id} instead.
+    await expect(page.getByRole('heading', { name: 'Break-glass log', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page).toHaveURL(/\/admin\/break-glass$/);
+  });
+
+  // A campaign notifies the scoped reviewers of the datasources it covers, so this row does have
+  // an inbox of its own: a reviewer in a run-unique custom role, named as the only reviewer of a
+  // datasource only this run uses. Holding ATTESTATION_REVIEW and nothing else, the reviewer also
+  // shows that the row's target opens for a recipient who is not an admin.
+  test('reviewer opens an attestation campaign entry and lands on the worklist', async ({
+    page,
+    request,
+  }) => {
+    const reviewer = await provisionUser(
+      request,
+      'AF-384 bell reviewer',
+      ['ATTESTATION_REVIEW'],
+      REVIEWER_PASSWORD,
+    );
+    const datasource = await createPostgresDatasource(request, adminAccessToken, {
+      name: `Postgres E2E bell campaign ${randomUUID()}`,
+    });
+    datasources.push(datasource);
+    await addDatasourceReviewerViaApi(request, adminAccessToken, datasource.id, reviewer.id);
+    // A campaign covers a datasource through the grants it snapshots; whose grant is beside the
+    // point here.
+    await grantPermissionViaApi(request, adminAccessToken, datasource.id, reviewer.id, {
+      canRead: true,
+    });
+
+    const campaignName = `AF-384 bell ${randomUUID()}`;
+    const campaign = await createAttestationCampaignViaApi(request, adminAccessToken, {
+      name: campaignName,
+      scope: 'DATASOURCE',
+      datasourceId: datasource.id,
+    });
+    await openAttestationCampaignViaApi(request, adminAccessToken, campaign.id);
+    const reviewerToken = await loginViaApi(request, reviewer.email, REVIEWER_PASSWORD);
+    await waitForNotificationViaApi(
+      request,
+      reviewerToken,
+      (n) => n.event_type === 'ATTESTATION_CAMPAIGN_OPENED' && n.payload.campaign === campaignName,
+    );
+
+    await login(page, reviewer.email, REVIEWER_PASSWORD);
+    await page.getByLabel('Notifications', { exact: true }).click();
+
+    // The inbox is this reviewer's alone, so the campaign row is the only one in it.
+    const rows = page.locator('.af-notif-row');
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+    // The deadline is written in the browser's time zone; its day and hour are not asserted.
+    await expect(rows).toContainText(
+      new RegExp(
+        `Attestation campaign “${campaignName}” is open for review until ` +
+          '[A-Z][a-z]{2} \\d{1,2}, \\d{4}, \\d{1,2}:\\d{2}\\s[AP]M',
+      ),
+    );
+    await rows.click();
+
+    await expect(page.getByRole('heading', { name: 'Attestation reviews', exact: true })).toBeVisible(
+      { timeout: 15_000 },
+    );
+    await expect(page).toHaveURL(/\/reviews\/attestations$/);
   });
 });

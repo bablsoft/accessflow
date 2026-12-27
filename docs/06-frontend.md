@@ -695,7 +695,7 @@ The behavioural-anomaly-detection (UBA) dashboard at `/admin/anomalies` (lazy-lo
 
 ### BreakGlassLogPage *(AUDITOR or ADMIN)* — AF-385
 
-The break-glass / emergency-access log at `/admin/break-glass` (lazy-loaded; nav entry in Security → **Access control**, AUDITOR/ADMIN). A filterable `Table` of `break_glass_events` (default filter `PENDING_REVIEW` — unreconciled), fetched with TanStack Query (`api/breakGlass.ts`, key `breakGlassKeys.list(params)`); filters mirror the backend params (status, datasource, user, date range). Each row shows the executing user, datasource, justification, and a `BreakGlassStatusPill`; a row click opens a `Drawer` with the executed query link, full justification, SQL, and review fields. The per-row **Acknowledge** action (ADMIN only) opens a modal with an optional reconciliation comment and calls `POST /admin/break-glass/{id}/acknowledge`, invalidating `breakGlassKeys`. The **Emergency access** flow itself lives on the editor: `QueryEditorPage` queries `GET /me/break-glass` (`meKeys.breakGlass`) and renders a danger **"Emergency access"** button — only when the selected datasource is eligible — that opens a justification-forcing confirmation modal (`breakGlassSubmit`, `POST /queries/break-glass`) and navigates to the executed query on success. A new `BreakGlassStatusPill` (`components/common/`) and `breakGlassStatusColor` / `breakGlassStatusLabel` helpers back the status rendering.
+The break-glass / emergency-access log at `/admin/break-glass` (lazy-loaded; nav entry in Security → **Access control**, AUDITOR/ADMIN). A filterable `Table` of `break_glass_events` (default filter `PENDING_REVIEW` — unreconciled), fetched with TanStack Query (`api/breakGlass.ts`, key `breakGlassKeys.list(params)`); filters mirror the backend params (status, datasource, user, date range). Each row shows the executing user, datasource, justification, and a `BreakGlassStatusPill`; a row click opens a `Drawer` with the executed query link, full justification, SQL, and review fields. The per-row **Acknowledge** action (ADMIN only) opens a modal with an optional reconciliation comment and calls `POST /admin/break-glass/{id}/acknowledge`, invalidating `breakGlassKeys`. The **Emergency access** flow itself lives on the editor: `QueryEditorPage` queries `GET /me/break-glass` (`meKeys.breakGlass`) and renders a danger **"Emergency access"** button — only when the selected datasource is eligible — that opens a justification-forcing confirmation modal (`breakGlassSubmit`, `POST /queries/break-glass`) and navigates to the executed query on success. A new `BreakGlassStatusPill` (`components/common/`) and `breakGlassStatusColor` / `breakGlassStatusLabel` helpers back the status rendering. A `BREAK_GLASS_EXECUTED` entry in the `NotificationBell` names the user who took the emergency path and the datasource, and opens this page rather than the query: the retro-review is acknowledged here, and the drawer links on to the query.
 
 ### DetailCard (`components/common/DetailCard.tsx`) — AF-531
 
@@ -951,8 +951,23 @@ around the bell icon. It uses TanStack Query for the unread count
 mark-all-read, delete, and delete-all invalidate both keys on success. The dropdown header
 carries the two bulk actions: **Mark all read** (shown while the unread count is non-zero)
 and **Delete all** (shown while the list is non-empty), the latter guarded by an Ant Design
-`<Popconfirm>` because clearing the inbox is destructive and irreversible. Clicking a row navigates to
-`/queries/{query_id}` when the payload has one and marks the row read in the same handler.
+`<Popconfirm>` because clearing the inbox is destructive and irreversible. Clicking a row marks it
+read and navigates to the page `routeForNotification` (exported from the same file) returns for
+it; that function is the source of truth. Most of its branches go by the event type alone — a
+review queue for an event that asks the recipient for a decision, the request's own page or the
+recipient's own list for an outcome, an admin page for most admin-targeted events — and a few also
+read the row's target id or a payload field (which queue an escalation belongs to, a `ROLLED_BACK`
+outcome, a connector id). A query-backed event with no branch of its own opens
+`/queries/{query_request_id}`, and a row with neither opens nothing. The text comes from the
+`renderMessage` switch, which has one `case` per `UserNotificationEventType`. An event type with no
+case renders the contentless `notifications.events.fallback` ("New notification"), so a new
+backend `NotificationEventType` needs a case and a route here
+(`.claude/patterns/notification-fanout.md`). A `BREAK_GLASS_EXECUTED` row names who used the
+emergency path and the datasource, and opens the break-glass log instead of the query it is on. A
+`WEEKLY_DIGEST` row prints the digest's four counts and opens `/dashboard`. An
+`ATTESTATION_CAMPAIGN_OPENED` row names the campaign and when it is due and opens
+`/reviews/attestations`. A digest or campaign row recorded before the backend sent those fields
+gets a shorter sentence without them.
 The `notification.created` WebSocket event triggers default invalidations (see the WS
 default-invalidations table) so the badge and list update in near-real-time without
 polling.
