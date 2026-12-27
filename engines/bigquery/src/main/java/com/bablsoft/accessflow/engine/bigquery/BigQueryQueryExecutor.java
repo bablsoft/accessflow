@@ -17,9 +17,7 @@ import com.google.cloud.bigquery.Job;
 import com.google.cloud.bigquery.JobInfo;
 import com.google.cloud.bigquery.JobStatistics;
 import com.google.cloud.bigquery.QueryJobConfiguration;
-import com.google.cloud.bigquery.QueryParameterValue;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -48,6 +46,7 @@ class BigQueryQueryExecutor {
     private final BigQueryClientManager clientManager;
     private final BigQueryQueryParser parser;
     private final BigQueryRowSecurityApplier rowSecurityApplier;
+    private final BigQueryPolicyValueTyper valueTyper;
     private final BigQueryResultMapper resultMapper;
     private final BigQueryExceptionTranslator exceptionTranslator;
     private final EngineMessages messages;
@@ -61,6 +60,7 @@ class BigQueryQueryExecutor {
         this.clientManager = clientManager;
         this.parser = parser;
         this.rowSecurityApplier = rowSecurityApplier;
+        this.valueTyper = new BigQueryPolicyValueTyper(messages);
         this.resultMapper = resultMapper;
         this.exceptionTranslator = exceptionTranslator;
         this.messages = messages;
@@ -81,7 +81,7 @@ class BigQueryQueryExecutor {
         }
         try {
             var client = clientManager.client(descriptor);
-            var job = client.create(JobInfo.of(configuration(applied, descriptor, timeout)));
+            var job = client.create(JobInfo.of(configuration(client, applied, descriptor, timeout)));
             var completed = awaitCompletion(job, timeout);
             var error = completed.getStatus() == null ? null : completed.getStatus().getError();
             if (error != null) {
@@ -128,7 +128,7 @@ class BigQueryQueryExecutor {
             var client = clientManager.client(descriptor);
             // A dry-run job is validated and estimated server-side without running: create()
             // returns synchronously with statistics populated — no polling, no cancel path.
-            var job = client.create(JobInfo.of(configuration(applied, descriptor, timeout)
+            var job = client.create(JobInfo.of(configuration(client, applied, descriptor, timeout)
                     .toBuilder().setDryRun(true).build()));
             JobStatistics.QueryStatistics statistics = job == null ? null : job.getStatistics();
             var bytes = statistics == null ? null : statistics.getTotalBytesProcessed();
@@ -171,9 +171,10 @@ class BigQueryQueryExecutor {
 
     // ---- job configuration ----------------------------------------------------------------------
 
-    private static QueryJobConfiguration configuration(BigQueryRowSecurityApplier.Applied applied,
-                                                       DatasourceConnectionDescriptor descriptor,
-                                                       Duration timeout) {
+    private QueryJobConfiguration configuration(BigQuery client,
+                                                BigQueryRowSecurityApplier.Applied applied,
+                                                DatasourceConnectionDescriptor descriptor,
+                                                Duration timeout) {
         var target = BigQueryClientFactory.ProjectTarget.parse(descriptor.databaseName());
         var builder = QueryJobConfiguration.newBuilder(applied.statement())
                 .setUseLegacySql(false)
@@ -181,25 +182,10 @@ class BigQueryQueryExecutor {
         if (target.defaultDataset() != null && !target.defaultDataset().isBlank()) {
             builder.setDefaultDataset(DatasetId.of(target.projectId(), target.defaultDataset()));
         }
-        for (var value : applied.parameters()) {
-            builder.addPositionalParameter(toParameterValue(value));
+        for (var value : valueTyper.type(client, target, applied)) {
+            builder.addPositionalParameter(value);
         }
         return builder.build();
-    }
-
-    private static QueryParameterValue toParameterValue(Object value) {
-        return switch (value) {
-            case Boolean b -> QueryParameterValue.bool(b);
-            case Integer i -> QueryParameterValue.int64(i);
-            case Long l -> QueryParameterValue.int64(l);
-            case Short s -> QueryParameterValue.int64((long) s);
-            case Byte b -> QueryParameterValue.int64((long) b);
-            case Double d -> QueryParameterValue.float64(d);
-            case Float f -> QueryParameterValue.float64(f);
-            case BigDecimal d -> QueryParameterValue.numeric(d);
-            case Number n -> QueryParameterValue.numeric(new BigDecimal(n.toString()));
-            default -> QueryParameterValue.string(String.valueOf(value));
-        };
     }
 
     // ---- job lifecycle --------------------------------------------------------------------------
