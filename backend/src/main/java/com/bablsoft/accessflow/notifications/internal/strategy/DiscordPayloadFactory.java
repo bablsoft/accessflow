@@ -168,8 +168,22 @@ class DiscordPayloadFactory {
             embed.put("fields", fields);
             return embed;
         }
+        // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+        // anything, and the resource may be an API connector, so the generic lines would mislabel
+        // both.
+        if (GrantStaleText.applies(ctx)) {
+            for (var field : GrantStaleText.fields(ctx)) {
+                addField(fields, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
+                embed.put("url", ctx.reviewUrl().toString());
+            }
+            embed.put("fields", fields);
+            return embed;
+        }
         addField(fields, "Datasource", nullToDash(ctx.datasourceName()));
-        addField(fields, "Submitted by", nullToDash(ctx.submitterEmail()));
+        addField(fields, SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {
             addField(fields, "Query Type", ctx.queryType().name());
         }

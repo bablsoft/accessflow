@@ -179,8 +179,26 @@ class MsTeamsPayloadFactory {
             }
             return card;
         }
+        // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+        // anything, and the resource may be an API connector, so the generic lines would mislabel
+        // both.
+        if (GrantStaleText.applies(ctx)) {
+            for (var field : GrantStaleText.fields(ctx)) {
+                facts.add(fact(field.getKey(), field.getValue()));
+            }
+            body.add(factSet(facts));
+            card.put("body", body);
+            if (ctx.reviewUrl() != null) {
+                var action = new LinkedHashMap<String, Object>();
+                action.put("type", "Action.OpenUrl");
+                action.put("title", "View in AccessFlow");
+                action.put("url", ctx.reviewUrl().toString());
+                card.put("actions", List.of(action));
+            }
+            return card;
+        }
         facts.add(fact("Datasource", nullToDash(ctx.datasourceName())));
-        facts.add(fact("Submitted by", nullToDash(ctx.submitterEmail())));
+        facts.add(fact(SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail())));
         if (ctx.queryType() != null) {
             facts.add(fact("Query Type", ctx.queryType().name()));
         }

@@ -142,8 +142,21 @@ class TelegramMessageFactory {
             }
             return sb.toString();
         }
+        // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+        // anything, and the resource may be an API connector, so the generic lines would mislabel
+        // both.
+        if (GrantStaleText.applies(ctx)) {
+            for (var field : GrantStaleText.fields(ctx)) {
+                appendField(sb, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                sb.append("\n[").append(escape("View in AccessFlow")).append("](")
+                        .append(escapeUrl(ctx.reviewUrl().toString())).append(")");
+            }
+            return sb.toString();
+        }
         appendField(sb, "Datasource", nullToDash(ctx.datasourceName()));
-        appendField(sb, "Submitted by", nullToDash(ctx.submitterEmail()));
+        appendField(sb, SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {
             appendField(sb, "Query Type", ctx.queryType().name());
         }

@@ -109,9 +109,12 @@ class SlackBlockKitFactory {
         if (AnomalyText.applies(ctx)) {
             return anomalySection(ctx);
         }
+        if (GrantStaleText.applies(ctx)) {
+            return grantStaleSection(ctx);
+        }
         var fields = new ArrayList<TextObject>();
         fields.add(field("Datasource", nullToDash(ctx.datasourceName())));
-        fields.add(field("Submitted by", nullToDash(ctx.submitterEmail())));
+        fields.add(field(SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail())));
         if (ctx.queryType() != null) {
             fields.add(field("Query Type", ctx.queryType()));
         }
@@ -206,6 +209,16 @@ class SlackBlockKitFactory {
     private static SectionBlock anomalySection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
         for (var entry : AnomalyText.fields(ctx)) {
+            fields.add(field(entry.getKey(), entry.getValue()));
+        }
+        return SectionBlock.builder().fields(fields).build();
+    }
+
+    // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+    // anything, and the resource may be an API connector, so the generic lines would mislabel both.
+    private static SectionBlock grantStaleSection(NotificationContext ctx) {
+        var fields = new ArrayList<TextObject>();
+        for (var entry : GrantStaleText.fields(ctx)) {
             fields.add(field(entry.getKey(), entry.getValue()));
         }
         return SectionBlock.builder().fields(fields).build();

@@ -3,8 +3,13 @@ package com.bablsoft.accessflow.notifications.internal.strategy;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.NotificationContext;
 import com.bablsoft.accessflow.notifications.internal.RecipientView;
+import com.bablsoft.accessflow.notifications.internal.codec.DiscordChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.PagerDutyTrigger;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.slack.api.model.block.ActionsBlock;
+import com.slack.api.model.block.SectionBlock;
+import com.slack.api.model.block.composition.MarkdownTextObject;
+import com.slack.api.model.block.element.ButtonElement;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.thymeleaf.context.Context;
@@ -13,10 +18,13 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.spring6.messageresolver.SpringMessageResolver;
 import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -27,11 +35,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Covers the #626 SENSITIVE_RESULT_EXPORTED fan-out sites the compiler cannot: the Thymeleaf
  * template, the chat-factory bodies (the classification/format fields ride on {@code default}-free
- * title switches but field assembly is runtime-only), and the two trigger registries whose
- * {@code default} branches would otherwise let the event page an on-call engineer or open a ticket
- * without anyone noticing.
+ * title switches but field assembly is runtime-only, and the person line must name an exporter,
+ * not a submitter), and the two trigger registries whose {@code default} branches would otherwise
+ * let the event page an on-call engineer or open a ticket without anyone noticing.
  */
 class SensitiveResultExportNotificationTest {
+
+    private static final String QUERY_URL = "https://app.example.com/queries/abc";
+
+    private final JsonMapper json = JsonMapper.builder().build();
 
     private static SpringTemplateEngine buildEngine() {
         var resolver = new ClassLoaderTemplateResolver();
@@ -79,7 +91,7 @@ class SensitiveResultExportNotificationTest {
                 "analyst@example.com",
                 null,
                 null, null, null, null,
-                URI.create("https://app.example.com/queries/abc"),
+                URI.create(QUERY_URL),
                 List.of(new RecipientView(UUID.randomUUID(), "admin@example.com", "Admin")),
                 Instant.now(),
                 "en",
@@ -131,53 +143,66 @@ class SensitiveResultExportNotificationTest {
         }
     }
 
+    /**
+     * The exporter may not be the query's submitter, so every channel names them as the exporter.
+     * The classification list and the format / row-count summary are the lines #626 added.
+     */
     @Test
-    void slackPayloadCarriesClassificationsAndExportSummary() {
+    void slackNamesTheExporterTheClassificationsAndTheExport() {
         var payload = new SlackBlockKitFactory().buildEventPayload(eventContext(), null);
 
         assertThat(payload.getText()).isEqualTo("📤 Sensitive Data Exported");
-        assertThat(payload.getBlocks().toString())
-                .contains("PCI, PHI")
-                .contains("CSV")
-                .contains("128");
+        var summary = (SectionBlock) payload.getBlocks().get(1);
+        assertThat(summary.getFields()).extracting(field -> ((MarkdownTextObject) field).getText())
+                .containsExactly("*Datasource:*\nanalytics-prod",
+                        "*Exported by:*\nanalyst@example.com", "*Classifications:*\nPCI, PHI",
+                        "*Export:*\nCSV · 128 rows");
+        var button = (ButtonElement) ((ActionsBlock) payload.getBlocks().get(2)).getElements().get(0);
+        assertThat(button.getUrl()).isEqualTo(QUERY_URL);
     }
 
     @Test
-    void discordEmbedCarriesClassificationsAndExportSummary() {
-        var factory = new DiscordPayloadFactory(
-                tools.jackson.databind.json.JsonMapper.builder().build());
-        var body = factory.buildEventBody(eventContext(), new com.bablsoft.accessflow
-                .notifications.internal.codec.DiscordChannelConfig(
-                        URI.create("https://discord.com/api/webhooks/x"), null, null));
+    void discordNamesTheExporterTheClassificationsAndTheExport() {
+        var embed = json.readTree(new DiscordPayloadFactory(json).buildEventBody(eventContext(),
+                new DiscordChannelConfig(URI.create("https://discord.com/api/webhooks/x"), null,
+                        null))).path("embeds").path(0);
 
-        assertThat(body)
-                .contains("Sensitive Data Exported")
-                .contains("PCI, PHI")
-                .contains("CSV · 128 rows");
+        assertThat(embed.path("title").asString()).isEqualTo("📤 Sensitive Data Exported");
+        assertThat(pairs(embed.path("fields"), "name")).containsExactly(
+                "Datasource=analytics-prod", "Exported by=analyst@example.com",
+                "Classifications=PCI, PHI", "Export=CSV · 128 rows", "Review URL=" + QUERY_URL);
+        assertThat(embed.path("url").asString()).isEqualTo(QUERY_URL);
     }
 
     @Test
-    void teamsCardCarriesClassificationsAndExportSummary() {
-        var factory = new MsTeamsPayloadFactory(
-                tools.jackson.databind.json.JsonMapper.builder().build());
-        var body = factory.buildEventBody(eventContext());
+    void teamsNamesTheExporterTheClassificationsAndTheExport() {
+        var card = json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(eventContext()))
+                .path("attachments").path(0).path("content");
 
-        assertThat(body)
-                .contains("Sensitive Data Exported")
-                .contains("PCI, PHI")
-                .contains("CSV · 128 rows");
+        assertThat(card.path("body").path(0).path("text").asString())
+                .isEqualTo("📤 Sensitive Data Exported");
+        assertThat(pairs(card.path("body").path(1).path("facts"), "title")).containsExactly(
+                "Datasource=analytics-prod", "Exported by=analyst@example.com",
+                "Classifications=PCI, PHI", "Export=CSV · 128 rows");
+        assertThat(card.path("actions").path(0).path("title").asString())
+                .isEqualTo("View in AccessFlow");
+        assertThat(card.path("actions").path(0).path("url").asString()).isEqualTo(QUERY_URL);
     }
 
+    /**
+     * Telegram separates the format from the row count with a hyphen. It refuses a MarkdownV2
+     * message with an unescaped {@code -} or {@code .}, and one backslash too many turns the link
+     * into text, so the message is held to what is sent.
+     */
     @Test
-    void telegramMessageCarriesClassificationsAndExportSummary() {
-        var body = new TelegramMessageFactory(
-                tools.jackson.databind.json.JsonMapper.builder().build())
-                .buildEventBody(eventContext(), "chat-1");
+    void telegramNamesTheExporterTheClassificationsAndTheExport() {
+        var text = json.readTree(new TelegramMessageFactory(json).buildEventBody(eventContext(),
+                "chat-1")).path("text").asString();
 
-        assertThat(body)
-                .contains("Sensitive Data Exported")
-                .contains("PCI, PHI")
-                .contains("128 rows");
+        assertThat(text).isEqualTo("*📤 Sensitive Data Exported*\n\n"
+                + "*Datasource:* analytics\\-prod\n*Exported by:* analyst@example\\.com\n"
+                + "*Classifications:* PCI, PHI\n*Export:* CSV \\- 128 rows\n"
+                + "\n[View in AccessFlow](" + QUERY_URL + ")");
     }
 
     /** A policy-permitted export is oversight, not an outage — it must never page on-call. */
@@ -199,5 +224,15 @@ class SensitiveResultExportNotificationTest {
         assertThat(EmailNotificationStrategy
                 .hasTemplateFor(NotificationEventType.SENSITIVE_RESULT_EXPORTED))
                 .isTrue();
+    }
+
+    /** Flattens Discord embed fields or Teams facts to {@code label=value}, in payload order. */
+    private static List<String> pairs(JsonNode entries, String labelField) {
+        var pairs = new ArrayList<String>();
+        for (var i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            pairs.add(entry.path(labelField).asString() + "=" + entry.path("value").asString());
+        }
+        return pairs;
     }
 }
