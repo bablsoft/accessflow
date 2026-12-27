@@ -3330,6 +3330,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "La campaña de atestación «{{campaign}}» está abierta a revisión hasta el {{due}}",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "La campaña de atestación «{{campaign}}» está abierta a revisión",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "Hay una campaña de atestación abierta a revisión",
+      "ERASURE_APPROVED": "Tu solicitud de borrado en {{datasource}} fue aprobada",
+      "ERASURE_APPROVED_no_datasource": "Tu solicitud de borrado fue aprobada",
       "GRANT_STALE": "El acceso a {{datasource}} parece sin usar: revísalo",
       "fallback": "Nueva notificación",
       "REVIEW_ESCALATED": "Aún sin decisión sobre {{datasource}}: escalado a ti",

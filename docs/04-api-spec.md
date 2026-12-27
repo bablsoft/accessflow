@@ -7061,7 +7061,7 @@ Per-organization AI provider configurations. An org can have many; each datasour
 
 #### GET /admin/ai-configs
 
-Returns all AI configurations for the caller's organization, sorted by name. `in_use_count` is the number of datasources that currently reference each row.
+Returns all AI configurations for the caller's organization, sorted by name. `in_use_count` is the number of datasources of the caller's organization that currently reference each row, here and on every other response that carries it. A datasource of another organization is never counted — see `DELETE` below.
 
 **Response 200:**
 ```json
@@ -7164,11 +7164,11 @@ A successful PUT triggers a runtime refresh of the cached `AiAnalyzerStrategy` d
 
 #### DELETE /admin/ai-configs/{id}
 
-Deletes the configuration if no datasource references it.
+Deletes the configuration if no datasource of the caller's organization references it.
 
 **Response 204:** Deleted (writes an `AI_CONFIG_DELETED` audit row).
 **Response 404:** Not found.
-**Response 409:** Configuration is still bound to one or more datasources (`error: AI_CONFIG_IN_USE`). The body's `boundDatasources` field lists the references:
+**Response 409:** Configuration is still bound to one or more datasources of the caller's organization (`error: AI_CONFIG_IN_USE`). The body's `boundDatasources` field lists the references:
 ```json
 {
   "error": "AI_CONFIG_IN_USE",
@@ -7179,6 +7179,8 @@ Deletes the configuration if no datasource references it.
 }
 ```
 Unbind first (switch the datasource to a different config or disable `ai_analysis_enabled`) before retrying.
+
+Only datasources of the caller's organization count, in this check and in `in_use_count`. A datasource of another organization can carry the id only if it was saved before such a binding was refused (`422 ILLEGAL_AI_CONFIG_BINDING`). It is not counted, never appears in `boundDatasources`, and does not block the delete; the delete clears the id on it (`datasources.ai_config_id` is `ON DELETE SET NULL`). What that leaves the other datasource with is described in [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 
 #### POST /admin/ai-configs/{id}/test
 
@@ -9220,7 +9222,9 @@ rows add `datasource_id`, `budget` and `used_percent`, with the budget's user in
 `datasource`; they set no target id. An `ATTESTATION_CAMPAIGN_OPENED` row adds `campaign` (the
 campaign's name) and `due_at` (its due instant, ISO-8601), and a `WEEKLY_DIGEST` row adds the
 digest's counts: `total_queries`, `pending_approvals`, `open_anomalies` and `open_suggestions`.
-Neither sets a target id, and a row written before these keys existed has none of them.
+Neither sets a target id, and a row written before these keys existed has none of them. An
+`ERASURE_APPROVED` row sets no target id either; it carries the name of the datasource the request
+was filed on in `datasource`, or no key at all when that name cannot be resolved.
 
 ### GET /notifications/unread-count — Response 200
 

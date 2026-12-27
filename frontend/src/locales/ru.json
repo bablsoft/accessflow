@@ -3330,6 +3330,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "Кампания аттестации «{{campaign}}» открыта для проверки до {{due}}",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "Кампания аттестации «{{campaign}}» открыта для проверки",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "Кампания аттестации открыта для проверки",
+      "ERASURE_APPROVED": "Ваш запрос на удаление в {{datasource}} был одобрен",
+      "ERASURE_APPROVED_no_datasource": "Ваш запрос на удаление был одобрен",
       "GRANT_STALE": "Доступ к {{datasource}} не используется — проверьте",
       "fallback": "Новое уведомление",
       "REVIEW_ESCALATED": "Решения по {{datasource}} всё ещё нет — передано вам",

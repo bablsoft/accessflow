@@ -1422,9 +1422,11 @@ accepts a custom base URL to target a **local / self-hosted Text Generation Infe
 server (e.g. `http://localhost:3000/v1`, tokenless) or a Dedicated Inference Endpoint. Unlike
 `OPENAI_COMPATIBLE`, a blank `endpoint` is accepted (the router default applies).
 
-Deletion is rejected (HTTP 409 `AI_CONFIG_IN_USE`) while any datasource still references the
-row. Unbind first (by switching the datasource to a different config or disabling
-`ai_analysis_enabled`) before deleting.
+Deletion is rejected (HTTP 409 `AI_CONFIG_IN_USE`) while any datasource of the same organization
+still references the row. Unbind first (by switching the datasource to a different config or
+disabling `ai_analysis_enabled`) before deleting. A datasource of another organization that carries
+the id does not count and has it cleared by the delete — see
+[05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 
 Invalid RAG settings on create/update are rejected with HTTP 400 `RAG_CONFIG_INVALID` (e.g. RAG
 enabled without a store type or embedding model, an embedding provider with no embeddings API

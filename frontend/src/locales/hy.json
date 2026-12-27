@@ -3330,6 +3330,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "«{{campaign}}» հաստատման արշավը բաց է ստուգման համար մինչև {{due}}",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "«{{campaign}}» հաստատման արշավը բաց է ստուգման համար",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "Հաստատման արշավ է բացվել ստուգման համար",
+      "ERASURE_APPROVED": "Ձեր ջնջման հարցումը {{datasource}}-ում հաստատվել է",
+      "ERASURE_APPROVED_no_datasource": "Ձեր ջնջման հարցումը հաստատվել է",
       "GRANT_STALE": "{{datasource}}-ի մուտքը անօգտագործված է թվում — դիտարկեք",
       "fallback": "Նոր ծանուցում",
       "REVIEW_ESCALATED": "{{datasource}}-ի համար դեռ որոշում չկա — բարձրացվել է Ձեզ",

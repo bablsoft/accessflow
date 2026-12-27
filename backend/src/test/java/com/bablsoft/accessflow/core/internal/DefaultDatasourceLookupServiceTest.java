@@ -1,24 +1,41 @@
 package com.bablsoft.accessflow.core.internal;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
+import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -29,6 +46,30 @@ class DefaultDatasourceLookupServiceTest {
 
     private final UUID id = UUID.randomUUID();
     private final UUID organizationId = UUID.randomUUID();
+
+    private Logger serviceLogger;
+    private ListAppender<ILoggingEvent> logAppender;
+
+    @BeforeEach
+    void captureLog() {
+        serviceLogger = (Logger) LoggerFactory.getLogger(DefaultDatasourceLookupService.class);
+        logAppender = new ListAppender<>();
+        logAppender.start();
+        serviceLogger.addAppender(logAppender);
+    }
+
+    @AfterEach
+    void releaseLog() {
+        serviceLogger.detachAppender(logAppender);
+        logAppender.stop();
+    }
+
+    private List<String> warnings() {
+        return logAppender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
 
     @Test
     void findByIdMapsAllConnectionFields() {
@@ -135,7 +176,7 @@ class DefaultDatasourceLookupServiceTest {
 
         var refs = service.findActiveRefsByOrganization(organizationId);
 
-        assertThat(refs).extracting(com.bablsoft.accessflow.core.api.DatasourceRef::name)
+        assertThat(refs).extracting(DatasourceRef::name)
                 .containsExactly("alpha", "Zeta");
     }
 
@@ -185,11 +226,22 @@ class DefaultDatasourceLookupServiceTest {
 
     @Test
     void findRefsByAiConfigIdReturnsEmptyForNull() {
-        assertThat(service.findRefsByAiConfigId(null)).isEmpty();
+        assertThat(service.findRefsByAiConfigId(null, organizationId)).isEmpty();
+        verifyNoInteractions(datasourceRepository);
     }
 
+    /** "No references" lets a delete through, so a missing organization must not answer it. */
     @Test
-    void findRefsByAiConfigIdMapsRefs() {
+    void findRefsByAiConfigIdRefusesAMissingOrganization() {
+        assertThatNullPointerException()
+                .isThrownBy(() -> service.findRefsByAiConfigId(UUID.randomUUID(), null));
+        assertThatNullPointerException().isThrownBy(() -> service.findRefsByAiConfigId(null, null));
+        verifyNoInteractions(datasourceRepository);
+    }
+
+    /** The organization goes into the query: a datasource of another one is never read. */
+    @Test
+    void findRefsByAiConfigIdMapsRefsOfTheOrganization() {
         var aiConfigId = UUID.randomUUID();
         var org = new OrganizationEntity();
         org.setId(organizationId);
@@ -197,31 +249,93 @@ class DefaultDatasourceLookupServiceTest {
         entity.setId(id);
         entity.setOrganization(org);
         entity.setName("metrics");
-        when(datasourceRepository.findAllByAiConfigId(aiConfigId))
+        when(datasourceRepository.findAllByOrganization_IdAndAiConfigId(organizationId, aiConfigId))
                 .thenReturn(List.of(entity));
 
-        var refs = service.findRefsByAiConfigId(aiConfigId);
+        var refs = service.findRefsByAiConfigId(aiConfigId, organizationId);
 
-        assertThat(refs).singleElement()
-                .satisfies(r -> assertThat(r.name()).isEqualTo("metrics"));
+        assertThat(refs).containsExactly(new DatasourceRef(id, "metrics"));
+        // In use, so its delete is refused and clears nothing: there is nothing to report.
+        verify(datasourceRepository, never()).findScopesByAiConfigIdOutsideOrganization(any(), any());
+        assertThat(warnings()).isEmpty();
+    }
+
+    /**
+     * "No use" lets the configuration be deleted, and the delete clears the id on the datasources
+     * of other organizations that carry it. The caller is never told of them, so the log is: one
+     * line a datasource, each naming that datasource and its organization and no other.
+     */
+    @Test
+    void findRefsByAiConfigIdNamesInTheLogTheDatasourcesOfOtherOrganizationsThatCarryAnUnusedId() {
+        var aiConfigId = UUID.randomUUID();
+        var first = new DatasourceScope(UUID.randomUUID(), UUID.randomUUID(), null);
+        var second = new DatasourceScope(UUID.randomUUID(), UUID.randomUUID(),
+                DatasourceEnvironment.PRODUCTION);
+        when(datasourceRepository.findScopesByAiConfigIdOutsideOrganization(aiConfigId, organizationId))
+                .thenReturn(List.of(first, second));
+
+        var refs = service.findRefsByAiConfigId(aiConfigId, organizationId);
+
+        // Still "no use": what the log says never reaches the caller.
+        assertThat(refs).isEmpty();
+        var deleting = "Deleting AI configuration " + aiConfigId + " of organization " + organizationId;
+        assertThat(warnings()).satisfiesExactly(
+                line -> assertThat(line).startsWith(deleting)
+                        .contains("datasource " + first.id() + " of organization " + first.organizationId())
+                        .doesNotContain(second.id().toString(), second.organizationId().toString()),
+                line -> assertThat(line).startsWith(deleting)
+                        .contains("datasource " + second.id() + " of organization " + second.organizationId())
+                        .doesNotContain(first.id().toString(), first.organizationId().toString()));
+    }
+
+    @Test
+    void findRefsByAiConfigIdLogsNothingWhenNoOtherOrganizationCarriesTheId() {
+        var aiConfigId = UUID.randomUUID();
+
+        assertThat(service.findRefsByAiConfigId(aiConfigId, organizationId)).isEmpty();
+
+        verify(datasourceRepository).findScopesByAiConfigIdOutsideOrganization(aiConfigId, organizationId);
+        assertThat(warnings()).isEmpty();
+    }
+
+    /** Not turned into "no use": a delete must not go ahead when what it clears cannot be named. */
+    @Test
+    void findRefsByAiConfigIdFailsWhenTheDatasourcesOfOtherOrganizationsCannotBeRead() {
+        var aiConfigId = UUID.randomUUID();
+        var down = new DataAccessResourceFailureException("db unreachable");
+        when(datasourceRepository.findScopesByAiConfigIdOutsideOrganization(aiConfigId, organizationId))
+                .thenThrow(down);
+
+        assertThat(catchThrowable(() -> service.findRefsByAiConfigId(aiConfigId, organizationId)))
+                .isSameAs(down);
     }
 
     @Test
     void countsByAiConfigIdsReturnsEmptyForEmptyInput() {
-        assertThat(service.countsByAiConfigIds(java.util.Set.of())).isEmpty();
-        assertThat(service.countsByAiConfigIds(null)).isEmpty();
+        assertThat(service.countsByAiConfigIds(Set.of(), organizationId)).isEmpty();
+        assertThat(service.countsByAiConfigIds(null, organizationId)).isEmpty();
+        verifyNoInteractions(datasourceRepository);
     }
 
     @Test
-    void countsByAiConfigIdsAggregatesRows() {
+    void countsByAiConfigIdsRefusesAMissingOrganization() {
+        assertThatNullPointerException()
+                .isThrownBy(() -> service.countsByAiConfigIds(Set.of(UUID.randomUUID()), null));
+        assertThatNullPointerException().isThrownBy(() -> service.countsByAiConfigIds(Set.of(), null));
+        verifyNoInteractions(datasourceRepository);
+    }
+
+    /** The organization goes into the query: a datasource of another one is never counted. */
+    @Test
+    void countsByAiConfigIdsAggregatesRowsOfTheOrganization() {
         var a = UUID.randomUUID();
         var b = UUID.randomUUID();
-        when(datasourceRepository.countByAiConfigIdIn(java.util.Set.of(a, b)))
+        when(datasourceRepository.countByOrganizationIdAndAiConfigIdIn(organizationId, Set.of(a, b)))
                 .thenReturn(List.of(new Object[]{a, 3L}, new Object[]{b, 1L}));
 
-        var counts = service.countsByAiConfigIds(java.util.Set.of(a, b));
+        var counts = service.countsByAiConfigIds(Set.of(a, b), organizationId);
 
-        assertThat(counts).containsEntry(a, 3).containsEntry(b, 1);
+        assertThat(counts).containsOnly(Map.entry(a, 3), Map.entry(b, 1));
     }
 
     @Test

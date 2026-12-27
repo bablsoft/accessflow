@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationReposi
 import com.bablsoft.accessflow.core.internal.persistence.repo.QueryRequestRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
@@ -332,6 +333,39 @@ class NotificationListenerIntegrationTest {
                     assertThat(req.body()).contains(anomaly.getId().toString());
                     assertThat(req.body()).contains("\"feature\":\"query_count\"");
                 }));
+    }
+
+    /**
+     * Published from the approver's transaction, as {@code DefaultErasureReviewService.approve}
+     * does. The datasource's review plan names a live webhook channel on purpose: the notice is the
+     * submitter's alone, so the inbox row must arrive and that channel must stay silent.
+     */
+    @Test
+    void anApprovedErasureReachesTheSubmittersInboxAndNoPlanChannel() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new ErasureRequestApprovedEvent(UUID.randomUUID(),
+                        organizationId, UUID.randomUUID(), submitterId, datasourceId)));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT payload ->> 'datasource' FROM user_notifications
+                         WHERE user_id = ? AND event_type = 'ERASURE_APPROVED'
+                        """, String.class, submitterId)).containsExactly("DS"));
+        assertThat(REQUESTS).noneMatch(r -> "ERASURE_APPROVED".equals(r.event()));
+    }
+
+    /** A datasource id nothing answers to leaves the notice unnamed. It must not leave it unsent. */
+    @Test
+    void anApprovedErasureOnADatasourceThatCannotBeFoundStillReachesTheInbox() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new ErasureRequestApprovedEvent(UUID.randomUUID(),
+                        organizationId, UUID.randomUUID(), submitterId, UUID.randomUUID())));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT payload::text FROM user_notifications
+                         WHERE user_id = ? AND event_type = 'ERASURE_APPROVED'
+                        """, String.class, submitterId)).containsExactly("{}"));
     }
 
     /**
