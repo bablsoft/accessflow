@@ -40,6 +40,9 @@ public interface AuditLogService {
      * window) and returns one {@link AuditChainVerificationSummary} per organization, ordered by
      * organization id. Intended for post-restore integrity sweeps (AF-458) — see the startup
      * verifier gated by {@code accessflow.audit.verify-chain-on-startup}.
+     *
+     * @throws AuditChainUnverifiableException when row-level security is switched on for
+     *         {@code audit_log}, so that even the list of organizations cannot be relied on
      */
     List<AuditChainVerificationSummary> verifyAllOrganizations();
 }

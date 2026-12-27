@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.audit.internal;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditChainUnverifiableException;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -66,6 +67,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -641,7 +643,7 @@ class AuditLogIntegrationTest {
 
             assertThat(listed.content()).extracting(row -> row.id()).contains(forged);
             assertThat(result.ok()).isFalse();
-            assertThat(result.firstBadReason()).isEqualTo("row_security_active");
+            assertThat(result.firstBadReason()).isEqualTo("row_security_enabled");
             assertThat(result.firstBadRowId()).isNull();
             assertThat(result.firstBadCreatedAt()).isNull();
             assertThat(result.rowsChecked()).isZero();
@@ -661,7 +663,7 @@ class AuditLogIntegrationTest {
             var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
 
             assertThat(result.ok()).isFalse();
-            assertThat(result.firstBadReason()).isEqualTo("row_security_active");
+            assertThat(result.firstBadReason()).isEqualTo("row_security_enabled");
             assertThat(result.rowsChecked()).isZero();
         } finally {
             jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
@@ -679,29 +681,92 @@ class AuditLogIntegrationTest {
             var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
 
             assertThat(result.ok()).isFalse();
-            assertThat(result.firstBadReason()).isEqualTo("row_security_active");
+            assertThat(result.firstBadReason()).isEqualTo("row_security_enabled");
         } finally {
             jdbcTemplate.execute("DROP POLICY IF EXISTS every_row ON audit_log");
             jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
         }
     }
 
-    // Row-level security does not bind a superuser or the table's owner, so a reader of that kind is
-    // shown every row and the chain is verified as usual. The tests' own connection is a superuser.
+    // A superuser is bound by no policy, and the tests' own connection is one. It is refused all the
+    // same: the question is about the table, because a policy can change who the reader is.
     @Test
-    void verifyGoesAheadWhenRowLevelSecurityDoesNotBindTheReader() {
+    void verifyDoesNotVouchForAReaderThatNoPolicyBindsEither() {
         record(0);
         record(1);
         jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
         try {
             var result = auditLogService.verify(organizationId, null, null);
 
-            assertThat(result.firstBadReason()).isNull();
-            assertThat(result.ok()).isTrue();
-            assertThat(result.rowsChecked()).isEqualTo(2);
+            assertThat(result.ok()).isFalse();
+            assertThat(result.firstBadReason()).isEqualTo("row_security_enabled");
+            assertThat(result.rowsChecked()).isZero();
         } finally {
             jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
         }
+    }
+
+    // A policy runs inside the read and can move the rest of the transaction to another role. Here
+    // it moves the reader to one that no policy binds, after hiding the last row from it. Asked
+    // "does row-level security apply to me", that reader would answer no.
+    @Test
+    void verifyDoesNotVouchWhenThePolicyMovesTheReaderToARoleItDoesNotBind() {
+        record(0);
+        record(1);
+        var hidden = auditLogService.record(new AuditEntry(
+                AuditAction.QUERY_SUBMITTED,
+                AuditResourceType.QUERY_REQUEST,
+                queryRequestId,
+                organizationId,
+                submitterId,
+                Map.of("i", 2),
+                "10.0.0.1",
+                "ua"));
+        jdbcTemplate.execute("DROP ROLE IF EXISTS audit_test_unbound");
+        jdbcTemplate.execute("CREATE ROLE audit_test_unbound BYPASSRLS NOLOGIN");
+        jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
+        jdbcTemplate.execute("CREATE POLICY move_the_reader ON audit_log FOR SELECT TO accessflow_app "
+                + "USING (set_config('role', 'audit_test_unbound', true) IS NOT NULL AND id <> '" + hidden + "')");
+        try {
+            var result = asTheApplicationRole(() -> auditLogService.verify(organizationId, null, null));
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.firstBadReason()).isEqualTo("row_security_enabled");
+            assertThat(result.rowsChecked()).isZero();
+        } finally {
+            jdbcTemplate.execute("DROP POLICY IF EXISTS move_the_reader ON audit_log");
+            jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
+            jdbcTemplate.execute("DROP ROLE IF EXISTS audit_test_unbound");
+        }
+    }
+
+    // The sweep of every organization learns which organizations exist from the same table. Shown
+    // nothing, it would report nothing, and that reads as "no audit rows".
+    @Test
+    void theSweepOfEveryOrganizationRefusesATableWithRowLevelSecuritySwitchedOn() {
+        record(0);
+        jdbcTemplate.execute("ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY");
+        try {
+            assertThatThrownBy(() -> asTheApplicationRole(() -> auditLogService.verifyAllOrganizations()))
+                    .isInstanceOf(AuditChainUnverifiableException.class);
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY");
+        }
+    }
+
+    @Test
+    void theSweepOfEveryOrganizationAnswersForEachWhenRowLevelSecurityIsOff() {
+        record(0);
+        record(1);
+
+        var summaries = asTheApplicationRole(() -> auditLogService.verifyAllOrganizations());
+
+        assertThat(summaries).filteredOn(summary -> summary.organizationId().equals(organizationId))
+                .singleElement()
+                .satisfies(summary -> {
+                    assertThat(summary.result().ok()).isTrue();
+                    assertThat(summary.result().rowsChecked()).isEqualTo(2);
+                });
     }
 
     @Test

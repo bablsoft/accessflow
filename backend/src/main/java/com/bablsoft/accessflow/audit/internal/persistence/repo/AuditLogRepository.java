@@ -27,12 +27,14 @@ public interface AuditLogRepository
     }
 
     /**
-     * Whether row-level security applies to this session's reads of {@code audit_log}. Under it a
-     * policy decides, statement by statement, which rows the reader is shown. False for a reader
-     * the policies do not bind: the table's owner, a superuser, a role with {@code BYPASSRLS}.
+     * Whether row-level security is switched on for {@code audit_log}, whoever asks. Under it a
+     * policy decides, statement by statement, which rows a reader is shown, and it can change the
+     * reader's role while it runs, so the answer must not depend on the reader. The name resolves
+     * as the entity's own {@code from audit_log} does; a table that is not found counts as on.
      */
-    @Query(value = "select pg_catalog.row_security_active('audit_log')", nativeQuery = true)
-    boolean isRowSecurityActive();
+    @Query(value = "select coalesce((select c.relrowsecurity from pg_catalog.pg_class c "
+            + "where c.oid = pg_catalog.to_regclass('audit_log')), true)", nativeQuery = true)
+    boolean isRowSecurityEnabled();
 
     /**
      * Rows for one organization strictly after the {@code (afterCreatedAt, afterId)} keyset,

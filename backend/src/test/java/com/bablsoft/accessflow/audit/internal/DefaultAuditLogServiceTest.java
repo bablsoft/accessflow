@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.audit.internal;
 
 import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditChainUnverifiableException;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
 import com.bablsoft.accessflow.audit.api.AuditMetadataContributor;
@@ -21,6 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -552,16 +554,16 @@ class DefaultAuditLogServiceTest {
 
     // Under row-level security a policy decides which rows each statement is shown.
     @Test
-    void verifyNamesNoRowWhenRowLevelSecurityAppliesToItsReads() {
+    void verifyNamesNoRowWhenRowLevelSecurityIsSwitchedOn() {
         var anchor = chainRow(organizationId, null);
         var next = chainRow(organizationId, anchor.getCurrentHash());
         when(repository.findForVerification(any(Specification.class))).thenReturn(List.of(anchor, next));
-        when(repository.isRowSecurityActive()).thenReturn(true);
+        when(repository.isRowSecurityEnabled()).thenReturn(true);
 
         var result = service.verify(organizationId, null, null);
 
         assertThat(result.ok()).isFalse();
-        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ACTIVE);
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ENABLED);
         assertThat(result.firstBadRowId()).isNull();
         assertThat(result.firstBadCreatedAt()).isNull();
         assertThat(result.rowsChecked()).isZero();
@@ -570,15 +572,15 @@ class DefaultAuditLogServiceTest {
     @Test
     void verifyNamesNoRowWhenRowLevelSecurityShowsItNothing() {
         when(repository.findForVerification(any(Specification.class))).thenReturn(List.of());
-        when(repository.isRowSecurityActive()).thenReturn(true);
+        when(repository.isRowSecurityEnabled()).thenReturn(true);
 
         var result = service.verify(organizationId, null, null);
 
         assertThat(result.ok()).isFalse();
-        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ACTIVE);
+        assertThat(result.firstBadReason()).isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ENABLED);
     }
 
-    // The read's lock on the table is what keeps a policy from being dropped before the question.
+    // The read's lock on the table is what keeps it from being switched off before the question.
     @Test
     void verifyAsksAboutRowLevelSecurityAfterReadingTheRows() {
         when(repository.findForVerification(any(Specification.class))).thenReturn(List.of());
@@ -587,21 +589,42 @@ class DefaultAuditLogServiceTest {
 
         var order = inOrder(repository);
         order.verify(repository).findForVerification(any(Specification.class));
-        order.verify(repository).isRowSecurityActive();
+        order.verify(repository).isRowSecurityEnabled();
+    }
+
+    // The sweep learns which organizations exist from the same table: under a policy the list may be
+    // short, or empty, and an empty list reads as "no audit rows".
+    @Test
+    void verifyAllOrganizationsRefusesATableWithRowLevelSecuritySwitchedOn() {
+        when(repository.findDistinctOrganizationIds()).thenReturn(List.of());
+        when(repository.isRowSecurityEnabled()).thenReturn(true);
+
+        assertThatThrownBy(() -> service.verifyAllOrganizations())
+                .isInstanceOf(AuditChainUnverifiableException.class)
+                .hasMessageContaining("audit_log");
+
+        var order = inOrder(repository);
+        order.verify(repository).findDistinctOrganizationIds();
+        order.verify(repository).isRowSecurityEnabled();
     }
 
     @Test
-    void verifyAllOrganizationsReportsRowLevelSecurityForEveryOrganization() {
-        var first = UUID.randomUUID();
-        var second = UUID.randomUUID();
-        when(repository.findDistinctOrganizationIds()).thenReturn(List.of(first, second));
-        when(repository.findForVerification(any(Specification.class))).thenReturn(List.of());
-        when(repository.isRowSecurityActive()).thenReturn(true);
+    void verifyAllOrganizationsRefusesItForTheOrganizationsItWasShownToo() {
+        when(repository.findDistinctOrganizationIds()).thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        when(repository.isRowSecurityEnabled()).thenReturn(true);
 
-        var summaries = service.verifyAllOrganizations();
+        assertThatThrownBy(() -> service.verifyAllOrganizations())
+                .isInstanceOf(AuditChainUnverifiableException.class);
+    }
 
-        assertThat(summaries).hasSize(2).allSatisfy(summary -> assertThat(summary.result().firstBadReason())
-                .isEqualTo(DefaultAuditLogService.REASON_ROW_SECURITY_ACTIVE));
+    // The question comes after the read, and only inside one transaction does the read's lock on the
+    // table still hold when it is asked.
+    @Test
+    void bothVerificationsRunInATransaction() throws NoSuchMethodException {
+        assertThat(DefaultAuditLogService.class.getMethod("verify", UUID.class, Instant.class, Instant.class)
+                .isAnnotationPresent(Transactional.class)).isTrue();
+        assertThat(DefaultAuditLogService.class.getMethod("verifyAllOrganizations")
+                .isAnnotationPresent(Transactional.class)).isTrue();
     }
 
     /** A row hashed over {@code hashedOver}, the request's text, and read back as {@code readBack}. */

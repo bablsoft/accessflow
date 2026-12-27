@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.audit.internal;
 
 import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditChainUnverifiableException;
 import com.bablsoft.accessflow.audit.api.AuditChainVerificationSummary;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
@@ -46,7 +47,7 @@ class DefaultAuditLogService implements AuditLogService {
     static final String REASON_NULL_HASH_IN_CHAIN = "null_hash_in_chain";
     static final String REASON_PREVIOUS_HASH_MISMATCH = "previous_hash_mismatch";
     static final String REASON_CURRENT_HASH_MISMATCH = "current_hash_mismatch";
-    static final String REASON_ROW_SECURITY_ACTIVE = "row_security_active";
+    static final String REASON_ROW_SECURITY_ENABLED = "row_security_enabled";
 
     private final AuditLogRepository repository;
     private final ObjectMapper objectMapper;
@@ -203,9 +204,9 @@ class DefaultAuditLogService implements AuditLogService {
         var rows = repository.findForVerification(spec);
         // Under row-level security a policy can show this read other rows than it shows the next
         // statement, so the chain it was shown proves nothing. Asked after the read and in its
-        // transaction: the read's lock on the table keeps a policy from being dropped in between.
-        if (repository.isRowSecurityActive()) {
-            return AuditLogVerificationResult.fail(0, null, null, REASON_ROW_SECURITY_ACTIVE);
+        // transaction: the read's lock on the table keeps it from being switched off in between.
+        if (repository.isRowSecurityEnabled()) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_ROW_SECURITY_ENABLED);
         }
         for (AuditLogEntity row : rows) {
             if (!anchored) {
@@ -252,7 +253,14 @@ class DefaultAuditLogService implements AuditLogService {
     @Override
     @Transactional(readOnly = true)
     public List<AuditChainVerificationSummary> verifyAllOrganizations() {
-        return repository.findDistinctOrganizationIds().stream()
+        var organizationIds = repository.findDistinctOrganizationIds();
+        // The list is read from the same table under the same policies, so it may be short or
+        // empty, and then there is no outcome per organization to give.
+        if (repository.isRowSecurityEnabled()) {
+            throw new AuditChainUnverifiableException(
+                    "Row-level security is switched on for audit_log, so the audit chain cannot be verified");
+        }
+        return organizationIds.stream()
                 .map(orgId -> new AuditChainVerificationSummary(orgId, verify(orgId, null, null)))
                 .toList();
     }
