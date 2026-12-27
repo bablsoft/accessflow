@@ -22,16 +22,24 @@ public interface DatasourceLookupService {
     List<DatasourceRef> findActiveRefsByOrganization(UUID organizationId);
 
     /**
-     * @return references to every datasource (any state) whose {@code ai_config_id} equals the
-     * supplied value. Used by the AI module to surface "in use" details in delete errors.
+     * @return references to every datasource (any state) of the organization whose
+     * {@code ai_config_id} equals the supplied value. Used by the AI module to surface "in use"
+     * details in delete errors. {@code organizationId} is the organization the configuration
+     * belongs to. The foreign key on {@code ai_config_id} does not compare organizations, so a
+     * datasource of another one can carry the id: it is not a use of the configuration, and its id
+     * and name are never returned.
+     * @throws NullPointerException when {@code organizationId} is null: a missing organization must
+     * not read as "not in use"
      */
-    List<DatasourceRef> findRefsByAiConfigId(UUID aiConfigId);
+    List<DatasourceRef> findRefsByAiConfigId(UUID aiConfigId, UUID organizationId);
 
     /**
-     * @return how many datasources currently reference each AI config id in the input.
-     * Datasource state filter: any state — admins should see the full picture in the list view.
+     * @return how many datasources of the organization currently reference each AI config id in
+     * the input. Datasource state filter: any state — admins should see the full picture in the
+     * list view. Scoped to the configurations' organization, and as strict about a null one, as
+     * {@link #findRefsByAiConfigId}.
      */
-    Map<UUID, Integer> countsByAiConfigIds(Set<UUID> aiConfigIds);
+    Map<UUID, Integer> countsByAiConfigIds(Set<UUID> aiConfigIds, UUID organizationId);
 
     /**
      * @return distinct {@code ai_config_id}s referenced by the organization's active datasources

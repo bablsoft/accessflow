@@ -4111,10 +4111,28 @@ SELECT d.id, d.name FROM datasources d JOIN ai_config c ON c.id = d.ai_config_id
 ```
 
 The same join on `api_connectors` and `deployment_pipelines` (both carry `organization_id`) covers
-the other two. Such a row no longer reaches a provider — its analyses fail and go to review — but a
-datasource row still counts as a use of the configuration for its owner: it is in the owner's
-`in_use_count`, and `DELETE /admin/ai-configs/{id}` answers `409 AI_CONFIG_IN_USE` naming that
-datasource until its binding is changed or cleared. Clear such rows when you find them.
+the other two. Such a row no longer reaches a provider: its analyses fail and go to review. Clear
+such rows when you find them.
+
+Such a row is not a use of the configuration either. `in_use_count` and the `409 AI_CONFIG_IN_USE`
+answer of `DELETE /admin/ai-configs/{id}` read only datasources of the configuration's own
+organization — `DatasourceLookupService.findRefsByAiConfigId` and `countsByAiConfigIds` both take
+that organization — so the owner is never shown another organization's datasource id or name, and
+such a row cannot keep the owner from deleting the configuration.
+
+Deleting it clears the id on that datasource, because `datasources.ai_config_id` is
+`ON DELETE SET NULL`. No decision about the datasource's requests changes: the binding was already
+refused, and AI analysis switched on with no configuration is the misconfiguration described
+above — a failed analysis, then human review. Two answers do change. If text-to-SQL is on for that
+datasource, it answers `400 TEXT_TO_SQL_NOT_CONFIGURED` instead of `409 AI_NOT_CONFIGURED`. And
+every `PUT /datasources/{id}` is `422 AI_CONFIG_REQUIRED` until one binds a configuration of the
+datasource's own organization or switches AI analysis and text-to-SQL off — before the delete, a
+`PUT` that left `ai_config_id` out still went through.
+
+The database does the clearing, so nothing records it: the owner's `AI_CONFIG_DELETED` audit row
+does not name the datasource, the other organization gets no audit row, and nothing is logged. The
+query above finds nothing afterwards either, so run it before deleting a configuration if you need
+to know which datasources carried its id.
 
 If the looked-up `ai_config` row has no API key set (and the provider needs one — Anthropic /
 OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiNotConfiguredException`

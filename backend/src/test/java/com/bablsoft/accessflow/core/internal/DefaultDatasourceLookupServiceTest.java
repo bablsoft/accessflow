@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.internal;
 
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
+import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.DatasourceScope;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.SslMode;
@@ -14,11 +15,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -135,7 +140,7 @@ class DefaultDatasourceLookupServiceTest {
 
         var refs = service.findActiveRefsByOrganization(organizationId);
 
-        assertThat(refs).extracting(com.bablsoft.accessflow.core.api.DatasourceRef::name)
+        assertThat(refs).extracting(DatasourceRef::name)
                 .containsExactly("alpha", "Zeta");
     }
 
@@ -185,11 +190,22 @@ class DefaultDatasourceLookupServiceTest {
 
     @Test
     void findRefsByAiConfigIdReturnsEmptyForNull() {
-        assertThat(service.findRefsByAiConfigId(null)).isEmpty();
+        assertThat(service.findRefsByAiConfigId(null, organizationId)).isEmpty();
+        verifyNoInteractions(datasourceRepository);
     }
 
+    /** "No references" lets a delete through, so a missing organization must not answer it. */
     @Test
-    void findRefsByAiConfigIdMapsRefs() {
+    void findRefsByAiConfigIdRefusesAMissingOrganization() {
+        assertThatNullPointerException()
+                .isThrownBy(() -> service.findRefsByAiConfigId(UUID.randomUUID(), null));
+        assertThatNullPointerException().isThrownBy(() -> service.findRefsByAiConfigId(null, null));
+        verifyNoInteractions(datasourceRepository);
+    }
+
+    /** The organization goes into the query: a datasource of another one is never read. */
+    @Test
+    void findRefsByAiConfigIdMapsRefsOfTheOrganization() {
         var aiConfigId = UUID.randomUUID();
         var org = new OrganizationEntity();
         org.setId(organizationId);
@@ -197,31 +213,40 @@ class DefaultDatasourceLookupServiceTest {
         entity.setId(id);
         entity.setOrganization(org);
         entity.setName("metrics");
-        when(datasourceRepository.findAllByAiConfigId(aiConfigId))
+        when(datasourceRepository.findAllByOrganization_IdAndAiConfigId(organizationId, aiConfigId))
                 .thenReturn(List.of(entity));
 
-        var refs = service.findRefsByAiConfigId(aiConfigId);
+        var refs = service.findRefsByAiConfigId(aiConfigId, organizationId);
 
-        assertThat(refs).singleElement()
-                .satisfies(r -> assertThat(r.name()).isEqualTo("metrics"));
+        assertThat(refs).containsExactly(new DatasourceRef(id, "metrics"));
     }
 
     @Test
     void countsByAiConfigIdsReturnsEmptyForEmptyInput() {
-        assertThat(service.countsByAiConfigIds(java.util.Set.of())).isEmpty();
-        assertThat(service.countsByAiConfigIds(null)).isEmpty();
+        assertThat(service.countsByAiConfigIds(Set.of(), organizationId)).isEmpty();
+        assertThat(service.countsByAiConfigIds(null, organizationId)).isEmpty();
+        verifyNoInteractions(datasourceRepository);
     }
 
     @Test
-    void countsByAiConfigIdsAggregatesRows() {
+    void countsByAiConfigIdsRefusesAMissingOrganization() {
+        assertThatNullPointerException()
+                .isThrownBy(() -> service.countsByAiConfigIds(Set.of(UUID.randomUUID()), null));
+        assertThatNullPointerException().isThrownBy(() -> service.countsByAiConfigIds(Set.of(), null));
+        verifyNoInteractions(datasourceRepository);
+    }
+
+    /** The organization goes into the query: a datasource of another one is never counted. */
+    @Test
+    void countsByAiConfigIdsAggregatesRowsOfTheOrganization() {
         var a = UUID.randomUUID();
         var b = UUID.randomUUID();
-        when(datasourceRepository.countByAiConfigIdIn(java.util.Set.of(a, b)))
+        when(datasourceRepository.countByOrganizationIdAndAiConfigIdIn(organizationId, Set.of(a, b)))
                 .thenReturn(List.of(new Object[]{a, 3L}, new Object[]{b, 1L}));
 
-        var counts = service.countsByAiConfigIds(java.util.Set.of(a, b));
+        var counts = service.countsByAiConfigIds(Set.of(a, b), organizationId);
 
-        assertThat(counts).containsEntry(a, 3).containsEntry(b, 1);
+        assertThat(counts).containsOnly(Map.entry(a, 3), Map.entry(b, 1));
     }
 
     @Test

@@ -71,7 +71,7 @@ class DefaultAiConfigService implements AiConfigService {
         for (var e : entities) {
             ids.add(e.getId());
         }
-        var counts = datasourceLookupService.countsByAiConfigIds(ids);
+        var counts = datasourceLookupService.countsByAiConfigIds(ids, organizationId);
         return entities.stream()
                 .map(e -> toView(e, counts.getOrDefault(e.getId(), 0), List.of(),
                         parseGuardrails(e.getGuardrailPatterns())))
@@ -82,9 +82,7 @@ class DefaultAiConfigService implements AiConfigService {
     @Transactional(readOnly = true)
     public AiConfigView get(UUID id, UUID organizationId) {
         var entity = loadInOrganization(id, organizationId);
-        var inUse = datasourceLookupService.countsByAiConfigIds(Set.of(entity.getId()))
-                .getOrDefault(entity.getId(), 0);
-        return toView(entity, inUse, loadModelViews(entity.getId()),
+        return toView(entity, inUseCount(entity), loadModelViews(entity.getId()),
                 parseGuardrails(entity.getGuardrailPatterns()));
     }
 
@@ -247,9 +245,7 @@ class DefaultAiConfigService implements AiConfigService {
                     oldModel, saved.getModel(), apiKeyChanged, promptChanged, ragChanged,
                     orchestrationChanged));
         }
-        var inUse = datasourceLookupService.countsByAiConfigIds(Set.of(saved.getId()))
-                .getOrDefault(saved.getId(), 0);
-        return toView(saved, inUse, loadModelViews(saved.getId()),
+        return toView(saved, inUseCount(saved), loadModelViews(saved.getId()),
                 parseGuardrails(saved.getGuardrailPatterns()));
     }
 
@@ -257,7 +253,10 @@ class DefaultAiConfigService implements AiConfigService {
     @Transactional
     public void delete(UUID id, UUID organizationId) {
         var entity = loadInOrganization(id, organizationId);
-        var refs = datasourceLookupService.findRefsByAiConfigId(entity.getId());
+        // A datasource of another organization that carries the id is not among them and does
+        // not block: the foreign key clears the id on it (ON DELETE SET NULL).
+        var refs = datasourceLookupService.findRefsByAiConfigId(entity.getId(),
+                entity.getOrganizationId());
         if (!refs.isEmpty()) {
             var converted = refs.stream()
                     .map(r -> new AiConfigInUseException.DatasourceRef(r.id(), r.name()))
@@ -584,6 +583,13 @@ class DefaultAiConfigService implements AiConfigService {
     private AiConfigEntity loadInOrganization(UUID id, UUID organizationId) {
         return repository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new AiConfigNotFoundException(id));
+    }
+
+    /** Uses within the configuration's own organization: no other datasource counts. */
+    private int inUseCount(AiConfigEntity entity) {
+        return datasourceLookupService
+                .countsByAiConfigIds(Set.of(entity.getId()), entity.getOrganizationId())
+                .getOrDefault(entity.getId(), 0);
     }
 
     private AiConfigView toView(AiConfigEntity entity, int inUseCount,

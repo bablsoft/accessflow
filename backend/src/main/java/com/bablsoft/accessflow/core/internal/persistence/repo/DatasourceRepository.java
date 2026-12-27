@@ -54,14 +54,19 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
 
     List<DatasourceEntity> findAllByCustomDriver_Id(UUID customDriverId);
 
-    List<DatasourceEntity> findAllByAiConfigId(UUID aiConfigId);
+    /** Never by {@code aiConfigId} alone: a datasource of another organization can carry the id. */
+    List<DatasourceEntity> findAllByOrganization_IdAndAiConfigId(UUID organizationId, UUID aiConfigId);
 
+    /** Rows of {@code [aiConfigId, count]} over one organization's datasources. */
     @Query("""
             select d.aiConfigId, count(d) from DatasourceEntity d
-             where d.aiConfigId in :aiConfigIds
+             where d.organization.id = :organizationId
+               and d.aiConfigId in :aiConfigIds
             group by d.aiConfigId
             """)
-    List<Object[]> countByAiConfigIdIn(@Param("aiConfigIds") Collection<UUID> aiConfigIds);
+    List<Object[]> countByOrganizationIdAndAiConfigIdIn(
+            @Param("organizationId") UUID organizationId,
+            @Param("aiConfigIds") Collection<UUID> aiConfigIds);
 
     @Query("""
             select d from DatasourceEntity d

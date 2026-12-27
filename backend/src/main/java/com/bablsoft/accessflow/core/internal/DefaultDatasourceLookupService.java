@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -55,22 +56,26 @@ class DefaultDatasourceLookupService implements DatasourceLookupService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<DatasourceRef> findRefsByAiConfigId(UUID aiConfigId) {
+    public List<DatasourceRef> findRefsByAiConfigId(UUID aiConfigId, UUID organizationId) {
+        Objects.requireNonNull(organizationId, "organizationId");
         if (aiConfigId == null) {
             return List.of();
         }
-        return datasourceRepository.findAllByAiConfigId(aiConfigId).stream()
+        return datasourceRepository.findAllByOrganization_IdAndAiConfigId(organizationId, aiConfigId)
+                .stream()
                 .map(d -> new DatasourceRef(d.getId(), d.getName()))
                 .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Map<UUID, Integer> countsByAiConfigIds(Set<UUID> aiConfigIds) {
+    public Map<UUID, Integer> countsByAiConfigIds(Set<UUID> aiConfigIds, UUID organizationId) {
+        Objects.requireNonNull(organizationId, "organizationId");
         if (aiConfigIds == null || aiConfigIds.isEmpty()) {
             return Map.of();
         }
-        var rows = datasourceRepository.countByAiConfigIdIn(aiConfigIds);
+        var rows = datasourceRepository.countByOrganizationIdAndAiConfigIdIn(organizationId,
+                aiConfigIds);
         var counts = new HashMap<UUID, Integer>(rows.size());
         for (var row : rows) {
             var id = (UUID) row[0];

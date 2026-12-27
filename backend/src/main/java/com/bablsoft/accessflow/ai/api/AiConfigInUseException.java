@@ -5,8 +5,9 @@ import java.util.UUID;
 
 /**
  * Thrown when an admin attempts to delete an {@code ai_config} row that is still bound to one or
- * more datasources. Carries the list of bound datasource references so the global handler can
- * surface them in the {@code ProblemDetail.metadata}. Resolved to HTTP 409 with
+ * more datasources of its own organization. Carries the bound datasource references, which the
+ * exception handler returns as the {@code boundDatasources} property of the {@code ProblemDetail};
+ * a datasource of another organization is never among them. Resolved to HTTP 409 with
  * {@code error="AI_CONFIG_IN_USE"}.
  */
 public class AiConfigInUseException extends RuntimeException {
