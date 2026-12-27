@@ -6,7 +6,7 @@ Notifications are dispatched **asynchronously** by the `NotificationDispatcher` 
 
 Delivery is non-blocking — notification failures do not affect the query workflow state.
 
-The dispatcher runs on virtual-thread executors and consumes most events using Spring Modulith's `@ApplicationModuleListener`. That annotation runs a handler only after a commit, so it never runs for an event that is published with no transaction open; the handlers for those events are declared differently. `ANOMALY_DETECTED` and `SCHEMA_DRIFT_DETECTED` are published by a detection pass and a drift scan that hold no transaction, and their handlers add `fallbackExecution = true` while staying asynchronous. `QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a plain synchronous `@EventListener`. A new event published outside a transaction needs one of the two, or its notification is silently never sent. The base URL of the AccessFlow UI is configured via `accessflow.notifications.public-base-url` (env: `ACCESSFLOW_PUBLIC_BASE_URL`); review-link buttons use this base.
+The dispatcher runs on virtual-thread executors and consumes most events using Spring Modulith's `@ApplicationModuleListener`. That annotation runs a handler only after a commit, so it never runs for an event that is published with no transaction open; the handlers for those events are declared differently. `ANOMALY_DETECTED` and `SCHEMA_DRIFT_DETECTED` are published by a detection pass and a drift scan that hold no transaction, and their handlers add `fallbackExecution = true` while staying asynchronous. So do the handlers of `QUERY_APPROVED` and `QUERY_REJECTED` for a reviewer's decision — a bulk decision (`POST /reviews/bulk`) decides each row with no transaction of its own — and of `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, whose event is published while an API call is being sent, which never happens inside a transaction (only a connection test fetches a token inside one). `QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a plain synchronous `@EventListener`. A new event published outside a transaction needs one of the two, or its notification is silently never sent; a publish site inside a `@Transactional` method does not settle it when that method is called from inside its own class. The base URL of the AccessFlow UI is configured via `accessflow.notifications.public-base-url` (env: `ACCESSFLOW_PUBLIC_BASE_URL`); review-link buttons use this base.
 
 ---
 
@@ -158,6 +158,7 @@ Messages use **Block Kit** formatting:
 - Action buttons: **View in AccessFlow** (link to UI query detail page)
 - For `QUERY_SUBMITTED` events without a Slack app configured (incoming-webhook only): a single **View in AccessFlow** deep link (reviewers approve in the UI).
 - For `REVIEW_TIMEOUT` events: the header uses `⌛ Query Auto-Rejected (review timeout)` and the summary section adds an `*Auto-rejected after:*` field showing the configured `approval_timeout_hours` so the submitter can tell the message apart from a reviewer rejection. Slack header text and field labels remain English in this release; localising the Slack channel is tracked as a follow-up.
+- For `ANOMALY_DETECTED` events: the summary section is `*Datasource:*`, `*User:*` and `*Anomaly:*`. *User* is the flagged user's email — never `*Submitted by:*`, since nobody submitted anything. *Anomaly* is the feature with its score to one decimal, e.g. `query_count (score 4.2)`. Discord, Microsoft Teams and Telegram show the same three lines in the same order (`AnomalyText`). These four channels name the user by email and not by display name: a display name is free text its owner can edit, and Slack, Discord and Teams render a field value as markup. The email, which HTML-escapes it, and the webhook and PagerDuty payloads, which carry it as a JSON value, use the display name when the user has one.
 
 #### Slack app (interactive Approve / Reject) — AF-362
 
@@ -292,7 +293,7 @@ expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 assert hmac.compare_digest(f"sha256={expected}", received_signature)
 ```
 
-**Retry policy:** One initial attempt followed by up to three scheduled retries at +30 s, +2 min, +10 min — four total attempts. Retries are scheduled on a virtual-thread `TaskScheduler`; each attempt re-fetches the channel and generates a fresh `X-AccessFlow-Delivery` UUID. Per-attempt delays are configurable via `accessflow.notifications.retry.{first,second,third}` (default `PT30S`, `PT2M`, `PT10M`). After exhaustion the dispatcher logs an `ERROR` line and publishes a `NotificationDeliveryExhaustedEvent`; the audit module's `AuditEventListener` consumes it and writes a `NOTIFICATION_DELIVERY_EXHAUSTED` audit row (resource `notification_channel`, `actor_id = NULL`) carrying `source: "DISPATCHER"`, `channel_id`, `channel_type`, `event_type`, `attempt_count`, optional `last_http_status`, optional `last_error` (truncated to 500 chars). Other channels (Slack/Discord/Teams/Telegram/Email) have different retry semantics and are not yet audited on exhaustion.
+**Retry policy:** One initial attempt followed by up to three scheduled retries at +30 s, +2 min, +10 min — four total attempts. Retries are scheduled on a virtual-thread `TaskScheduler`; each attempt re-fetches the channel and generates a fresh `X-AccessFlow-Delivery` UUID. Per-attempt delays are configurable via `accessflow.notifications.retry.{first,second,third}` (default `PT30S`, `PT2M`, `PT10M`). After exhaustion the dispatcher logs an `ERROR` line and publishes a `NotificationDeliveryExhaustedEvent` — from the retry scheduler thread, with no transaction open, which is why the consuming handler is declared with `fallbackExecution = true` rather than as an `@ApplicationModuleListener`; the audit module's `AuditEventListener` consumes it and writes a `NOTIFICATION_DELIVERY_EXHAUSTED` audit row (resource `notification_channel`, `actor_id = NULL`) carrying `source: "DISPATCHER"`, `channel_id`, `channel_type`, `event_type`, `attempt_count`, optional `last_http_status`, optional `last_error` (truncated to 500 chars). Other channels (Slack/Discord/Teams/Telegram/Email) have different retry semantics and are not yet audited on exhaustion.
 
 ---
 
@@ -313,7 +314,7 @@ Generic **HTTP POST** to a Discord [Incoming Webhook](https://discord.com/develo
 - `username` (optional) — overrides the bot's display name on a per-message basis.
 - `avatar_url` (optional) — overrides the bot's avatar on a per-message basis.
 
-The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection.
+The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection. For `ANOMALY_DETECTED` the embed's fields are `Datasource`, `User` and `Anomaly` — the same three lines as [Slack](#slack) — followed by `Review URL`, which opens the anomalies page.
 
 Non-2xx Discord responses raise `NotificationDeliveryException`; the dispatcher logs the failure and moves on to the next channel. Discord does not currently use the webhook retry scheduler that the generic `WEBHOOK` channel uses.
 
@@ -334,7 +335,7 @@ Posts to the Telegram Bot API's [`sendMessage`](https://core.telegram.org/bots/a
 - `bot_token` (required, AES-encrypted at rest, masked on read).
 - `chat_id` (required) — numeric chat/channel ID or a `@channelname` mention.
 
-The message uses MarkdownV2 formatting with the SQL preview rendered inside a fenced code block. The Telegram API base URL is configurable via `accessflow.notifications.telegram-api-base-url` (default `https://api.telegram.org/`) so air-gapped installs can route through an internal proxy.
+The message uses MarkdownV2 formatting with the SQL preview rendered inside a fenced code block. For `ANOMALY_DETECTED` it lists `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), above the *View in AccessFlow* link. The Telegram API base URL is configurable via `accessflow.notifications.telegram-api-base-url` (default `https://api.telegram.org/`) so air-gapped installs can route through an internal proxy.
 
 ---
 
@@ -351,7 +352,7 @@ Posts an [Adaptive Card](https://learn.microsoft.com/en-us/adaptive-cards/) (sch
 
 - `webhook_url` (required) — Teams Incoming Webhook URL (legacy O365 connector or Power Automate flow URL).
 
-The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`.
+The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`. For `ANOMALY_DETECTED` the fact set is `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), and the button opens the anomalies page.
 
 ---
 

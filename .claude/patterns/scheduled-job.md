@@ -93,6 +93,11 @@ public class DiscoveryScanJob {
   `@Async @TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)`
   (`NotificationListener.onAnomalyDetected`). Prove it with an integration test that asserts on
   what the consumer does — `BehaviorAnomalyDeliveryIntegrationTest`.
+- **A `@Transactional` method on the job itself, called from `run()`** → a call a class makes to
+  itself never goes through the proxy, so the method runs with no transaction and everything it
+  publishes is published without one. `ApiRequestTimeoutJob.expire` is still declared that way;
+  nothing is lost there only because no consumer acts on a timed-out API request. Put the
+  transactional work on the service the job calls (`DeploymentRequestStateService.markTimedOut`).
 
 ## Extending
 

@@ -166,4 +166,7 @@ skipped by `@ApplicationModuleListener`, which is `AFTER_COMMIT`. To assert on o
 event was published: a test-only `@EventListener` stays green while every production listener is
 skipped. When a real consumer must receive the event, assert on what that consumer does —
 `BehaviorAnomalyDeliveryIntegrationTest` waits for the in-app notification row and the WebSocket
-frame.
+frame. `RealtimeTestSocket` opens one user's `/ws` connection and keeps what is pushed to it (the
+context needs `webEnvironment = RANDOM_PORT`), and `EventListenerDeclarations` pins such a
+handler's declaration from its unit test. Give each test its own organization and leave cleanup to
+the reset listener: a per-test `TRUNCATE` can deadlock with a consumer that is still reading.
