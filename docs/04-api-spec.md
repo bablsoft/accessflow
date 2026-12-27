@@ -6665,7 +6665,7 @@ ADMIN role required (otherwise 403).
 | `previous_hash_mismatch` | The row's `previous_hash` does not equal the prior row's `current_hash`. Most often means rows were reordered or a row was deleted from the middle of the chain. |
 | `anchor_has_previous` | The first chained row in the window has a non-null `previous_hash`. The anchor must always be NULL-prev. |
 | `null_hash_in_chain` | A row inside the chain has a NULL `current_hash` or `previous_hash`. Most often means a row was truncated or the application bypassed the chain-aware service. |
-| `row_security_active` | Row-level security applies to the application's reads of `audit_log`, so the verifier cannot know which rows it was shown and checks none: `rows_checked` is 0, and `first_bad_row_id` and `first_bad_created_at` are null. AccessFlow never enables it on this table — see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity). |
+| `row_security_enabled` | Row-level security is switched on for `audit_log`. A policy could then show the verifier other rows than the rest of the application sees, so it checks none: `rows_checked` is 0, and `first_bad_row_id` and `first_bad_created_at` are null. AccessFlow never switches it on for this table — see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity). |
 
 **Response 400:** `from` is after `to`. `error: BAD_AUDIT_QUERY`.
 
