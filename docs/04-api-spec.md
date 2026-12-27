@@ -9217,7 +9217,10 @@ drift row adds `new_finding_count` — again with the pipeline name in `datasour
 rows add `datasource_id`, `budget` and `used_percent`, with the budget's user in `submitter` /
 `submitter_name`. The four `API_CONNECTOR_*` rows (#895, #973) add `connector_id` and, when there is one,
 `detail` (the drift finding count, the last health-probe error, or `<spend> / <budget>`), with the connector name in
-`datasource`; they set no target id.
+`datasource`; they set no target id. An `ATTESTATION_CAMPAIGN_OPENED` row adds `campaign` (the
+campaign's name) and `due_at` (its due instant, ISO-8601), and a `WEEKLY_DIGEST` row adds the
+digest's counts: `total_queries`, `pending_approvals`, `open_anomalies` and `open_suggestions`.
+Neither sets a target id, and a row written before these keys existed has none of them.
 
 ### GET /notifications/unread-count — Response 200
 

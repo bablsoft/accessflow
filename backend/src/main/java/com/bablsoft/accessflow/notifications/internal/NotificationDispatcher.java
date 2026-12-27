@@ -366,6 +366,21 @@ class NotificationDispatcher {
         if (ctx.datasourceName() != null) {
             payload.put("datasource", ctx.datasourceName());
         }
+        // An attestation row has no target id, so the bell can name the campaign only from here.
+        if (ctx.attestationCampaignName() != null) {
+            payload.put("campaign", ctx.attestationCampaignName());
+        }
+        if (ctx.attestationDueAt() != null) {
+            payload.put("due_at", ctx.attestationDueAt().toString());
+        }
+        // The digest's own numbers: without email delivery the inbox row is the only copy sent.
+        if (ctx.digest() != null) {
+            var digest = ctx.digest();
+            payload.put("total_queries", digest.totalQueries());
+            payload.put("pending_approvals", digest.pendingApprovals());
+            payload.put("open_anomalies", digest.openAnomalies());
+            payload.put("open_suggestions", digest.openSuggestions());
+        }
         if (ctx.dataBudget() != null) {
             var budget = ctx.dataBudget();
             // #942: user_notifications has no datasource column — the bell reads it from here.

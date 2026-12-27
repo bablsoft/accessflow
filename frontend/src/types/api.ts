@@ -2989,6 +2989,9 @@ export type UserNotificationEventType =
   | 'ANOMALY_DETECTED'
   | 'GRANT_STALE'
   | 'SENSITIVE_RESULT_EXPORTED'
+  | 'BREAK_GLASS_EXECUTED'
+  | 'WEEKLY_DIGEST'
+  | 'ATTESTATION_CAMPAIGN_OPENED'
   | 'DEPLOYMENT_SUBMITTED'
   | 'DEPLOYMENT_APPROVED'
   | 'DEPLOYMENT_REJECTED'
@@ -3046,6 +3049,15 @@ export interface UserNotificationPayload {
    *  for a reached connector budget — #973). */
   connector_id?: string;
   detail?: string;
+  /** ATTESTATION_CAMPAIGN_OPENED only — the campaign's name and its due instant (ISO-8601). */
+  campaign?: string;
+  due_at?: string;
+  /** WEEKLY_DIGEST only — the digest's counts. A row recorded before the backend sent them has
+   *  none. */
+  total_queries?: number;
+  pending_approvals?: number;
+  open_anomalies?: number;
+  open_suggestions?: number;
 }
 
 export interface UserNotification {
