@@ -2,13 +2,11 @@ package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.ai.api.AiAnalysisException;
 import com.bablsoft.accessflow.ai.api.AiAnalysisParseException;
-import com.bablsoft.accessflow.ai.api.AiNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.AiAnalyzerStrategy;
 import com.bablsoft.accessflow.ai.api.GeneratedSqlResult;
 import com.bablsoft.accessflow.ai.api.TextToSqlDisabledException;
 import com.bablsoft.accessflow.ai.api.TextToSqlNotConfiguredException;
 import com.bablsoft.accessflow.ai.api.TextToSqlService;
-import com.bablsoft.accessflow.ai.internal.persistence.repo.AiConfigRepository;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
@@ -39,7 +37,7 @@ class DefaultTextToSqlService implements TextToSqlService {
     private static final Logger log = LoggerFactory.getLogger(DefaultTextToSqlService.class);
 
     private final AiAnalyzerStrategy strategy;
-    private final AiConfigRepository aiConfigRepository;
+    private final AiConfigOrganizationGuard aiConfigGuard;
     private final SystemPromptRenderer promptRenderer;
     private final DatasourceLookupService datasourceLookupService;
     private final DatasourceAdminService datasourceAdminService;
@@ -60,7 +58,7 @@ class DefaultTextToSqlService implements TextToSqlService {
         if (aiConfigId == null) {
             throw new TextToSqlNotConfiguredException();
         }
-        verifySameOrg(aiConfigId, descriptor.organizationId());
+        aiConfigGuard.requireOwnedBy(aiConfigId, descriptor.organizationId());
         var schemaView = datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, isAdmin);
         var restrictedColumns = permissionLookupService.findFor(userId, datasourceId)
                 .map(p -> p.restrictedColumns())
@@ -87,15 +85,6 @@ class DefaultTextToSqlService implements TextToSqlService {
         } catch (InvalidSqlException e) {
             throw new AiAnalysisParseException(
                     "Generated query did not parse for " + dbType + ": " + e.getMessage(), e);
-        }
-    }
-
-    private void verifySameOrg(UUID aiConfigId, UUID datasourceOrgId) {
-        var config = aiConfigRepository.findById(aiConfigId)
-                .orElseThrow(() -> new AiNotConfiguredException(
-                        "The AI configuration bound to this datasource no longer exists"));
-        if (!config.getOrganizationId().equals(datasourceOrgId)) {
-            throw new AiAnalysisException("AI configuration does not belong to this organization");
         }
     }
 

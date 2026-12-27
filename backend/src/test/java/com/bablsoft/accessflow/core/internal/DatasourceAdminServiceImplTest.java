@@ -14,10 +14,12 @@ import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalDatasourcePermissionException;
 import com.bablsoft.accessflow.core.api.DatasourceSecretRequiredException;
 import com.bablsoft.accessflow.core.api.DatasourceUrlCredentialsException;
+import com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException;
 import com.bablsoft.accessflow.core.api.MissingAiConfigForDatasourceException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.ReplicaEndpointInput;
+import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
@@ -28,6 +30,7 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceReadReplicaEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceUserPermissionEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceUserPermissionRepository;
@@ -61,6 +64,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -98,6 +102,7 @@ class DatasourceAdminServiceImplTest {
             permissionLookupService;
     @org.mockito.Spy ConnectionFailureDiagnostics connectionFailureDiagnostics =
             new ConnectionFailureDiagnostics(host -> !host.equals("nope.invalid"));
+    @Mock com.bablsoft.accessflow.core.api.DatasourceAiBindingPolicy aiBindingPolicy;
     @InjectMocks DatasourceAdminServiceImpl service;
 
     private final UUID orgId = UUID.randomUUID();
@@ -2585,6 +2590,286 @@ class DatasourceAdminServiceImplTest {
 
         assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
         assertThat(view.aiAnalysisEnabled()).isTrue();
+        verify(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+    }
+
+    @Test
+    void createRefusesAnAiConfigTheOrganizationMayNotBind() {
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt(any())).thenReturn("ENC");
+        var aiConfigId = UUID.randomUUID();
+        doThrow(new IllegalAiConfigBindingException(aiConfigId))
+                .when(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+
+        var command = new CreateDatasourceCommand(orgId, "Prod", DbType.POSTGRESQL,
+                "db", 5432, "appdb", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, null, true, aiConfigId, null, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(command))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        verify(datasourceRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithoutAnAiConfigDoesNotAskTheBindingPolicy() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt("pw")).thenReturn("ENC");
+        when(datasourceRepository.save(any(DatasourceEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(new CreateDatasourceCommand(orgId, "Prod", DbType.POSTGRESQL,
+                "db", 5432, "appdb", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, null, false, null, null, null, null, null, null, null, null));
+
+        verifyNoInteractions(aiBindingPolicy);
+    }
+
+    @Test
+    void updateBindsAnAiConfigTheOrganizationMayBind() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var aiConfigId = UUID.randomUUID();
+
+        var view = service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, true, aiConfigId, null, null, null,
+                        null, null, null, null));
+
+        assertThat(view.aiConfigId()).isEqualTo(aiConfigId);
+        assertThat(view.aiAnalysisEnabled()).isTrue();
+        verify(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+    }
+
+    @Test
+    void updateRefusesAnAiConfigTheOrganizationMayNotBind() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var aiConfigId = UUID.randomUUID();
+        doThrow(new IllegalAiConfigBindingException(aiConfigId))
+                .when(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, true, aiConfigId, null, null, null,
+                        null, null, null, null)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+        assertThat(entity.getAiConfigId()).isNull();
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void updateAsksTheBindingPolicyEvenForTheConfigAlreadyBound() {
+        // A binding stored before the check existed is refused on the next save that names it.
+        var aiConfigId = UUID.randomUUID();
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setAiAnalysisEnabled(true);
+        entity.setAiConfigId(aiConfigId);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        doThrow(new IllegalAiConfigBindingException(aiConfigId))
+                .when(aiBindingPolicy).requireBindable(aiConfigId, orgId);
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, aiConfigId, null, null, null,
+                        null, null, null, null)))
+                .isInstanceOf(IllegalAiConfigBindingException.class);
+    }
+
+    @Test
+    void updateThatLeavesTheAiConfigAloneDoesNotAskTheBindingPolicy() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setAiAnalysisEnabled(true);
+        entity.setAiConfigId(UUID.randomUUID());
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        25, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null));
+
+        verifyNoInteractions(aiBindingPolicy);
+    }
+
+    @Test
+    void updateClearingTheAiConfigDoesNotAskTheBindingPolicy() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setAiAnalysisEnabled(true);
+        entity.setAiConfigId(UUID.randomUUID());
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        var view = service.update(datasourceId, orgId,
+                new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                        null, null, null, null, null, false, null, null, true, null,
+                        null, null, null, null));
+
+        assertThat(view.aiConfigId()).isNull();
+        verifyNoInteractions(aiBindingPolicy);
+    }
+
+    @Test
+    void createBindsAReviewPlanOfTheOrganization() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt("pw")).thenReturn("ENC");
+        when(datasourceRepository.save(any(DatasourceEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var plan = reviewPlan(orgId);
+        when(reviewPlanRepository.findById(plan.getId())).thenReturn(Optional.of(plan));
+
+        var view = service.create(createCommandWithReviewPlan(plan.getId()));
+
+        assertThat(view.reviewPlanId()).isEqualTo(plan.getId());
+    }
+
+    @Test
+    void createRefusesAReviewPlanOfAnotherOrganization() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt(any())).thenReturn("ENC");
+        var plan = reviewPlan(UUID.randomUUID());
+        when(reviewPlanRepository.findById(plan.getId())).thenReturn(Optional.of(plan));
+
+        assertThatThrownBy(() -> service.create(createCommandWithReviewPlan(plan.getId())))
+                .isInstanceOf(ReviewPlanNotFoundException.class);
+        verify(datasourceRepository, never()).save(any());
+    }
+
+    @Test
+    void createRefusesAnUnknownReviewPlan() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt(any())).thenReturn("ENC");
+        var unknownId = UUID.randomUUID();
+        when(reviewPlanRepository.findById(unknownId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(createCommandWithReviewPlan(unknownId)))
+                .isInstanceOf(ReviewPlanNotFoundException.class);
+        verify(datasourceRepository, never()).save(any());
+    }
+
+    @Test
+    void createWithoutAReviewPlanLooksNoneUp() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(datasourceRepository.existsByOrganization_IdAndNameIgnoreCase(orgId, "Prod"))
+                .thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(encryptionService.encrypt("pw")).thenReturn("ENC");
+        when(datasourceRepository.save(any(DatasourceEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.create(createCommandWithReviewPlan(null));
+
+        assertThat(view.reviewPlanId()).isNull();
+        verifyNoInteractions(reviewPlanRepository);
+    }
+
+    @Test
+    void updateBindsAReviewPlanOfTheOrganization() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var plan = reviewPlan(orgId);
+        when(reviewPlanRepository.findById(plan.getId())).thenReturn(Optional.of(plan));
+
+        var view = service.update(datasourceId, orgId, updateCommandWithReviewPlan(plan.getId()));
+
+        assertThat(view.reviewPlanId()).isEqualTo(plan.getId());
+        assertThat(entity.getReviewPlan()).isSameAs(plan);
+    }
+
+    @Test
+    void updateRefusesAReviewPlanOfAnotherOrganizationAndKeepsTheBoundOne() {
+        var bound = reviewPlan(orgId);
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setReviewPlan(bound);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var foreign = reviewPlan(UUID.randomUUID());
+        when(reviewPlanRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                updateCommandWithReviewPlan(foreign.getId())))
+                .isInstanceOf(ReviewPlanNotFoundException.class);
+        assertThat(entity.getReviewPlan()).isSameAs(bound);
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void updateRefusesAnUnknownReviewPlan() {
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        var unknownId = UUID.randomUUID();
+        when(reviewPlanRepository.findById(unknownId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                updateCommandWithReviewPlan(unknownId)))
+                .isInstanceOf(ReviewPlanNotFoundException.class);
+        assertThat(entity.getReviewPlan()).isNull();
+    }
+
+    @Test
+    void updateChecksEvenTheReviewPlanAlreadyBound() {
+        // Whatever is stored, a save that names a plan of another organization is refused.
+        var foreign = reviewPlan(UUID.randomUUID());
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setReviewPlan(foreign);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+        when(reviewPlanRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+
+        assertThatThrownBy(() -> service.update(datasourceId, orgId,
+                updateCommandWithReviewPlan(foreign.getId())))
+                .isInstanceOf(ReviewPlanNotFoundException.class);
+    }
+
+    @Test
+    void updateThatLeavesTheReviewPlanAloneLooksNoneUp() {
+        var bound = reviewPlan(orgId);
+        var entity = buildDatasource(datasourceId, orgId, "Prod");
+        entity.setReviewPlan(bound);
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));
+
+        var view = service.update(datasourceId, orgId, updateCommandWithReviewPlan(null));
+
+        assertThat(view.reviewPlanId()).isEqualTo(bound.getId());
+        verifyNoInteractions(reviewPlanRepository);
+    }
+
+    private static ReviewPlanEntity reviewPlan(UUID organizationId) {
+        var organization = new OrganizationEntity();
+        organization.setId(organizationId);
+        var plan = new ReviewPlanEntity();
+        plan.setId(UUID.randomUUID());
+        plan.setOrganization(organization);
+        return plan;
+    }
+
+    private CreateDatasourceCommand createCommandWithReviewPlan(UUID reviewPlanId) {
+        return new CreateDatasourceCommand(orgId, "Prod", DbType.POSTGRESQL,
+                "db", 5432, "appdb", "svc", "pw", SslMode.DISABLE,
+                null, null, null, null, reviewPlanId, false, null, null, null, null, null, null,
+                null, null);
+    }
+
+    private static UpdateDatasourceCommand updateCommandWithReviewPlan(UUID reviewPlanId) {
+        return new UpdateDatasourceCommand(null, null, null, null, null, null, null,
+                null, null, null, null, reviewPlanId, null, null, null, null, null,
+                null, null, null, null);
     }
 
     @Test

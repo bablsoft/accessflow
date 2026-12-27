@@ -122,6 +122,7 @@ class DefaultQuerySnapshotServiceTest {
         assertThat(saved.getSqlText()).isEqualTo("SELECT * FROM users");
         assertThat(saved.getDbType()).isEqualTo(DbType.POSTGRESQL);
         assertThat(saved.getReferencedTables()).containsExactly("public.users");
+        assertThat(saved.getStatementTypes()).containsExactly("SELECT");
         assertThat(saved.getSchemaHash()).hasSize(64);
         assertThat(saved.getAiAnalysisJson()).contains("LOW");
         assertThat(saved.getReviewDecisionsJson()).isEqualTo("[]");
@@ -171,6 +172,24 @@ class DefaultQuerySnapshotServiceTest {
         var captor = ArgumentCaptor.forClass(QuerySnapshotEntity.class);
         verify(repository).save(captor.capture());
         assertThat(captor.getValue().getReferencedTables()).isEmpty();
+        assertThat(captor.getValue().getStatementTypes()).isNull();
+    }
+
+    @Test
+    void recordsEveryKindOfStatementABatchMakes() {
+        stubFound(detail(ai()));
+        when(queryParser.parse("SELECT * FROM users", DbType.POSTGRESQL))
+                .thenReturn(new SqlParseResult(QueryType.INSERT, true,
+                        List.of("INSERT INTO t VALUES (1)", "DELETE FROM t WHERE id = 2"),
+                        Set.of("public.t"), true, false, Set.of(), false, Set.of(), false,
+                        Set.of(QueryType.DELETE, QueryType.INSERT)));
+        when(datasourceAdminService.introspectSchemaForSystem(dsId, orgId)).thenReturn(schema());
+
+        service.recordOnExecution(queryId, null);
+
+        var captor = ArgumentCaptor.forClass(QuerySnapshotEntity.class);
+        verify(repository).save(captor.capture());
+        assertThat(captor.getValue().getStatementTypes()).containsExactly("INSERT", "DELETE");
     }
 
     @Test
@@ -238,7 +257,7 @@ class DefaultQuerySnapshotServiceTest {
 
         assertThat(result).hasSize(1);
         verify(repository).findForPeriod(eq(orgId), eq(from), eq(to), eq(dsId), any(Pageable.class));
-        verify(repository, never()).findForPeriodByType(any(), any(), any(), any(), any(), any());
+        verify(repository, never()).findForPeriodByType(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -251,7 +270,7 @@ class DefaultQuerySnapshotServiceTest {
         service.findForPeriod(orgId, from, to, null, Set.of(), 100);
 
         verify(repository).findForPeriod(any(), any(), any(), any(), any(Pageable.class));
-        verify(repository, never()).findForPeriodByType(any(), any(), any(), any(), any(), any());
+        verify(repository, never()).findForPeriodByType(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -259,7 +278,8 @@ class DefaultQuerySnapshotServiceTest {
         var from = Instant.parse("2026-04-01T00:00:00Z");
         var to = Instant.parse("2026-07-01T00:00:00Z");
         var types = Set.of(QueryType.DDL, QueryType.DELETE);
-        when(repository.findForPeriodByType(eq(orgId), eq(from), eq(to), eq(null), eq(types), any(Pageable.class)))
+        when(repository.findForPeriodByType(eq(orgId), eq(from), eq(to), eq(null), eq(types),
+                eq(new String[]{"DELETE", "DDL"}), any(Pageable.class)))
                 .thenReturn(List.of(entity(QueryType.DELETE)));
 
         var result = service.findForPeriod(orgId, from, to, null, types, 100);
