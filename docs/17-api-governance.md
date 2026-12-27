@@ -874,8 +874,14 @@ format **none** of the structural masks can read: an XML body on a connector who
 masks are `JSON_PATH` / `SCHEMA_FIELD` (or legacy `restricted_response_fields`), or a JSON body where
 they are all `XML_PATH`. The submitter picks the format wherever the API negotiates it — an `Accept`
 header, a `format` parameter — so passing such a body through would hand back the very fields the
-masks name. A connector with masks for both formats applies the ones that fit; a body that is
-neither JSON nor XML is left to the `REGEX` masks. The request is not failed — the upstream call
+masks name. A connector with masks for both formats applies the ones that fit. A body that is
+**neither** a JSON document nor XML — CSV, YAML, form-encoded or plain text, where the API offers
+it — is redacted whole as well while a structural mask (`JSON_PATH`, `SCHEMA_FIELD`, `XML_PATH`,
+legacy `restricted_response_fields`) applies to the caller: it carries the same fields and no
+structural mask can find them. A `REGEX` mask beside it does not change that. With `REGEX` masks
+only, such a body is theirs to mask, and with no mask in force it is stored as received. A
+structural policy can be scoped to one operation, so an operation that legitimately answers in
+text does not have to be covered by a connector-wide one. The request is not failed — the upstream call
 has already executed — so it stays `EXECUTED` with the redacted snapshot; fix the policy and resubmit
 the call to get a masked body. An `XML_PATH` or `REGEX` policy that cannot be evaluated is rejected
 when it is saved (see below). Policies saved before that check existed, and policies derived from
@@ -886,9 +892,9 @@ of the document the masks were written for, cut where the submitter's `Range` he
 can find its field in a slice, so while any mask applies to the caller the whole snapshot becomes
 `***` (`ApiExecutionService`, for requests and request-group members). Without a mask in force the
 slice is stored as received. Content negotiation is the case described above: an XML body under
-dot-path masks only, or a JSON body under `XML_PATH` masks only, is redacted whole, while a body
-that is neither JSON nor XML — CSV from an API that honours the submitter's `Accept` header — is
-still returned as received, regex masks aside.
+dot-path masks only, or a JSON body under `XML_PATH` masks only, is redacted whole, and so is a body
+that is neither JSON nor XML — CSV from an API that honours the submitter's `Accept` header —
+while a structural mask applies.
 
 **Field references are validated on write (#1110).** Create and update reject, with `422
 ILLEGAL_API_MASKING_POLICY`, an `XML_PATH` or `REGEX` field reference the masker could not evaluate,

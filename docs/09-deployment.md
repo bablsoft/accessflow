@@ -2248,6 +2248,14 @@ single `version` input as build-arg, version-bump target, and tag name.
   secret is supplied with it; one that sends the secret on every update is unaffected. Details:
   [07-security.md](07-security.md) → "The same rule for other write-only secrets" and
   [17-api-governance.md → A stored secret stays with its host](17-api-governance.md#a-stored-secret-stays-with-its-host).
+- **API responses: a format the masks cannot read is redacted.** A response that is neither JSON
+  nor XML (CSV, YAML, plain text) used to be stored as received even when a `JSON_PATH`,
+  `SCHEMA_FIELD` or `XML_PATH` masking policy, or a legacy restricted field, applied to the
+  caller — so a caller who could ask the API for another format got the masked fields back. It is
+  now replaced with `***`, as a response in the wrong one of the two formats already was. Callers
+  the policy reveals to, and connectors with `REGEX` masks only, are unaffected. If an operation
+  legitimately answers in text, scope the structural policies to the operations they are for.
+  Details: [17-api-governance.md](17-api-governance.md) → "Masking & classification".
 - **DynamoDB: a table-management command with an unmapped field is refused.** The JSON
   `CreateTable` / `UpdateTable` / `DeleteTable` command used to drop every field the engine does
   not send (`SSESpecification`, `StreamSpecification`, `Tags`, `DeletionProtectionEnabled`,
