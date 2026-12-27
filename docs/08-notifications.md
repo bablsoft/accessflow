@@ -158,7 +158,8 @@ Messages use **Block Kit** formatting:
 - Action buttons: **View in AccessFlow** (link to UI query detail page)
 - For `QUERY_SUBMITTED` events without a Slack app configured (incoming-webhook only): a single **View in AccessFlow** deep link (reviewers approve in the UI).
 - For `REVIEW_TIMEOUT` events: the header uses `⌛ Query Auto-Rejected (review timeout)` and the summary section adds an `*Auto-rejected after:*` field showing the configured `approval_timeout_hours` so the submitter can tell the message apart from a reviewer rejection. Slack header text and field labels remain English in this release; localising the Slack channel is tracked as a follow-up.
-- For `ANOMALY_DETECTED` events: the summary section is `*Datasource:*`, `*User:*` and `*Anomaly:*`. *User* is the flagged user's email — never `*Submitted by:*`, since nobody submitted anything. *Anomaly* is the feature with its score to one decimal, e.g. `query_count (score 4.2)`. Discord, Microsoft Teams and Telegram show the same three lines in the same order (`AnomalyText`). These four channels name the user by email and not by display name: a display name is free text its owner can edit, and Slack, Discord and Teams render a field value as markup. The email, which HTML-escapes it, and the webhook and PagerDuty payloads, which carry it as a JSON value, use the display name when the user has one.
+- For `ANOMALY_DETECTED` events: the summary section is `*Datasource:*`, `*User:*` and `*Anomaly:*`. *User* is the flagged user — never `*Submitted by:*`, since nobody submitted anything — named as `Display Name (email)`, or by the email alone when they have no display name. The data-budget alerts name their user the same way, so *User* means one thing in every chat message. *Anomaly* is the feature with its score to one decimal, e.g. `query_count (score 4.2)`. Discord, Microsoft Teams and Telegram show the same three lines in the same order (`AnomalyText`). A display name is free text its owner can edit; like every other value in a chat message it is escaped — see [Values in chat messages](#values-in-chat-messages).
+- Every `mrkdwn` text object is sent with `verbatim: true`, and a value Slack would otherwise style is sent as `plain_text` — see [Values in chat messages](#values-in-chat-messages).
 
 #### Slack app (interactive Approve / Reject) — AF-362
 
@@ -185,17 +186,18 @@ The `/accessflow link <code>` slash command is delivered to `POST /api/v1/integr
     {
       "type": "section",
       "fields": [
-        { "type": "mrkdwn", "text": "*Datasource:*\nProduction PostgreSQL" },
-        { "type": "mrkdwn", "text": "*Submitted by:*\nalice@company.com" },
-        { "type": "mrkdwn", "text": "*Query Type:*\nUPDATE" },
-        { "type": "mrkdwn", "text": "*Risk Level:*\n🟡 MEDIUM (score: 42)" }
+        { "type": "mrkdwn", "text": "*Datasource:*\nProduction PostgreSQL", "verbatim": true },
+        { "type": "mrkdwn", "text": "*Submitted by:*\nalice@company.com", "verbatim": true },
+        { "type": "mrkdwn", "text": "*Query Type:*\nUPDATE", "verbatim": true },
+        { "type": "mrkdwn", "text": "*Risk Level:*\n🟡 MEDIUM (score: 42)", "verbatim": true }
       ]
     },
     {
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*SQL Preview:*\n```UPDATE orders SET status = 'shipped' WHERE id = 123```"
+        "text": "*SQL Preview:*\n```UPDATE orders SET status = 'shipped' WHERE id = 123```",
+        "verbatim": true
       }
     },
     {
@@ -203,7 +205,7 @@ The `/accessflow link <code>` slash command is delivered to `POST /api/v1/integr
       "elements": [
         {
           "type": "button",
-          "text": { "type": "plain_text", "text": "View & Review" },
+          "text": { "type": "plain_text", "text": "View in AccessFlow" },
           "url": "https://accessflow.company.com/queries/uuid",
           "style": "primary"
         }
@@ -316,6 +318,8 @@ Generic **HTTP POST** to a Discord [Incoming Webhook](https://discord.com/develo
 
 The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection. For `ANOMALY_DETECTED` the embed's fields are `Datasource`, `User` and `Anomaly` — the same three lines as [Slack](#slack) — followed by `Review URL`, which opens the anomalies page.
 
+Every event message carries `"allowed_mentions": {"parse": []}`, so nothing in it can ping anyone, and every field value is escaped — see [Values in chat messages](#values-in-chat-messages).
+
 Non-2xx Discord responses raise `NotificationDeliveryException`; the dispatcher logs the failure and moves on to the next channel. Discord does not currently use the webhook retry scheduler that the generic `WEBHOOK` channel uses.
 
 ---
@@ -352,7 +356,40 @@ Posts an [Adaptive Card](https://learn.microsoft.com/en-us/adaptive-cards/) (sch
 
 - `webhook_url` (required) — Teams Incoming Webhook URL (legacy O365 connector or Power Automate flow URL).
 
-The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`. For `ANOMALY_DETECTED` the fact set is `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), and the button opens the anomalies page.
+The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`. For `ANOMALY_DETECTED` the fact set is `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), and the button opens the anomalies page. Teams reads a `Fact` value and a `TextBlock` as Markdown, so both are escaped — see [Values in chat messages](#values-in-chat-messages).
+
+---
+
+### Values in chat messages
+
+A chat message mixes text AccessFlow wrote — the header, the labels, the code fence — with values it did not write: a display name its owner can edit, an email, the name of a datasource, pipeline, connector, change set, campaign or budget, a version sent by CI, the error text of a customer database driver or an upstream API, and the SQL itself. Slack, Discord, Microsoft Teams and Telegram all read message text as markup, so each builder makes every value inert at one place before it is interpolated. A value cannot add a mention, formatting or a link with a label of its own to an alert, and an ordinary value — an email, a name with an apostrophe or parentheses, `snake_case`, a version — is sent exactly as written.
+
+**One line per value, one kind of space.** A field value is first normalised (`ChatValue.singleLine`):
+
+- Every line break, tab, control character and Unicode space becomes an ASCII space, and a run of them becomes one. Without this `Mallory`, a line break and `*Risk Level:* LOW` would read as a field of its own, and a long run of spaces would wrap to the same effect. The platforms also disagree on what a space is — `#` followed by a no-break space is a heading to a JavaScript parser and plain text to a CommonMark one — and with one kind of space there is nothing to disagree on.
+- The characters that reverse the reading direction (the Unicode bidirectional marks, embeddings, overrides and isolates) are dropped. A right-to-left override at the end of a display name would mirror the email shown after it.
+- Whitespace and invisible format characters are cut from both ends, so the value starts with the character every reader sees first: each platform reads the start of a line as block markup (a quote, a list, a heading).
+
+A value with nothing left shows as `—`. The SQL preview keeps its line breaks and its indentation; only the direction-reversing characters are dropped from it.
+
+| Channel | What the platform documents | What AccessFlow does |
+|---------|-----------------------------|----------------------|
+| Slack (`SlackMrkdwn`) | `&`, `<` and `>` are the control characters behind every link, mention and date, and are to be sent as `&amp;` `&lt;` `&gt;`. A text object's `verbatim` flag stops Slack from turning a bare URL, a `#channel` or `@here` into a link or a mention. Nothing escapes the styling characters `*` `_` `~` and the backtick; a `plain_text` object is the documented way to show text as written. | Sends the three characters as entities and sets `verbatim: true` on every `mrkdwn` object. A value holding a styling character, or starting with `>`, goes out as a `plain_text` field (`Label:` without the bold). The SQL always stays in its code block, where no line of it can pass for a field: a run of three or more backticks, which would end the block, is spaced out, and a space keeps a backtick at either end apart from the fence. |
+| Discord (`ChatMarkdown.discord`) | Mentions, timestamps, commands and custom emoji are all written `<…>`. An incoming webhook parses every mention unless `allowed_mentions` says otherwise, and the webhook reference advises sanitising user strings. The Markdown is listed in Discord's help centre; how to escape it is not documented. | Puts a backslash before each character that would act as markup where it stands, including `<`, `@everyone` / `@here` and the `://` of a bare URL, and sends `"allowed_mentions": {"parse": []}`. The SQL code block is kept closed the same way as Slack's. The builder's own `Review URL` is sent as is. |
+| Microsoft Teams (`ChatMarkdown.adaptiveCard`) | `TextBlock.text`, `Fact.title` and `Fact.value` are Markdown, described as a subset of CommonMark; the newer Adaptive Cards reference also lists headings, images, tables, block quotes, code and bare-address links. A mention needs `<at>…</at>` and a matching `msteams.entities` entry, which AccessFlow never sends. How to escape is not documented. | Escapes with a backslash, as CommonMark defines, each character that would act as markup where it stands, plus `{{` (the card's `DATE` / `TIME` functions) and `&` before an entity. The SQL preview is escaped line by line and loses its blank lines, because after one an indented line would be a code block, where a backslash escapes nothing. |
+| Telegram (`TelegramMessageFactory`) | MarkdownV2 lists the characters that must be escaped. | Escapes all of them, as it always has. Its field values are put on one line first, like the other three. |
+
+"Where it stands" matters because a client that did not consume a backslash would show it. A `#`, a hyphen, a `+` or the dot of `1.` is escaped where it would start a heading or a list item — at the start of a line, with a space after it — and a `>` at the start of a line, where it quotes. A hyphen is also escaped in a line of nothing but dashes, pipes and colons, which would make a rule or a table of the line above. `*` and `~` are escaped beside a character that is not a space, and `*` at the start of a line, where it is a bullet. An underscore is escaped outside a word (`query_count` is left alone). So a backslash appears only in a value that carries markup.
+
+**Length.** Escaping makes a value longer, and both Slack and Discord refuse the whole message when a field runs over its limit (2000 and 1024 characters). A value is clipped to the limit with `…`: never in the middle of an entity or after an escaping backslash, and without leaving at the cut a character that was safe only because of the one after it (the underscore of `query_count`).
+
+**Limits of this.**
+
+- The rules were taken from each platform's documentation and, for the escape rule its documentation leaves out, from Discord's open-source parser (`discord/SimpleAST`) and Microsoft's open-source card renderer. None of it was checked against a live Slack, Discord or Teams workspace. The tests read a card back with a CommonMark parser; for Slack and Discord they can only restate the documented rules.
+- Slack's reference says nothing about an underscore inside a word. AccessFlow treats `snake_case` as plain text, which is how Slack clients show it.
+- **Teams may still link a bare address.** It documents that it turns a bare URL or email address in a card into a link. Such a link points where its text says, so it cannot be disguised, but a value such as a display name can still put a clickable address into an alert. AccessFlow does not break it up: that would take a backslash inside every address, which a client that does not consume backslashes would show. In Slack `verbatim` switches the linking off, and in Discord the escaped `://` does.
+- An emoji shortcode such as `:warning:` in a value is still drawn as an emoji by Slack and Discord. A value can carry the emoji itself anyway.
+- The webhook, PagerDuty and email payloads are not affected: they carry values as JSON or as HTML-escaped text. The ServiceNow and Jira ticket text (`TicketDescriptionBuilder`) is built separately and is not covered by any of this.
 
 ---
 

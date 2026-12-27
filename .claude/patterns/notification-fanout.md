@@ -60,6 +60,11 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
 - [ ] Webhook payload shape unchanged — the `X-AccessFlow-Signature` HMAC covers the body, so a
       shape change is a breaking contract change for every subscriber.
 - [ ] Per-factory tests extended under `notifications/internal/strategy/`.
+- [ ] Every value a chat message shows goes through the builder's one escaping point, as it is —
+      no `nullToDash`, no pre-escaping: Slack `field(label, value)`, Discord
+      `addField(fields, label, value)`, Teams `fact(label, value)`, Telegram
+      `appendField(sb, label, value)`. A value the message did not show before is added to
+      `ChatMarkupInjectionTest.SLOTS`. See `docs/08-notifications.md` → "Values in chat messages".
 
 ## Anti-patterns
 
@@ -76,6 +81,11 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
   body; renaming a field breaks them silently at the far end.
 - **Putting the secret in the channel config unencrypted** → `smtp_password` and `webhook_secret`
   are AES-256-GCM encrypted before persistence and never returned in GET responses.
+- **Concatenating a value into chat markup** → `mrkdwn("*Label:*\n" + value)` in
+  `SlackBlockKitFactory`, a hand-built embed field or a raw `TextBlock` compiles and renders, and
+  lets a display name, an error text or SQL add a link, a mention or a forged field to the alert.
+  `mrkdwn(...)`, `addLinkField(...)` and `textBlock(...)` are for text the builder wrote itself.
+  `ChatMarkupInjectionTest.everyStringAnEventCarriesIsShownAsTextOnEveryChannel` fails on it.
 
 ## Extending
 

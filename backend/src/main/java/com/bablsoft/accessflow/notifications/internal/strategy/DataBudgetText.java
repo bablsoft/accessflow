@@ -20,7 +20,8 @@ final class DataBudgetText {
         var budget = ctx.dataBudget();
         var fields = new ArrayList<Map.Entry<String, String>>();
         fields.add(Map.entry("Datasource", dash(ctx.datasourceName())));
-        fields.add(Map.entry("User", dash(user(ctx))));
+        fields.add(Map.entry("User",
+                dash(ChatValue.user(ctx.submitterDisplayName(), ctx.submitterEmail()))));
         if (budget == null) {
             return fields;
         }
@@ -37,13 +38,6 @@ final class DataBudgetText {
             fields.add(Map.entry("On breach", budget.breachAction().name()));
         }
         return fields;
-    }
-
-    private static String user(NotificationContext ctx) {
-        if (ctx.submitterDisplayName() != null && ctx.submitterEmail() != null) {
-            return ctx.submitterDisplayName() + " (" + ctx.submitterEmail() + ")";
-        }
-        return ctx.submitterEmail() != null ? ctx.submitterEmail() : ctx.submitterDisplayName();
     }
 
     private static String dash(String value) {

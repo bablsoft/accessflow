@@ -169,7 +169,8 @@ class TelegramMessageFactory {
         if (ctx.fullSqlText() != null && !ctx.fullSqlText().isBlank()) {
             var preview = ctx.sqlPreview300() != null ? ctx.sqlPreview300() : "";
             sb.append("\n*").append(escape("SQL Preview")).append("*\n");
-            sb.append("```sql\n").append(escapeForCodeBlock(preview)).append("\n```\n");
+            sb.append("```sql\n").append(escapeForCodeBlock(ChatValue.code(preview)))
+                    .append("\n```\n");
         }
         if (ctx.reviewUrl() != null) {
             sb.append("\n[").append(escape("View in AccessFlow")).append("](")
@@ -178,8 +179,10 @@ class TelegramMessageFactory {
         return sb.toString();
     }
 
+    /** The value on one line: with a line break in it, what follows would read as a field of its own. */
     private static void appendField(StringBuilder sb, String label, String value) {
-        sb.append("*").append(escape(label)).append(":* ").append(escape(value)).append("\n");
+        sb.append("*").append(escape(label)).append(":* ")
+                .append(escape(ChatValue.singleLine(value))).append("\n");
     }
 
     private static String headerLabel(NotificationContext ctx) {
