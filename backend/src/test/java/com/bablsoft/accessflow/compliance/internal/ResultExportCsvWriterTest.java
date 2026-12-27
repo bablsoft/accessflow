@@ -1,7 +1,11 @@
 package com.bablsoft.accessflow.compliance.internal;
 
+import com.bablsoft.accessflow.CsvTestSupport;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -74,6 +78,43 @@ class ResultExportCsvWriterTest {
 
         assertThat(csv).isEqualTo("id\r\n7\r\n");
         assertThat(csv).doesNotContain("AccessFlow export");
+    }
+
+    @ParameterizedTest
+    @MethodSource(CsvTestSupport.FORMULA_LEADS)
+    void aTextCellOrColumnNameCannotOpenAsAFormula(String lead) {
+        var csv = write(List.of("id", lead + "alias"),
+                List.of(List.of(1, lead + "cmd|' /C calc'!A0")), null, null);
+
+        var records = CsvTestSupport.records(csv);
+
+        assertThat(records.get(0)).containsExactly("id", "'" + lead + "alias");
+        assertThat(records.get(1)).containsExactly("1", "'" + lead + "cmd|' /C calc'!A0");
+    }
+
+    @Test
+    void aNegativeNumberStaysANumber() {
+        var csv = write(List.of("int", "float", "decimal"),
+                List.of(List.of(-42, -12.5, new BigDecimal("-0.50"))), null, null);
+
+        assertThat(csv).isEqualTo("int,float,decimal\r\n-42,-12.5,-0.50\r\n");
+    }
+
+    /** Some engines hand numbers over as text; a cell that is only a number is still one. */
+    @Test
+    void aTextCellThatIsOnlyANumberIsLeftAlone() {
+        var csv = write(List.of("v"),
+                List.of(List.of("-12.50"), List.of("+7"), List.of("-1e3"), List.of("-.5")), null,
+                null);
+
+        assertThat(csv).isEqualTo("v\r\n-12.50\r\n+7\r\n-1e3\r\n-.5\r\n");
+    }
+
+    @Test
+    void aCellAnotherReaderWouldSplitIsQuoted() {
+        var csv = write(List.of("v"), List.of(List.of("a;=1+1"), List.of("a\t=1+1")), null, null);
+
+        assertThat(csv).isEqualTo("v\r\n\"a;=1+1\"\r\n\"a\t=1+1\"\r\n");
     }
 
     @Test

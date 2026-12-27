@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.compliance.internal;
 
+import com.bablsoft.accessflow.core.api.CsvCell;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -11,68 +12,37 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * decision requires a watermark, the header/footer lines from
  * {@code compliance.api.ResultExportWatermark} are emitted as single-cell first/last records —
  * RFC 4180 has no comment syntax, and a single-cell row is the least intrusive representation.
- * Owns its own escaping copy because {@code audit.internal.CsvWriter} cannot be imported across
- * the Spring Modulith boundary.
+ *
+ * <p>The cells are the customer's data and the column names are whatever the statement called
+ * them, so both are written as {@link CsvCell#text}: one that a spreadsheet could read as a formula
+ * gets a single quote in front, and the file is no longer an exact copy of that cell.
  */
 @Component
 class ResultExportCsvWriter {
-
-    private static final String LINE = "\r\n";
 
     byte[] write(List<String> columnNames, List<List<Object>> rows, String watermarkHeader,
                  String watermarkFooter) {
         var sb = new StringBuilder();
         if (watermarkHeader != null) {
-            writeRow(sb, List.of(watermarkHeader));
+            sb.append(CsvCell.row(CsvCell.text(watermarkHeader)));
         }
-        writeRow(sb, columnNames);
+        sb.append(CsvCell.row(columnNames.stream().map(CsvCell::text).toList()));
         for (var row : rows) {
-            writeRow(sb, row.stream().map(ResultExportCsvWriter::str).toList());
+            sb.append(CsvCell.row(row.stream().map(ResultExportCsvWriter::cell).toList()));
         }
         if (watermarkFooter != null) {
-            writeRow(sb, List.of(watermarkFooter));
+            sb.append(CsvCell.row(CsvCell.text(watermarkFooter)));
         }
         return sb.toString().getBytes(UTF_8);
     }
 
-    private static String str(Object value) {
-        return value == null ? "" : value.toString();
-    }
-
-    private static void writeRow(StringBuilder sb, List<String> fields) {
-        for (int i = 0; i < fields.size(); i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(escape(fields.get(i)));
-        }
-        sb.append(LINE);
-    }
-
-    private static String escape(String value) {
-        if (value == null || value.isEmpty()) {
-            return "";
-        }
-        boolean mustQuote = false;
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == ',' || c == '"' || c == '\n' || c == '\r') {
-                mustQuote = true;
-                break;
-            }
-        }
-        if (!mustQuote) {
-            return value;
-        }
-        var sb = new StringBuilder(value.length() + 2).append('"');
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '"') {
-                sb.append('"').append('"');
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.append('"').toString();
+    /** A number or a boolean is written as it is; anything else is text. */
+    private static CsvCell cell(Object value) {
+        return switch (value) {
+            case null -> CsvCell.text(null);
+            case Number number -> CsvCell.of(number);
+            case Boolean flag -> CsvCell.of(flag);
+            default -> CsvCell.text(value.toString());
+        };
     }
 }
