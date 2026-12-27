@@ -1,9 +1,16 @@
 import type { TFunction } from 'i18next';
-import { useState } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Badge, Button, Dropdown, List, message, Popconfirm, Skeleton, Tooltip } from 'antd';
+import { Badge, Button, Dropdown, message, Popconfirm, Skeleton, Tooltip } from 'antd';
 import { BellOutlined, DeleteOutlined } from '@ant-design/icons';
 import {
   deleteAllNotifications,
@@ -17,6 +24,7 @@ import {
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { reviewHubPath } from '@/utils/reviewHubTabs';
+import { userDisplay } from '@/utils/userDisplay';
 import type { UserNotification, UserNotificationPayload } from '@/types/api';
 import './notification-bell.css';
 
@@ -27,6 +35,11 @@ export function NotificationBell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const bellRef = useRef<HTMLButtonElement>(null);
+  const deleteAllRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const panelId = useId();
 
   const unreadQuery = useQuery({
     queryKey: notificationKeys.unreadCount(),
@@ -68,30 +81,94 @@ export function NotificationBell() {
     onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('notifications.error'))),
   });
 
+  // A control that goes away when it is used hands its focus on first: left on it, the focus
+  // falls to the page, out of the panel. The bell takes it from an opened row, from "Mark all as
+  // read" and from a confirmed "Delete all".
+  const focusBell = () => bellRef.current?.focus();
+
+  // The delete-all confirmation lives in the panel and closes with it.
+  const closePanel = () => {
+    setOpen(false);
+    setConfirming(false);
+  };
+
+  // Every row is a button, with or without a target: activating it always marks it read and
+  // closes the panel, and navigates only when the event has a page to open.
   const onRowClick = (item: UserNotification) => {
     if (!item.read) {
       markRead.mutate(item.id);
     }
-    setOpen(false);
+    closePanel();
+    focusBell();
     const target = routeForNotification(item);
     if (target) {
       navigate(target);
     }
   };
 
+  // The delete button is disabled while the request runs and then goes with its row, so its
+  // focus moves to the row that takes that place, or to the bell after the last one.
+  const onDeleteClick = (e: MouseEvent<HTMLElement>, id: string) => {
+    const row = e.currentTarget.closest('li');
+    const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+    const next = neighbour?.querySelector<HTMLElement>('.af-notif-row-main') ?? bellRef.current;
+    next?.focus();
+    remove.mutate(id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      // Dropdown is built for menus: its window-level key handler reads Tab as leaving one. It
+      // moves the focus onto the popup once, then closes it and refocuses the trigger, which puts
+      // every control in this panel out of reach. The panel is a list of buttons, not a menu, so
+      // Tab is kept from that handler and left to the browser.
+      e.stopPropagation();
+    } else if (e.key === 'Enter' && e.repeat) {
+      // A held Enter repeats, and the repeat would press whatever the first press moved the focus
+      // to: the next row after a delete, the bell after a row is opened.
+      e.preventDefault();
+    }
+  };
+
+  // Tabbing past either end of the panel leaves it; left open it would cover the page.
+  const closeWhenFocusLeaves = (e: FocusEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget;
+    if (next && !e.currentTarget.contains(next)) {
+      closePanel();
+    }
+  };
+
+  // Escape, the bell and a click elsewhere all close through here. Escape leaves the focus on a
+  // control that is about to be hidden, so it is returned to the bell.
+  const onOpenChange = (next: boolean) => {
+    if (next) {
+      setOpen(true);
+      return;
+    }
+    if (anchorRef.current?.contains(document.activeElement)) {
+      focusBell();
+    }
+    closePanel();
+  };
+
   const unreadCount = unreadQuery.data?.count ?? 0;
   const items = listQuery.data?.content ?? [];
 
   const dropdown = (
-    <div className="af-notif-panel" role="menu">
+    // Focusable, but not a tab stop of its own (Firefox makes every scrolling box one): a click
+    // on its text then keeps the focus inside the panel, where the next Tab finds a control.
+    <div id={panelId} className="af-notif-panel" tabIndex={-1}>
       <div className="af-notif-header">
         <span className="af-notif-title">{t('notifications.title')}</span>
-        <span className="af-notif-actions">
+        <div className="af-notif-actions">
           {unreadCount > 0 && (
             <Button
               type="link"
               size="small"
-              onClick={() => markAll.mutate()}
+              onClick={() => {
+                focusBell();
+                markAll.mutate();
+              }}
               disabled={markAll.isPending}
             >
               {t('notifications.mark_all_read')}
@@ -103,14 +180,32 @@ export function NotificationBell() {
               okText={t('notifications.delete_all')}
               okButtonProps={{ danger: true, loading: removeAll.isPending }}
               cancelText={t('common.cancel')}
-              onConfirm={() => removeAll.mutate()}
+              open={confirming}
+              onOpenChange={setConfirming}
+              onConfirm={() => {
+                focusBell();
+                removeAll.mutate();
+              }}
+              // Cancel is hidden with the confirmation: its focus goes back to the button that
+              // opened it.
+              onCancel={() => deleteAllRef.current?.focus()}
+              // Next to its trigger, so Tab reaches the confirmation before the rows.
+              getPopupContainer={(trigger) => trigger.parentElement ?? document.body}
+              // Hidden at once when it closes: its buttons are no Tab stops while it fades out.
+              styles={{ root: confirming ? {} : { visibility: 'hidden' } }}
             >
-              <Button type="link" size="small" danger disabled={removeAll.isPending}>
+              <Button
+                ref={deleteAllRef}
+                type="link"
+                size="small"
+                danger
+                disabled={removeAll.isPending}
+              >
                 {t('notifications.delete_all')}
               </Button>
             </Popconfirm>
           )}
-        </span>
+        </div>
       </div>
       {listQuery.isLoading && open ? (
         <div className="u-p-3">
@@ -119,64 +214,88 @@ export function NotificationBell() {
       ) : items.length === 0 ? (
         <div className="af-notif-empty">{t('notifications.empty')}</div>
       ) : (
-        <List
-          className="af-notif-list"
-          dataSource={items}
-          renderItem={(item) => (
-            <List.Item
-              key={item.id}
-              className={item.read ? 'af-notif-row read' : 'af-notif-row unread'}
-              onClick={() => onRowClick(item)}
-            >
-              <div className="af-notif-row-body">
-                {!item.read && <span className="af-notif-dot" aria-hidden />}
-                <div className="af-notif-row-text">
-                  <div className="af-notif-message">{renderMessage(item, t)}</div>
-                  <div className="af-notif-time">
+        // An explicit role: Safari drops list semantics from a list styled without markers.
+        <ul className="af-notif-list" role="list">
+          {items.map((item) => (
+            <li key={item.id} className={item.read ? 'af-notif-row read' : 'af-notif-row unread'}>
+              <button
+                type="button"
+                className="af-notif-row-main"
+                onClick={() => onRowClick(item)}
+              >
+                {!item.read && (
+                  <>
+                    <span className="af-notif-dot" aria-hidden />
+                    <span className="af-notif-sr-only">{t('notifications.unread')}</span>
+                  </>
+                )}
+                <span className="af-notif-row-text">
+                  <span className="af-notif-message">
+                    {renderMessage(item, t, i18n.language)}
+                  </span>
+                  <span className="af-notif-time">
                     {formatRelative(item.created_at, i18n.language)}
-                  </div>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </button>
               <Tooltip title={t('notifications.delete')}>
                 <Button
+                  className="af-notif-delete"
                   type="text"
                   size="small"
                   aria-label={t('notifications.delete')}
                   icon={<DeleteOutlined />}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove.mutate(item.id);
-                  }}
+                  onClick={(e) => onDeleteClick(e, item.id)}
                   disabled={remove.isPending}
                 />
               </Tooltip>
-            </List.Item>
-          )}
-        />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
 
   return (
-    <Dropdown
-      open={open}
-      onOpenChange={setOpen}
-      trigger={['click']}
-      placement="bottomRight"
-      popupRender={() => dropdown}
+    <div
+      ref={anchorRef}
+      className="af-notif-anchor"
+      onKeyDown={onKeyDown}
+      onBlur={closeWhenFocusLeaves}
     >
-      <button className="af-icon-btn" aria-label={t('notifications.title')}>
-        <Badge count={unreadCount} size="small" overflowCount={99}>
-          <BellOutlined />
-        </Badge>
-      </button>
-    </Dropdown>
+      <Dropdown
+        open={open}
+        onOpenChange={onOpenChange}
+        trigger={['click']}
+        placement="bottomRight"
+        popupRender={() => dropdown}
+        // Right after the bell in the document, where Tab and a screen reader look next.
+        getPopupContainer={() => anchorRef.current ?? document.body}
+        // Hidden at once when it closes: its controls are no Tab stops while it fades out. Set
+        // on the popup itself, because Ant Design does not re-render a closed popup's content.
+        styles={{ root: open ? {} : { visibility: 'hidden' } }}
+      >
+        <button
+          ref={bellRef}
+          type="button"
+          className="af-icon-btn"
+          aria-label={t('notifications.title')}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+        >
+          <Badge count={unreadCount} size="small" overflowCount={99}>
+            <BellOutlined />
+          </Badge>
+        </button>
+      </Dropdown>
+    </div>
   );
 }
 
 function renderMessage(
   item: UserNotification,
   t: TFunction,
+  locale: string,
 ): string {
   const payload: UserNotificationPayload = item.payload ?? {};
   const datasource = payload.datasource ?? '—';
@@ -245,6 +364,42 @@ function renderMessage(
       return t('notifications.events.ACCESS_GRANT_EXPIRED', { datasource: accessResource });
     case 'ACCESS_GRANT_REVOKED':
       return t('notifications.events.ACCESS_GRANT_REVOKED', { datasource: accessResource });
+    // AF-383 — the flagged user rides in `submitter` / `submitter_name`, and is named the way the
+    // anomalies page this row opens names them: display name, else email.
+    case 'ANOMALY_DETECTED': {
+      const user = userDisplay(payload.submitter_name, payload.submitter);
+      return user
+        ? t('notifications.events.ANOMALY_DETECTED', { user, datasource })
+        : t('notifications.events.ANOMALY_DETECTED_no_user', { datasource });
+    }
+    // AF-385 — whoever took the emergency path rides in `submitter` / `submitter_name`, and is
+    // named the way the break-glass log this row opens names them: display name, else email.
+    case 'BREAK_GLASS_EXECUTED': {
+      const submitter = userDisplay(payload.submitter_name, payload.submitter);
+      return submitter
+        ? t('notifications.events.BREAK_GLASS_EXECUTED', { submitter, datasource })
+        : t('notifications.events.BREAK_GLASS_EXECUTED_no_submitter', { datasource });
+    }
+    // AF-498 — the digest is the recipient's own numbers. A row recorded before the payload
+    // carried them has only the sentence.
+    case 'WEEKLY_DIGEST': {
+      const counts = digestCounts(payload);
+      return counts
+        ? t('notifications.events.WEEKLY_DIGEST', counts)
+        : t('notifications.events.WEEKLY_DIGEST_no_counts');
+    }
+    // AF-384 — a campaign row has no target id: its name and deadline ride in the payload, and a
+    // row recorded before they did names no campaign.
+    case 'ATTESTATION_CAMPAIGN_OPENED': {
+      const campaign = payload.campaign?.trim();
+      if (!campaign) {
+        return t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_campaign');
+      }
+      const due = formatDeadline(payload.due_at, locale);
+      return due
+        ? t('notifications.events.ATTESTATION_CAMPAIGN_OPENED', { campaign, due })
+        : t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_due', { campaign });
+    }
     // #625 — the resource name rides in the `datasource` payload field for both grant kinds.
     case 'GRANT_STALE':
       return t('notifications.events.GRANT_STALE', { datasource: accessResource });
@@ -403,6 +558,25 @@ export function routeForNotification(item: UserNotification): string | null {
   if (item.event_type === 'GRANT_STALE') {
     return '/admin/over-provisioned-access';
   }
+  // Admin-targeted (AF-383): the row names no single anomaly, so it opens the list, where the
+  // same event's email points too.
+  if (item.event_type === 'ANOMALY_DETECTED') {
+    return '/admin/anomalies';
+  }
+  // Admin-targeted (AF-385): the mandatory retro-review is acknowledged on the break-glass log,
+  // which shows the statement and links on to the query. The query page has no way back to it.
+  if (item.event_type === 'BREAK_GLASS_EXECUTED') {
+    return '/admin/break-glass';
+  }
+  // AF-498 — where the digest's own email points.
+  if (item.event_type === 'WEEKLY_DIGEST') {
+    return '/dashboard';
+  }
+  // AF-384 — the worklist is where a campaign's grants are certified or revoked, and where the
+  // same event's email points. It has no per-campaign view to open instead.
+  if (item.event_type === 'ATTESTATION_CAMPAIGN_OPENED') {
+    return '/reviews/attestations';
+  }
   // Terminal API events are submitter-targeted → the API-request detail page.
   if (
     item.event_type === 'API_REQUEST_APPROVED' ||
@@ -468,6 +642,36 @@ export function routeForNotification(item: UserNotification): string | null {
     return item.event_type === 'API_CONNECTOR_DRIFT' ? `${settings}?tab=drift` : settings;
   }
   return item.query_request_id ? `/queries/${item.query_request_id}` : null;
+}
+
+/** The digest's four counts as interpolation values, or null unless the row carries them all. */
+function digestCounts(payload: UserNotificationPayload) {
+  const {
+    total_queries: totalQueries,
+    pending_approvals: pendingApprovals,
+    open_anomalies: openAnomalies,
+    open_suggestions: openSuggestions,
+  } = payload;
+  if (
+    typeof totalQueries !== 'number' ||
+    typeof pendingApprovals !== 'number' ||
+    typeof openAnomalies !== 'number' ||
+    typeof openSuggestions !== 'number'
+  ) {
+    return null;
+  }
+  return { totalQueries, pendingApprovals, openAnomalies, openSuggestions };
+}
+
+/**
+ * A deadline in the reader's language and time zone, or null when `iso` is unusable. The time of
+ * day is part of it: a campaign closes at that instant and settles whatever is still undecided.
+ */
+function formatDeadline(iso: string | undefined, locale: string): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
 function formatRelative(iso: string, locale: string): string {

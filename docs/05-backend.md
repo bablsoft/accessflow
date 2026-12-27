@@ -1523,6 +1523,17 @@ security to `EXECUTED` rows (row security acts on what ran), masking to executed
 persisted `query_request_results` row (a query with no stored result has no columns to compare, and
 is skipped rather than counted unchanged).
 
+**The masking replay reads a column the way execution does.** For each stored result it asks the
+same `ColumnMaskResolver`, with the same `StatementMaskAnalyzer` plan over the stored query text, so
+a masked column returned under an alias (`SELECT ssn AS x`) or inside an expression (`upper(ssn)`)
+is counted under the name it was returned as, and a computed value is `***` whatever the strategy.
+A replay that matched the returned names alone would tell an admin that removing a mask reveals
+nothing in exactly the queries that renamed the column. Two things differ from execution, both
+because of what is stored: a column the statement does not name (one a `*` expands to) is matched by
+its name with no schema or table (the `COLUMN_MATCH_BARE_NAME` caveat below), and
+`restricted_columns` are left out of both arms. An engine datasource is matched by name alone: its
+query text is not SQL, and each engine masks by field name.
+
 #### `ConditionContextFactory` — one builder, two entry points
 
 `workflow/internal/routing/ConditionContextFactory` was extracted from `QueryReviewStateMachine` so
@@ -1609,7 +1620,7 @@ than implying a precision the data does not have:
 |---|---|
 | `MEMBERSHIP_STATE_CURRENT` | Role and group memberships read as they are **now**, not as of submission. The diff is sound (both arms see the same memberships); the absolute counts may not be. |
 | `ANOMALY_STATE_CURRENT` | The UBA anomaly signal (AF-383) is read as it is now — and forced off on the replay path. Emitted **only when a policy under simulation actually reads it**. Routing only. |
-| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name and a JDBC type but **no schema or table**, so masking matches on the bare column name and may over-report where two tables share one. Masking only. |
+| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name and a JDBC type but **no schema or table**, so a column the statement does not name is matched on its bare name and may be over-reported where two tables share one. Masking only. |
 | `ENGINE_CLASSIFICATION_UNAVAILABLE` | At least one row could not be classified offline. Row security only. |
 
 Drill-down rows deliberately carry **no SQL text**: `ROUTING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`

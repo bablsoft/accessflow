@@ -5019,7 +5019,7 @@ them rather than imply a precision the data does not have:
 |---|---|
 | `MEMBERSHIP_STATE_CURRENT` | The submitter's role and group memberships are read as they are **now**, not as of submission. |
 | `ANOMALY_STATE_CURRENT` | The UBA anomaly signal (AF-383) is read as it is **now**. Routing only. |
-| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name only (no schema/table), so masking matches on the bare column name and may over-report where two tables share a column name. Masking only. |
+| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name only (no schema/table), so a column the statement does not name (one a `*` expands to) is matched on its bare name and may be over-reported where two tables share a column name. Masking only. |
 | `ENGINE_CLASSIFICATION_UNAVAILABLE` | At least one row could not be classified offline — the datasource's engine needs live schema knowledge (Cassandra / ScyllaDB). Those rows are counted in `unclassifiable_count` and are **never** reported as safe. Row security only. |
 
 #### POST /admin/routing-policies/simulate — Request Body
@@ -5254,6 +5254,11 @@ Only executed SELECTs with a persisted result set (`query_request_results`) cont
 no stored result has no columns to compare, and is skipped rather than counted as unchanged, so
 `evaluated_count` reports how many rows actually carried column metadata. `changed_count` is the
 number of those where at least one column's masked-ness flips.
+
+A column is masked in the replay by what the stored statement read, as at execution: a masked column
+returned under an alias or inside an expression is reported under the name it was returned as
+(`SELECT ssn AS x` reports `x`), and a computed value counts as fully masked whatever the strategy.
+On an engine datasource (MongoDB, Redis, …) columns are matched by name alone.
 
 The response carries **no SQL text**. A per-user impact list is inherent to the feature ("these four
 users would lose access"), but the statements themselves are not: `MASKING_POLICY_MANAGE` and
@@ -9212,7 +9217,10 @@ drift row adds `new_finding_count` — again with the pipeline name in `datasour
 rows add `datasource_id`, `budget` and `used_percent`, with the budget's user in `submitter` /
 `submitter_name`. The four `API_CONNECTOR_*` rows (#895, #973) add `connector_id` and, when there is one,
 `detail` (the drift finding count, the last health-probe error, or `<spend> / <budget>`), with the connector name in
-`datasource`; they set no target id.
+`datasource`; they set no target id. An `ATTESTATION_CAMPAIGN_OPENED` row adds `campaign` (the
+campaign's name) and `due_at` (its due instant, ISO-8601), and a `WEEKLY_DIGEST` row adds the
+digest's counts: `total_queries`, `pending_approvals`, `open_anomalies` and `open_suggestions`.
+Neither sets a target id, and a row written before these keys existed has none of them.
 
 ### GET /notifications/unread-count — Response 200
 

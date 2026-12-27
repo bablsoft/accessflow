@@ -27,7 +27,7 @@ frontend. **Verified 2026-08-12** (#625) — re-derive rather than trust these l
 | PagerDuty / ticketing triggers | `internal/codec/{PagerDutyTrigger,TicketingTrigger}.java` | | absent ⇒ never pages / never opens a ticket (usually right). A `TicketingTrigger` may map **several** event types — `DEPLOYMENT_SUBMITTED` (#991) opens on `DEPLOYMENT_SUBMITTED` *or* `DEPLOYMENT_APPROVED` — so check every trigger's event set, not just its name. The ticket headline in `strategy/TicketDescriptionBuilder.java` has explicit deployment cases and a `default` that drops the "on <datasource>" suffix when the context has none (deployment-aware) — a new event that can open a ticket still wants its own case |
 | Thymeleaf template | `backend/src/main/resources/templates/email/<event>.html` | | silent |
 | i18n subject/body | `i18n/messages.properties` + 7 locales | | `MessagesParityTest` |
-| **Frontend — in-app label** | `frontend/src/components/common/NotificationBell.tsx` (`labelFor` switch + `routeForNotification`) | | ⚠️ **silent** — has a `default` returning `notifications.events.fallback` |
+| **Frontend — in-app label** | `frontend/src/components/common/NotificationBell.tsx` (`renderMessage` switch + `routeForNotification`) | | ⚠️ **silent** — has a `default` returning `notifications.events.fallback` |
 | Frontend — union + locales | `frontend/src/types/api.ts` (`UserNotificationEventType`) + `locales/*.json` | | silent |
 
 **Six of the ten Java switches are exhaustive**, so the compiler finds those. **PagerDuty, both
@@ -45,7 +45,7 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
       `TicketDescriptionBuilder` by hand**, the compiler will not flag them.
 - [ ] `EmailNotificationStrategy` covered at **all three** sites: the template selector, the
       subject-args switch, and the subject-key switch (only the last is exhaustive).
-- [ ] `NotificationBell.labelFor` has a `case` — otherwise the in-app entry silently renders
+- [ ] `NotificationBell`'s `renderMessage` has a `case` — otherwise the in-app entry silently renders
       "New notification" — and `routeForNotification` sends it somewhere useful.
 - [ ] `NotificationDispatcher.resolveChannels` lists the event if it fans out org-wide rather than
       to a review plan's channels.
@@ -53,8 +53,8 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
       event to one.
 - [ ] Subject and body keys in `messages.properties` **and all seven** locale files
       (see [backend-i18n.md](backend-i18n.md)).
-- [ ] Frontend `UserNotificationEventType` union + the `enums.*` label in all eight locale JSONs,
-      if the event surfaces in the in-app notification feed.
+- [ ] Frontend `UserNotificationEventType` union + the `notifications.events.*` strings in all
+      eight locale JSONs, if the event surfaces in the in-app notification feed.
 - [ ] A `PagerDutyTrigger` mapping and a listener entry if the event should page.
 - [ ] Row added to `docs/08-notifications.md`.
 - [ ] Webhook payload shape unchanged — the `X-AccessFlow-Signature` HMAC covers the body, so a

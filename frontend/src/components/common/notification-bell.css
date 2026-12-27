@@ -1,3 +1,8 @@
+/* Holds the bell and, once opened, the panel that Ant Design mounts right after it. */
+.af-notif-anchor {
+  position: relative;
+  display: inline-flex;
+}
 .af-notif-panel {
   width: 360px;
   max-height: 480px;
@@ -29,23 +34,69 @@
   color: var(--fg-muted);
   font-size: 13px;
 }
-.af-notif-list .ant-list-item {
-  padding: 10px 12px;
-  cursor: pointer;
-  transition: background 0.15s;
+.af-notif-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.af-notif-list .ant-list-item:hover {
-  background: var(--bg-sunken);
+.af-notif-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  transition: background var(--dur-1) var(--ease-out);
 }
+.af-notif-row:last-child {
+  border-bottom: 0;
+}
+.af-notif-row:hover,
 .af-notif-row.unread {
   background: var(--bg-sunken);
 }
-.af-notif-row-body {
+/* The row's main area: the button a click anywhere on the row lands on. */
+.af-notif-row-main {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--sp-2);
   flex: 1;
   min-width: 0;
+  padding-block: 10px;
+  padding-inline: var(--sp-3) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+/* Its hit area is stretched over the row, so the strip around the delete button opens it too. */
+.af-notif-row-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+/* Drawn inside the row: the panel scrolls, and would clip the global outline's outward offset. */
+.af-notif-row-main:focus-visible {
+  outline-offset: -2px;
+}
+/* Above the stretched main button, so delete stays its own target. */
+.af-notif-delete {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  margin-inline-end: var(--sp-3);
+}
+/* Read by screen readers only: the unread state that the dot shows. */
+.af-notif-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 .af-notif-dot {
   width: 8px;
@@ -56,8 +107,13 @@
   flex-shrink: 0;
 }
 .af-notif-row-text {
+  display: block;
   flex: 1;
   min-width: 0;
+}
+.af-notif-message,
+.af-notif-time {
+  display: block;
 }
 .af-notif-message {
   font-size: 13px;
