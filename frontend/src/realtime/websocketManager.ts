@@ -289,6 +289,11 @@ class WebSocketManager {
           // A promotion is reviewed as a request group (#882); its group WS event reaches only the
           // promoter, so the reviewer's group queue refreshes off the notification.
           this.queryClient.invalidateQueries({ queryKey: ['request-groups', 'reviews'] });
+        } else if (eventType === 'ERASURE_APPROVED') {
+          // AF-499: no erasure event is pushed, so the submitter's list of requests refreshes off
+          // the notification. The bell row opens that list, and a copy already on screen would
+          // otherwise still show the request as pending.
+          this.queryClient.invalidateQueries({ queryKey: ['lifecycle', 'erasures'] });
         }
         break;
       }

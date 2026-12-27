@@ -9222,7 +9222,9 @@ rows add `datasource_id`, `budget` and `used_percent`, with the budget's user in
 `datasource`; they set no target id. An `ATTESTATION_CAMPAIGN_OPENED` row adds `campaign` (the
 campaign's name) and `due_at` (its due instant, ISO-8601), and a `WEEKLY_DIGEST` row adds the
 digest's counts: `total_queries`, `pending_approvals`, `open_anomalies` and `open_suggestions`.
-Neither sets a target id, and a row written before these keys existed has none of them.
+Neither sets a target id, and a row written before these keys existed has none of them. An
+`ERASURE_APPROVED` row sets no target id either; it carries the name of the datasource the request
+was filed on in `datasource`, or no key at all when that name cannot be resolved.
 
 ### GET /notifications/unread-count — Response 200
 

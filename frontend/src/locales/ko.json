@@ -3330,6 +3330,8 @@
       "ATTESTATION_CAMPAIGN_OPENED": "재인증 캠페인 “{{campaign}}”이(가) {{due}}까지 검토를 위해 열려 있습니다",
       "ATTESTATION_CAMPAIGN_OPENED_no_due": "재인증 캠페인 “{{campaign}}”이(가) 검토를 위해 열려 있습니다",
       "ATTESTATION_CAMPAIGN_OPENED_no_campaign": "재인증 캠페인이 검토를 위해 열려 있습니다",
+      "ERASURE_APPROVED": "{{datasource}}에 대한 삭제 요청이 승인되었습니다",
+      "ERASURE_APPROVED_no_datasource": "삭제 요청이 승인되었습니다",
       "GRANT_STALE": "{{datasource}}에 대한 액세스가 사용되지 않는 것 같습니다 — 검토하세요",
       "fallback": "새 알림",
       "REVIEW_ESCALATED": "{{datasource}}에 아직 결정이 없습니다 — 회원님께 에스컬레이션되었습니다",

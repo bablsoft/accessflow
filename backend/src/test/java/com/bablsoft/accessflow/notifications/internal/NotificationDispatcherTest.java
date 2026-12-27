@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.notifications.internal;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
@@ -281,6 +282,112 @@ class NotificationDispatcherTest {
                 .contains("\"datasource\":\"ds\"")
                 .contains("\"submitter\":\"submit@example.com\"")
                 .contains("\"submitter_name\":\"Sub\"");
+    }
+
+    /**
+     * An approved erasure is the submitter's own notice: an inbox row that names the datasource,
+     * and nothing on a channel. The datasource's review plan and the organization both have live
+     * channels here, so either routing would show up as a delivery.
+     */
+    @Test
+    void approvedErasureIsRecordedForTheSubmitterAndReachesNoChannel() {
+        var submitter = UUID.randomUUID();
+        var event = erasureApproved(submitter);
+        when(contextBuilder.buildLifecycleErasure(event))
+                .thenReturn(Optional.of(erasureContext(submitter, "orders-prod")));
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        var webhookCh = channel(NotificationChannelType.WEBHOOK);
+        when(contextBuilder.lookupPlanChannelIds(datasourceId))
+                .thenReturn(List.of(emailCh.getId(), webhookCh.getId()));
+        when(channelRepository.findAllByOrganizationIdAndIdInAndActiveTrue(eq(orgId), anyCollection()))
+                .thenReturn(List.of(emailCh, webhookCh));
+        when(channelRepository.findAllByOrganizationIdAndActiveTrue(orgId))
+                .thenReturn(List.of(emailCh, webhookCh));
+
+        dispatcher.dispatchErasureApproved(event);
+
+        verify(emailStrategy, never()).deliver(any(), any());
+        verify(webhookStrategy, never()).deliver(any(), any());
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+        var payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(userNotificationService).recordForUsers(eq(NotificationEventType.ERASURE_APPROVED),
+                eq(Set.of(submitter)), eq(orgId), isNull(), isNull(), isNull(), isNull(),
+                payloadCaptor.capture());
+        assertThat(payloadCaptor.getValue()).isEqualTo("{\"datasource\":\"orders-prod\"}");
+    }
+
+    @Test
+    void approvedErasureWithNoDatasourceNameRecordsAnEmptyPayload() {
+        var submitter = UUID.randomUUID();
+        var event = erasureApproved(submitter);
+        when(contextBuilder.buildLifecycleErasure(event))
+                .thenReturn(Optional.of(erasureContext(submitter, null)));
+
+        dispatcher.dispatchErasureApproved(event);
+
+        var payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(userNotificationService).recordForUsers(eq(NotificationEventType.ERASURE_APPROVED),
+                eq(Set.of(submitter)), eq(orgId), isNull(), isNull(), isNull(), isNull(),
+                payloadCaptor.capture());
+        assertThat(payloadCaptor.getValue()).isEqualTo("{}");
+    }
+
+    @Test
+    void approvedErasureForAnUnknownSubmitterShortCircuits() {
+        var event = erasureApproved(UUID.randomUUID());
+        when(contextBuilder.buildLifecycleErasure(event)).thenReturn(Optional.empty());
+
+        dispatcher.dispatchErasureApproved(event);
+
+        verify(userNotificationService, never()).recordForUsers(any(), any(), any(), any(), any(),
+                any(), any(), any());
+        verify(emailStrategy, never()).deliver(any(), any());
+    }
+
+    /**
+     * An event with no rule in {@code resolveChannels} and no datasource has no review plan to
+     * read channels from. The lookup is never asked for a null id: it would throw, and inside the
+     * listener's transaction that costs the inbox row written just before.
+     */
+    @Test
+    void aContextWithNoDatasourceAndNoChannelRuleKeepsItsInboxRowAndReachesNoChannel() {
+        var recipient = UUID.randomUUID();
+        when(contextBuilder.build(any(), eq(queryRequestId), any(), any(), any()))
+                .thenReturn(Optional.of(new NotificationContext(
+                        NotificationEventType.QUERY_APPROVED,
+                        orgId,
+                        queryRequestId, null, null, null, null, null, null, null,
+                        null, null,
+                        null, null, null, null, null, null, null, null,
+                        List.of(new RecipientView(recipient, "user@x", "User")),
+                        Instant.now(), "en", null)));
+
+        dispatcher.dispatch(NotificationEventType.QUERY_APPROVED, queryRequestId, null, null, null);
+
+        verify(contextBuilder, never()).lookupPlanChannelIds(any());
+        verify(channelRepository, never())
+                .findAllByOrganizationIdAndIdInAndActiveTrue(any(), any());
+        verify(emailStrategy, never()).deliver(any(), any());
+        verify(userNotificationService).recordForUsers(eq(NotificationEventType.QUERY_APPROVED),
+                eq(Set.of(recipient)), eq(orgId), eq(queryRequestId), isNull(), isNull(), isNull(),
+                any());
+    }
+
+    private ErasureRequestApprovedEvent erasureApproved(UUID submitter) {
+        return new ErasureRequestApprovedEvent(UUID.randomUUID(), orgId, UUID.randomUUID(),
+                submitter, datasourceId);
+    }
+
+    /** Shaped like {@code NotificationContextBuilder.buildLifecycleErasure}: a datasource, no query. */
+    private NotificationContext erasureContext(UUID submitter, String datasourceName) {
+        return new NotificationContext(
+                NotificationEventType.ERASURE_APPROVED,
+                orgId,
+                null, null, null, null, null, null, null, null,
+                datasourceId, datasourceName,
+                null, null, null, null, null, null, null, null,
+                List.of(new RecipientView(submitter, "submitter@x", "Submitter")),
+                Instant.now(), "en", null);
     }
 
     /** Shaped like {@code NotificationContextBuilder.buildAttestationCampaign}: no query, no user. */

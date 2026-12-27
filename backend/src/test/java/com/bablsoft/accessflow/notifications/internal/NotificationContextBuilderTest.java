@@ -10,6 +10,8 @@ import com.bablsoft.accessflow.core.api.AiAnalysisSummaryView;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DatasourceLookupService;
+import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.DatasourceView;
@@ -34,6 +36,7 @@ import com.bablsoft.accessflow.access.events.GrantStaleEvent;
 import com.bablsoft.accessflow.compliance.events.SensitiveResultExportedEvent;
 import com.bablsoft.accessflow.core.api.DataClassification;
 import com.bablsoft.accessflow.core.api.GrantResourceKind;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +52,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class NotificationContextBuilderTest {
@@ -67,6 +71,7 @@ class NotificationContextBuilderTest {
     private com.bablsoft.accessflow.deploygov.api.DeploymentNotificationLookupService deploymentLookup;
     private com.bablsoft.accessflow.schemachange.api.SchemaChangeNotificationLookupService schemaChangeLookup;
     private com.bablsoft.accessflow.core.api.RolePermissionHolderLookupService permissionHolderLookup;
+    private DatasourceLookupService datasourceLookup;
     private NotificationContextBuilder builder;
 
     private final UUID orgId = UUID.randomUUID();
@@ -92,6 +97,7 @@ class NotificationContextBuilderTest {
         deploymentLookup = mock(com.bablsoft.accessflow.deploygov.api.DeploymentNotificationLookupService.class);
         schemaChangeLookup = mock(com.bablsoft.accessflow.schemachange.api.SchemaChangeNotificationLookupService.class);
         permissionHolderLookup = mock(com.bablsoft.accessflow.core.api.RolePermissionHolderLookupService.class);
+        datasourceLookup = mock(DatasourceLookupService.class);
         var props = new NotificationsProperties(
                 URI.create("https://app.example.test/"),
                 NotificationsProperties.Retry.defaults(),
@@ -101,7 +107,7 @@ class NotificationContextBuilderTest {
                 reviewPlanLookup,
                 aiLookup, datasourceAdmin, userQuery, localizationConfig, behaviorAnomalyLookup,
                 attestationLookup, apiRequestLookup, apiConnectorLookup, deploymentLookup, schemaChangeLookup,
-                permissionHolderLookup, props);
+                permissionHolderLookup, props, datasourceLookup);
 
         when(queryRequestLookup.findById(queryId)).thenReturn(Optional.of(snapshot()));
         when(datasourceAdmin.getForAdmin(eq(datasourceId), eq(orgId))).thenReturn(datasourceView());
@@ -415,7 +421,7 @@ class NotificationContextBuilderTest {
                 reviewPlanLookup,
                 aiLookup, datasourceAdmin, userQuery, localizationConfig, behaviorAnomalyLookup,
                 attestationLookup, apiRequestLookup, apiConnectorLookup, deploymentLookup, schemaChangeLookup,
-                permissionHolderLookup, props);
+                permissionHolderLookup, props, datasourceLookup);
         var ctx = b.build(NotificationEventType.QUERY_APPROVED, queryId, null, null, null)
                 .orElseThrow();
         assertThat(ctx.reviewUrl().toString())
@@ -625,18 +631,39 @@ class NotificationContextBuilderTest {
     }
 
     @Test
-    void buildLifecycleErasureNotifiesActiveSubmitter() {
+    void buildLifecycleErasureNotifiesActiveSubmitterAndNamesTheDatasource() {
         var submitter = UUID.randomUUID();
         when(userQuery.findById(submitter)).thenReturn(Optional.of(
                 user(submitter, "subject@example.com", UserRoleType.ANALYST)));
-        when(localizationConfig.getOrDefault(orgId)).thenReturn(
-                new LocalizationConfigView(orgId, List.of("en"), "en", "en"));
+        when(datasourceLookup.findRef(datasourceId))
+                .thenReturn(Optional.of(new DatasourceRef(datasourceId, "orders-prod")));
 
-        var ctx = builder.buildLifecycleErasure(orgId, submitter).orElseThrow();
+        var ctx = builder.buildLifecycleErasure(erasureApproved(submitter)).orElseThrow();
 
         assertThat(ctx.eventType()).isEqualTo(NotificationEventType.ERASURE_APPROVED);
+        assertThat(ctx.organizationId()).isEqualTo(orgId);
         assertThat(ctx.recipients()).extracting(RecipientView::userId).containsExactly(submitter);
+        assertThat(ctx.datasourceId()).isEqualTo(datasourceId);
+        assertThat(ctx.datasourceName()).isEqualTo("orders-prod");
         assertThat(ctx.queryRequestId()).isNull();
+    }
+
+    /**
+     * The lookup that throws for an id it cannot find is never asked: its exception would cross a
+     * transactional proxy and take the listener's transaction, and the inbox row, with it.
+     */
+    @Test
+    void buildLifecycleErasureLeavesADatasourceItCannotFindUnnamed() {
+        var submitter = UUID.randomUUID();
+        when(userQuery.findById(submitter)).thenReturn(Optional.of(
+                user(submitter, "subject@example.com", UserRoleType.ANALYST)));
+        when(datasourceLookup.findRef(datasourceId)).thenReturn(Optional.empty());
+
+        var ctx = builder.buildLifecycleErasure(erasureApproved(submitter)).orElseThrow();
+
+        assertThat(ctx.datasourceName()).isNull();
+        assertThat(ctx.recipients()).extracting(RecipientView::userId).containsExactly(submitter);
+        verifyNoInteractions(datasourceAdmin);
     }
 
     @Test
@@ -644,7 +671,22 @@ class NotificationContextBuilderTest {
         var submitter = UUID.randomUUID();
         when(userQuery.findById(submitter)).thenReturn(Optional.empty());
 
-        assertThat(builder.buildLifecycleErasure(orgId, submitter)).isEmpty();
+        assertThat(builder.buildLifecycleErasure(erasureApproved(submitter))).isEmpty();
+    }
+
+    @Test
+    void buildLifecycleErasureEmptyWhenSubmitterInactive() {
+        var submitter = UUID.randomUUID();
+        when(userQuery.findById(submitter)).thenReturn(Optional.of(
+                new UserView(submitter, "left@example.com", "Left", UserRoleType.ANALYST, orgId,
+                        false, AuthProviderType.LOCAL, "hash", null, null, false, Instant.now())));
+
+        assertThat(builder.buildLifecycleErasure(erasureApproved(submitter))).isEmpty();
+    }
+
+    private ErasureRequestApprovedEvent erasureApproved(UUID submitter) {
+        return new ErasureRequestApprovedEvent(UUID.randomUUID(), orgId, UUID.randomUUID(),
+                submitter, datasourceId);
     }
 
     @Test

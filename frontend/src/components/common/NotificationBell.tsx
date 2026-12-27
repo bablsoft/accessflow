@@ -400,6 +400,14 @@ function renderMessage(
         ? t('notifications.events.ATTESTATION_CAMPAIGN_OPENED', { campaign, due })
         : t('notifications.events.ATTESTATION_CAMPAIGN_OPENED_no_due', { campaign });
     }
+    // AF-499 — sent to the request's submitter alone. A row that names no datasource gets the
+    // shorter sentence.
+    case 'ERASURE_APPROVED': {
+      const name = payload.datasource?.trim();
+      return name
+        ? t('notifications.events.ERASURE_APPROVED', { datasource: name })
+        : t('notifications.events.ERASURE_APPROVED_no_datasource');
+    }
     // #625 — the resource name rides in the `datasource` payload field for both grant kinds.
     case 'GRANT_STALE':
       return t('notifications.events.GRANT_STALE', { datasource: accessResource });
@@ -576,6 +584,11 @@ export function routeForNotification(item: UserNotification): string | null {
   // same event's email points. It has no per-campaign view to open instead.
   if (item.event_type === 'ATTESTATION_CAMPAIGN_OPENED') {
     return '/reviews/attestations';
+  }
+  // AF-499 — submitter-targeted: the page lists the caller's own erasure requests with their
+  // status, below its form and behind no permission. It has no per-request view to open instead.
+  if (item.event_type === 'ERASURE_APPROVED') {
+    return '/lifecycle/erasure';
   }
   // Terminal API events are submitter-targeted → the API-request detail page.
   if (

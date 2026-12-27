@@ -198,6 +198,26 @@ describe('websocketManager', () => {
     });
     expect(spy).toHaveBeenCalledWith({ queryKey: ['notifications', 'list'] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ['notifications', 'unread-count'] });
+    expect(spy).not.toHaveBeenCalledWith({ queryKey: ['lifecycle', 'erasures'] });
+  });
+
+  it('an ERASURE_APPROVED notification refreshes the erasure request lists (AF-499)', () => {
+    const { client, spy } = makeQueryClient();
+    websocketManager.bindQueryClient(client);
+    websocketManager.connect('t');
+
+    sock(0).triggerMessage({
+      event: 'notification.created',
+      timestamp: 'now',
+      data: {
+        notification_id: 'n10',
+        event_type: 'ERASURE_APPROVED',
+        query_id: null,
+        created_at: '2026-12-27T10:00:00Z',
+      },
+    });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['notifications', 'list'] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['lifecycle', 'erasures'] });
   });
 
   it('a deployment notification also refreshes the matching review queue (#696)', () => {

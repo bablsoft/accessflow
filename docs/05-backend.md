@@ -3690,10 +3690,12 @@ checked before any pipeline is read so the answer does not depend on whether the
 `GET /admin/compliance/reports/deployment-metrics` (+ `…/export?type=DEPLOYMENT_METRICS`); the CSV
 writes rates as plain decimals and null percentiles as empty cells, the PDF is a plain table.
 
-**Lifecycle notifications.** Approving an erasure publishes `ErasureRequestApprovedEvent`; the
-notifications module's `NotificationListener` consumes it and dispatches an `ERASURE_APPROVED`
-notification to the submitter over their chat + in-app channels (`buildLifecycleErasure` resolves the
-submitter as the recipient). notifications → lifecycle.events only (acyclic).
+**Lifecycle notifications.** Approving an erasure publishes `ErasureRequestApprovedEvent`, which
+carries the request's datasource; the notifications module's `NotificationListener` consumes it and
+records an `ERASURE_APPROVED` inbox row for the submitter that names that datasource
+(`buildLifecycleErasure` resolves the submitter as the only recipient). The notice is in-app only:
+`NotificationDispatcher.resolveChannels` gives the event no channel, so it is not sent to the
+datasource's review-plan channels. notifications → lifecycle.events only (acyclic).
 
 **Approved-erasure execution.** `ErasureExecutionJob` (clustered-safe; see
 [§ Scheduled jobs](#scheduled-jobs-and-clustering)) picks up `APPROVED` requests and runs

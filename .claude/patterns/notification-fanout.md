@@ -23,7 +23,7 @@ frontend. **Verified 2026-08-12** (#625) — re-derive rather than trust these l
 | **Email — template** | `notifications/internal/strategy/EmailNotificationStrategy.java` | 207 | ⚠️ **silent** — has a `default` |
 | **Email — subject args** | `notifications/internal/strategy/EmailNotificationStrategy.java` | 235 | ⚠️ **silent** — has a `default` |
 | **Ticket body** | `notifications/internal/strategy/TicketDescriptionBuilder.java` | 21 | ⚠️ **silent** — has a `default` |
-| Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly |
+| Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly, and so must an in-app-only one (`ERASURE_APPROVED`) |
 | PagerDuty / ticketing triggers | `internal/codec/{PagerDutyTrigger,TicketingTrigger}.java` | | absent ⇒ never pages / never opens a ticket (usually right). A `TicketingTrigger` may map **several** event types — `DEPLOYMENT_SUBMITTED` (#991) opens on `DEPLOYMENT_SUBMITTED` *or* `DEPLOYMENT_APPROVED` — so check every trigger's event set, not just its name. The ticket headline in `strategy/TicketDescriptionBuilder.java` has explicit deployment cases and a `default` that drops the "on <datasource>" suffix when the context has none (deployment-aware) — a new event that can open a ticket still wants its own case |
 | Thymeleaf template | `backend/src/main/resources/templates/email/<event>.html` | | silent |
 | i18n subject/body | `i18n/messages.properties` + 7 locales | | `MessagesParityTest` |
@@ -48,7 +48,10 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
 - [ ] `NotificationBell`'s `renderMessage` has a `case` — otherwise the in-app entry silently renders
       "New notification" — and `routeForNotification` sends it somewhere useful.
 - [ ] `NotificationDispatcher.resolveChannels` lists the event if it fans out org-wide rather than
-      to a review plan's channels.
+      to a review plan's channels, or if it must reach no channel at all.
+- [ ] A test that drives the real listener and reads `user_notifications` afterwards
+      (`NotificationListenerIntegrationTest`) — a dispatcher test on mocks cannot see the row being
+      rolled back.
 - [ ] A Thymeleaf template at `templates/email/<event>.html` if the email strategy routes the
       event to one.
 - [ ] Subject and body keys in `messages.properties` **and all seven** locale files
@@ -74,6 +77,13 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
   times over, once per locale.
 - **Changing an existing webhook payload's field names** → subscribers verify the HMAC over the
   body; renaming a field breaks them silently at the far end.
+- **Catching an exception from a transactional lookup while building or routing a context** →
+  inside an `@ApplicationModuleListener` the lookup joins the handler's transaction, so the
+  exception marks it rollback-only even when it is caught. The inbox rows `deliver` wrote a moment
+  earlier are lost and the handler ends in `UnexpectedRollbackException`; `ERASURE_APPROVED`
+  reached nobody that way. Use a lookup that answers a miss with an empty `Optional`
+  (`DatasourceLookupService.findRef`, not `DatasourceAdminService.getForAdmin`). `findRef` checks
+  no organization, so give it only an id the owning module has already checked.
 - **Putting the secret in the channel config unencrypted** → `smtp_password` and `webhook_secret`
   are AES-256-GCM encrypted before persistence and never returned in GET responses.
 
