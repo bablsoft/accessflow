@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.attestation.internal;
 
+import com.bablsoft.accessflow.CsvTestSupport;
 import com.bablsoft.accessflow.attestation.api.AttestationCampaignNotFoundException;
 import com.bablsoft.accessflow.attestation.api.AttestationItemDecision;
 import com.bablsoft.accessflow.attestation.internal.config.AttestationProperties;
@@ -9,6 +10,8 @@ import com.bablsoft.accessflow.attestation.internal.persistence.repo.Attestation
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -98,6 +101,53 @@ class DefaultAttestationEvidenceExportServiceTest {
         assertThat(bob.subList(override, override + 3)).containsExactly("", "", "");
     }
 
+    @ParameterizedTest
+    @MethodSource(CsvTestSupport.FORMULA_LEADS)
+    void textCellsCannotOpenAsAFormula(String lead) {
+        var campaign = campaign();
+        campaign.setName(lead + "campaign");
+        when(campaignRepository.findByIdAndOrganizationId(campaignId, orgId))
+                .thenReturn(Optional.of(campaign));
+        var item = item(lead + "mail@example.com");
+        item.setDatasourceName(lead + "ds");
+        item.setSubjectUserDisplayName(lead + "Name");
+        item.setDecisionComment(lead + "comment");
+        item.setConnectorId(UUID.randomUUID());
+        item.setConnectorName(lead + "connector");
+        item.setAllowedOperations(new String[] {lead + "op", "getInvoice"});
+        item.setRemovedOperations(new String[] {lead + "op"});
+        when(itemRepository.findByCampaignIdOrderByCreatedAtAsc(campaignId))
+                .thenReturn(List.of(item));
+
+        var records = CsvTestSupport.records(service(50_000).export(campaignId, orgId).content());
+        var header = records.get(0);
+        var row = records.get(1);
+
+        assertThat(row.subList(0, 2)).containsExactly(item.getId().toString(),
+                campaignId.toString());
+        assertThat(row.subList(2, 6)).containsExactly("'" + lead + "campaign", "'" + lead + "ds",
+                "'" + lead + "mail@example.com", "'" + lead + "Name");
+        assertThat(row.get(header.indexOf("decision"))).isEqualTo("CERTIFIED");
+        assertThat(row.get(header.indexOf("decision_comment"))).isEqualTo("'" + lead + "comment");
+        assertThat(row.subList(header.indexOf("connector_name"), row.size())).containsExactly(
+                "'" + lead + "connector", "false", "'" + lead + "op;getInvoice", "'" + lead + "op");
+    }
+
+    @Test
+    void aNegativeNumberStaysANumber() {
+        when(campaignRepository.findByIdAndOrganizationId(campaignId, orgId))
+                .thenReturn(Optional.of(campaign()));
+        var item = item("alice@example.com");
+        item.setRowLimitOverride(-1);
+        when(itemRepository.findByCampaignIdOrderByCreatedAtAsc(campaignId))
+                .thenReturn(List.of(item));
+
+        var records = CsvTestSupport.records(service(50_000).export(campaignId, orgId).content());
+
+        assertThat(records.get(1).get(records.get(0).indexOf("row_limit_override")))
+                .isEqualTo("-1");
+    }
+
     @Test
     void exportTruncatesBeyondCap() {
         when(campaignRepository.findByIdAndOrganizationId(campaignId, orgId))
@@ -135,13 +185,16 @@ class DefaultAttestationEvidenceExportServiceTest {
         when(itemRepository.findByCampaignIdOrderByCreatedAtAsc(campaignId))
                 .thenReturn(List.of(connectorItem, item("dave@example.com")));
 
-        var lines = new String(service(50_000).export(campaignId, orgId).content(),
-                StandardCharsets.UTF_8).split("\r\n");
+        var content = service(50_000).export(campaignId, orgId).content();
+        var records = CsvTestSupport.records(content);
 
-        var header = List.of(lines[0].split(",", -1));
-        var carol = List.of(lines[1].split(",", -1));
-        var dave = List.of(lines[2].split(",", -1));
+        var header = records.get(0);
+        var carol = records.get(1);
+        var dave = records.get(2);
         int connector = header.indexOf("connector_name");
+        // The ';' is a separator to some readers, so the cell that holds one is quoted.
+        assertThat(new String(content, StandardCharsets.UTF_8))
+                .contains(",\"getInvoice;legacyExport\",legacyExport\r\n");
         assertThat(header.subList(connector, connector + 4)).containsExactly("connector_name",
                 "can_override_variables", "allowed_operations", "removed_operations");
         assertThat(carol.subList(connector, connector + 4))

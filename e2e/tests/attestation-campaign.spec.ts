@@ -302,6 +302,7 @@ test.describe.serial('connector attestation campaigns (#1328)', () => {
     expect(body).toContain(
       'connector_name,can_override_variables,allowed_operations,removed_operations',
     );
-    expect(body).toContain('listInvoices;legacyExport,legacyExport');
+    // The ';'-joined list is one quoted cell: a spreadsheet that separates on ';' would split it.
+    expect(body).toContain('"listInvoices;legacyExport",legacyExport');
   });
 });
