@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-26",
+      "dateModified": "2026-12-27",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/audit-compliance/",
       "image": "https://accessflow.io/og-image.png",
@@ -275,7 +275,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Audit & compliance.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-26">26 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-27">27 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -316,6 +316,31 @@
             <code>AUDIT_DB_USER</code> / <code>AUDIT_DB_PASSWORD</code> role that has no UPDATE / DELETE
             rights on the log.
           </p>
+          <h3 id="cfg-csv-spreadsheets">Opening a CSV export in a spreadsheet</h3>
+          <p>
+            A spreadsheet treats a cell that starts with <code>=</code>, <code>+</code>,
+            <code>-</code> or <code>@</code> as a formula, and an export holds text that other
+            people wrote: names, comments, SQL, the user agent of a failed sign-in, the rows of a
+            query result. So in every CSV file AccessFlow produces, a text cell that starts that way
+            is written with a single quote in front. <code>=SUM(A1)</code> arrives as
+            <code>'=SUM(A1)</code> and opens as plain text.
+          </p>
+          <ul>
+            <li><strong>Inside a cell too.</strong> Some spreadsheets separate cells on semicolons
+              or tabs instead of commas. So the same quote goes in front of whatever follows a
+              semicolon, a tab or a line break inside a cell when it starts that way: a SQL comment
+              line <code>-- cleanup</code> arrives as <code>'-- cleanup</code>.</li>
+            <li><strong>Numbers are left alone.</strong> A negative amount such as
+              <code>-12.50</code> still opens as a number, and timestamps and ids never change.</li>
+            <li><strong>A result export is not always an exact copy.</strong> A value such as
+              <code>-</code>, <code>@handle</code> or <code>+1 555 0100</code> carries the extra
+              quote, and a script that reads the file sees it too. The results grid and the PDF
+              export are unchanged.</li>
+            <li><strong>Signatures still verify.</strong> A signed export is signed after the quotes
+              are added, so the signature matches the file you downloaded.</li>
+            <li><strong>If your spreadsheet separates on semicolons,</strong> the file opens in a
+              single column. Import it and choose the comma as the separator instead.</li>
+          </ul>
           <h3 id="cfg-audit-application">Which application made a request?</h3>
           <p>
             Every audit log entry, and every query, can record the <strong>application</strong> that
