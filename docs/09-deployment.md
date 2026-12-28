@@ -1849,6 +1849,7 @@ membership is removed (`kubectl scale deployment <release>-accessflow-backend
 |---|---|
 | Helm, bundled PostgreSQL | Scale the backend to 0, then `helm upgrade`. No SQL to run: the new `audit-role-provisioner` revokes the membership and takes over the schema before the upgraded backend starts. |
 | External Postgres / DBaaS | With the backend stopped, run as the administrator that granted the membership: `REVOKE accessflow_audit FROM accessflow; REVOKE CREATE ON SCHEMA public FROM accessflow_audit; ALTER SCHEMA public OWNER TO CURRENT_USER; GRANT USAGE, CREATE ON SCHEMA public TO accessflow; ALTER DATABASE accessflow OWNER TO CURRENT_USER; REVOKE CREATE ON DATABASE accessflow FROM accessflow;`. V217 cannot do this for you; it logs `Role "accessflow" is still a member of "accessflow_audit"` once, on the first start after the upgrade, and nothing re-checks afterwards — run the verification below. |
+| Any, from a release before the table was found by its owner | `AUDIT_DB_USER` must be the role that owns `audit_log` (V38 made it so). If it was later pointed at another role that only holds `INSERT`, audit writes and verification now fail: give the table to that role, or point `AUDIT_DB_USER` back. |
 | Docker Compose, `DB_USER` = `POSTGRES_USER` | Nothing to do, and nothing gained: V217 removes the membership, but a superuser is not restricted by it (see above). |
 | Docker Compose, separate non-superuser `DB_USER` | With the backend stopped, re-run [`01-audit-role.sql`](../deploy/postgres-init/01-audit-role.sql) as `POSTGRES_USER` (it is idempotent and revokes the membership once V38 has run), adjusting the role names if yours differ. |
 
@@ -1867,6 +1868,8 @@ psql "$DB_URL" -Atc "SELECT pg_get_userbyid(nspowner) = current_user FROM pg_nam
 # Expected: f   (t means DB_USER owns the schema and could DROP TABLE audit_log)
 psql "$DB_URL" -Atc "SELECT has_database_privilege(current_user, current_database(), 'CREATE')"
 # Expected: f   (t means DB_USER can create a schema, and with it a second audit_log)
+psql "$DB_URL" -Atc "SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' AND (has_schema_privilege(current_user, oid, 'CREATE') OR pg_get_userbyid(nspowner) = current_user)"
+# Expected: public   (any other schema is one DB_USER could already put an audit_log in)
 psql "$DB_URL" -Atc "SELECT n.nspname, c.relkind, pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass('audit_log')"
 # Expected: public|r|accessflow_audit   (the schema the migrations ran in, an ordinary table, the audit role)
 psql "$DB_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"
@@ -1960,7 +1963,10 @@ For Docker Compose deployments, run the equivalent by hand or on a host cron:
    `pg_restore --clean --if-exists --exit-on-error` **as an admin role** — deliberately
    *without* `--no-owner`/`--no-acl`, so `audit_log` comes back owned by the audit role
    with the V38 REVOKE/GRANT ACLs intact. For `postgresql.enabled=false` provide admin
-   credentials via `restore.db.existingSecret`. Restoring into a cluster whose role
+   credentials via `restore.db.existingSecret`. A dump does not carry the database's
+   owner or its privileges: after restoring into a new database outside the bundled
+   Helm path, run the two `ALTER DATABASE … OWNER TO` / `REVOKE CREATE ON DATABASE`
+   statements from "audit_log role separation" again. Restoring into a cluster whose role
    names differ from the dump's is out of scope — that requires a manual
    `--no-owner --no-acl` restore plus re-owning `audit_log` by hand.
 3. **Verify the audit chain on first boot** — scale the backend back up with the

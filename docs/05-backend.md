@@ -5259,7 +5259,8 @@ Verification entry points:
   names no row. Nor is a chain read from another relation than the audit
   table: `AuditTable` finds the table by its owner on the writer's connection, `record` writes
   to it by its schema-qualified name, and `verify` answers `not_the_audit_table` when its own
-  bare `audit_log` resolved elsewhere (`AuditLogRepository.findReadRelationOid`).
+  bare `audit_log` does not lead there before the read (`AuditLogRepository.findReadRelationOid`)
+  or a row it read came from another relation (`AuditLogEntity.tableOid`).
 - **All organizations** (AF-458) — `AuditLogService.verifyAllOrganizations()` returns one
   `AuditChainVerificationSummary` per org. Consumed by `audit/internal/AuditChainStartupVerifier`:
   when `accessflow.audit.verify-chain-on-startup` (env `ACCESSFLOW_AUDIT_VERIFY_CHAIN_ON_STARTUP`,
