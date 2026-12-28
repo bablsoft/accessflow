@@ -30,9 +30,9 @@ import tools.jackson.databind.node.ArrayNode;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -43,8 +43,12 @@ import java.util.stream.Stream;
  * snapshot, runs a governed, parameter-bound {@code DELETE FROM <table>} scoped to the subject (a
  * bound {@code RowSecurityDirective} — never string-concatenated) through the proxy. The datasource's
  * {@code SOFT_DELETE} policies turn matching DELETEs into marker updates automatically. Writes a
- * {@code lifecycle_runs} record and a tamper-evident {@code DATA_ERASURE_COMPLETED} proof-of-deletion
- * audit row, then transitions the request to {@link ErasureStatus#EXECUTED} (or {@code FAILED}).
+ * {@code lifecycle_runs} record and a tamper-evident audit row, then transitions the request to
+ * {@link ErasureStatus#EXECUTED} (or {@code FAILED}). The audit row is
+ * {@code DATA_ERASURE_COMPLETED} only when a table was in scope and no delete failed. A run with a
+ * failed delete, and a run with no table in scope, fail the request and are written as
+ * {@code DATA_ERASURE_FAILED} with the reason, the tables whose delete ran and the tables that
+ * failed.
  */
 @Service
 @RequiredArgsConstructor
@@ -54,6 +58,8 @@ public class ErasureExecutionService {
     // Defense in depth: the table comes from an admin policy, but it is concatenated into the SQL
     // text (the subject value is bound), so restrict it to a simple [schema.]table identifier.
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
+    private static final String REASON_DELETE_FAILED = "delete_failed";
+    private static final String REASON_NO_TABLE_IN_SCOPE = "no_table_in_scope";
 
     private final DeletionRequestRepository requestRepository;
     private final LifecycleRunRepository runRepository;
@@ -90,11 +96,13 @@ public class ErasureExecutionService {
 
         long totalAffected = 0;
         var perTable = objectMapper.createArrayNode();
+        var erased = new ArrayList<String>();
         var failures = new ArrayList<String>();
         for (String table : tables) {
             try {
                 long affected = eraseTable(entity, table, softDeletes, softDeleteFilters);
                 totalAffected += affected;
+                erased.add(table);
                 perTable.add(objectMapper.createObjectNode().put("table", table)
                         .put("affected_rows", affected));
             } catch (RuntimeException ex) {
@@ -103,13 +111,25 @@ public class ErasureExecutionService {
             }
         }
 
-        boolean ok = failures.isEmpty();
+        var failureReason = failureReason(tables, failures);
+        boolean ok = failureReason == null;
         recordRun(entity, totalAffected, perTable, ok);
-        writeAudit(entity, totalAffected, tables);
+        writeAudit(entity, totalAffected, erased, failures, failureReason);
         finalizeRequest(entity, totalAffected, ok, failures);
         log.info("Erasure {} executed: {} rows across {} tables ({} failed)", requestId,
                 totalAffected, tables.size(), failures.size());
         return true;
+    }
+
+    /**
+     * {@code null} when the run completed. A run with no table in scope sent no statement and
+     * erased nothing, so it failed as well.
+     */
+    private static String failureReason(List<String> tables, List<String> failures) {
+        if (tables.isEmpty()) {
+            return REASON_NO_TABLE_IN_SCOPE;
+        }
+        return failures.isEmpty() ? null : REASON_DELETE_FAILED;
     }
 
     private long eraseTable(DeletionRequestEntity entity, String table,
@@ -185,17 +205,34 @@ public class ErasureExecutionService {
         runRepository.save(run);
     }
 
-    private void writeAudit(DeletionRequestEntity entity, long affected, List<String> tables) {
+    /**
+     * The outcome is in the action, not only in the metadata: the audit log page's table and the
+     * CEF export show a row's action without its metadata. {@code tables} holds the tables whose
+     * delete ran.
+     */
+    private void writeAudit(DeletionRequestEntity entity, long affected, List<String> erased,
+                            List<String> failed, String failureReason) {
+        var metadata = new LinkedHashMap<String, Object>();
+        metadata.put("affected_rows", affected);
+        metadata.put("tables", List.copyOf(erased));
+        if (failureReason != null) {
+            metadata.put("reason", failureReason);
+        }
+        if (!failed.isEmpty()) {
+            metadata.put("failed_tables", List.copyOf(failed));
+        }
+        metadata.put("method", "ERASURE");
+        metadata.put("subject_identifier",
+                entity.getSubjectIdentifier() == null ? "" : entity.getSubjectIdentifier());
         try {
             auditLogService.record(new AuditEntry(
-                    AuditAction.DATA_ERASURE_COMPLETED,
+                    failureReason == null ? AuditAction.DATA_ERASURE_COMPLETED
+                            : AuditAction.DATA_ERASURE_FAILED,
                     AuditResourceType.DELETION_REQUEST,
                     entity.getId(),
                     entity.getOrganizationId(),
                     null,
-                    Map.of("affected_rows", affected, "tables", tables, "method", "ERASURE",
-                            "subject_identifier",
-                            entity.getSubjectIdentifier() == null ? "" : entity.getSubjectIdentifier()),
+                    metadata,
                     null,
                     null));
         } catch (RuntimeException ex) {
@@ -211,7 +248,8 @@ public class ErasureExecutionService {
             entity.setStatus(ErasureStatus.EXECUTED);
         } else {
             entity.setStatus(ErasureStatus.FAILED);
-            entity.setFailureReason("Failed tables: " + String.join(", ", failures));
+            entity.setFailureReason(failures.isEmpty() ? "No table in scope"
+                    : "Failed tables: " + String.join(", ", failures));
         }
         requestRepository.save(entity);
     }
