@@ -77,6 +77,7 @@ class AuditLogIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired AuditLogService auditLogService;
     @Autowired AuditLogCsvService auditLogCsvService;
+    @Autowired com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository auditLogRepository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
     @Autowired DatasourceRepository datasourceRepository;
@@ -920,5 +921,17 @@ class AuditLogIntegrationTest {
             jdbcTemplate.execute("CREATE TEMP VIEW audit_log AS SELECT * FROM public.audit_log");
             return auditLogService.verifyAllOrganizations();
         })).isInstanceOf(AuditChainUnverifiableException.class);
+    }
+
+    @Test
+    void everyRowReadSaysItCameFromTheAuditTable() {
+        record(0);
+        record(1);
+        var table = jdbcTemplate.queryForObject("SELECT 'public.audit_log'::regclass::oid::bigint", Long.class);
+
+        var rows = auditLogRepository.findForVerification(
+                AuditLogSpecifications.forVerification(organizationId, null, null));
+
+        assertThat(rows).hasSize(2).allSatisfy(row -> assertThat(row.getTableOid()).isEqualTo(table));
     }
 }

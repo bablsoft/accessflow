@@ -52,6 +52,11 @@ public class AuditLogEntity {
     @Formula("pg_catalog.masklen(ip_address)")
     private Integer ipMaskLength;
 
+    // The relation this row was read from, taken in the row's own statement: the name the
+    // statement used may lead somewhere else by the time anything asks.
+    @Formula("pg_catalog.int8(tableoid)")
+    private Long tableOid;
+
     @Column(name = "user_agent", columnDefinition = "text")
     private String userAgent;
 

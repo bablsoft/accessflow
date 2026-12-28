@@ -11,17 +11,20 @@ import java.util.List;
  * path, where a schema named after the connecting role stands before the migrated one, so the
  * name alone does not say which relation a statement reaches. The table is found by what only
  * the audit role can give it: an ordinary, permanent table that the writer's own role owns.
- * Asked on the writer's connection, whose settings the general role cannot change.
+ * Asked on the writer's connection, with every operator named by its schema, so that the answer
+ * does not depend on that connection's {@code search_path} either.
  */
 @Component
 class AuditTable {
 
     private static final String FIND = "select n.nspname, c.oid::pg_catalog.int8 "
             + "from pg_catalog.pg_class c "
-            + "join pg_catalog.pg_namespace n on n.oid = c.relnamespace "
-            + "join pg_catalog.pg_roles r on r.oid = c.relowner "
-            + "where c.relname = 'audit_log' and c.relkind = 'r' and c.relpersistence = 'p' "
-            + "and r.rolname = session_user";
+            + "join pg_catalog.pg_namespace n on n.oid operator(pg_catalog.=) c.relnamespace "
+            + "join pg_catalog.pg_roles r on r.oid operator(pg_catalog.=) c.relowner "
+            + "where c.relname operator(pg_catalog.=) 'audit_log'::pg_catalog.name "
+            + "and c.relkind operator(pg_catalog.=) 'r'::pg_catalog.\"char\" "
+            + "and c.relpersistence operator(pg_catalog.=) 'p'::pg_catalog.\"char\" "
+            + "and r.rolname operator(pg_catalog.=) session_user";
 
     private final JdbcTemplate auditJdbcTemplate;
     private volatile String qualifiedName;

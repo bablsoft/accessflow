@@ -692,4 +692,19 @@ class DefaultAuditLogServiceTest {
         assertThatThrownBy(service::verifyAllOrganizations)
                 .isInstanceOf(AuditChainUnverifiableException.class);
     }
+
+    // The name can lead elsewhere between two statements; each row says where it came from.
+    @Test
+    void verifyDoesNotVouchForARowThatCameFromAnotherRelation() {
+        var row = new AuditLogEntity();
+        row.setTableOid(99L);
+        when(repository.findForVerification(any())).thenReturn(List.of(row));
+        when(auditTable.is(99L)).thenReturn(false);
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadReason()).isEqualTo("not_the_audit_table");
+        assertThat(result.rowsChecked()).isZero();
+    }
 }

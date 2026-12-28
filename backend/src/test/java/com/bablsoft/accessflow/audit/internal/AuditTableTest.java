@@ -93,7 +93,9 @@ class AuditTableTest {
         verify(auditJdbcTemplate).query(sql.capture(), any(RowMapper.class));
         assertThat(sql.getValue())
                 .contains("pg_catalog.pg_class", "pg_catalog.pg_namespace", "pg_catalog.pg_roles",
-                        "c.relkind = 'r'", "c.relpersistence = 'p'", "r.rolname = session_user");
+                        "c.relkind operator(pg_catalog.=) 'r'", "c.relpersistence operator(pg_catalog.=) 'p'",
+                        "r.rolname operator(pg_catalog.=) session_user")
+                .doesNotContainPattern("[^(.]= ");
     }
 
     private static ResultSet row(String schema, long oid) throws SQLException {

@@ -206,14 +206,18 @@ class DefaultAuditLogService implements AuditLogService {
         long rowsChecked = 0;
         byte[] expectedPrev = null;
         boolean anchored = false;
+        // Asked before the read as well: a view of that name has no table to report for its rows.
+        if (!auditTable.is(repository.findReadRelationOid())) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_NOT_THE_AUDIT_TABLE);
+        }
         var spec = AuditLogSpecifications.forVerification(organizationId, from, to);
         var rows = repository.findForVerification(spec);
         // Under row-level security a policy can show this read other rows than it shows the next
         // statement, so the chain it was shown proves nothing. Asked after the read and in its
         // transaction: the read's lock on the table keeps it from being switched off in between.
-        // The rows were read by the table's bare name. If that name led this connection to another
-        // relation than the one the writer writes, they are not the audit log's rows.
-        if (!auditTable.is(repository.findReadRelationOid())) {
+        // The rows were read by the table's bare name. Each says which relation it came from; if any
+        // came from another than the one the writer writes, they are not the audit log's rows.
+        if (!rows.stream().map(AuditLogEntity::getTableOid).distinct().allMatch(auditTable::is)) {
             return AuditLogVerificationResult.fail(0, null, null, REASON_NOT_THE_AUDIT_TABLE);
         }
         if (repository.isRowSecurityEnabled()) {
