@@ -24,6 +24,9 @@ import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
 import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService;
+import com.bablsoft.accessflow.workflow.api.StatementCapability;
+import com.bablsoft.accessflow.workflow.internal.DatasourceAccessDenialReason;
+import com.bablsoft.accessflow.workflow.internal.DatasourceAccessDeniedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -206,6 +210,20 @@ class McpToolServiceTest {
         assertThat(audit.getValue().organizationId()).isEqualTo(orgId);
         assertThat(audit.getValue().metadata()).containsEntry("datasource_id", dsId.toString())
                 .containsEntry("channel", "mcp");
+    }
+
+    @Test
+    void submit_query_passes_a_permission_refusal_on_and_audits_no_submission() {
+        var datasourceId = UUID.randomUUID();
+        var refusal = new DatasourceAccessDeniedException("orders is not allowed",
+                DatasourceAccessDenialReason.TABLE_NOT_ALLOWED, datasourceId,
+                StatementCapability.READ, List.of("public.orders"), true);
+        when(querySubmissionService.submit(any())).thenThrow(refusal);
+
+        assertThatThrownBy(() -> tools.submitQuery(datasourceId, "SELECT 1", null))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("orders is not allowed");
+        verifyNoInteractions(auditLogService);
     }
 
     @Test

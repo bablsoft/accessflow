@@ -1009,14 +1009,14 @@ A user with none of those controls is unaffected. The list, by family: PostgreSQ
 
 **This is a list, not a proof.** A view, a user-defined function, an XQuery string that reads a table (`XMLQUERY('fn:collection("oradb:/HR/EMPLOYEES")' …)`) and any built-in missing from the list are still invisible to the syntax tree. Where a table must be unreachable whatever the statement says, keep the database-side grants on the pool account as well. Verified against a real PostgreSQL in `DefaultQueryExecutorPostgresIntegrationTest`: the function does return the unnamed table's rows, and is refused under a row policy and returned as `***` under a mask.
 
-`DefaultQuerySubmissionService.verifyAllowedTables(...)` runs after the `can_read` / `can_write` / `can_ddl` capability check. The decision is:
+`DatasourcePermissionVerifier.verify(...)`, called by `DefaultQuerySubmissionService`, checks the allow-list after the `can_read` / `can_write` / `can_ddl` capability check. The decision is:
 
 - If both `allowed_schemas` and `allowed_tables` are null or empty → no check (status quo "all tables permitted").
 - Otherwise, for each normalised referenced table `T`:
   - allow if `T` appears verbatim in `allowed_tables`;
   - allow if `T` is `schema.table`, holds no `@`, and `schema` appears in `allowed_schemas`;
   - otherwise reject.
-- Rejection throws `AccessDeniedException` → HTTP 403 (`error: FORBIDDEN`) and emits a `WARN` log with the rejected table list, the user id, and the datasource id. The localised detail uses the `error.permission.table_not_allowed` message bundle key.
+- Rejection throws `DatasourceAccessDeniedException` → HTTP 403 (`error: DATASOURCE_ACCESS_DENIED`, `reason: TABLE_NOT_ALLOWED`) and emits a `WARN` log with the rejected table list, the user id, and the datasource id. The localised detail uses the `error.permission.table_not_allowed` message bundle key.
 - Then, whatever the allow-list said, every referenced table is checked against the permission's `denied_schemas` / `denied_tables` (#939) — see "Table / schema deny-lists" below. A hit is a 403 with `error.permission.table_denied`. The denial runs with or without an allow-list, and always wins.
 
 Edge cases:
@@ -1025,6 +1025,10 @@ Edge cases:
 - **Quoted mixed-case identifiers** (`"Public"."Users"`) are lowercased — case-insensitive matching is v1.0's behaviour across the board.
 - **Database-link references** (Oracle `hr.salary@remote`) name a table of another database, so `allowed_schemas=['hr']` does not cover them: a referenced name containing `@` is allowed only when it is listed whole in `allowed_tables` (`hr.salary@remote`). The same holds for a quoted identifier that itself contains `@`. `denied_schemas` still denies such a name by its schema prefix.
 - **Admins** (`SubmissionInput.isAdmin=true`) bypass the entire permission lookup, including the allow-list check.
+
+**One exception for every refusal (#1447).** All seven refusals of the verifier — no grant, expired grant, missing capability, table not allowed, and a denied table, column or shape — throw `workflow.internal.DatasourceAccessDeniedException`. It carries the reason, the capability the statement needs, the refused names and `requestable`, and `ReviewExceptionHandler` maps it to the body documented in [04-api-spec.md](04-api-spec.md#permission-refusal-403-datasource_access_denied). It extends Spring's `AccessDeniedException`, so the recurring-series recheck still halts on it.
+
+`requestable` answers "could an approved JIT request cure this?" and is worked out only after a refusal. It is `false` when the statement hits any deny-list of the effective or the direct grant, because `AccessGrantMaterializer` copies the replaced row's denials to the new one, and when the caller has a direct grant with no expiry, because the materializer refuses to replace that.
 
 ### Table / schema deny-lists (#939)
 
@@ -1224,8 +1228,8 @@ audited as `PERMISSION_GROUP_GRANTED` / `PERMISSION_GROUP_REVOKED` (connector si
   and overlapping spellings collapse to the broader entry (`users.ssn` covers `public.users.ssn`).
 - **Enforcement.** The following all call it: `DatasourcePermissionVerifier.verify` (submission and
   the recurring per-occurrence recheck, 403 `error.permission.column_not_allowed`),
-  `DefaultBreakGlassService` (`BreakGlassNotPermittedException`), `DefaultQueryDryRunService` (same
-  403), `DefaultRequestGroupService.validatePermission` for every `QUERY` member, break-glass groups
+  `DefaultBreakGlassService` (`BreakGlassNotPermittedException`), `DefaultQueryDryRunService` (403
+  `FORBIDDEN`), `DefaultRequestGroupService.validatePermission` for every `QUERY` member, break-glass groups
   included (`RequestGroupPermissionException`), `DefaultSampleDataService` (the table preview, which
   reads every column, so any denied column on the table refuses it with 403), and
   `DefaultAccessSimulationService` (a `DENY` on the permission step with `rejected_columns`). `DatasourceAdminServiceImpl` normalises entries at grant

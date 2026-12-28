@@ -46,7 +46,7 @@ class QuerySubmissionController {
     @Operation(summary = "Submit a query for AI analysis and (eventually) human review")
     @ApiResponse(responseCode = "202", description = "Query accepted; AI analysis runs asynchronously")
     @ApiResponse(responseCode = "400", description = "Validation error")
-    @ApiResponse(responseCode = "403", description = "Caller has no permission for this datasource or query type")
+    @ApiResponse(responseCode = "403", description = "The caller's permission does not cover the statement (DATASOURCE_ACCESS_DENIED)")
     @ApiResponse(responseCode = "404", description = "Datasource not found or not accessible")
     @ApiResponse(responseCode = "422", description = "SQL could not be parsed or query type is not supported")
     ResponseEntity<SubmitQueryResponse> submit(@Valid @RequestBody SubmitQueryRequestBody body,

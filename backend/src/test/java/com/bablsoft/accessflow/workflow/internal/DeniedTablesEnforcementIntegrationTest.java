@@ -23,6 +23,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService.SubmissionInput;
+import com.bablsoft.accessflow.workflow.api.StatementCapability;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 /**
  * #939 acceptance: a user granted {@code allowed_schemas=[crm]} with {@code denied_tables=[crm.salary]}
@@ -136,6 +138,34 @@ class DeniedTablesEnforcementIntegrationTest {
         assertThatThrownBy(() -> submit("SELECT * FROM crm.salary"))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessageContaining("crm.salary");
+    }
+
+    @Test
+    void theRefusalSaysWhatWasDeniedAndThatNoAccessRequestCuresIt() {
+        var refusal = catchThrowableOfType(DatasourceAccessDeniedException.class,
+                () -> submit("SELECT * FROM crm.salary"));
+
+        assertThat(refusal.reason()).isEqualTo(DatasourceAccessDenialReason.TABLE_DENIED);
+        assertThat(refusal.capability()).isEqualTo(StatementCapability.READ);
+        assertThat(refusal.objects()).containsExactly("crm.salary");
+        assertThat(refusal.requestable()).isFalse();
+    }
+
+    @Test
+    void onlyATimeBoxedGrantLeavesARefusalRequestable() {
+        var standing = catchThrowableOfType(DatasourceAccessDeniedException.class,
+                () -> submit("UPDATE crm.customer SET name = 'x'"));
+        assertThat(standing.reason()).isEqualTo(DatasourceAccessDenialReason.MISSING_CAPABILITY);
+        assertThat(standing.requestable()).isFalse();
+        assertThat(standing.getMessage()).contains("WRITE")
+                .doesNotContain(datasource.getId().toString());
+
+        jdbcTemplate.update("UPDATE datasource_user_permissions SET expires_at = now() "
+                + "+ interval '1 hour' WHERE datasource_id = ?", datasource.getId());
+        var timeBoxed = catchThrowableOfType(DatasourceAccessDeniedException.class,
+                () -> submit("UPDATE crm.customer SET name = 'x'"));
+        assertThat(timeBoxed.requestable()).isTrue();
+        assertThat(persistedQueries()).isZero();
     }
 
     @ParameterizedTest

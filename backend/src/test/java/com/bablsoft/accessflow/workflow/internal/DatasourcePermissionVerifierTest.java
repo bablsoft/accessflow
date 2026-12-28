@@ -6,9 +6,12 @@ import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
+import com.bablsoft.accessflow.workflow.api.StatementCapability;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.MessageSource;
@@ -24,10 +27,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -299,6 +306,187 @@ class DatasourcePermissionVerifierTest {
         assertThatCode(() -> verifier.verify(userId, datasourceId, QueryType.SELECT,
                 shaped(Set.of(), false)))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aMissingGrantIsReportedWithoutNamesAndIsRequestable() {
+        effective(null);
+        when(messageSource.getMessage(eq("error.permission.no_active_grant"), any(),
+                any(Locale.class))).thenReturn("NO_GRANT_MARKER");
+
+        var refusal = refusal(QueryType.SELECT, parsed(Set.of("public.users")));
+
+        assertThat(refusal).hasMessage("NO_GRANT_MARKER");
+        assertRefusal(refusal, DatasourceAccessDenialReason.NO_ACTIVE_GRANT,
+                StatementCapability.READ, List.of(), true);
+    }
+
+    @Test
+    void anExpiredGrantIsReportedWithoutNamesAndIsRequestable() {
+        var expired = permission(true, false, null, NOW.minusSeconds(1));
+        effective(expired);
+        direct(expired);
+        when(messageSource.getMessage(eq("error.permission.grant_expired"), any(),
+                any(Locale.class))).thenReturn("EXPIRED_MARKER");
+
+        var refusal = refusal(QueryType.SELECT, parsed(Set.of()));
+
+        assertThat(refusal).hasMessage("EXPIRED_MARKER");
+        assertRefusal(refusal, DatasourceAccessDenialReason.GRANT_EXPIRED,
+                StatementCapability.READ, List.of(), true);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SELECT,READ", "INSERT,WRITE", "UPDATE,WRITE", "DELETE,WRITE", "DDL,DDL"})
+    void aMissingCapabilityNamesTheOneTheStatementNeeds(QueryType type,
+                                                        StatementCapability capability) {
+        effective(permission(false, false, null, null));
+        when(messageSource.getMessage(eq("error.permission.capability_missing"),
+                eq(new Object[]{capability.name()}), any(Locale.class)))
+                .thenReturn("CAPABILITY_MARKER");
+
+        var refusal = refusal(type, parsed(Set.of("public.users")));
+
+        assertThat(refusal).hasMessage("CAPABILITY_MARKER");
+        assertRefusal(refusal, DatasourceAccessDenialReason.MISSING_CAPABILITY, capability,
+                List.of(), true);
+    }
+
+    @Test
+    void anUnsupportedStatementTypeIsNeverRequestable() {
+        effective(permission(true, true, null, null));
+
+        assertRefusal(refusal(QueryType.OTHER, parsed(Set.of())),
+                DatasourceAccessDenialReason.MISSING_CAPABILITY, StatementCapability.WRITE,
+                List.of(), false);
+    }
+
+    @Test
+    void aTableOutsideAGroupGrantIsRequestable() {
+        effective(permission(true, false, List.of("public.users"), null));
+
+        assertRefusal(refusal(QueryType.SELECT,
+                        parsed(Set.of("public.users", "public.orders", "public.invoices"))),
+                DatasourceAccessDenialReason.TABLE_NOT_ALLOWED, StatementCapability.READ,
+                List.of("public.invoices", "public.orders"), true);
+    }
+
+    @Test
+    void aTableOutsideATimeBoxedDirectGrantIsRequestable() {
+        var timeBoxed = permission(true, false, List.of("public.users"), NOW.plusSeconds(3600));
+        effective(timeBoxed);
+        direct(timeBoxed);
+
+        assertRefusal(refusal(QueryType.SELECT, parsed(Set.of("public.orders"))),
+                DatasourceAccessDenialReason.TABLE_NOT_ALLOWED, StatementCapability.READ,
+                List.of("public.orders"), true);
+    }
+
+    @Test
+    void aStandingDirectGrantMakesTheRefusalNotRequestable() {
+        var standing = permission(true, false, List.of("public.users"), null);
+        effective(standing);
+        direct(standing);
+
+        assertRefusal(refusal(QueryType.SELECT, parsed(Set.of("public.orders"))),
+                DatasourceAccessDenialReason.TABLE_NOT_ALLOWED, StatementCapability.READ,
+                List.of("public.orders"), false);
+    }
+
+    @Test
+    void aTableOutsideTheAllowListIsNotRequestableWhenAnotherTableIsDenied() {
+        effective(denyingTables(List.of("crm"), List.of(), List.of("crm.salary")));
+
+        assertRefusal(refusal(QueryType.SELECT, parsed(Set.of("crm.salary", "hr.payroll"))),
+                DatasourceAccessDenialReason.TABLE_NOT_ALLOWED, StatementCapability.READ,
+                List.of("hr.payroll"), false);
+    }
+
+    @Test
+    void aMissingCapabilityIsNotRequestableWhenAReferencedTableIsDenied() {
+        effective(denyingTables(List.of(), List.of(), List.of("crm.salary")));
+
+        assertRefusal(refusal(QueryType.UPDATE, parsed(Set.of("crm.salary"))),
+                DatasourceAccessDenialReason.MISSING_CAPABILITY, StatementCapability.WRITE,
+                List.of(), false);
+    }
+
+    @Test
+    void anExpiredDirectGrantsDenialsStillBlockTheRequest() {
+        effective(null);
+        direct(new DatasourceUserPermissionView(UUID.randomUUID(), userId, datasourceId,
+                true, false, false, false, null, null, null, null, List.of(),
+                List.of("crm.salary"), List.of(), null, NOW.minusSeconds(60)));
+
+        assertThat(refusal(QueryType.SELECT, parsed(Set.of("crm.salary"))).requestable()).isFalse();
+        assertThat(refusal(QueryType.SELECT, parsed(Set.of("crm.orders"))).requestable()).isTrue();
+    }
+
+    @Test
+    void aDeniedTableIsNamedAndNotRequestable() {
+        effective(denyingTables(List.of(), List.of(), List.of("crm.salary")));
+
+        assertRefusal(refusal(QueryType.SELECT, parsed(Set.of("crm.salary", "crm.customer"))),
+                DatasourceAccessDenialReason.TABLE_DENIED, StatementCapability.READ,
+                List.of("crm.salary"), false);
+    }
+
+    @Test
+    void aDeniedColumnIsNamedAndNotRequestable() {
+        effective(denying(List.of("customer.national_id")));
+        var wildcard = new SqlParseResult(QueryType.SELECT, false, List.of("sql"),
+                Set.of("customer"), false, false,
+                Set.of(ColumnReference.wildcard(Set.of("customer"))), true);
+
+        assertRefusal(refusal(QueryType.SELECT, wildcard),
+                DatasourceAccessDenialReason.COLUMN_DENIED, StatementCapability.READ,
+                List.of("customer.national_id"), false);
+    }
+
+    @Test
+    void aDeniedShapeIsNamedInDeclarationOrderAndNotRequestable() {
+        effective(denyingShapes(List.of(QueryShape.CTE, QueryShape.JOIN)));
+
+        assertRefusal(refusal(QueryType.SELECT,
+                        shaped(Set.of(QueryShape.CTE, QueryShape.JOIN), true)),
+                DatasourceAccessDenialReason.SHAPE_DENIED, StatementCapability.READ,
+                List.of("JOIN", "CTE"), false);
+    }
+
+    @Test
+    void anAllowedStatementCostsNoDirectGrantLookup() {
+        effective(permission(true, false, null, null));
+
+        verifier.verify(userId, datasourceId, QueryType.SELECT, parsed(Set.of("public.users")));
+
+        verify(permissionLookupService, never()).findDirectFor(any(), any());
+    }
+
+    private void effective(DatasourceUserPermissionView permission) {
+        when(permissionLookupService.findFor(userId, datasourceId))
+                .thenReturn(Optional.ofNullable(permission));
+    }
+
+    private void direct(DatasourceUserPermissionView permission) {
+        when(permissionLookupService.findDirectFor(userId, datasourceId))
+                .thenReturn(Optional.of(permission));
+    }
+
+    private DatasourceAccessDeniedException refusal(QueryType type, SqlParseResult parsed) {
+        return catchThrowableOfType(DatasourceAccessDeniedException.class,
+                () -> verifier.verify(userId, datasourceId, type, parsed));
+    }
+
+    private void assertRefusal(DatasourceAccessDeniedException refusal,
+                               DatasourceAccessDenialReason reason,
+                               StatementCapability capability, List<String> objects,
+                               boolean requestable) {
+        assertThat(refusal).isInstanceOf(AccessDeniedException.class);
+        assertThat(refusal.reason()).isEqualTo(reason);
+        assertThat(refusal.datasourceId()).isEqualTo(datasourceId);
+        assertThat(refusal.capability()).isEqualTo(capability);
+        assertThat(refusal.objects()).isEqualTo(objects);
+        assertThat(refusal.requestable()).isEqualTo(requestable);
     }
 
     private DatasourceUserPermissionView denyingShapes(List<QueryShape> deniedShapes) {
