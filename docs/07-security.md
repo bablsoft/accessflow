@@ -1545,6 +1545,28 @@ are returned as explicit `caveats` (`CLIENT_CONTEXT_ABSENT`, `COST_ESTIMATE_ABSE
 smoothed over. Mechanism:
 [docs/05-backend.md → Access explainer](05-backend.md#access-explainer-af-859).
 
+### Decision explanations (#1449)
+
+`decision_explanation` on `GET /queries/{id}` tells whoever may read a query why it was approved
+automatically, rejected automatically or sent to review. The full decision trace stays admin-only.
+
+- **Redacted when written, not when read.** `query_decision_explanations` holds only values of two closed
+  enums. It never holds a policy, grant or reviewer id, a policy condition, a policy that did not match,
+  a threshold or free text. `QueryDecisionExplainer` is the only place that maps a decision to these
+  values.
+- **One shape for every reader.** The submitter, reviewers and admins get the same value. Who may read
+  the query is unchanged (`QueryReadAccessService`; otherwise 404).
+- **`PRE_APPROVAL_WITHHELD` does not say why.** A high AI risk and an open behavioural anomaly are stored
+  as the same value, so the row itself never reveals an anomaly.
+- **Known limit: the reason can sometimes be inferred.** The same response carries
+  `ai_analysis.risk_level`. If the risk is LOW or MEDIUM, or there was no AI analysis,
+  `PRE_APPROVAL_WITHHELD` can only mean an open anomaly. For the submitter this adds nothing: users
+  already see their own anomalies (`GET /anomalies/mine`). Anyone else with `QUERY_VIEW_ALL` can learn
+  that the submitter had an open anomaly on that datasource, but not what it was. This is accepted so
+  that submitters are told their pre-approval did not apply.
+
+Mechanism: [docs/05-backend.md → Decision explanation](05-backend.md#decision-explanation-1449).
+
 ### Data classification tags (AF-447)
 
 `data_classification_tag` rows let admins tag tables/columns as `PII`, `PCI`, `PHI`, `GDPR`,

@@ -2325,6 +2325,10 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
     "action": "AUTO_REJECT",
     "reason": "Payroll deletes require an out-of-band change request"
   },
+  "decision_explanation": {
+    "cause": "ROUTING_POLICY_REJECTED",
+    "factors": []
+  },
   "approved_by_grant": {
     "grant_id": "uuid",
     "approver_id": "uuid",
@@ -2394,6 +2398,40 @@ Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_le
 - It is display data. Who may actually decide is still determined by the review service alone (datasource reviewer scope, `QUERY_REVIEW`, delegation), so a row here is not a guarantee of eligibility.
 
 `matched_policy` is the routing policy that decided this query's routing (AF-379); `null` when no policy matched and the query fell through to the datasource's review plan. `policy_name` is `null` when the matched policy was later deleted. The frontend renders a "matched policy" alert on the detail page when this object is present. See [docs/05-backend.md → "Policy-as-code routing engine"](05-backend.md#policy-as-code-routing-engine-af-379).
+
+`decision_explanation` (#1449) says why the query was approved automatically, rejected automatically or sent to review. It is recorded once, when that decision is made, and never recalculated: later policy changes, a re-run of a failed AI analysis and the reviewers' own decisions do not alter it. Every caller who may read the query gets the same value. Both fields hold only the values below, never free text, ids, policy conditions or thresholds; clients translate them.
+
+`cause` is the one rule that decided:
+
+| `cause` | Meaning |
+|---------|---------|
+| `ROUTING_POLICY_APPROVED` | A routing policy approved the query. |
+| `ROUTING_POLICY_REJECTED` | A routing policy rejected the query. |
+| `ROUTING_POLICY_REQUIRED_REVIEW` | A routing policy matched and the query needs a reviewer. This includes an `AUTO_APPROVE` policy whose approval was held back; `factors` then says by what. |
+| `DECISION_HOOK_REJECTED` | The external decision hook rejected the query. |
+| `DECISION_HOOK_REQUIRED_REVIEW` | The external decision hook escalated the query or required approvals. |
+| `GRANT_PRE_APPROVED` | An access grant with query pre-approval covered the query (see `approved_by_grant`). |
+| `REVIEW_PLAN_APPROVED` | The datasource's review plan approved the query without a reviewer. |
+| `REVIEW_PLAN_REQUIRES_REVIEW` | No earlier rule decided and the query needs a reviewer: the review plan requires one, the datasource has no plan (`NO_REVIEW_PLAN`), or the plan's automatic approval was held back by one of the first four factors. |
+| `AI_ANALYSIS_FAILED` | The AI analysis failed, so the query needs a reviewer. |
+| `BYTES_SCANNED_CAP_REJECTED` | The bytes-scanned cap refused the query (see `bytes_scanned_cap`). |
+| `DATA_BUDGET_REJECTED` | The submitter's data budget is used up and refuses further reads. |
+
+`factors` lists what else contributed to the query needing a reviewer. It is always present, and empty for a query that was approved or rejected automatically:
+
+| `factors[]` | Meaning |
+|-------------|---------|
+| `SQL_REVIEW_BLOCK` | A blocking SQL review finding held back an automatic approval (see `sql_review_findings`). |
+| `BYTES_ESTIMATE_MISSING` | A bytes-scanned cap applies and there was no estimate to compare with it, which held back an automatic approval. |
+| `DATA_BUDGET_EXHAUSTED` | The submitter's data budget is used up, which held back an automatic approval. |
+| `DECISION_HOOK_FAILED` | The external decision hook gave no usable answer (it could not be reached, or its response was refused), so no automatic approval was possible. Listed even when the query needed a reviewer anyway. |
+| `PRE_APPROVAL_WITHHELD` | The submitter holds a pre-approving access grant on the datasource, but pre-approval was not applied to this query. The API does not say why. Its absence does not mean there is no such grant: see below. |
+| `PRE_APPROVAL_NOT_COVERING` | The submitter holds a pre-approving access grant on the datasource, but it does not cover this query's tables or statement type. |
+| `NO_REVIEW_PLAN` | The datasource has no review plan. |
+
+`PRE_APPROVAL_WITHHELD` and `PRE_APPROVAL_NOT_COVERING` do not cover every case in which a pre-approving grant went unused. Neither is reported when a routing policy, the decision hook or a failed AI analysis decided first, when one of the first four factors held the grant back (only that factor is listed), or when the statement could not be parsed again to check the grant's scope.
+
+The key is **omitted** while the query is `PENDING_AI`, for a query cancelled before it was decided, for break-glass queries and recurring occurrences (neither goes through this decision), and for queries decided before this field existed.
 
 `cost_estimate` is the query's persisted pre-flight cost / blast-radius estimate (AF-624), computed automatically and asynchronously right after submission — `null` while it is still being computed (typically only during `PENDING_AI`). `supported=false` with a localized `unsupported_reason` marks engines/statement shapes with no plan concept; `failed=true` with `error_message` marks a computation error. `affected_row_count` is the exact governed row count for UPDATE/DELETE (relational `SELECT COUNT(*)` rewrite, or the engine's native non-mutating count) and is `null` when the shape cannot be provably counted; `estimated_rows`/`scan_type`/`estimated_cost` come from the plan root, and `plan` reuses the dry-run endpoint's plan-node shape (row-security values are never exposed — see below) — see [POST /queries/dry-run](#post-queriesdry-run--response-200) and [docs/05-backend.md → "Automatic pre-flight cost estimate"](05-backend.md#automatic-pre-flight-cost-estimate-af-624). The `query.estimate_complete` WebSocket event signals completion. `estimated_bytes_scanned` (#941) is the warehouse engine's pre-flight scan estimate in raw bytes (BigQuery / Snowflake / Databricks) and is omitted for every other engine.
 

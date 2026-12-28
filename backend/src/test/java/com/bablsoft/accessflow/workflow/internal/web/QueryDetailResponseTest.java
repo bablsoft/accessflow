@@ -7,6 +7,9 @@ import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionCause;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionFactor;
+import com.bablsoft.accessflow.workflow.internal.QueryDecisionExplanation;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -562,5 +565,23 @@ class QueryDetailResponseTest {
                                 "ADMIN"), null),
                 new QueryDetailResponse.ReviewProgressDetail.PendingApproverDetail(null,
                         "REVIEWER"));
+    }
+
+    @Test
+    void mapsTheDecisionExplanation() {
+        var response = QueryDetailResponse.from(minimalView(), null, null, List.of(), false,
+                List.of(), null, null, null, new QueryDecisionExplanation(
+                        QueryDecisionCause.REVIEW_PLAN_REQUIRES_REVIEW,
+                        List.of(QueryDecisionFactor.NO_REVIEW_PLAN)));
+
+        assertThat(response.decisionExplanation()).isEqualTo(
+                new QueryDetailResponse.DecisionExplanationDetail(
+                        QueryDecisionCause.REVIEW_PLAN_REQUIRES_REVIEW,
+                        List.of(QueryDecisionFactor.NO_REVIEW_PLAN)));
+    }
+
+    @Test
+    void anUnrecordedDecisionExplanationIsNull() {
+        assertThat(QueryDetailResponse.from(minimalView()).decisionExplanation()).isNull();
     }
 }

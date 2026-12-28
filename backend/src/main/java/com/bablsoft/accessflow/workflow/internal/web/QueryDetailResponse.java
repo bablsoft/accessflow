@@ -15,8 +15,11 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.workflow.api.DecisionHookFailure;
 import com.bablsoft.accessflow.workflow.api.DecisionHookOutcome;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionCause;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionFactor;
 import com.bablsoft.accessflow.workflow.api.RoutingAction;
 import com.bablsoft.accessflow.workflow.api.RoutingDecisionSource;
+import com.bablsoft.accessflow.workflow.internal.QueryDecisionExplanation;
 import com.bablsoft.accessflow.workflow.internal.ReviewProgress;
 import com.bablsoft.accessflow.workflow.internal.hook.DecisionHookResultView;
 import com.bablsoft.accessflow.workflow.internal.routing.MatchedRoutingPolicyView;
@@ -76,7 +79,9 @@ public record QueryDetailResponse(
         /** The bytes-scanned cap (#941) that applied to this query; null when none did. */
         BytesScannedCapDetail bytesScannedCap,
         /** What the external decision hook answered (#945); null when none was consulted. */
-        DecisionHookDetail decisionHook) {
+        DecisionHookDetail decisionHook,
+        /** Why the query was approved, rejected or sent to review (#1449); null when unrecorded. */
+        DecisionExplanationDetail decisionExplanation) {
 
     public static QueryDetailResponse from(QueryDetailView view) {
         return from(view, null, null);
@@ -155,6 +160,19 @@ public record QueryDetailResponse(
                                            String effectiveSql,
                                            DecisionHookResultView decisionHook,
                                            ReviewProgress reviewProgress) {
+        return from(view, matched, grant, tickets, includeApprovalPrediction, sqlReviewFindings,
+                effectiveSql, decisionHook, reviewProgress, null);
+    }
+
+    /** @param explanation why the query was decided as it was (#1449), or null when unrecorded */
+    public static QueryDetailResponse from(QueryDetailView view, MatchedRoutingPolicyView matched,
+                                           AccessGrantView grant, List<QueryTicketView> tickets,
+                                           boolean includeApprovalPrediction,
+                                           List<SqlReviewFindingDetail> sqlReviewFindings,
+                                           String effectiveSql,
+                                           DecisionHookResultView decisionHook,
+                                           ReviewProgress reviewProgress,
+                                           QueryDecisionExplanation explanation) {
         return new QueryDetailResponse(
                 view.id(),
                 new QueryListItem.DatasourceRef(view.datasourceId(), view.datasourceName()),
@@ -200,7 +218,21 @@ public record QueryDetailResponse(
                 view.applicationName(),
                 view.applicationNameSource(),
                 BytesScannedCapDetail.from(view.bytesScannedCap()),
-                DecisionHookDetail.from(decisionHook));
+                DecisionHookDetail.from(decisionHook),
+                DecisionExplanationDetail.from(explanation));
+    }
+
+    /**
+     * Why the query was approved, rejected or sent to review (#1449), recorded when it was decided.
+     * The same for every reader; the client localizes both enums.
+     */
+    public record DecisionExplanationDetail(
+            QueryDecisionCause cause,
+            List<QueryDecisionFactor> factors) {
+
+        static DecisionExplanationDetail from(QueryDecisionExplanation src) {
+            return src == null ? null : new DecisionExplanationDetail(src.cause(), src.factors());
+        }
     }
 
     /** The external decision hook's answer for this query (#945), failures included. */

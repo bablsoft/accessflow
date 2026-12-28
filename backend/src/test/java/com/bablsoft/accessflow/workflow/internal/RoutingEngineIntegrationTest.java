@@ -23,6 +23,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanApprover
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.workflow.api.ConditionNode;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionCause;
 import com.bablsoft.accessflow.workflow.api.RoutingAction;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.RoutingPolicyEntity;
 import com.bablsoft.accessflow.workflow.internal.persistence.repo.RoutingDecisionRepository;
@@ -41,6 +42,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -61,6 +63,7 @@ class RoutingEngineIntegrationTest {
     @Autowired RoutingPolicyRepository routingPolicyRepository;
     @Autowired RoutingDecisionRepository routingDecisionRepository;
     @Autowired RoutingConditionCodec routingConditionCodec;
+    @Autowired QueryDecisionExplanationService queryDecisionExplanationService;
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired JdbcTemplate jdbcTemplate;
 
@@ -118,6 +121,9 @@ class RoutingEngineIntegrationTest {
             assertThat(decision).isPresent();
             assertThat(decision.get().getMatchedPolicyId()).isEqualTo(policy.getId());
             assertThat(decision.get().getAction()).isEqualTo(RoutingAction.AUTO_REJECT);
+            assertThat(queryDecisionExplanationService.findForQuery(query.getId())).contains(
+                    new QueryDecisionExplanation(QueryDecisionCause.ROUTING_POLICY_REJECTED,
+                            List.of()));
         });
     }
 

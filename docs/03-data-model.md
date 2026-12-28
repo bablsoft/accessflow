@@ -1031,6 +1031,30 @@ included, which `routing_decision` alone would not record. Surfaced as `decision
 
 ---
 
+## query_decision_explanations (#1449)
+
+Why a query was approved automatically, rejected automatically or sent to review, in the form its
+submitter may read (Flyway `V228__create_query_decision_explanations.sql`). One row per query the review state machine decided,
+written in the same transaction as the status change and never updated. Returned as
+`decision_explanation` on `GET /queries/{id}`. Break-glass queries, recurring occurrences, queries
+cancelled while `PENDING_AI` and queries decided before `V228` have no row.
+
+The row is redacted when it is written: both value columns hold only the enum values listed here, so
+the table contains nothing a submitter may not read.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `query_request_id` | FK → `query_requests` NOT NULL, `ON DELETE CASCADE`, **UNIQUE** |
+| `cause` | VARCHAR(64) NOT NULL — `QueryDecisionCause`: `ROUTING_POLICY_APPROVED`, `ROUTING_POLICY_REJECTED`, `ROUTING_POLICY_REQUIRED_REVIEW`, `DECISION_HOOK_REJECTED`, `DECISION_HOOK_REQUIRED_REVIEW`, `GRANT_PRE_APPROVED`, `REVIEW_PLAN_APPROVED`, `REVIEW_PLAN_REQUIRES_REVIEW`, `AI_ANALYSIS_FAILED`, `BYTES_SCANNED_CAP_REJECTED`, `DATA_BUDGET_REJECTED` |
+| `factors` | TEXT[] NOT NULL DEFAULT `'{}'` — `QueryDecisionFactor`, in this order: `SQL_REVIEW_BLOCK`, `BYTES_ESTIMATE_MISSING`, `DATA_BUDGET_EXHAUSTED`, `DECISION_HOOK_FAILED`, `PRE_APPROVAL_WITHHELD`, `PRE_APPROVAL_NOT_COVERING`, `NO_REVIEW_PLAN` |
+| `created_at` | TIMESTAMPTZ NOT NULL |
+
+`cause` is `VARCHAR` and `factors` is `TEXT[]` rather than PG enums, so a new value needs no
+`ALTER TYPE … ADD VALUE` migration.
+
+---
+
 ## user_groups
 
 Named, organisation-scoped collections of users. Groups are used as the indirection layer for reviewer assignment (see `datasource_reviewers`), may be auto-synced from OAuth2 / SAML IdP claims, and can be created and member-synced by an identity provider over SCIM 2.0 (#621).
