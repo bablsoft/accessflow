@@ -112,6 +112,12 @@ spec:
                 -- cannot drop audit_log wholesale.
                 ALTER SCHEMA public OWNER TO CURRENT_USER;
                 GRANT USAGE, CREATE ON SCHEMA public TO "${APP_DB_USER}";
+                -- A role that may create a schema can put a relation named audit_log where
+                -- a bare name finds it first. The app role needs no schema of its own, so it
+                -- gets neither the database's ownership, which carries that right, nor the
+                -- right itself.
+                ALTER DATABASE "${PGDATABASE}" OWNER TO CURRENT_USER;
+                REVOKE CREATE ON DATABASE "${PGDATABASE}" FROM "${APP_DB_USER}";
                 -- The app role can only run V38's ALTER TABLE OWNER while it is a member of
                 -- the audit role, and while that role holds CREATE on the schema. A member
                 -- also holds every privilege of the owner (and can SET ROLE to it), so both

@@ -122,6 +122,21 @@ class AuditRoleProvisioningIntegrationTest {
         assertPermissionDeniedAsAppRole("ALTER TABLE audit_log RENAME TO audit_log_old");
     }
 
+    // A schema of its own would let the role put a relation named audit_log ahead of the table.
+    @Test
+    void appRoleCannotCreateASchema() throws SQLException {
+        assertPermissionDeniedAsAppRole("CREATE SCHEMA " + AUDIT_ROLE);
+        assertPermissionDeniedAsAppRole("CREATE SCHEMA " + APP_ROLE);
+        assertThat(queryAsSuperuser("SELECT has_database_privilege('" + APP_ROLE + "', '" + DATABASE
+                + "', 'CREATE')")).isEqualTo("f");
+    }
+
+    @Test
+    void appRoleDoesNotOwnTheDatabase() throws SQLException {
+        assertThat(queryAsSuperuser("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '"
+                + DATABASE + "'")).isNotEqualTo(APP_ROLE);
+    }
+
     @Test
     void auditRoleKeepsNoCreateOnTheSchema() throws SQLException {
         assertThat(queryAsSuperuser(
