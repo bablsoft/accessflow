@@ -156,7 +156,57 @@ class RetentionPolicyExecutionServiceTest {
         assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_EXECUTED);
         assertThat(audit.resourceId()).isEqualTo(POLICY);
         assertThat(audit.metadata()).isEqualTo(Map.of("affected_rows", 7L, "table", "events",
-                "method", "", "action", "HARD_DELETE"));
+                "method", "HARD_DELETE", "action", "HARD_DELETE"));
+    }
+
+    /**
+     * A run acts on the policy as it is stored when the run is picked up. Edited from soft to hard
+     * delete since staging, it deletes physically, and the run row and the audit row say so.
+     */
+    @Test
+    void execute_recordsAHardDeleteForARunThatWasStagedAsASoftDelete() {
+        var run = stagedRun();
+        run.setAction(LifecycleAction.SOFT_DELETE);
+        run.setMethod("SOFT_DELETE(deleted_at)");
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.HARD_DELETE)));
+        when(queryExecutor.execute(any())).thenReturn(new UpdateExecutionResult(7, Duration.ZERO));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        var captor = ArgumentCaptor.forClass(QueryExecutionRequest.class);
+        verify(queryExecutor).execute(captor.capture());
+        assertThat(captor.getValue().softDeleteDirectives()).isEmpty();
+        assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
+        assertThat(run.getAction()).isEqualTo(LifecycleAction.HARD_DELETE);
+        assertThat(run.getMethod()).isEqualTo("HARD_DELETE");
+        assertThat(auditEntry().metadata()).isEqualTo(Map.of("affected_rows", 7L,
+                "table", "events", "method", "HARD_DELETE", "action", "HARD_DELETE"));
+    }
+
+    @Test
+    void execute_recordsASoftDeleteForARunThatWasStagedAsAHardDelete() {
+        var run = stagedRun();
+        run.setMethod("HARD_DELETE");
+        var edited = policy(LifecycleAction.SOFT_DELETE);
+        edited.setSoftDeleteColumn("archived_at");
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
+        when(policyRepository.findById(POLICY)).thenReturn(Optional.of(edited));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS))
+                .thenReturn(List.of(ownRewrite()));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(List.of(ownLiveRowsFilter()));
+        when(queryExecutor.execute(any())).thenReturn(new UpdateExecutionResult(2, Duration.ZERO));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
+        assertThat(run.getAction()).isEqualTo(LifecycleAction.SOFT_DELETE);
+        assertThat(run.getMethod()).isEqualTo("SOFT_DELETE(archived_at)");
+        assertThat(auditEntry().metadata()).isEqualTo(Map.of("affected_rows", 2L,
+                "table", "events", "method", "SOFT_DELETE(archived_at)",
+                "action", "SOFT_DELETE"));
     }
 
     /** A policy written before the create-time check may still name a foreign datasource. */
@@ -229,6 +279,7 @@ class RetentionPolicyExecutionServiceTest {
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
         assertThat(runCaptor.getValue().getMethod()).contains("read-time");
+        assertThat(runCaptor.getValue().getAction()).isEqualTo(LifecycleAction.PSEUDONYMIZE);
         var audit = auditEntry();
         assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_EXECUTED);
         assertThat(audit.metadata()).isEqualTo(Map.of("affected_rows", 0L, "table", "events",
@@ -248,6 +299,7 @@ class RetentionPolicyExecutionServiceTest {
         var audit = auditEntry();
         assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
         assertThat(audit.resourceId()).isEqualTo(POLICY);
+        assertThat(runCaptor.getValue().getAction()).isEqualTo(LifecycleAction.HARD_DELETE);
         // The policy is gone, so the row has what the run kept of it: the action it was staged for.
         assertThat(audit.metadata()).isEqualTo(Map.of("reason", "policy_missing",
                 "run_id", RUN.toString(), "action", "HARD_DELETE"));
@@ -290,6 +342,8 @@ class RetentionPolicyExecutionServiceTest {
         assertThat(runCaptor.getValue().getFailureReason()).isEqualTo("policy is disabled");
         assertThat(runCaptor.getValue().getAffectedRows()).isZero();
         assertThat(runCaptor.getValue().getFinishedAt()).isNotNull();
+        assertThat(runCaptor.getValue().getAction()).as("the action its audit row names")
+                .isEqualTo(action);
         var audit = auditEntry();
         assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
         assertThat(audit.resourceId()).isEqualTo(POLICY);
@@ -317,6 +371,7 @@ class RetentionPolicyExecutionServiceTest {
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
         assertThat(runCaptor.getValue().getFailureReason())
                 .isEqualTo("soft-delete rewrite is not in force for this policy");
+        assertThat(runCaptor.getValue().getAction()).isEqualTo(LifecycleAction.SOFT_DELETE);
         var audit = auditEntry();
         assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
         assertThat(audit.metadata())

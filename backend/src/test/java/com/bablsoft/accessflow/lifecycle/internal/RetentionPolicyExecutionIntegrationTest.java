@@ -187,6 +187,34 @@ class RetentionPolicyExecutionIntegrationTest {
         });
     }
 
+    /**
+     * The run row keeps the action it was staged with only until the run is picked up. The policy
+     * was edited to a hard delete in between: the rows are removed, as it now says, and neither
+     * the run row nor the audit row still calls that a soft delete.
+     */
+    @Test
+    void aRunOfAPolicyEditedToHardDeleteAfterStagingIsRecordedAsTheHardDeleteItWas() {
+        var policy = createPolicy(LifecycleAction.SOFT_DELETE);
+        var runId = stageRun(policy);
+        save(policy, LifecycleAction.HARD_DELETE, true);
+
+        assertThat(executionService.execute(runId)).isTrue();
+
+        var run = runRepository.findById(runId).orElseThrow();
+        assertSoftly(softly -> {
+            softly.assertThat(ids()).as("rows left").containsExactly(3);
+            softly.assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
+            softly.assertThat(run.getAction()).isEqualTo(LifecycleAction.HARD_DELETE);
+            softly.assertThat(run.getMethod()).isEqualTo("HARD_DELETE");
+            softly.assertThat(run.getAffectedRows()).isEqualTo(2);
+            softly.assertThat(auditRows(policy)).as("audit rows of the run")
+                    .extracting(AuditLogView::action, AuditLogView::metadata)
+                    .containsExactly(tuple(AuditAction.RETENTION_POLICY_EXECUTED,
+                            Map.of("affected_rows", 2, "table", TABLE, "action", "HARD_DELETE",
+                                    "method", "HARD_DELETE")));
+        });
+    }
+
     /** A run that was staged, then lost its policy altogether, was already not carried out. */
     @Test
     void aRunStagedBeforeItsPolicyWasDeletedRemovesNothing() {
@@ -244,15 +272,21 @@ class RetentionPolicyExecutionIntegrationTest {
                 null, null, null, null, null, true, UUID.randomUUID()));
     }
 
-    /** What an admin does on the policy page: the same policy, saved with the switch off. */
+    /** The same policy, saved with the switch off. */
     private void disable(RetentionPolicyView policy) {
+        save(policy, policy.action(), false);
+    }
+
+    /** What an update through the API does: the whole policy again, with these two changed. */
+    private void save(RetentionPolicyView policy, LifecycleAction action, boolean enabled) {
         var saved = policyService.update(new UpdateRetentionPolicyCommand(policy.id(),
                 organizationId, policy.name(), policy.description(), policy.targetTable(),
                 policy.targetColumns(), policy.classificationTag(), policy.timestampColumn(),
-                policy.retentionWindow(), policy.action(), policy.transformType(),
+                policy.retentionWindow(), action, policy.transformType(),
                 policy.softDeleteColumn(), policy.conditions(), policy.rawWhere(),
-                policy.cronSchedule(), false));
-        assertThat(saved.enabled()).isFalse();
+                policy.cronSchedule(), enabled));
+        assertThat(saved.enabled()).isEqualTo(enabled);
+        assertThat(saved.action()).isEqualTo(action);
     }
 
     /** The row {@code RetentionPolicyScanService} stages for a policy that has rows to act on. */

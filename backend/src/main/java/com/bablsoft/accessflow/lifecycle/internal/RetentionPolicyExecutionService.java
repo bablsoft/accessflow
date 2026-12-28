@@ -50,8 +50,9 @@ import java.util.stream.Stream;
  *       completed (read-time-enforced) for the audit ledger.</li>
  * </ul>
  *
- * The policy is read when the run is picked up, up to one tick after it was staged: a run whose
- * policy has been deleted or switched off by then does nothing and ends {@code FAILED}. Writes a
+ * The policy is read when the run is picked up, up to one tick after it was staged, and the run
+ * row takes the action and method of the policy as stored then: that is what is executed. A run
+ * whose policy has been deleted or switched off does nothing and ends {@code FAILED}. Writes a
  * {@code lifecycle_runs} outcome and one audit row: {@code RETENTION_POLICY_EXECUTED} for a run
  * that ended {@code COMPLETED}, {@code RETENTION_POLICY_FAILED} for one that ended {@code FAILED}.
  * Structured condition values are bound as JDBC parameters — never string-concatenated. Mirrors
@@ -106,6 +107,11 @@ public class RetentionPolicyExecutionService {
             writeFailureAudit(run, null, FailureReason.POLICY_MISSING);
             return true;
         }
+        // The run acts on the policy as it is stored now, so its row names that policy's action
+        // and method, not the ones it was staged with.
+        run.setAction(policy.getAction());
+        run.setMethod(LifecyclePreviewCalculator.methodLabel(policy.getAction(),
+                policy.getTransformType(), policy.getSoftDeleteColumn()));
         // Staged while the policy was enabled, and switched off since: nothing is deleted, marked
         // or recorded as enforced for a policy that is off.
         if (!policy.isEnabled()) {

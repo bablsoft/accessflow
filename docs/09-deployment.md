@@ -2156,6 +2156,17 @@ single `version` input as build-arg, version-bump target, and tag name.
   `RETENTION_POLICY_UPDATED` row is written best-effort, so its absence proves nothing. A staged
   run of a policy that has been switched off or deleted now ends `FAILED` without acting. See
   [05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
+- **Retention: a run of a policy edited after staging was recorded with its old action.** A run is
+  executed from the policy as it is stored when the run is picked up, and its `lifecycle_runs` row
+  kept the action it was staged with. For a policy whose action was changed in between
+  (`PUT /api/v1/lifecycle/policies/{id}`; the web app does not edit a saved policy) the rows were
+  handled as the new action says, while the run row, the retention-adherence report built from it
+  and the audit row's `method` kept the old one — a physical delete could be recorded as
+  `SOFT_DELETE`. The run row now takes the stored policy's action and method when it is picked up.
+  To find a past run, export the `RETENTION_POLICY_EXECUTED` audit rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_EXECUTED`) and look for a
+  `metadata_json` whose `action` and `method` disagree, such as `action` `HARD_DELETE` with
+  `method` `SOFT_DELETE(deleted_at)`. Those audit rows and their run rows are not rewritten.
 - **Retention: a failed run now leaves an audit row.** Only a completed retention run wrote an
   audit row (`RETENTION_POLICY_EXECUTED`); a failed one was in `lifecycle_runs` and the server log
   alone. A run that ends `FAILED` now writes `RETENTION_POLICY_FAILED`, with `reason`

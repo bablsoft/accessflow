@@ -3755,9 +3755,11 @@ enabled-policy derivation), and `ErasureExecutionService` builds predicates from
 `RetentionPolicyScanService` stages a run for a policy it read as enabled, and
 `RetentionPolicyExecutionJob` picks the run up at its next tick
 (`accessflow.lifecycle.policy-execution-interval`, default `PT5M`). The staged `lifecycle_runs` row
-names the policy and keeps only the action and method label it was staged with, so
-`RetentionPolicyExecutionService.execute` reads the policy again and acts on it as it is stored
-then. A run whose policy is found deleted or switched off is not executed: it ends `FAILED`
+names the policy and holds only the action and method label it was staged with, so
+`RetentionPolicyExecutionService.execute` reads the policy again, acts on it as it is stored then,
+and replaces the row's action and method with the stored policy's: the run row and its audit row
+record the action that was executed, also for a policy edited in between. A run whose policy is
+found deleted or switched off is not executed: it ends `FAILED`
 (`failure_reason` `policy no longer exists` / `policy is disabled`) with no delete, no marker
 update and, for a `PSEUDONYMIZE` policy, no completion recorded as enforced at read time. The check
 is the same for every action. Saving or deleting a policy does not touch its staged run; the next
@@ -3765,12 +3767,9 @@ execution tick decides from the policy it finds. A policy that is switched on ag
 later scan: the next one that finds rows for it or, for a policy with a cron schedule, the next one
 at which the schedule is due.
 
-Two limits. The check is made when the run is picked up, and the policy row is not locked: a
+One limit: the check is made when the run is picked up, and the policy row is not locked. A
 policy switched off after that moment — while the run waits for a proxy slot or a connection, or
-while its statement runs — does not stop that run. And the run row is not refreshed from the
-policy: for a policy whose action was edited between staging and execution, the run row and the
-audit row's `method` still name the staged action, while the statement and the audit row's `action`
-are the stored policy's.
+while its statement runs — does not stop that run.
 
 A `SOFT_DELETE` run has a second check, because neither the soft-delete rewrite nor the live-rows
 filter is built from the policy being run: each comes from a separate read of the datasource's
@@ -3786,8 +3785,12 @@ Until these checks existed, a run staged before its policy was switched off was 
 once, at the next execution tick: a `HARD_DELETE` policy deleted, a `PSEUDONYMIZE` policy was
 recorded as enforced, and a `SOFT_DELETE` policy **physically deleted** the rows instead of marking
 them (unless another enabled soft-delete policy covered the same table), while the run row and its
-`RETENTION_POLICY_EXECUTED` audit row recorded `SOFT_DELETE`. Those rows are not rewritten. How to
-find such a run in the audit log is in
+`RETENTION_POLICY_EXECUTED` audit row recorded `SOFT_DELETE`. And until the run row took its
+action from the stored policy, a run of a policy whose action was edited between staging and
+execution kept the staged action on its run row — so in the retention-adherence report — and in
+its audit row's `method`, while the statement and the audit row's `action` followed the edit: a
+`RETENTION_POLICY_EXECUTED` row whose `action` and `method` disagree is such a run. None of those
+rows is rewritten. How to find them in the audit log is in
 [09-deployment.md → Upgrade notes](09-deployment.md#upgrade-notes).
 
 <a id="retention-run-audit-row"></a>**The audit row of a retention run.** A run that is picked up
