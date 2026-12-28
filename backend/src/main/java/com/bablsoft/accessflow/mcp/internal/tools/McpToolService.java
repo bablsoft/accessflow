@@ -92,8 +92,8 @@ public class McpToolService {
                 claims.organizationId(),
                 claims.userId(),
                 datasourceId,
-                parseEnum(QueryStatus.class, status),
-                parseEnum(QueryType.class, queryType),
+                McpToolArguments.parseEnum(QueryStatus.class, "status", status),
+                McpToolArguments.parseEnum(QueryType.class, "queryType", queryType),
                 null,
                 null);
         var result = queryRequestLookupService.findForOrganization(filter, pageRequest(page, size));
@@ -109,8 +109,7 @@ public class McpToolService {
         var detail = queryRequestLookupService.findDetailById(queryId, claims.organizationId())
                 .orElseThrow(() -> new com.bablsoft.accessflow.core.api.QueryRequestNotFoundException(queryId));
         if (!currentUser.isAdmin() && !detail.submittedByUserId().equals(claims.userId())) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "You can only view queries you submitted");
+            throw McpToolException.permissionDenied("error.mcp.query_not_visible");
         }
         return McpQueryDetail.from(detail);
     }
@@ -124,15 +123,13 @@ public class McpToolService {
         var detail = queryRequestLookupService.findDetailById(queryId, claims.organizationId())
                 .orElseThrow(() -> new com.bablsoft.accessflow.core.api.QueryRequestNotFoundException(queryId));
         if (!currentUser.isAdmin() && !detail.submittedByUserId().equals(claims.userId())) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "You can only view results for queries you submitted");
+            throw McpToolException.permissionDenied("error.mcp.query_not_visible");
         }
         if (detail.queryType() != QueryType.SELECT) {
-            throw new IllegalStateException("Query is not a SELECT — no results to return");
+            throw McpToolException.invalidState("error.mcp.query_has_no_results");
         }
         if (detail.status() != QueryStatus.EXECUTED) {
-            throw new IllegalStateException("Query is not in EXECUTED status (current: "
-                    + detail.status() + ")");
+            throw McpToolException.invalidState("error.mcp.query_status_not_allowed", detail.status());
         }
         var snapshot = queryResultPersistenceService.find(queryId)
                 .orElseThrow(() -> new com.bablsoft.accessflow.core.api.QueryRequestNotFoundException(queryId));
@@ -224,12 +221,5 @@ public class McpToolService {
         int p = page == null || page < 0 ? 0 : page;
         int s = size == null || size <= 0 ? 20 : Math.min(size, MAX_PAGE_SIZE);
         return PageRequest.of(p, s);
-    }
-
-    private static <E extends Enum<E>> E parseEnum(Class<E> type, String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return Enum.valueOf(type, value.trim().toUpperCase(java.util.Locale.ROOT));
     }
 }

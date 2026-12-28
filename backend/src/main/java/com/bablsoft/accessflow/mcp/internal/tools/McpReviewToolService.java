@@ -12,7 +12,6 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -58,7 +57,7 @@ public class McpReviewToolService {
                 claims.roleName(), claims.permissions());
         var decisionType = parseDecision(decision);
         if (comment != null && comment.length() > 4000) {
-            throw new IllegalArgumentException("comment must be at most 4000 characters");
+            throw McpToolException.validationFailed("validation.review_comment.max");
         }
         var outcome = switch (decisionType) {
             case APPROVED -> reviewService.approve(queryId, context, comment);
@@ -69,15 +68,11 @@ public class McpReviewToolService {
     }
 
     private static DecisionType parseDecision(String value) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("decision is required (APPROVED, REJECTED, or REQUESTED_CHANGES)");
+        var decision = McpToolArguments.parseEnum(DecisionType.class, "decision", value);
+        if (decision == null) {
+            throw McpToolException.validationFailed("error.mcp.decision_required");
         }
-        try {
-            return DecisionType.valueOf(value.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException(
-                    "Unknown decision '" + value + "'; expected one of APPROVED, REJECTED, REQUESTED_CHANGES");
-        }
+        return decision;
     }
 
     private static PageRequest pageRequest(Integer page, Integer size) {

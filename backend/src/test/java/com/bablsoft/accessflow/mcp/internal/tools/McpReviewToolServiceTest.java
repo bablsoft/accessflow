@@ -95,22 +95,34 @@ class McpReviewToolServiceTest {
     @Test
     void review_query_rejects_unknown_decision() {
         assertThatThrownBy(() -> tools.reviewQuery(UUID.randomUUID(), "MAYBE", null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.argument_unknown_value");
+                });
     }
 
     @Test
     void review_query_rejects_missing_decision() {
         assertThatThrownBy(() -> tools.reviewQuery(UUID.randomUUID(), null, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.decision_required");
+                });
         assertThatThrownBy(() -> tools.reviewQuery(UUID.randomUUID(), "  ", null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.decision_required");
+                });
     }
 
     @Test
     void review_query_rejects_overlong_comment() {
         var longComment = "x".repeat(4001);
         assertThatThrownBy(() -> tools.reviewQuery(UUID.randomUUID(), "APPROVED", longComment))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("validation.review_comment.max");
+                });
     }
 
     @Test

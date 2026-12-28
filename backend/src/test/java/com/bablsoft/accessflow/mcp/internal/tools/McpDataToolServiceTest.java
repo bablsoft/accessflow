@@ -304,19 +304,28 @@ class McpDataToolServiceTest {
     @Test
     void get_audit_log_rejects_unknown_action() {
         assertThatThrownBy(() -> tools.getAuditLog("NOT_AN_ACTION", null, null, null, null, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.argument_unknown_value");
+                });
     }
 
     @Test
     void get_audit_log_rejects_unknown_resource_type() {
         assertThatThrownBy(() -> tools.getAuditLog(null, "not_a_type", null, null, null, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.argument_unknown_value");
+                });
     }
 
     @Test
     void get_audit_log_rejects_invalid_instant() {
         assertThatThrownBy(() -> tools.getAuditLog(null, null, "yesterday", null, null, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.argument_not_instant");
+                });
     }
 
     // --- helpers --------------------------------------------------------------------------------

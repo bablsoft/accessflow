@@ -121,7 +121,7 @@ public class McpDataToolService {
         var claims = currentUser.requireClaims();
         var filter = new AuditLogQuery(
                 claims.userId(),
-                parseEnum(AuditAction.class, action),
+                McpToolArguments.parseEnum(AuditAction.class, "action", action),
                 parseResourceType(resourceType),
                 null,
                 parseInstant(from, "from"),
@@ -165,13 +165,6 @@ public class McpDataToolService {
         return PageRequest.of(p, s);
     }
 
-    private static <E extends Enum<E>> E parseEnum(Class<E> type, String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return Enum.valueOf(type, value.trim().toUpperCase(Locale.ROOT));
-    }
-
     private static AuditResourceType parseResourceType(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -187,8 +180,7 @@ public class McpDataToolService {
                 return type;
             }
         }
-        throw new IllegalArgumentException("Unknown resource type '" + value + "'; expected an "
-                + "AuditResourceType name (e.g. QUERY_REQUEST) or db value (e.g. query_request)");
+        throw McpToolException.validationFailed("error.mcp.argument_unknown_value", "resourceType", trimmed);
     }
 
     private static Instant parseInstant(String value, String field) {
@@ -198,8 +190,7 @@ public class McpDataToolService {
         try {
             return Instant.parse(value.trim());
         } catch (DateTimeParseException ex) {
-            throw new IllegalArgumentException(
-                    field + " must be an ISO-8601 instant (e.g. 2026-01-01T00:00:00Z)");
+            throw McpToolException.validationFailed("error.mcp.argument_not_instant", field);
         }
     }
 }

@@ -161,7 +161,7 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
 
 | Tool | Args | Notes |
 |------|------|-------|
-| `submit_query` | `datasourceId`, `sql`, `justification?` | Submits a SQL query for review. Returns `{ queryRequestId, status: "PENDING_AI" }`. The query proceeds through AI analysis and the datasource's configured review workflow. Permission and parse errors come back as structured MCP errors. |
+| `submit_query` | `datasourceId`, `sql`, `justification?` | Submits a SQL query for review. Returns `{ queryRequestId, status: "PENDING_AI" }`. The query proceeds through AI analysis and the datasource's configured review workflow. Permission and parse errors come back as [structured errors](#4-limits-errors-and-audit). |
 | `execute_query` | `queryId` | Runs an `APPROVED` query — approval does not execute a query by itself — and returns `{ queryRequestId, status, rowsAffected, durationMs }`, where `status` is `EXECUTED` or `FAILED` (a statement the database refused is a normal result, not an MCP error). Submitter or admin only; the same path as `POST /api/v1/queries/{id}/execute`. Fetch a `SELECT`'s rows with `get_query_result` afterwards. |
 | `cancel_query` | `queryId` | Cancels a `PENDING_AI` or `PENDING_REVIEW` query. Submitter only. |
 
@@ -265,12 +265,39 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   writes carries `application_name` / `application_name_source` in its metadata. Name the key after
   the agent (`application_name` on `POST /me/api-keys` or the service-account key endpoints) so its
   activity is filterable on the audit log without any client-side change.
-- **Errors:** tools return a structured `{ code, message }` rather than raw exceptions. Codes:
-  - `permission_denied` — caller is not allowed; also returned when the tool is outside the
-    caller's allow-list (the message names the tool).
-  - `not_found` — unknown id, or the resource is in a different org.
-  - `invalid_state` — wrong status, wrong query type, etc.
-  - `validation_failed` — SQL parse or argument validation.
+- **Errors:** a tool that fails answers HTTP 200 with `isError: true`, and the text of the first
+  content item is a JSON object with exactly two fields, `code` and `message`:
+
+  ```json
+  {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "content": [
+        { "type": "text", "text": "{\"code\":\"not_found\",\"message\":\"Query request not found\"}" }
+      ],
+      "isError": true
+    }
+  }
+  ```
+
+  Branch on `code`. `message` is for people: it follows `Accept-Language` and its wording can change.
+
+  | Code | When |
+  |------|------|
+  | `permission_denied` | The caller lacks the grant or the role, or did not submit the query. Also a tool outside the caller's allow-list (the message names the tool). |
+  | `not_found` | Unknown id, or the resource is in another organisation or outside the caller's network zone. A caller with no grant at all on a datasource gets this code for it, not `permission_denied`. |
+  | `invalid_state` | The request is valid but not possible right now: wrong query status or type, an execution already running, an inactive or unreachable datasource, a timeout, a quota or data budget used up. |
+  | `validation_failed` | The SQL cannot be parsed or row-filtered, or an argument has an unknown value or the wrong format. |
+  | `internal_error` | Anything unexpected. The message is always generic; the details are in the server log. |
+
+  Three answers look different:
+  - **Allow-list and on-behalf-of denials** carry the same `permission_denied` JSON but
+    `isError: false`, because the tool never ran. Check `code` as well as `isError`.
+  - **Arguments that break the tool's input schema** (a missing required argument, text where a
+    number is expected) are refused by the MCP library before the tool runs: `isError: true` with a
+    plain-text message and no code.
+  - **An unknown tool name** is a JSON-RPC error (`-32602`), not a tool result.
 - **Audit:** MCP-driven submissions and review decisions hit the same audit log entries as the
   web UI — `submit_query` writes `QUERY_SUBMITTED` itself (`metadata.channel = "mcp"`; no client
   IP / user agent, because the tool layer has no `RequestAuditContext` the way a controller does —

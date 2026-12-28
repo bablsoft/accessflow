@@ -228,7 +228,7 @@ The tools are `list_datasources`, `get_datasource_schema`, `list_my_queries`, `g
 **Enforcement.**
 - `mcp.internal.tools.GuardedToolCallback` wraps every tool callback and consults
   `ServiceAccountToolPolicyService.isAllowed` on every `tools/call`
-  (`backend/src/main/java/com/bablsoft/accessflow/mcp/internal/tools/GuardedToolCallback.java:83`).
+  (`backend/src/main/java/com/bablsoft/accessflow/mcp/internal/tools/GuardedToolCallback.java:98`).
   A denied call returns the documented `{"code":"permission_denied"}` result.
 - An unknown tool name is denied before any lookup
   (`DefaultServiceAccountToolPolicyService.java:28`).

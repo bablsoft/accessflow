@@ -34,7 +34,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -123,6 +122,15 @@ class McpToolServiceTest {
     }
 
     @Test
+    void list_my_queries_rejects_an_unknown_status() {
+        assertThatThrownBy(() -> tools.listMyQueries("NOPE", null, null, 0, 20))
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("validation_failed");
+                    assertThat(ex.args()).containsExactly("status", "NOPE");
+                });
+    }
+
+    @Test
     void get_query_status_returns_detail_for_owner() {
         var detail = newQueryDetail(userId, QueryStatus.PENDING_REVIEW, QueryType.SELECT);
         when(queryRequestLookupService.findDetailById(detail.id(), orgId))
@@ -138,7 +146,10 @@ class McpToolServiceTest {
         when(queryRequestLookupService.findDetailById(detail.id(), orgId))
                 .thenReturn(Optional.of(detail));
         assertThatThrownBy(() -> tools.getQueryStatus(detail.id()))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("permission_denied");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.query_not_visible");
+                });
     }
 
     @Test
@@ -168,7 +179,8 @@ class McpToolServiceTest {
         when(queryRequestLookupService.findDetailById(detail.id(), orgId))
                 .thenReturn(Optional.of(detail));
         assertThatThrownBy(() -> tools.getQueryResult(detail.id()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex ->
+                        assertThat(ex.code()).isEqualTo("invalid_state"));
     }
 
     @Test
@@ -177,7 +189,8 @@ class McpToolServiceTest {
         when(queryRequestLookupService.findDetailById(detail.id(), orgId))
                 .thenReturn(Optional.of(detail));
         assertThatThrownBy(() -> tools.getQueryResult(detail.id()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOfSatisfying(McpToolException.class, ex ->
+                        assertThat(ex.code()).isEqualTo("invalid_state"));
     }
 
     @Test
