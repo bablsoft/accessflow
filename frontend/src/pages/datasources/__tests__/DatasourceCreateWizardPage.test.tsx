@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
@@ -85,6 +85,7 @@ function wrap(node: ReactNode) {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <AntdApp>{node}</AntdApp>
+        <Link to={{ search: 'step=access' }}>access link</Link>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -867,6 +868,11 @@ describe('DatasourceCreateWizardPage', () => {
       await screen.findByLabelText('Review plan');
     }
 
+    const stepItem = (title: string) =>
+      [...document.querySelectorAll('.ant-steps-item')].find(
+        (node) => node.querySelector('.ant-steps-item-title')?.firstChild?.textContent === title,
+      );
+
     it('is the fifth step', async () => {
       await openSettings();
       const titles = [...document.querySelectorAll('.ant-steps-item-title')].map(
@@ -906,15 +912,23 @@ describe('DatasourceCreateWizardPage', () => {
       expect(screen.getByLabelText('Review plan')).toBeInTheDocument();
     });
 
-    it('goes back to the configuration that was saved', async () => {
-      await openAccess({ ...baseDatasource, max_rows_per_query: 777 });
+    it('opens after an edited configuration is saved, and Back shows the saved values', async () => {
+      await openSettings();
+      fireEvent.change(screen.getByLabelText('Max rows per query'), { target: { value: '777' } });
+      updateDatasource.mockResolvedValueOnce({ ...baseDatasource, max_rows_per_query: 777 });
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+
+      await screen.findByLabelText('Review plan');
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: /Back/ }));
       expect(await screen.findByLabelText('Max rows per query')).toHaveValue('777');
     });
 
     it('asks before discarding an unsaved review choice', async () => {
       await openAccess();
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
       fireEvent.click(screen.getByLabelText('Require review for reads'));
+      expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect((await screen.findAllByText('Leave the wizard?')).length).toBeGreaterThan(0);
       expect(navigateMock).not.toHaveBeenCalled();
@@ -923,16 +937,45 @@ describe('DatasourceCreateWizardPage', () => {
     it('stays closed while the configuration has unsaved edits', async () => {
       await openAccess();
       fireEvent.click(screen.getByRole('button', { name: /Back/ }));
-      const access = () =>
-        [...document.querySelectorAll('.ant-steps-item')].find((node) =>
-          node.textContent?.includes('Access'),
-        );
+      const access = () => stepItem('Access');
       const rows = await screen.findByLabelText('Max rows per query');
       expect(access()).toHaveAttribute('role', 'button');
 
       fireEvent.change(rows, { target: { value: '5' } });
       await waitFor(() => expect(access()).not.toHaveAttribute('role', 'button'));
+
+      // The browser's Forward button can still ask for the closed step: the edits stay on screen.
+      fireEvent.click(screen.getByText('access link'));
+      await waitFor(() => expect(screen.getByLabelText('Max rows per query')).toHaveValue('5'));
+      expect(screen.queryByLabelText('Review plan')).toBeNull();
     });
+
+    it('closes every later step while the connection has unsaved edits', async () => {
+      await openAccess();
+      fireEvent.click(stepItem('Connection details')!);
+      const host = await screen.findByLabelText('Host');
+      for (const title of ['Connection test', 'Configuration', 'Access']) {
+        expect(stepItem(title)).toHaveAttribute('role', 'button');
+      }
+
+      fireEvent.change(host, { target: { value: 'db2.internal' } });
+      for (const title of ['Connection test', 'Configuration', 'Access']) {
+        await waitFor(() => expect(stepItem(title)).not.toHaveAttribute('role', 'button'));
+      }
+      expect(screen.getByRole('button', { name: 'Save changes and re-test' })).toBeInTheDocument();
+    });
+
+    const pickEnvironment = async (label: string) => {
+      fireEvent.mouseDown(screen.getByLabelText('Environment'));
+      const option = await waitFor(() => {
+        const found = [...document.querySelectorAll('.ant-select-item-option')].find(
+          (node) => node.textContent === label,
+        );
+        expect(found).toBeDefined();
+        return found!;
+      });
+      fireEvent.click(option);
+    };
 
     it('clears an environment and a bytes cap that a first save had set', async () => {
       const stored: Datasource = {
@@ -941,13 +984,20 @@ describe('DatasourceCreateWizardPage', () => {
         environment: 'PRODUCTION',
         max_bytes_scanned_per_query: 2_000_000_000,
       };
-      await openAccess(stored);
+      // Only the first configuration save sets them: the wizard has to remember its answer.
+      await openSettings({ ...baseDatasource, db_type: 'BIGQUERY' });
+      fireEvent.change(screen.getByLabelText('Max bytes scanned per query'), {
+        target: { value: '2' },
+      });
+      await pickEnvironment('Production');
+      updateDatasource.mockResolvedValueOnce(stored);
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+      await screen.findByLabelText('Review plan');
       fireEvent.click(screen.getByRole('button', { name: /Back/ }));
       fireEvent.change(await screen.findByLabelText('Max bytes scanned per query'), {
         target: { value: '' },
       });
-      fireEvent.mouseDown(screen.getByLabelText('Environment'));
-      fireEvent.click(await screen.findByText(/^Not set/));
+      await pickEnvironment('Not set (organization default rules)');
       updateDatasource.mockResolvedValueOnce(stored);
       fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 

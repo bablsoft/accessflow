@@ -1121,6 +1121,7 @@
       "access_no_plan_warning": "Kein Prüfplan ausgewählt. Abfragen auf dieser Datenquelle warten auf Freigabe, und nur Benutzer, die Prüfentscheidungen überschreiben dürfen (standardmäßig Administratoren), können sie freigeben. Abfragen, über die niemand entscheidet, laufen ab.",
       "access_nobody_warning": "Noch hat niemand Zugriff erhalten. Bis du jemandem Zugriff gewährst, können nur Abfrage-Administratoren diese Datenquelle nutzen.",
       "access_no_permission": "Du darfst keinen Zugriff gewähren. Wer Datenquellen-Berechtigungen verwalten darf, kann das im Tab „Berechtigungen“ der Datenquelleneinstellungen tun.",
+      "access_load_error": "Es konnte nicht geladen werden, wer Zugriff hat.",
       "manage_review_plans_link": "Prüfpläne verwalten",
       "label_pool_size": "Größe des Verbindungs-Pools",
       "label_pool_size_help": "Maximale Anzahl gleichzeitiger JDBC-Verbindungen, die AccessFlow zu dieser Datenquelle offen hält (1–200).",

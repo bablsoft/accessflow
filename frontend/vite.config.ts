@@ -151,6 +151,7 @@ export default defineConfig({
         'src/components/apigov/ApiConnectorLimitsBadge.tsx',
         'src/components/datasources/access/GrantAccessModal.tsx',
         'src/components/datasources/access/PermissionMatrix.tsx',
+        'src/components/datasources/access/useDatasourceGrants.ts',
         'src/components/datasources/wizard/AccessStep.tsx',
         'src/components/datasources/ErDiagramTab.tsx',
         'src/components/datasources/erDiagramLayout.ts',

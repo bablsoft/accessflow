@@ -1,10 +1,10 @@
-import { Alert, Form, Select, Switch } from 'antd';
+import { Alert, Button, Form, Select, Switch } from 'antd';
 import type { FormInstance } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Section } from '@/components/layout';
 import { PermissionMatrix } from '@/components/datasources/access/PermissionMatrix';
-import { datasourceKeys, listGroupPermissions, listPermissions } from '@/api/datasources';
+import { useDatasourceGrants } from '@/components/datasources/access/useDatasourceGrants';
 import { listReviewPlans, reviewPlanKeys } from '@/api/reviewPlans';
 import { usePermission } from '@/utils/permissions';
 import type { Datasource } from '@/types/api';
@@ -92,6 +92,12 @@ export function AccessStep({
               }))}
             />
           </Form.Item>
+          {reviewPlansQuery.isError && (
+            <LoadError
+              title={t('admin.review_plans.load_error')}
+              onRetry={() => void reviewPlansQuery.refetch()}
+            />
+          )}
           <Form.Item noStyle dependencies={['review_plan_id']}>
             {({ getFieldValue }) =>
               getFieldValue('review_plan_id') ? null : (
@@ -141,19 +147,20 @@ export function AccessStep({
 
 function Grants({ datasource }: { datasource: Datasource }) {
   const { t } = useTranslation();
-  // The matrix reads the same two queries, so this adds no request.
-  const users = useQuery({
-    queryKey: datasourceKeys.permissions(datasource.id),
-    queryFn: () => listPermissions(datasource.id),
-  });
-  const groups = useQuery({
-    queryKey: datasourceKeys.groupPermissions(datasource.id),
-    queryFn: () => listGroupPermissions(datasource.id),
-  });
+  const { users, groups } = useDatasourceGrants(datasource.id);
   const nobodyGranted = users.data?.length === 0 && groups.data?.length === 0;
 
   return (
     <>
+      {(users.isError || groups.isError) && (
+        <LoadError
+          title={t('datasources.create.access_load_error')}
+          onRetry={() => {
+            if (users.isError) void users.refetch();
+            if (groups.isError) void groups.refetch();
+          }}
+        />
+      )}
       {nobodyGranted && (
         <Alert
           type="warning"
@@ -168,5 +175,22 @@ function Grants({ datasource }: { datasource: Datasource }) {
         maxRowsPerQuery={datasource.max_rows_per_query}
       />
     </>
+  );
+}
+
+function LoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Alert
+      type="error"
+      showIcon
+      className="u-mb-4"
+      title={title}
+      action={
+        <Button size="small" onClick={onRetry}>
+          {t('common.retry')}
+        </Button>
+      }
+    />
   );
 }

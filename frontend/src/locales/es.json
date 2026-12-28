@@ -1121,6 +1121,7 @@
       "access_no_plan_warning": "No se ha seleccionado un plan de revisión. Las consultas en esta fuente de datos esperan aprobación y solo pueden aprobarlas los usuarios que pueden anular decisiones de revisión (los administradores, de forma predeterminada). Las consultas que nadie decide caducan.",
       "access_nobody_warning": "Todavía no se ha concedido acceso a nadie. Hasta que lo concedas, solo los administradores de consultas pueden usar esta fuente de datos.",
       "access_no_permission": "No tienes permiso para conceder acceso. Alguien que pueda gestionar los permisos de fuentes de datos puede hacerlo en la pestaña Permisos de la configuración de la fuente de datos.",
+      "access_load_error": "No se pudo cargar quién tiene acceso.",
       "manage_review_plans_link": "Gestionar planes de revisión",
       "label_pool_size": "Tamaño del pool de conexiones",
       "label_pool_size_help": "Número máximo de conexiones JDBC concurrentes que AccessFlow mantiene abiertas a esta fuente de datos (1–200).",

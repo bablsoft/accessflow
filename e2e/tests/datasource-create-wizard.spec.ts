@@ -4,10 +4,10 @@ import {
   createReviewPlanViaApi,
   createUserViaApi,
   deleteDatasource,
-  deleteReviewPlanViaApi,
   loginViaApi,
 } from '../helpers/datasources';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
+import { pickSelectOption } from '../helpers/ui';
 
 // The e2e docker-compose stack reaches its own Postgres container as
 // `postgres:5432` over the e2e-network bridge. The `accessflow` user owns the
@@ -129,8 +129,7 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page, 
   // ── 6. Access step — pick the plan and grant the analyst before finishing (#1443) ──
   await expect(page.getByText('No review plan selected.', { exact: false })).toBeVisible();
   await expect(page.getByText('Nobody has been granted access yet.', { exact: false })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Review plan' }).click();
-  await page.locator('.ant-select-item-option').filter({ hasText: plan.name }).click();
+  await pickSelectOption(page, page.getByRole('combobox', { name: 'Review plan' }), plan.name);
   await expect(page.getByText('No review plan selected.', { exact: false })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Grant access' }).click();
@@ -168,8 +167,8 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page, 
     saved.id,
   ]);
 
+  // Deleting only deactivates the datasource, which keeps its review plan in use.
   await deleteDatasource(request, adminToken, saved.id);
-  await deleteReviewPlanViaApi(request, adminToken, plan.id);
 });
 
 // The same database, described by one connection string instead of six fields (#1442). `fill` plus

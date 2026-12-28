@@ -158,12 +158,25 @@ describe('AccessStep', () => {
     expect(screen.queryByText(NOBODY)).toBeNull();
   });
 
-  it('does not call a list that failed to load empty', async () => {
-    listPermissions.mockRejectedValue(new Error('boom'));
+  it('says a grant list failed to load, instead of calling it empty, and retries it', async () => {
+    listPermissions.mockRejectedValueOnce(new Error('boom'));
     renderStep();
-    await waitFor(() => expect(listGroupPermissions).toHaveBeenCalled());
-    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).toBeNull());
+    const error = await screen.findByText('Could not load who has access.');
     expect(screen.queryByText(NOBODY)).toBeNull();
+
+    fireEvent.click(within(error.closest<HTMLElement>('.ant-alert')!).getByText('Retry'));
+    expect(await screen.findByText(NOBODY)).toBeInTheDocument();
+    expect(screen.queryByText('Could not load who has access.')).toBeNull();
+    expect(listGroupPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the review plans failed to load and retries them', async () => {
+    listReviewPlans.mockRejectedValueOnce(new Error('boom'));
+    renderStep();
+    const error = await screen.findByText('Failed to load review plans');
+    fireEvent.click(within(error.closest<HTMLElement>('.ant-alert')!).getByText('Retry'));
+    await waitFor(() => expect(screen.queryByText('Failed to load review plans')).toBeNull());
+    expect(listReviewPlans).toHaveBeenCalledTimes(2);
   });
 
   it('asks for no grants and names the Permissions tab without the grant permission', () => {

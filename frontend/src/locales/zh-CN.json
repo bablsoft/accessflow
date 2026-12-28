@@ -1121,6 +1121,7 @@
       "access_no_plan_warning": "未选择审核方案。此数据源上的查询需要等待批准，且只有可以覆盖审核决定的用户（默认为管理员）才能批准。无人处理的查询会超时。",
       "access_nobody_warning": "尚未向任何人授予访问权限。在授权之前，只有查询管理员可以使用此数据源。",
       "access_no_permission": "您没有授予访问权限的权限。可以管理数据源权限的用户可在数据源设置的“权限”选项卡中进行授权。",
+      "access_load_error": "无法加载谁拥有访问权限。",
       "manage_review_plans_link": "管理审核方案",
       "label_pool_size": "连接池大小",
       "label_pool_size_help": "AccessFlow 为此数据源保持的最大并发 JDBC 连接数(1–200)。",

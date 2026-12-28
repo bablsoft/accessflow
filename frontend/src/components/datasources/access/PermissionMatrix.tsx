@@ -1,16 +1,15 @@
 import { useState } from 'react';
 import { App, Button, Tag, Tooltip } from 'antd';
 import { CheckOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { DataTable, StatusTag } from '@/components/layout';
 import { Avatar } from '@/components/common/Avatar';
 import { GrantAccessModal } from '@/components/datasources/access/GrantAccessModal';
+import { useDatasourceGrants } from '@/components/datasources/access/useDatasourceGrants';
 import {
   datasourceKeys,
-  listGroupPermissions,
-  listPermissions,
   revokeGroupPermission,
   revokePermission,
 } from '@/api/datasources';
@@ -97,16 +96,8 @@ export function PermissionMatrix({
   const queryClient = useQueryClient();
   const [grantOpen, setGrantOpen] = useState(false);
 
-  const permissionsQuery = useQuery({
-    queryKey: datasourceKeys.permissions(dsId),
-    queryFn: () => listPermissions(dsId),
-  });
+  const { users: permissionsQuery, groups: groupPermissionsQuery } = useDatasourceGrants(dsId);
   const permissions = permissionsQuery.data ?? [];
-
-  const groupPermissionsQuery = useQuery({
-    queryKey: datasourceKeys.groupPermissions(dsId),
-    queryFn: () => listGroupPermissions(dsId),
-  });
   const groupPermissions = groupPermissionsQuery.data ?? [];
 
   const revokeMutation = useMutation({

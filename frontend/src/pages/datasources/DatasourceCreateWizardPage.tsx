@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Alert, App, Button, Form } from 'antd';
 import { ArrowLeftOutlined, EditOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
@@ -105,19 +105,21 @@ export default function DatasourceCreateWizardPage() {
   const filledByString = useRef<ConnectionStringField[]>([]);
   const dirty = connectionDirty || settingsDirty || accessDirty;
 
-  // The database type is fixed once the datasource exists, so that step closes behind it. The last
-  // step finishes the wizard, so it stays closed while the configuration has unsaved edits.
+  // The database type is fixed once the datasource exists, so that step closes behind it. A step
+  // with unsaved edits closes the steps that depend on it: the last one leaves the wizard, which
+  // would drop them.
   const canShow = useCallback(
     (key: StepKey) => {
       if (key === 'type') return !createdDatasource;
       if (key === 'connection') return !!selectedType;
-      if (key === 'access') return !!createdDatasource && !settingsDirty;
-      return !!createdDatasource;
+      if (!createdDatasource || connectionDirty) return false;
+      return key !== 'access' || !settingsDirty;
     },
-    [createdDatasource, selectedType, settingsDirty],
+    [connectionDirty, createdDatasource, selectedType, settingsDirty],
   );
-  let fallbackStep: StepKey = 'type';
-  if (createdDatasource) fallbackStep = settingsDirty ? 'settings' : 'connection';
+  const [searchParams] = useSearchParams();
+  let fallbackStep: StepKey = createdDatasource ? 'connection' : 'type';
+  if (searchParams.get('step') === 'access' && canShow('settings')) fallbackStep = 'settings';
   const [currentStep, goToStep] = useWizardStep(STEP_KEYS, fallbackStep, canShow);
   const openStep = useCallback(
     (key: StepKey, field: ConnectionFailureField | null = null) => {
