@@ -39,10 +39,28 @@ final class ChatReaders {
     /** White space as JavaScript's {@code \s} has it, which is what Discord's block rules use. */
     private static final String SPACE = "[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
 
-    /** A line break, a space that is not the ASCII one, a run of spaces, or a bidi control. */
+    /** A format character that is not drawn, or a code point Unicode keeps invisible. */
+    private static final String INVISIBLE = "[\\p{Cf}\\u2065\\uFFF0-\\uFFF8\\x{E0000}-\\x{E0FFF}"
+            + "&&[^\\u0600-\\u0605\\u06DD\\u070F\\u0890\\u0891\\u08E2\\x{110BD}\\x{110CD}]]";
+
+    /** An invisible character or a mark: nothing with a width. */
+    private static final String NO_WIDTH = "(?:" + INVISIBLE + "|[\\p{Mn}\\p{Me}])";
+
+    /** A mark that is never drawn: a variation selector, the grapheme joiner and their like. */
+    private static final String INVISIBLE_MARK = "[\\uFE00-\\uFE0F\\u180B-\\u180D\\u180F\\u034F\\u17B4\\u17B5]";
+
+    /**
+     * A line break, a space that is not the ASCII one, a run of spaces, a bidi control, or padding
+     * nobody can see: a character drawn as a blank, a character with no width that keeps two
+     * spaces apart, more of them in a row than any text is written with, or an invisible
+     * character at either end.
+     */
     private static final Pattern NOT_ONE_PLAIN_LINE = Pattern.compile(
             "[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF\\u2424&&[^ ]]"
-                    + "|  |[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F\\u061C]");
+                    + "|  |[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F\\u061C]"
+                    + "|[\\u2800\\u3164\\u115F\\u1160\\uFFA0\\x{1D159}]"
+                    + "| " + NO_WIDTH + "|" + NO_WIDTH + "{9}"
+                    + "|^(?:" + INVISIBLE + "|" + INVISIBLE_MARK + ")|" + INVISIBLE + "$");
 
     /**
      * Discord markup that an escape did not reach. An escaped character is read as {@code ¤}, which
@@ -129,7 +147,7 @@ final class ChatReaders {
     static String oneLine(String shown) {
         var matcher = NOT_ONE_PLAIN_LINE.matcher(shown);
         if (matcher.find()) {
-            fail("not one plain line: U+%04X at %d of %s", (int) matcher.group().charAt(0),
+            fail("not one plain line: U+%04X at %d of %s", matcher.group().codePointAt(0),
                     matcher.start(), shown);
         }
         return shown;

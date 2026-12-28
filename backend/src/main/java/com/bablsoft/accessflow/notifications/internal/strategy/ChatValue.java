@@ -16,44 +16,57 @@ final class ChatValue {
     private static final String ELLIPSIS = "…";
     private static final Pattern FENCE_RUN = Pattern.compile("`{3,}");
 
+    /** The flag of England is a black flag and six characters with no width: no text needs more. */
+    private static final int MAX_NO_WIDTH_RUN = 8;
+
     private ChatValue() {
     }
 
     /**
-     * The value on one line, with one kind of space. Every line break, tab, control character and
-     * Unicode space becomes an ASCII space and a run of them one space, so no rule that asks "is
-     * a space next?" can be answered differently by a platform, and a long run cannot push text
-     * onto a line of its own. Characters that reverse the reading direction go: they would let a
-     * display name redraw the email that follows it. Invisible characters are cut from both ends.
-     * {@code "—"} when nothing is left.
+     * The value on one line, with one kind of space and no gap wider than one. Every line break,
+     * tab, control character and Unicode space becomes an ASCII space and a run of them one space,
+     * so no rule that asks "is a space next?" can be answered differently by a platform, and a
+     * long run cannot push text onto a line of its own. A character that is drawn blank without
+     * being a space counts as one, and a character with no width does not keep two spaces apart or
+     * come in a long run: either would be padding nobody can see, which wraps like a run of spaces
+     * and fills a field that is cut to a length. Characters that reverse the reading direction go:
+     * they would let a display name redraw the email that follows it. Invisible characters are cut
+     * from both ends; a mark stays on the last letter. {@code "—"} when nothing is left.
      */
     static String singleLine(String value) {
         if (value == null) {
             return BLANK;
         }
         var line = new StringBuilder(value.length());
-        var space = false;
+        var gap = false;
+        var noWidthRun = 0;
         var i = 0;
         while (i < value.length()) {
             var codePoint = value.codePointAt(i);
             i += Character.charCount(codePoint);
-            if (isBidiControl(codePoint) || (line.isEmpty() && isFormat(codePoint))) {
+            if (isBidiControl(codePoint)) {
                 continue;
             }
-            if (isSpace(codePoint)) {
-                space = true;
-                continue;
+            if (isBlank(codePoint)) {
+                gap = true;
+            } else if (hasNoWidth(codePoint)) {
+                var leading = line.isEmpty() && (isInvisible(codePoint) || isInvisibleMark(codePoint));
+                if (!leading && !gap && noWidthRun++ < MAX_NO_WIDTH_RUN) {
+                    line.appendCodePoint(codePoint);
+                }
+            } else {
+                if (gap && !line.isEmpty()) {
+                    line.append(' ');
+                }
+                gap = false;
+                noWidthRun = 0;
+                line.appendCodePoint(codePoint);
             }
-            if (space && !line.isEmpty()) {
-                line.append(' ');
-            }
-            space = false;
-            line.appendCodePoint(codePoint);
         }
         var end = line.length();
         while (end > 0) {
             var last = line.codePointBefore(end);
-            if (last != ' ' && !isFormat(last)) {
+            if (!isInvisible(last)) {
                 break;
             }
             end -= Character.charCount(last);
@@ -130,8 +143,55 @@ final class ChatValue {
                 || codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C;
     }
 
-    private static boolean isFormat(int codePoint) {
-        return Character.getType(codePoint) == Character.FORMAT;
+    /**
+     * A format character, or a code point Unicode keeps invisible until it gives it a meaning:
+     * nothing is drawn for it, so at either end of a value nobody would know it is there.
+     */
+    private static boolean isInvisible(int codePoint) {
+        return (Character.getType(codePoint) == Character.FORMAT && !isDrawnFormat(codePoint))
+                || codePoint == 0x2065 || (codePoint >= 0xFFF0 && codePoint <= 0xFFF8)
+                || (codePoint >= 0xE0000 && codePoint <= 0xE0FFF);
+    }
+
+    /**
+     * A mark that is never drawn: a variation selector, the grapheme joiner, the Khmer inherent
+     * vowels. After a character it changes how that one looks; at the start of a value it has
+     * nothing to act on and would only hide what the value starts with.
+     */
+    private static boolean isInvisibleMark(int codePoint) {
+        return (codePoint >= 0xFE00 && codePoint <= 0xFE0F) || (codePoint >= 0x180B && codePoint <= 0x180D)
+                || codePoint == 0x180F || codePoint == 0x034F || codePoint == 0x17B4 || codePoint == 0x17B5;
+    }
+
+    /**
+     * The format characters that are drawn: the signs Arabic, Syriac and Kaithi write before a
+     * number or a word (Unicode's Prepended_Concatenation_Mark), such as the Arabic number sign.
+     */
+    private static boolean isDrawnFormat(int codePoint) {
+        return (codePoint >= 0x0600 && codePoint <= 0x0605) || codePoint == 0x06DD || codePoint == 0x070F
+                || codePoint == 0x0890 || codePoint == 0x0891 || codePoint == 0x08E2
+                || codePoint == 0x110BD || codePoint == 0x110CD;
+    }
+
+    /**
+     * A space of any kind, a control character, or a character that is drawn as a blank. Half of
+     * a surrogate pair on its own counts too: it shows nothing, and left in place it could join
+     * the other half once a character between them is dropped.
+     */
+    static boolean isBlank(int codePoint) {
+        return isSpace(codePoint) || Character.getType(codePoint) == Character.SURROGATE || switch (codePoint) {
+            // Braille blank, the Hangul fillers and the notehead with nothing to show: letters and
+            // symbols to Unicode, blanks on screen.
+            case 0x2800, 0x3164, 0x115F, 0x1160, 0xFFA0, 0x1D159 -> true;
+            default -> false;
+        };
+    }
+
+    /** An invisible character or a combining mark: it takes no room, so it fills no gap either. */
+    static boolean hasNoWidth(int codePoint) {
+        var type = Character.getType(codePoint);
+        return isInvisible(codePoint) || type == Character.NON_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
     }
 
     /**

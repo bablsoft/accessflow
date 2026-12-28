@@ -3816,10 +3816,78 @@ save/submit time (`InvalidErasureConfigException` → 422). **Retention executio
 `RetentionPolicyExecutionService`/`RetentionPolicyExecutionJob` drain STAGED `RETENTION_POLICY` runs
 through the proxy — HARD_DELETE issues a governed `DELETE`, SOFT_DELETE relies on the datasource's
 soft-delete rewrite, and PSEUDONYMIZE is recorded as read-time-enforced (no destructive batch write,
-consistent with the read-time masking model) — writing a `RETENTION_POLICY_EXECUTED` audit row.
+consistent with the read-time masking model) — writing a `RETENTION_POLICY_EXECUTED` audit row,
+or `RETENTION_POLICY_FAILED` for a run that fails (see
+[The audit row of a retention run](#retention-run-audit-row)).
 `ErasureScopeAnalyzer` derives scope from the request's own `target_table` when present (else the
 enabled-policy derivation), and `ErasureExecutionService` builds predicates from the request's config
 (a subject-only request is byte-for-byte the pre-AF-519 single-directive path).
+
+<a id="staged-retention-run"></a>**A staged retention run and its policy.**
+`RetentionPolicyScanService` stages a run for a policy it read as enabled, and
+`RetentionPolicyExecutionJob` picks the run up at its next tick
+(`accessflow.lifecycle.policy-execution-interval`, default `PT5M`). The staged `lifecycle_runs` row
+names the policy and holds only the action and method label it was staged with, so
+`RetentionPolicyExecutionService.execute` reads the policy again, acts on it as it is stored then,
+and replaces the row's action and method with the stored policy's: the run row and its audit row
+record the action that was executed, also for a policy edited in between. A run whose policy is
+found deleted or switched off is not executed: it ends `FAILED`
+(`failure_reason` `policy no longer exists` / `policy is disabled`) with no delete, no marker
+update and, for a `PSEUDONYMIZE` policy, no completion recorded as enforced at read time. The check
+is the same for every action. Saving or deleting a policy does not touch its staged run; the next
+execution tick decides from the policy it finds. A policy that is switched on again is staged by a
+later scan: the next one that finds rows for it or, for a policy with a cron schedule, the next one
+at which the schedule is due.
+
+One limit: the check is made when the run is picked up, and the policy row is not locked. A
+policy switched off after that moment — while the run waits for a proxy slot or a connection, or
+while its statement runs — does not stop that run.
+
+A `SOFT_DELETE` run has a second check, because neither the soft-delete rewrite nor the live-rows
+filter is built from the policy being run: each comes from a separate read of the datasource's
+**enabled** soft-delete policies (the `LifecycleDirectiveResolutionService` every query uses), and
+the proxy matches them to the statement by table. The `DELETE` is sent only when both lists hold
+the entry of the run's own policy for its table. If one does not — the policy was switched off
+between the reads — nothing is sent and the run ends `FAILED`
+(`soft-delete rewrite is not in force for this policy`): without its rewrite the statement could
+reach the database as written, a physical `DELETE` of the rows the policy keeps, and without its
+filter it would mark again the rows an earlier run marked.
+
+Until these checks existed, a run staged before its policy was switched off was still executed
+once, at the next execution tick: a `HARD_DELETE` policy deleted, a `PSEUDONYMIZE` policy was
+recorded as enforced, and a `SOFT_DELETE` policy **physically deleted** the rows instead of marking
+them (unless another enabled soft-delete policy covered the same table), while the run row and its
+`RETENTION_POLICY_EXECUTED` audit row recorded `SOFT_DELETE`. And until the run row took its
+action from the stored policy, a run of a policy whose action was edited between staging and
+execution kept the staged action on its run row — so in the retention-adherence report — and in
+its audit row's `method`, while the statement and the audit row's `action` followed the edit: a
+`RETENTION_POLICY_EXECUTED` row whose `action` and `method` disagree is such a run. None of those
+rows is rewritten. How to find them in the audit log is in
+[09-deployment.md → Upgrade notes](09-deployment.md#upgrade-notes).
+
+<a id="retention-run-audit-row"></a>**The audit row of a retention run.** A run that is picked up
+writes a system row (`actor_id` NULL) about its policy: `RETENTION_POLICY_EXECUTED` when it ended
+`COMPLETED`, `RETENTION_POLICY_FAILED` when it ended `FAILED`. The failed row says why in one fixed
+word under `reason`:
+
+- `policy_missing` — the policy was deleted after the run was staged;
+- `policy_disabled` — the policy was switched off after the run was staged;
+- `execution_failed` — the action was refused or failed.
+
+In the first two cases the run sent nothing to the database; `execution_failed` does not say
+whether a statement reached it. The row also carries `run_id`, `action` and, when the policy still
+exists and names a table, `table`. It has no `affected_rows` — a failed run confirms no count —
+and never an error's text, which can quote the values of a row. No endpoint returns the error:
+`lifecycle_runs.failure_reason` holds the exception's message (for a statement the database
+refused, only the proxy's generic `error.query_execution_failed` text) and the application log
+holds the database's own words, so reading it takes the `run_id` and access to that table or to
+the log. The outcome is a separate action, and not a marker in the metadata, because the audit log
+page's table and the syslog (CEF) sink show a row's action without its metadata. Until
+`RETENTION_POLICY_FAILED` existed, a failed run left no audit row at all.
+
+The audit row is committed on its own connection before the run's transaction commits, and a
+failed audit insert is only logged. A run whose transaction then fails to commit stays `STAGED`
+behind an audit row that is already written, and is picked up again at the next tick.
 
 **Review-plan-based erasure review (AF-519).** `DefaultErasureReviewService` was reworked from
 admin-only, single-stage to mirror `DefaultAccessReviewService`: it resolves the datasource
@@ -5548,7 +5616,7 @@ Mechanics:
 - **Durable keyset cursor, at-least-once.** Each `audit_sinks` row carries a `(cursor_created_at, cursor_id)` keyset cursor over the append-only `audit_log` (`created_at` is not unique — same rationale as the `grant_usage_watermark`, V135; the range read rides `idx_audit_log_org_created_id`). The cursor advances only after a successful delivery, so receivers dedupe on the immutable event `id`.
 - **Clustered-safe drain.** `AuditSinkDrainJob` (`audit/internal/scheduled/`, `@SchedulerLock(name = "auditSinkDrainJob", lockAtMostFor = "PT10M", lockAtLeastFor = "PT20S")`, cadence `accessflow.audit.sinks.drain-interval`, default `PT30S`) drains, per enabled+due sink, up to `max-batches-per-tick` (default 5) batches of `batch-size` (default 500) rows through the sink's deliverer.
 - **Failure isolation, retry forever.** Export is strictly downstream of the synchronous audit write path — a dead sink never blocks audit writes, and per-sink failures are isolated. On failure: `last_error` recorded (truncated to 500 chars), `consecutive_failures` incremented, retry with backoff 30 s → 2 min → 10 min, then every 10 min forever; the durable cursor makes retry-forever safe (no exhaustion state). Health (cursor position, last success, last error, consecutive failures, next retry, capped behind-count) is embedded in the admin list response.
-- **Canonical event.** Every sink type serializes the same canonical audit event JSON — all `audit_log` columns, metadata embedded, ISO-8601 microsecond `created_at`, lowercase-hex `previous_hash`/`current_hash` — so any exported window is independently chain-verifiable. Since #938 it also carries two **derived** top-level fields, `application_name` / `application_name_source`, copied out of `metadata` for SIEM convenience (CEF `cs5` / `cs6`); they are not `audit_log` columns and not part of the HMAC canonical form, so an external verifier must ignore them and re-hash from `metadata`.
+- **Canonical event.** Every sink type but `SYSLOG_CEF` serializes the same canonical audit event JSON — all `audit_log` columns, metadata embedded, ISO-8601 microsecond `created_at`, lowercase-hex `previous_hash`/`current_hash` — so any exported window is independently chain-verifiable. The CEF line is built from the same event and carries the action, actor, source address, resource and the two hashes, and **not** the metadata. Since #938 it also carries two **derived** top-level fields, `application_name` / `application_name_source`, copied out of `metadata` for SIEM convenience (CEF `cs5` / `cs6`); they are not `audit_log` columns and not part of the HMAC canonical form, so an external verifier must ignore them and re-hash from `metadata`.
 - **WORM segments.** The S3 deliverer flushes a segment when the batch is full or the oldest pending row exceeds `segment_max_age` (default `PT15M`): key `<prefix><yyyy/MM/dd>/audit-<orgId>-<fromCreatedAt>-<toCreatedAt>-<lastRowId>.jsonl`, uploaded with the Object Lock retention (`retention_mode` default `COMPLIANCE`), plus a sibling `<key>.sig` holding the base64 SHA256withRSA signature of the segment bytes (the JWT RSA key — same as compliance exports, verifiable via `GET /admin/compliance/signing-certificate`). The segment's last line carries the org chain head, so the signature covers the chain head — combined with the in-DB HMAC chain, an externally verifiable WORM copy.
 - **Test endpoint.** `POST /admin/audit-sinks/{id}/test` synchronously delivers one synthetic event through the sink's deliverer (for S3: a small test segment **without** a retention lock, named `<prefix>test/…`); destination rejection maps to 502 `AUDIT_SINK_TEST_FAILED`.
 - **Audit of the sinks themselves.** Admin CRUD writes best-effort `AUDIT_SINK_CREATED`/`_UPDATED`/`_DELETED` rows (resource `audit_sink`; metadata name + type, never secrets). Deliveries are deliberately not audited per batch — that would feed back into the stream being drained.
