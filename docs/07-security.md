@@ -2603,7 +2603,7 @@ are safe to read.
 
 ## Audit Log Integrity
 
-The `audit_log` table is tamper-evident. The cryptographic chain (added in V26) makes any post-hoc edit, deletion, or reordering detectable, and deployment-level role separation (V38) enforces append-only writes at the database layer.
+The `audit_log` table is tamper-evident. The cryptographic chain (added in V26) makes an edit to a hashed row, the removal of a row that later rows already follow, or a reordering detectable, and deployment-level role separation (V38) is there to keep writes append-only at the database layer, under the conditions given below. What the chain does not show is listed under [What a passing verification does not show](#what-a-passing-verification-does-not-show).
 
 Implemented today:
 
@@ -2623,6 +2623,20 @@ Implemented today:
 Deferred (tracked as separate GitHub issues):
 
 - Exporting hashes in `GET /admin/audit-log` row responses (the verifier is the canonical tamper-detection surface today).
+
+### What a passing verification does not show
+
+`ok: true` means that the rows with hashes which the application's database connection was shown for one organization form an unbroken chain made with the deployment's HMAC key. It does not mean that the log is complete, that every row the backend tried to write is in it, or that it holds what was first written. A verification passes in each of these cases:
+
+- **Rows missing from the end.** A row's hash covers the rows before it, and nothing covers the last row. When the newest rows of an organization are deleted, or all of them, what is left verifies, and so does a database restored from an older backup. `rows_checked` is lower only until as many rows have been written again: later rows chain on from what is left, so the gap ends up inside a chain that verifies. The all-organizations sweep does not list an organization that has no rows left.
+- **Rows that were never written.** Most callers treat an audit write as best-effort: a failed write is logged and the action it describes still happens. Such a row leaves no gap in the chain.
+- **Rows without hashes.** A row whose `current_hash` is NULL is skipped and not counted while no row with a hash comes before it, which is how rows written before V26 pass; such a row can also be changed or removed unseen. The verifier cannot tell it from a row added later with no hashes that sorts before the chain's first row, or from the rows of an organization whose hashes were all set to NULL: that organization verifies with `rows_checked` 0, and the next row written starts a new chain. An installation that started on V26 or later has no row without hashes, so there the `rows_checked` of a verification with no window should match the organization's row count (`total_elements` of `GET /admin/audit-log` with no filter), rows written between the two calls aside.
+- **A chain computed again with the key.** The hash is an HMAC, so whoever has `AUDIT_HMAC_KEY` (or, where that is unset, the `ENCRYPTION_KEY` it is derived from) and can write to the table can change a row and compute its hash, and every hash after it, again. The backend holds both the key and the audit role's password. The chain can therefore be evidence only of changes made without the key, and is none of what the backend, or someone holding its secrets, wrote.
+- **A read the table did not answer.** The verifier reads `audit_log` through the application's own database connection, as the list, the exports and the audit sinks do, and answers for the rows that read returned. Whoever decides what that connection is shown, a database superuser and the table's owner among them, decides what is verified. Row-level security is the one such arrangement the verifier looks for.
+
+Two smaller things pass as well. In `metadata`, a key whose value is JSON `null` is left out of the hash and a fraction is compared as a double, so adding `"key": null` to a row, or changing a fraction beyond a double's precision, is not seen. And a verification with a `to` bound says nothing about the rows at or after it.
+
+What shows rows that were removed, stripped of their hashes or rewritten is a copy kept outside the database, compared with the table; nothing shows a row that was never written. An [external audit sink](05-backend.md#siem--worm-audit-streaming-628) is sent each row with its `previous_hash` and `current_hash`, a new sink from the first row on, and an `S3_OBJECT_LOCK` sink keeps them under a retention lock. A row reaches a sink some time after it is written (the drain runs every 30 seconds by default, and an `S3_OBJECT_LOCK` sink holds a partial segment for up to `segment_max_age`, 15 minutes by default), so the newest rows may be in no copy yet. AccessFlow does not compare the table with a copy: that comparison, and keeping a row count outside the database to compare `rows_checked` with, is the operator's.
 
 ### Compliance reporting & signed exports (AF-459)
 
