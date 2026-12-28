@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-09-28",
+      "dateModified": "2026-12-28",
       "url": "https://accessflow.io/docs/guides/datasource/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/datasource/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Add your first datasource.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-28">28 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-28">28 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -307,9 +307,9 @@
 <section class="docs-section">
           <h2 id="guide-datasource-connect">1. Connect it</h2>
           <p>
-            Sidebar → <strong>Datasources</strong> → add one. The wizard is four steps:
+            Sidebar → <strong>Datasources</strong> → add one. The wizard is five steps:
             <strong>Database type</strong>, <strong>Connection details</strong>, <strong>Connection
-            test</strong>, <strong>Configuration</strong>.
+            test</strong>, <strong>Configuration</strong>, <strong>Access</strong>.
           </p>
           <p>
             The type picker is grouped into <strong>Bundled drivers</strong>,
@@ -377,12 +377,24 @@
             not seem to fit, re-check the engine-specific fields in the table above.
           </div>
           <p>
-            Finally, <strong>Configuration</strong>: connection pool size, max rows per query, the
-            <a href="/docs/guides/first-query/#guide-first-query-plan">review plan</a>, whether reads
-            and writes each require review, and the AI switches. Turning on AI analysis or text-to-SQL
+            Next, <strong>Configuration</strong>: connection pool size, max rows per query, the
+            environment and the AI switches. Turning on AI analysis or text-to-SQL
             requires choosing an AI configuration in the same step — see
             <a href="/docs/guides/ai-analysis/">turn on AI risk analysis</a>.
           </p>
+          <p>
+            Finally, <strong>Access</strong>: pick the
+            <a href="/docs/guides/first-query/#guide-first-query-plan">review plan</a> that decides
+            who approves queries, and grant the first users or groups. You can finish without either
+            and add them later in the datasource's settings, but until you grant someone, only query
+            administrators can use the datasource.
+          </p>
+          <div class="docs-callout warn">
+            <strong>A grant works at once, and an unrestricted one reaches every table.</strong> If
+            this database holds sensitive data, finish without granting anyone and come back once you
+            have <a href="#guide-datasource-allowlist">limited the tables</a> and set up masking
+            below.
+          </div>
           <p>
             Credentials are encrypted before storage and are never returned by any endpoint. If you
             keep secrets elsewhere, the password field also accepts a reference into HashiCorp Vault,

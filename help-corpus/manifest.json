@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2d322a0b9966",
-  "generatedAt": "2026-12-28T10:26:03.255Z",
-  "sourceCommit": "5a33952d91162ef3bb3f8e1a3a792b148bc7ae62",
+  "corpusVersion": "5659d91bd338",
+  "generatedAt": "2026-12-28T11:44:55.707Z",
+  "sourceCommit": "a2275754ccaa56e14727621d97f5d67fc6c8cf3d",
   "chunkCount": 686,
-  "sha256": "2d322a0b99668f0c0de382a1a21d3a4fbea1b6929d3562c4e43de611ef27adb1",
+  "sha256": "5659d91bd3385fe4266ccd92b2b381d00edadf58e3a90009bd830745fd47e6b3",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 21,
-      "sha256": "6dd49f51fef0dd81b2e973c369d7b02620761aaae806da06b45836a3eabd672d"
+      "sha256": "3d637071f50b54d236ed53b83f6bc7649f64a7050980ad88706e4e320c94f972"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -253,7 +253,7 @@
       "url": "https://accessflow.io/docs/guides/datasource/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "1d0a562d3ca38064bba2898040c48802a850aa7828ff83f2ed9aa40211dfb212"
+      "sha256": "9cd91faba22bbc3b9757c4b5adeadf728441913c5bc94adc6d1405f0186b4ff1"
     },
     {
       "path": "website/docs/guides/deployment-approval/index.html",
@@ -269,7 +269,7 @@
       "url": "https://accessflow.io/docs/guides/first-query/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "3e20835b8826fad028d2631c23edd0c0343d7b4a331e4043c00767e70d28c151"
+      "sha256": "0ab3be25b9953c919f6f695252bfd873a5d900be0db7ea416f489c5eb9b54917"
     },
     {
       "path": "website/docs/guides/help-assistant/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "49373c7314a34c50043f220d27f6029d1a328281c21fc43770288067d873aa05"
+      "sha256": "71965d4e6edc2d1137eec15379ea1e65f523e94b6390fd97e9700d20fd27cf6a"
     }
   ]
 }

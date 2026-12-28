@@ -48,10 +48,3 @@ export function toEnvironmentUpdate(
   }
   return { environment: value };
 }
-
-/** The create-body value: the environment, or nothing at all when not set. */
-export function toEnvironmentCreate(
-  value: DatasourceEnvironmentFormValue | undefined,
-): DatasourceEnvironment | undefined {
-  return !value || value === ENVIRONMENT_NOT_SET ? undefined : value;
-}

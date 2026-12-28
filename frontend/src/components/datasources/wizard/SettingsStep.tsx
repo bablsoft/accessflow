@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Section } from '@/components/layout';
 import { aiConfigKeys, listAiConfigs } from '@/api/admin';
-import { listReviewPlans, reviewPlanKeys } from '@/api/reviewPlans';
 import {
   BYTES_CAP_MISSING_ESTIMATE_ACTIONS,
   aiProviderLabel,
@@ -24,10 +23,7 @@ export interface SettingsFormValues {
   max_rows_per_query: number;
   max_bytes_scanned_per_query?: number | null;
   bytes_cap_missing_estimate?: BytesCapMissingEstimateAction;
-  review_plan_id: string | null;
   environment: DatasourceEnvironmentFormValue;
-  require_review_reads: boolean;
-  require_review_writes: boolean;
   ai_analysis_enabled: boolean;
   ai_config_id: string | null;
   text_to_sql_enabled: boolean;
@@ -41,7 +37,7 @@ interface SettingsStepProps {
   onValuesChange: () => void;
 }
 
-/** Limits, review policy and AI options for the datasource the wizard just created. */
+/** Limits, environment and AI options for the datasource the wizard just created. */
 export function SettingsStep({
   form,
   formId,
@@ -57,10 +53,6 @@ export function SettingsStep({
     queryFn: listAiConfigs,
     refetchOnWindowFocus: 'always',
   });
-  const reviewPlansQuery = useQuery({
-    queryKey: reviewPlanKeys.lists(),
-    queryFn: listReviewPlans,
-  });
 
   return (
     <Form<SettingsFormValues>
@@ -73,12 +65,9 @@ export function SettingsStep({
       initialValues={{
         connection_pool_size: createdDatasource.connection_pool_size,
         max_rows_per_query: createdDatasource.max_rows_per_query,
-        review_plan_id: createdDatasource.review_plan_id ?? null,
         environment: toEnvironmentFormValue(createdDatasource.environment),
         max_bytes_scanned_per_query: createdDatasource.max_bytes_scanned_per_query ?? null,
         bytes_cap_missing_estimate: createdDatasource.bytes_cap_missing_estimate ?? 'REQUIRE_REVIEW',
-        require_review_reads: createdDatasource.require_review_reads,
-        require_review_writes: createdDatasource.require_review_writes,
         ai_analysis_enabled: createdDatasource.ai_analysis_enabled,
         ai_config_id: createdDatasource.ai_config_id ?? null,
         text_to_sql_enabled: createdDatasource.text_to_sql_enabled,
@@ -134,30 +123,8 @@ export function SettingsStep({
           )}
         </div>
       </Section>
-      <Section
-        title={t('datasources.create.section_review')}
-        description={t('datasources.create.section_review_help')}
-      >
+      <Section title={t('datasources.create.section_environment')}>
         <div className="af-wizard-fields">
-          <Form.Item
-            label={t('datasources.create.label_review_plan')}
-            name="review_plan_id"
-            extra={t('datasources.create.review_plan_help')}
-          >
-            <Select
-              allowClear
-              loading={reviewPlansQuery.isLoading}
-              placeholder={
-                reviewPlansQuery.isLoading
-                  ? t('datasources.create.review_plan_loading')
-                  : t('datasources.create.review_plan_placeholder')
-              }
-              options={(reviewPlansQuery.data ?? []).map((plan) => ({
-                value: plan.id,
-                label: plan.name,
-              }))}
-            />
-          </Form.Item>
           <Form.Item
             label={t('datasources.create.label_environment')}
             name="environment"
@@ -166,24 +133,6 @@ export function SettingsStep({
             <Select
               options={datasourceEnvironmentOptions(t, t('datasources.create.environment_not_set'))}
             />
-          </Form.Item>
-        </div>
-        <div className="af-wizard-fields">
-          <Form.Item
-            label={t('datasources.create.label_require_writes')}
-            name="require_review_writes"
-            extra={t('datasources.create.require_writes_help')}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-          <Form.Item
-            label={t('datasources.create.label_require_reads')}
-            name="require_review_reads"
-            extra={t('datasources.create.require_reads_help')}
-            valuePropName="checked"
-          >
-            <Switch />
           </Form.Item>
         </div>
       </Section>
