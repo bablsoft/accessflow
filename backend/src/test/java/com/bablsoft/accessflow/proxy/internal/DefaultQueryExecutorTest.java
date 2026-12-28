@@ -405,6 +405,39 @@ class DefaultQueryExecutorTest {
         verify(connection, never()).commit();
     }
 
+    @Test
+    void everyPathStopsWaitingForAnAnswerSomeTimeAfterTheStatementTimeout() throws SQLException {
+        var rs = emptyResultSet();
+        when(statement.executeQuery()).thenReturn(rs);
+
+        executor.execute(update());
+        executor.execute(transactionalUpdate());
+        executor.execute(new QueryExecutionRequest(datasourceId, "SELECT 1", QueryType.SELECT,
+                null, null));
+
+        verify(connection, times(3)).setNetworkTimeout(any(), eq(60_000));
+    }
+
+    @Test
+    void aShorterNetworkTimeoutOfTheConnectionIsKept() throws SQLException {
+        when(connection.getNetworkTimeout()).thenReturn(5_000);
+
+        executor.execute(update());
+
+        verify(connection, never()).setNetworkTimeout(any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void aDriverWithoutNetworkTimeoutsStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        when(connection.getNetworkTimeout())
+                .thenThrow(new java.sql.SQLFeatureNotSupportedException("no"));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
     private QueryExecutionRequest update() {
         return new QueryExecutionRequest(datasourceId, "UPDATE t SET v = 1", QueryType.UPDATE,
                 null, null);

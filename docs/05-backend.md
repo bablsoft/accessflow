@@ -384,7 +384,7 @@ Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `max-rows` | `10000` | Global ceiling for SELECT result rows. Per-datasource `maxRowsPerQuery` is clamped to this. |
-| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution. |
+| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution. A connection that stays silent for 30 s longer than this is given up (`setNetworkTimeout`, where the driver supports it). |
 | `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. |
 | `max-result-bytes` | `52428800` (50 MiB) | Per-result byte cap enforced during row materialization (#49). |
 | `max-concurrent` | `32` | Global in-flight execution budget across all datasources (#49). |

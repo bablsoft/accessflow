@@ -43,6 +43,7 @@ import org.springframework.stereotype.Service;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -54,6 +55,12 @@ import java.util.function.Predicate;
 class DefaultQueryExecutor implements QueryExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultQueryExecutor.class);
+
+    /**
+     * How long past the statement timeout a connection may stay silent. The statement timeout is
+     * enforced by asking the server to cancel, which cannot work once the server is out of reach.
+     */
+    private static final Duration NETWORK_TIMEOUT_GRACE = Duration.ofSeconds(30);
 
     private final RoutingDataSourceResolver routingResolver;
     private final DatasourceLookupService datasourceLookupService;
@@ -196,6 +203,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         boolean writeSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 request.queryType(), descriptor.dbType())) {
+            boundNetworkWait(connection, effectiveTimeout);
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
             try (PreparedStatement statement = connection.prepareStatement(rewrite.sql())) {
                 statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
@@ -251,6 +259,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 QueryType.SELECT, dbType)) {
+            boundNetworkWait(connection, effectiveTimeout);
             connection.setReadOnly(true);
             Predicate<List<Object>> visible = metadata.listsTables() && !scope.isUnrestricted()
                     ? visibleTables(metadata, scope, currentDatabase(connection, effectiveTimeout))
@@ -474,6 +483,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         boolean commitSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 QueryType.OTHER, dbType)) {
+            boundNetworkWait(connection, effectiveTimeout);
             connection.setReadOnly(false);
             connection.setAutoCommit(false);
             long totalAffected = 0;
@@ -504,6 +514,25 @@ class DefaultQueryExecutor implements QueryExecutor {
             log.debug("Transactional SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
             throw translateWrite(ex, commitSent, effectiveTimeout, request);
+        }
+    }
+
+    /**
+     * Ends the wait for an answer that never comes, which then fails like any lost connection. The
+     * pool restores the connection's own value when it is returned; a shorter one is kept.
+     */
+    private static void boundNetworkWait(Connection connection, Duration effectiveTimeout)
+            throws SQLException {
+        int millis = (int) Math.min(Integer.MAX_VALUE,
+                Duration.ofSeconds(toTimeoutSeconds(effectiveTimeout))
+                        .plus(NETWORK_TIMEOUT_GRACE).toMillis());
+        try {
+            int current = connection.getNetworkTimeout();
+            if (current <= 0 || current > millis) {
+                connection.setNetworkTimeout(Runnable::run, millis);
+            }
+        } catch (UnsupportedOperationException | SQLFeatureNotSupportedException ex) {
+            log.debug("The driver has no network timeout: {}", ex.getMessage());
         }
     }
 
@@ -657,7 +686,7 @@ class DefaultQueryExecutor implements QueryExecutor {
     private static long updateCount(PreparedStatement statement) throws SQLException {
         try {
             return statement.getLargeUpdateCount();
-        } catch (UnsupportedOperationException | java.sql.SQLFeatureNotSupportedException ex) {
+        } catch (UnsupportedOperationException | SQLFeatureNotSupportedException ex) {
             return statement.getUpdateCount();
         }
     }
