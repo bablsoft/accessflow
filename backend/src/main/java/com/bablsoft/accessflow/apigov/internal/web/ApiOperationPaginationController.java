@@ -112,7 +112,7 @@ class ApiOperationPaginationController {
                 .toList();
     }
 
-    /** An unknown {@code strategy} or a non-numeric size. Nothing maps this globally, so it would be a 500. */
+    /** An unknown {@code strategy} or a non-numeric size: a 400 that says what to check. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
         return badRequest("error.api_pagination.body_unreadable");

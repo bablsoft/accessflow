@@ -2951,8 +2951,8 @@ the query detail, the break-glass retro-review and the request-group detail (#86
   turns every absent field into a value) while the api command stays a partial update. Every
   mutation is audited from the controller (`SQL_REVIEW_RULESET_CREATED` / `_UPDATED` / `_DELETED`,
   resource `sql_review_ruleset`) so `ip_address` / `user_agent` come from the live request. An
-  unreadable body (unknown `severity` / `environment` literal) is a controller-local 400 rather than
-  the security catch-all's 500. Ruleset *resolution* is not part of this service — it stays in
+  unreadable body (unknown `severity` / `environment` literal) is a controller-local 400 that
+  says what to check, where the global handler's 400 speaks in general words. Ruleset *resolution* is not part of this service — it stays in
   `DefaultSqlReviewService`, whose semantics (a bound-but-disabled ruleset yields no rules) are the
   only ones the engine honours; the `resolve(...)` declared by #861 was dropped as unused.
 - `/admin/sql-review-rules` (`SQL_REVIEW_MANAGE`, #1010) — `sqlreview.api.SqlReviewCustomRuleService`
@@ -5532,7 +5532,7 @@ enters the pipeline is analysed and reviewed like any other query. Applying one 
 
 Lives in `audit/`. Owns the `audit_log` table (entity + repository) and exposes a single public service: `AuditLogService` (`audit/api/AuditLogService.java`). Two write paths:
 
-1. **Synchronous, from controllers** — for user-initiated actions where `ip_address` / `user_agent` should be captured from the live `HttpServletRequest`. The controller calls `auditLogService.record(...)` after the underlying service call succeeds (or in the catch block for failed login). `RequestAuditContext.from(httpRequest)` extracts IP (honoring `X-Forwarded-For`) and user-agent. Failures in audit writes are caught and logged — never propagated to the caller.
+1. **Synchronous, from controllers** — for user-initiated actions where `ip_address` / `user_agent` should be captured from the live `HttpServletRequest`. The controller calls `auditLogService.record(...)` after the underlying service call succeeds (or in the catch block for failed login). The controller's `RequestAuditContext` parameter carries the IP (the first `X-Forwarded-For` value when it is an IP address literal, else the connection's address) and user-agent; `record` writes an address in the spelling PostgreSQL prints and anything else as NULL, and, in the metadata or the user agent, a U+0000 as U+FFFD and an unpaired surrogate as `?`, so on a UTF8-encoded database what a request holds cannot fail the insert (see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)). Failures in audit writes are caught and logged — never propagated to the caller.
 
    | Controller | Action |
    |---|---|
@@ -5579,13 +5579,28 @@ Verification entry points:
 
 - **Per organization** — `AuditLogService.verify(orgId, from, to)`, exposed to admins as
   `GET /api/v1/admin/audit-log/verify`. Walks the chain ASC by `(created_at, id)`,
-  recomputing every HMAC; pre-V26 NULL-hash rows are skipped as pre-chain.
+  recomputing every HMAC; pre-V26 NULL-hash rows are skipped as pre-chain. A row that does
+  not match as read is compared once more with its IPv6 address spelled the way a directly
+  connected client arrived before addresses were normalised (`AuditChainHasher.verifies`,
+  see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)). A row whose
+  `ip_address` carries a netmask is reported too: the address is read without it, so the entity
+  reads its length beside it, in the same statement (`AuditLogEntity.ipMaskLength`). A chain read
+  from a table with row-level security switched on is not vouched for: when
+  `AuditLogRepository.isRowSecurityEnabled` is true, `verify` answers `row_security_enabled` and
+  names no row. Nor is a chain read from another relation than the audit
+  table: `AuditTable` finds the table by its owner on the writer's connection, `record` writes
+  to it by its schema-qualified name, and `verify` answers `not_the_audit_table` when its own
+  bare `audit_log` does not lead there before the read (`AuditLogRepository.findReadRelationOid`)
+  or a row it read came from another relation (`AuditLogEntity.tableOid`).
 - **All organizations** (AF-458) — `AuditLogService.verifyAllOrganizations()` returns one
   `AuditChainVerificationSummary` per org. Consumed by `audit/internal/AuditChainStartupVerifier`:
   when `accessflow.audit.verify-chain-on-startup` (env `ACCESSFLOW_AUDIT_VERIFY_CHAIN_ON_STARTUP`,
   default `false`) is set, the sweep runs on `ApplicationReadyEvent` and logs a per-org
   outcome — INFO when intact, ERROR with the first bad row id + reason when broken. It
-  never fails startup. This is the post-restore integrity check in the
+  never fails startup. With row-level security switched on for the table the sweep cannot rely
+  on its own list of organizations and throws `AuditChainUnverifiableException`, which the
+  startup verifier logs as an error; it throws the same when its read reached another relation
+  than the audit table. This is the post-restore integrity check in the
   [disaster-recovery runbook](09-deployment.md#disaster-recovery); verification only
   succeeds under the same HMAC key material the rows were written with.
 
@@ -5647,9 +5662,11 @@ Every log line is therefore prefixed with `[accessflow-app,<traceId>,<spanId>]`.
 
 **Structured logging (JSON).** By default the console emits the plain-text pattern above. Setting `ACCESSFLOW_LOGGING_STRUCTURED_FORMAT=logstash` (or `ecs` for Elastic Common Schema, or `gelf` for Graylog) switches the console appender to emit one JSON object per line — ready to ship to ELK / OpenSearch / Loki / Datadog without an intermediate parser. The implementation uses Spring Boot's built-in `logging.structured.format.console` support (Spring Boot 3.4+) — no `logstash-logback-encoder` dependency, no custom `logback-spring.xml`. MDC values populated by the Micrometer→OTEL bridge (`traceId`, `spanId`) become top-level fields in every JSON variant, so trace correlation works the same in text and JSON modes. The Spring Boot ASCII banner is hidden by default (`spring.main.banner-mode=off`) so it does not pollute structured streams; set `SPRING_MAIN_BANNER_MODE=console` via Spring relaxed binding to restore it.
 
+**Text from a request is kept off the margin of the log.** Text a client sent can reach a log line through a logger's argument, through an exception's message, or through a library quoting its input, and a line break in it would start a line of the client's own where an entry starts. Two logback converters deal with that where every line is written. `LineSafeMessageConverter` prints the message. A line break that an argument brings (`log.warn("…: {}", value)`) is written as an escape (`\n`), so the argument stays on its line. A line break the logger wrote itself, in its format or in a message it built whole, stays a line break, since some messages are meant to span lines, but every line after the first begins with `    | `. Every other control character but the tab, and the characters that reorder how a line reads (U+202A to U+202E, U+2066 to U+2069), are written as escapes (`\u001b`). `OneLineThrowableProxyConverter` (`%lineSafeEx`) prints the stack trace as Spring Boot's own converter does, with the same characters inside the message of the exception, of a cause or of a suppressed exception written as escapes (`\n`, `\r`, `\u001b`; a backslash is not itself escaped, so the two characters spelled out look the same). `LogLineEnvironmentPostProcessor` (registered via `META-INF/spring.factories`) installs both before logging starts. The first takes the place of logback's own converter under the words `%m`, `%msg` and `%message`, so it serves every pattern, an operator's `logging.pattern.console` included. The second is the default of `logging.exception-conversion-word`: it is in Spring Boot's default patterns, **but a custom `logging.pattern.console` or `logging.pattern.file` must name `%lineSafeEx` (or `${LOG_EXCEPTION_CONVERSION_WORD}`) itself**, or logback appends its own converter and the stack trace is printed as before. To get logback's own behaviour back, set the property to `%wEx` and define a conversion rule in a `logback-spring.xml` for each message word the pattern uses. What this does and does not give a reader of the log is under [07-security.md → A request that is malformed in other ways](07-security.md#a-request-that-is-malformed-in-other-ways). `LoggedText` remains for the two single sign-on failure handlers, whose line is also cut to a length.
+
 **`ProblemDetail` integration.** Two places attach `traceId` to error responses:
 
-- `security/internal/web/ProblemDetailTraceAdvice` is a `ResponseBodyAdvice<ProblemDetail>` that reads `MDC.get("traceId")` and calls `pd.setProperty("traceId", id)` on every `ProblemDetail` returned by any `@RestControllerAdvice` (`GlobalExceptionHandler`, `ReviewExceptionHandler`, `NotificationsExceptionHandler`, `AiAnalysisExceptionHandler`). One advice covers all ~50 ProblemDetail constructions across the codebase — handler authors do not need to remember to set `traceId`.
+- `security/internal/web/ProblemDetailTraceAdvice` is a `ResponseBodyAdvice` that reads `MDC.get("traceId")` and calls `pd.setProperty("traceId", id)` on every `ProblemDetail` body, whether the handler returns it bare or inside a `ResponseEntity` (it goes by the body, not the declared return type), from any `@RestControllerAdvice` (`GlobalExceptionHandler`, `ReviewExceptionHandler`, `NotificationsExceptionHandler`, `AiAnalysisExceptionHandler`). One advice covers all ~50 ProblemDetail constructions across the codebase — handler authors do not need to remember to set `traceId`.
 - `security/internal/web/SecurityExceptionHandler.writeProblemDetail()` reads the same MDC key inline. This handler writes directly to `HttpServletResponse` (it implements `AuthenticationEntryPoint` / `AccessDeniedHandler`) and so bypasses Spring's `ResponseBodyAdvice` chain — the trace id has to be appended manually for the 401 and 403 cases.
 
 **Sampling.** Defaults to `1.0` (sample every request). For high-traffic deployments operators can lower this with `ACCESSFLOW_TRACING_SAMPLING_PROBABILITY` (e.g. `0.1` to sample one in ten). Sampling controls export volume — log MDC and `ProblemDetail.traceId` are populated regardless of the sampling decision because the trace context is always active per request.

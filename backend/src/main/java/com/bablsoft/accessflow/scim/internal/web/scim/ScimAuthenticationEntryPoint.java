@@ -14,7 +14,8 @@ import java.io.IOException;
 /**
  * 401 in the SCIM error envelope (#621) — IdP provisioning engines parse
  * {@code urn:ietf:params:scim:api:messages:2.0:Error}, not RFC 9457 ProblemDetail, so the shared
- * {@code SecurityExceptionHandler} must not answer on this chain.
+ * {@code SecurityExceptionHandler} must not be the entry point of this chain. A request the HTTP
+ * firewall refuses is still that class's to answer, here as on every chain.
  */
 @Component
 @RequiredArgsConstructor

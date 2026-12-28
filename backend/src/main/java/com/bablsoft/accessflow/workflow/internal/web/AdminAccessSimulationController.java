@@ -116,8 +116,8 @@ class AdminAccessSimulationController {
 
     /**
      * A body that will not deserialize — most often a misspelled {@code ai_outcome} or
-     * {@code risk_level} — is a client error. Nothing maps the parse failure globally, so without
-     * this the security module's {@code Exception} catch-all turns it into a 500.
+     * {@code risk_level} — is a client error. The global handler answers it 400 as well, in
+     * general words; this one says what to check.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {

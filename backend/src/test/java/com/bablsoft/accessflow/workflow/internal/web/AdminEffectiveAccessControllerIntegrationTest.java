@@ -305,8 +305,7 @@ class AdminEffectiveAccessControllerIntegrationTest {
 
     @Test
     void aMissingRequiredParameterIsAClientErrorNotAServerOne() {
-        // The endpoint advertises 400 for this; nothing maps it globally, so without the local
-        // handler the security module's Exception catch-all would answer 500.
+        // The endpoint advertises 400 for this, and its own handler names the missing parameter.
         for (var query : List.of(
                 "?table=public.payments&capability=READ",
                 "?datasource_id=" + datasource.getId() + "&capability=READ",

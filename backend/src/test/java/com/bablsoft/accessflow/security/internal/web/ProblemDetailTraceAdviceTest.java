@@ -29,7 +29,7 @@ class ProblemDetailTraceAdviceTest {
         MDC.put("traceId", "abcdef0123456789");
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "boom");
 
-        var result = advice.beforeBodyWrite(pd, methodParam(), MediaType.APPLICATION_PROBLEM_JSON,
+        var result = (ProblemDetail) advice.beforeBodyWrite(pd, methodParam(), MediaType.APPLICATION_PROBLEM_JSON,
                 jacksonConverter(), mock(org.springframework.http.server.ServerHttpRequest.class),
                 mock(org.springframework.http.server.ServerHttpResponse.class));
 
@@ -40,7 +40,7 @@ class ProblemDetailTraceAdviceTest {
     void leavesProblemDetailUnchangedWhenMdcEmpty() {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "boom");
 
-        var result = advice.beforeBodyWrite(pd, methodParam(), MediaType.APPLICATION_PROBLEM_JSON,
+        var result = (ProblemDetail) advice.beforeBodyWrite(pd, methodParam(), MediaType.APPLICATION_PROBLEM_JSON,
                 jacksonConverter(), mock(org.springframework.http.server.ServerHttpRequest.class),
                 mock(org.springframework.http.server.ServerHttpResponse.class));
 
@@ -53,7 +53,7 @@ class ProblemDetailTraceAdviceTest {
         MDC.put("traceId", "   ");
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "boom");
 
-        var result = advice.beforeBodyWrite(pd, methodParam(), MediaType.APPLICATION_PROBLEM_JSON,
+        var result = (ProblemDetail) advice.beforeBodyWrite(pd, methodParam(), MediaType.APPLICATION_PROBLEM_JSON,
                 jacksonConverter(), mock(org.springframework.http.server.ServerHttpRequest.class),
                 mock(org.springframework.http.server.ServerHttpResponse.class));
 
@@ -79,11 +79,17 @@ class ProblemDetailTraceAdviceTest {
         assertThat(advice.supports(param, jacksonConverter())).isTrue();
     }
 
+    // A handler that sets a status or a header returns its ProblemDetail inside a ResponseEntity,
+    // and Spring then names that as the return type: the body decides, not the declared type.
     @Test
-    void rejectsNonProblemDetailReturnType() throws Exception {
+    void supportsAnyReturnTypeAndLeavesABodyThatIsNoProblemDetailAlone() throws Exception {
+        MDC.put("traceId", "abcdef0123456789");
         var param = new MethodParameter(StubController.class.getDeclaredMethod("returnsString"), -1);
 
-        assertThat(advice.supports(param, jacksonConverter())).isFalse();
+        assertThat(advice.supports(param, jacksonConverter())).isTrue();
+        assertThat(advice.beforeBodyWrite("plain", param, MediaType.TEXT_PLAIN, jacksonConverter(),
+                mock(org.springframework.http.server.ServerHttpRequest.class),
+                mock(org.springframework.http.server.ServerHttpResponse.class))).isEqualTo("plain");
     }
 
     private MethodParameter methodParam() {

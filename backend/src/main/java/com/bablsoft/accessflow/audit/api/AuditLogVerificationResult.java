@@ -12,6 +12,10 @@ import java.util.UUID;
  * hold, {@code firstBadCreatedAt} is its {@code created_at}, and {@code firstBadReason} is a
  * stable, machine-readable string describing which invariant failed ({@code current_hash_mismatch},
  * {@code previous_hash_mismatch}, {@code anchor_has_previous}, or {@code null_hash_in_chain}).
+ *
+ * <p>Two failures name no row, because the verifier checks none: {@code row_security_enabled},
+ * where it cannot know which rows it was shown, and {@code not_the_audit_table}, where the name
+ * it read by led to another relation than the table the audit writer writes.
  */
 public record AuditLogVerificationResult(
         boolean ok,

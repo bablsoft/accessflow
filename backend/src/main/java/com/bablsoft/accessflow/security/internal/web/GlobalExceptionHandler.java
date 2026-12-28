@@ -106,21 +106,37 @@ import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionTimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.coyote.BadRequestException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.MultipartException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.exc.ValueInstantiationException;
 
+import java.io.EOFException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.nio.charset.IllegalCharsetNameException;
+import java.nio.charset.UnsupportedCharsetException;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -1159,7 +1175,123 @@ class GlobalExceptionHandler {
         return pd;
     }
 
+    /**
+     * Spring Security's firewall checks a header's value, a header's name and a parameter's name
+     * when it is read, and throws from wherever that is: an argument resolver, a controller, a
+     * service. That is the client's error, so it is the 400 that {@link SecurityExceptionHandler}
+     * answers when the firewall refuses a request on arrival or in a filter, not the catch-all's
+     * 500. Neither the message nor the exception is logged or returned, whichever firewall worded
+     * it: as Spring Security words it, the message quotes what the client sent, control
+     * characters included.
+     */
+    @ExceptionHandler(RequestRejectedException.class)
+    ProblemDetail handleRequestRejected(RequestRejectedException ex) {
+        return requestRejected();
+    }
+
+    private ProblemDetail requestRejected() {
+        log.debug("A request was refused while it was being handled");
+        return clientError("REQUEST_REJECTED", HttpStatus.BAD_REQUEST, "error.request_rejected");
+    }
+
+    /**
+     * A body the message converter could not read: no JSON at all, or a value of the wrong kind.
+     * The client's error. The parser's message quotes what it could not read, line breaks
+     * included, so neither it nor the exception is logged or returned.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return unreadableBody(ex);
+    }
+
+    /**
+     * Whatever nothing above handles. What the framework itself classes as the client's error is
+     * answered as one: an exception Spring gives a 4xx status (a method or a content type the
+     * endpoint does not have, an answer format it cannot write, a missing parameter), a multipart
+     * body that cannot be parsed, a body Tomcat found too large or could not read as parameters.
+     * Their messages can quote the request, so none is logged or returned; at most the
+     * exception's class is logged, at DEBUG. Everything else is the server's error.
+     */
     @ExceptionHandler(Exception.class)
+    ResponseEntity<ProblemDetail> handleUnhandled(Exception ex) {
+        if (ex instanceof ErrorResponse refused && refused.getStatusCode().is4xxClientError()) {
+            log.debug("Answering {} for {}", refused.getStatusCode().value(), ex.getClass().getName());
+            return ResponseEntity.status(refused.getStatusCode()).headers(refused.getHeaders())
+                    .body(clientError(refused.getStatusCode()));
+        }
+        if (ex instanceof MultipartException) {
+            return ResponseEntity.badRequest().body(unreadableBody(ex));
+        }
+        if (ex instanceof InvalidParameterException unread) {
+            // The firewall refuses the 400 kind where the parameters are read through it.
+            return unread.getErrorCode() == HttpStatus.CONTENT_TOO_LARGE.value()
+                    ? ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).body(clientError(HttpStatus.CONTENT_TOO_LARGE))
+                    : ResponseEntity.badRequest().body(requestRejected());
+        }
+        return ResponseEntity.internalServerError().body(handleGeneral(ex));
+    }
+
+    // Which exceptions, never what they say. A parser's verdict on the input, or the client going
+    // away, is the client's and is logged at DEBUG. Anything else may be a fault of the server's
+    // own that lands in the same exception (a request record whose constructor throws, an upload
+    // directory that is gone), and is logged where it is seen.
+    private ProblemDetail unreadableBody(Exception ex) {
+        var kinds = new StringBuilder(ex.getClass().getName());
+        var fault = Fault.UNDECIDED;
+        int depth = 0;
+        for (Throwable cause = ex.getCause(); cause != null && depth++ < 16; cause = cause.getCause()) {
+            if (kinds.length() < 300) {
+                kinds.append(" <- ").append(cause.getClass().getName());
+            }
+            if (fault == Fault.UNDECIDED) {
+                fault = faultOf(cause);
+            }
+        }
+        if (fault == Fault.THE_SERVERS) {
+            log.warn("A request body could not be read, and not only for what it held: {}", kinds);
+        } else {
+            log.debug("A request body could not be read: {}", kinds);
+        }
+        return clientError("VALIDATION_ERROR", HttpStatus.BAD_REQUEST, "error.request_body_unreadable");
+    }
+
+    private enum Fault { THE_INPUTS, THE_SERVERS, UNDECIDED }
+
+    // A parser's verdict settles it: what lies under one is its reason (a date that does not
+    // parse), not a fault. So does the connection ending. A read that failed is judged by its cause.
+    private static Fault faultOf(Throwable cause) {
+        if (cause instanceof ValueInstantiationException) {
+            return Fault.THE_SERVERS;
+        }
+        if (cause instanceof JacksonIOException || cause instanceof IllegalCharsetNameException
+                || cause instanceof UnsupportedCharsetException || cause instanceof EOFException
+                || cause instanceof SocketTimeoutException || cause instanceof SocketException
+                || cause.getClass().getName().startsWith("org.apache.tomcat.util.http.fileupload.")) {
+            return Fault.UNDECIDED;
+        }
+        // Tomcat's exception for a body it cannot take, and for a client that went away.
+        return cause instanceof JacksonException || cause instanceof BadRequestException
+                ? Fault.THE_INPUTS : Fault.THE_SERVERS;
+    }
+
+    private ProblemDetail clientError(HttpStatusCode status) {
+        return switch (status.value()) {
+            case 400 -> clientError("VALIDATION_ERROR", status, "error.validation_failed");
+            case 405 -> clientError("METHOD_NOT_ALLOWED", status, "error.method_not_allowed");
+            case 406 -> clientError("NOT_ACCEPTABLE", status, "error.not_acceptable");
+            case 413 -> clientError("CONTENT_TOO_LARGE", status, "error.content_too_large");
+            case 415 -> clientError("UNSUPPORTED_MEDIA_TYPE", status, "error.unsupported_media_type");
+            default -> clientError("HTTP_" + status.value(), status, "error.request_not_servable");
+        };
+    }
+
+    private ProblemDetail clientError(String error, HttpStatusCode status, String messageKey) {
+        var pd = ProblemDetail.forStatusAndDetail(status, msg(messageKey));
+        pd.setProperty("error", error);
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
     ProblemDetail handleGeneral(Exception ex) {
         log.error("Unhandled exception bubbled to GlobalExceptionHandler", ex);
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, msg("error.internal"));

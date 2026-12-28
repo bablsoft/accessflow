@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.audit.internal;
 
 import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditChainUnverifiableException;
 import com.bablsoft.accessflow.audit.api.AuditChainVerificationSummary;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
@@ -35,6 +36,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -46,6 +48,8 @@ class DefaultAuditLogService implements AuditLogService {
     static final String REASON_NULL_HASH_IN_CHAIN = "null_hash_in_chain";
     static final String REASON_PREVIOUS_HASH_MISMATCH = "previous_hash_mismatch";
     static final String REASON_CURRENT_HASH_MISMATCH = "current_hash_mismatch";
+    static final String REASON_ROW_SECURITY_ENABLED = "row_security_enabled";
+    static final String REASON_NOT_THE_AUDIT_TABLE = "not_the_audit_table";
 
     private final AuditLogRepository repository;
     private final ObjectMapper objectMapper;
@@ -53,6 +57,7 @@ class DefaultAuditLogService implements AuditLogService {
     private final JdbcTemplate auditJdbcTemplate;
     private final TransactionTemplate auditTransactionTemplate;
     private final List<AuditMetadataContributor> contributors;
+    private final AuditTable auditTable;
 
     // ObjectProvider, not List: a bare collection parameter demands at least one candidate bean,
     // which an audit-only slice (or a deployment with no contributor) does not have.
@@ -61,13 +66,15 @@ class DefaultAuditLogService implements AuditLogService {
                            AuditChainHasher hasher,
                            @Qualifier("auditJdbcTemplate") JdbcTemplate auditJdbcTemplate,
                            @Qualifier("auditTransactionTemplate") TransactionTemplate auditTransactionTemplate,
-                           ObjectProvider<AuditMetadataContributor> contributors) {
+                           ObjectProvider<AuditMetadataContributor> contributors,
+                           AuditTable auditTable) {
         this.repository = repository;
         this.objectMapper = objectMapper;
         this.hasher = hasher;
         this.auditJdbcTemplate = auditJdbcTemplate;
         this.auditTransactionTemplate = auditTransactionTemplate;
         this.contributors = contributors.orderedStream().toList();
+        this.auditTable = auditTable;
     }
 
     @Override
@@ -75,7 +82,18 @@ class DefaultAuditLogService implements AuditLogService {
         var orgId = entry.organizationId();
         long lockKey = orgId.getMostSignificantBits() ^ orgId.getLeastSignificantBits();
         var id = UUID.randomUUID();
-        var metadataJson = serializeMetadata(mergeContributed(entry.metadata()));
+        var serializedMetadata = serializeMetadata(mergeContributed(entry.metadata()));
+        var metadataJson = AuditText.storableJson(serializedMetadata);
+        var ipAddress = printedIpAddress(entry, id);
+        var userAgent = AuditText.storable(entry.userAgent());
+        if (!metadataJson.equals(serializedMetadata) || !Objects.equals(userAgent, entry.userAgent())) {
+            // The text is whatever a request said, so it stays out of the log.
+            log.warn("Audit row {} ({}, organization {}) carried U+0000 or an unpaired surrogate in its "
+                    + "metadata or user agent; written with U+FFFD for the first and '?' for the second",
+                    id, entry.action(), entry.organizationId());
+        }
+        // Named with its schema: a bare name goes wherever the connection's search_path leads.
+        var table = auditTable.qualifiedName();
 
         auditTransactionTemplate.executeWithoutResult(status -> {
             // pg_advisory_xact_lock returns void — wrap in a ResultSetExtractor so the
@@ -101,7 +119,7 @@ class DefaultAuditLogService implements AuditLogService {
                     .truncatedTo(ChronoUnit.MICROS);
 
             byte[] prevHash = auditJdbcTemplate.query(
-                    "SELECT current_hash FROM audit_log WHERE organization_id = ? "
+                    "SELECT current_hash FROM " + table + " WHERE organization_id = ? "
                             + "ORDER BY created_at DESC, id DESC LIMIT 1",
                     (ResultSetExtractor<byte[]>) rs -> rs.next() ? rs.getBytes(1) : null,
                     orgId);
@@ -114,15 +132,15 @@ class DefaultAuditLogService implements AuditLogService {
             row.setResourceType(entry.resourceType().dbValue());
             row.setResourceId(entry.resourceId());
             row.setMetadata(metadataJson);
-            row.setIpAddress(entry.ipAddress());
-            row.setUserAgent(entry.userAgent());
+            row.setIpAddress(ipAddress);
+            row.setUserAgent(userAgent);
             row.setCreatedAt(createdAt);
             row.setPreviousHash(prevHash);
             row.setCurrentHash(hasher.hash(row, prevHash));
 
             auditJdbcTemplate.update(con -> {
                 var ps = con.prepareStatement(
-                        "INSERT INTO audit_log "
+                        "INSERT INTO " + table + " "
                                 + "(id, organization_id, actor_id, action, resource_type, resource_id, "
                                 + " metadata, ip_address, user_agent, created_at, previous_hash, current_hash) "
                                 + "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::inet, ?, ?, ?, ?)");
@@ -197,8 +215,24 @@ class DefaultAuditLogService implements AuditLogService {
         long rowsChecked = 0;
         byte[] expectedPrev = null;
         boolean anchored = false;
+        // Asked before the read as well: a view of that name has no table to report for its rows.
+        if (!auditTable.is(repository.findReadRelationOid())) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_NOT_THE_AUDIT_TABLE);
+        }
         var spec = AuditLogSpecifications.forVerification(organizationId, from, to);
-        for (AuditLogEntity row : repository.findForVerification(spec)) {
+        var rows = repository.findForVerification(spec);
+        // Under row-level security a policy can show this read other rows than it shows the next
+        // statement, so the chain it was shown proves nothing. Asked after the read and in its
+        // transaction: the read's lock on the table keeps it from being switched off in between.
+        // The rows were read by the table's bare name. Each says which relation it came from; if any
+        // came from another than the one the writer writes, they are not the audit log's rows.
+        if (!rows.stream().map(AuditLogEntity::getTableOid).distinct().allMatch(auditTable::is)) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_NOT_THE_AUDIT_TABLE);
+        }
+        if (repository.isRowSecurityEnabled()) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_ROW_SECURITY_ENABLED);
+        }
+        for (AuditLogEntity row : rows) {
             if (!anchored) {
                 if (row.getCurrentHash() == null) {
                     // pre-chain row written before V26 — skip without counting
@@ -209,8 +243,7 @@ class DefaultAuditLogService implements AuditLogService {
                             rowsChecked, row.getId(), row.getCreatedAt(),
                             REASON_ANCHOR_HAS_PREVIOUS);
                 }
-                var recomputed = hasher.hash(row, null);
-                if (!Arrays.equals(recomputed, row.getCurrentHash())) {
+                if (!hasher.verifies(row, null)) {
                     return AuditLogVerificationResult.fail(
                             rowsChecked, row.getId(), row.getCreatedAt(),
                             REASON_CURRENT_HASH_MISMATCH);
@@ -230,8 +263,7 @@ class DefaultAuditLogService implements AuditLogService {
                         rowsChecked, row.getId(), row.getCreatedAt(),
                         REASON_PREVIOUS_HASH_MISMATCH);
             }
-            var recomputed = hasher.hash(row, row.getPreviousHash());
-            if (!Arrays.equals(recomputed, row.getCurrentHash())) {
+            if (!hasher.verifies(row, row.getPreviousHash())) {
                 return AuditLogVerificationResult.fail(
                         rowsChecked, row.getId(), row.getCreatedAt(),
                         REASON_CURRENT_HASH_MISMATCH);
@@ -245,9 +277,36 @@ class DefaultAuditLogService implements AuditLogService {
     @Override
     @Transactional(readOnly = true)
     public List<AuditChainVerificationSummary> verifyAllOrganizations() {
-        return repository.findDistinctOrganizationIds().stream()
+        var organizationIds = repository.findDistinctOrganizationIds();
+        // The list is read from the same table under the same policies, so it may be short or
+        // empty, and then there is no outcome per organization to give.
+        if (!auditTable.is(repository.findReadRelationOid())) {
+            throw new AuditChainUnverifiableException(
+                    "The name audit_log does not lead to the audit table, so the audit chain cannot be verified");
+        }
+        if (repository.isRowSecurityEnabled()) {
+            throw new AuditChainUnverifiableException(
+                    "Row-level security is switched on for audit_log, so the audit chain cannot be verified");
+        }
+        return organizationIds.stream()
                 .map(orgId -> new AuditChainVerificationSummary(orgId, verify(orgId, null, null)))
                 .toList();
+    }
+
+    /**
+     * {@code ip_address} is {@code inet}: PostgreSQL refuses a value that is not an address, and
+     * rewrites one it reads ({@code 0:0:0:0:0:0:0:1} becomes {@code ::1}), so the caller's text
+     * can neither be inserted nor hashed as it is. The row is hashed and written with the form
+     * PostgreSQL prints, and without an address when the value is not one — never dropped.
+     */
+    private static String printedIpAddress(AuditEntry entry, UUID rowId) {
+        var printed = AuditIpAddress.canonical(entry.ipAddress());
+        if (printed == null && entry.ipAddress() != null) {
+            // The value is whatever a request said, so it stays out of the log.
+            log.warn("Audit row {} ({}, organization {}) carried an ip_address that is not an IP address; "
+                    + "written without one", rowId, entry.action(), entry.organizationId());
+        }
+        return printed;
     }
 
     /**

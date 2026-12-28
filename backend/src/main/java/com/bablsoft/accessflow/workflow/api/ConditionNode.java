@@ -152,6 +152,9 @@ public sealed interface ConditionNode {
      * escalation wrap it in {@link Not}. <strong>Fails closed</strong>: evaluates to {@code false}
      * when the query carries no source IP (captured at submission), so a permissive policy never
      * fires on missing context — and {@code Not(SourceIpMatches(...))} stays {@code true}.
+     * The source IP is the first {@code X-Forwarded-For} value when that is an IP address, else
+     * the address of the connection: a forwarded value that is not an address is passed over, it
+     * does not make the source IP missing.
      * Each entry's CIDR syntax is validated when the policy is created / updated.
      */
     record SourceIpMatches(List<String> cidrs) implements ConditionNode {

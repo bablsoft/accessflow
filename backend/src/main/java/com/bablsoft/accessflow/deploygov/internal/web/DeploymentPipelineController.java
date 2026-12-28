@@ -258,8 +258,8 @@ class DeploymentPipelineController {
     /**
      * A body that will not deserialize — most often an environment's verification config with a
      * duration that is not ISO-8601 or an unknown check {@code kind} / {@code comparator} (#1023) —
-     * is a client error. Nothing maps the parse failure globally, so without this the security
-     * module's {@code Exception} catch-all turns it into a 500.
+     * is a client error. The global handler answers it 400 as well, in general words; this one
+     * says what to check.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {

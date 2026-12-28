@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserProvisioningService;
 import com.bablsoft.accessflow.security.api.SamlConfigService;
 import com.bablsoft.accessflow.security.api.SamlConfigView;
+import com.bablsoft.accessflow.security.internal.SignInUserAgent;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -144,8 +145,16 @@ public class SamlLoginSuccessHandler implements AuthenticationSuccessHandler {
     private void recordAudit(UUID userId, UUID organizationId,
                              Saml2AssertionAuthentication samlAuthentication,
                              HttpServletRequest request) {
+        // Read ahead of the block below: what the request holds must not be able to cost the row.
+        var ipAddress = request.getRemoteAddr();
+        var userAgent = SignInUserAgent.of(request);
         try {
             var metadata = new HashMap<String, Object>();
+            if (userAgent.refused()) {
+                log.warn("SAML sign-in of user {} sent a User-Agent header the firewall refuses; "
+                        + "none is recorded with the sign-in", userId);
+                metadata.put(SignInUserAgent.REFUSED_METADATA_KEY, true);
+            }
             metadata.put("provider", "SAML");
             // getRelyingPartyRegistrationId() lives on the authentication, not the assertion.
             if (samlAuthentication.getRelyingPartyRegistrationId() != null) {
@@ -158,8 +167,8 @@ public class SamlLoginSuccessHandler implements AuthenticationSuccessHandler {
                     organizationId,
                     userId,
                     metadata,
-                    request.getRemoteAddr(),
-                    request.getHeader("User-Agent")));
+                    ipAddress,
+                    userAgent.value()));
         } catch (RuntimeException ex) {
             log.error("Audit write failed for SAML login user {}", userId, ex);
         }

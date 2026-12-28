@@ -65,6 +65,14 @@ spring:
     property-naming-strategy: SNAKE_CASE
     default-property-inclusion: non_null
 
+  mvc:
+    formcontent:
+      filter:
+        # Spring's filter that reads a form body sent with PUT, PATCH or DELETE into parameters.
+        # No endpoint takes one, and it runs ahead of the security filters: a body it could not
+        # decode was thrown from there, quoted in an ERROR line and answered through /error.
+        enabled: false
+
   servlet:
     multipart:
       # Admin-uploaded JDBC driver JARs are size-checked at the storage layer (50 MB max);

@@ -7,6 +7,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -45,6 +46,16 @@ public class AuditLogEntity {
     @JdbcTypeCode(SqlTypes.INET)
     @Column(name = "ip_address", columnDefinition = "inet")
     private String ipAddress;
+
+    // inet holds a netmask beside the address, and ipAddress is read without it. The length is
+    // read here, in the row's own statement, so that no row can be shown without it.
+    @Formula("pg_catalog.masklen(ip_address)")
+    private Integer ipMaskLength;
+
+    // The relation this row was read from, taken in the row's own statement: the name the
+    // statement used may lead somewhere else by the time anything asks.
+    @Formula("pg_catalog.int8(tableoid)")
+    private Long tableOid;
 
     @Column(name = "user_agent", columnDefinition = "text")
     private String userAgent;

@@ -38,6 +38,16 @@ GRANT USAGE ON SCHEMA public TO accessflow_audit;
 ALTER SCHEMA public OWNER TO CURRENT_USER;
 GRANT USAGE, CREATE ON SCHEMA public TO accessflow;
 
+-- A role that may create a schema can put a relation named audit_log where a bare name finds it
+-- before this one. The application role needs no schema of its own (Flyway creates in `public`),
+-- so it gets neither the database's ownership, which carries that right, nor the right itself.
+-- (A no-op in the bundled compose stacks, where the application role is a superuser.)
+DO $$
+BEGIN
+    EXECUTE format('ALTER DATABASE %I OWNER TO CURRENT_USER', current_database());
+    EXECUTE format('REVOKE CREATE ON DATABASE %I FROM accessflow', current_database());
+END $$;
+
 -- A non-superuser application role can only run V38's `ALTER TABLE … OWNER TO` while it
 -- is a member of the audit role, and while that role holds CREATE on the schema. A member
 -- also holds every privilege of the owner (and can SET ROLE to it), so neither may

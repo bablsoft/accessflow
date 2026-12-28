@@ -1561,8 +1561,11 @@ Routing policies (see [docs/05-backend.md → "Policy-as-code routing engine"](0
 `user_agent` (glob), `time_since_last_approval` (recency on the same datasource), and `cicd_origin`.
 
 - **Trust model of the captured context.** The source IP is taken from the `X-Forwarded-For` first hop
-  (else the remote address), so it is only trustworthy behind a proxy that overwrites that header —
-  deployments that expose AccessFlow directly should not rely on it for hard security decisions. The
+  when that is an IP address literal (else the remote address), so it is only trustworthy behind a
+  proxy that overwrites that header —
+  deployments that expose AccessFlow directly should not rely on it for hard security decisions. A
+  first hop that is not an address is passed over, not treated as a missing IP: the request is then
+  judged by the address of the connection, which behind a proxy is the proxy's. The
   user-agent is fully client-controlled. `cicd_origin` is set from the **API-key authentication channel**
   (the `security.api.ApiKeyAuthentication` marker, which a client cannot forge without a valid key) **or**
   the `X-AccessFlow-CI` header (client-controlled, opt-in). These conditions are intended to *raise*
@@ -1829,6 +1832,12 @@ audit row the request writes (`security.api.RequestApplicationService`,
   names no application or the caller has a JWT session. It is entirely client-controlled: the value
   is trimmed, dropped when blank or containing control characters (no log / CSV / CEF injection), and
   truncated to 100 characters, and the UI labels it *Untrusted* on the query detail and audit log.
+  Spring Security's firewall refuses most control characters before the application sees the
+  value, by throwing when the header is read; `DefaultRequestApplicationService` takes that as
+  the same dropped value, so the request is served and the text reaches neither the row nor a log.
+  Not on `/mcp`, nor on the `/ws` handshake: both read every header of a request before anything
+  else happens, so a value the firewall refuses there refuses the request
+  (`400 REQUEST_REJECTED`).
 
 This is **identification and audit only** — not an authorization dimension and not a routing
 operand. Should a future routing condition read it, it must follow the `cicd_origin` precedent above:
@@ -2643,12 +2652,15 @@ are safe to read.
 
 ## Audit Log Integrity
 
-The `audit_log` table is tamper-evident. The cryptographic chain (added in V26) makes any post-hoc edit, deletion, or reordering detectable, and deployment-level role separation (V38) enforces append-only writes at the database layer.
+The `audit_log` table is tamper-evident. The cryptographic chain (added in V26) makes an edit to a hashed row, the removal of a row that later rows already follow, or a reordering detectable, and deployment-level role separation (V38) is there to keep writes append-only at the database layer, under the conditions given below. What the chain does not show is listed under [What a passing verification does not show](#what-a-passing-verification-does-not-show).
 
 Implemented today:
 
 - Audit writes go through `AuditLogService` (`audit/api/`). Writes are append-only — neither the entity nor the service exposes UPDATE or DELETE.
-- User-initiated actions are audited synchronously from controllers so `ip_address` (honoring `X-Forwarded-For`) and `user_agent` from the HTTP request are captured on the row.
+- User-initiated actions are audited synchronously from controllers so `ip_address` and `user_agent` from the HTTP request are captured on the row. `ip_address` is the first `X-Forwarded-For` value when that is an IP address literal, otherwise the address of the connection, otherwise NULL (`RequestAuditContextArgumentResolver`); the SAML and OAuth2 sign-in handlers do not read the header and record the address of the connection. A name is never resolved, and a value with a prefix length (`10.0.0.1/32`), or an IPv4 address written with leading zeros, is not taken as an address. The port some load balancers add to the value (`203.0.113.5:8080`, `[2001:db8::1]:443`) and the brackets are dropped, as [network zones](#network-zones-1423) drop them. This is the first-hop reading the [routing conditions](#context-aware-routing-conditions-af-446) use, so it is the client's address only behind a proxy that overwrites the header.
+- **A request cannot stop its own audit row, or spoil the chain, through its address.** `ip_address` is an `inet` column: PostgreSQL refuses text that is not an address, and keeps one spelling of each address (`0:0:0:0:0:0:0:1` is stored, and read back, as `::1`). `DefaultAuditLogService.record` therefore runs the value of every entry through `AuditIpAddress` before the row is hashed. The HMAC and the insert both get the spelling PostgreSQL prints, with the zone of a scoped IPv6 address (`fe80::1%eth0`) dropped, and a value that is not an address is written as NULL with the rest of the row. `AuditIpAddressIntegrationTest` holds that printing to PostgreSQL's for every arrangement of zero groups. **Rows written before this rule were hashed over the request's text.** Where that text was the address of an IPv6 connection as the backend read it — a request with no `X-Forwarded-For`, or a SAML or OAuth2 sign-in — the row still verifies. The backend read such an address in `java.net`'s spelling: all eight groups and no `::`, so `0:0:0:0:0:0:0:1` for the address PostgreSQL stores as `::1`. That is the one earlier spelling the backend produced itself. When a row does not match as it is read, the verifier compares it once more with its address in that spelling (`AuditChainHasher.verifies`). The two texts name the same address and every other field has to match as stored, so the second comparison accepts no change that the first would report; `AuditIpAddressTest` holds the spelling to the JDK's. A forwarded value in any other spelling PostgreSQL rewrites (`2001:DB8::1`), or with a prefix length (`203.0.113.5/32`), is not tried, and that row still fails verification as `current_hash_mismatch`. The table is append-only, so it stays as it is, and because the verifier reports the first row that fails and checks nothing after it, the rows that follow it in that organization are not verified either.
+- **Nor through its text.** `metadata` is `jsonb` and `user_agent` is `text`, and a string can hold two things neither can. PostgreSQL refuses the whole insert for U+0000. A surrogate without its partner is no character: the JDBC driver writes `?` in its place, in this row as in every other, and with one in a metadata member name the row never verified, because member names are sorted before they are hashed and the stored name sorts where `?` does (two names can also become one). Most controllers log a failed audit write and let the action stand, so a U+0000 would cost the row wherever text reaches it that the action itself does not store as it came: the `table` of an effective-access report (the lookup trims it), the `field_ref` of an API-connector classification tag (stored trimmed), the comment on a grant revocation (not stored at all), the `actor` a ticket system names in a status callback (kept nowhere else, and with `bidirectional_sync` the callback approves). `DefaultAuditLogService.record` therefore makes both replacements itself, in the serialized metadata (member names included) and in the user agent, before the row is hashed (`AuditText`): U+FFFD, the Unicode replacement character, for each U+0000, and `?` for each unpaired surrogate. The HMAC then covers the text PostgreSQL returns and the row verifies. A U+0000 is replaced, not removed: the row still shows that the value held something a client does not normally send, and where, and it cannot be read as the clean value. An unpaired surrogate becomes what the driver makes of it in any other column, so an audit row names an object as that object's own row does. A WARN names the row, its action and its organization, never the text. U+FFFD needs a UTF8-encoded database, which is what the `pgvector/pgvector` image of the Compose files creates; nothing checks the encoding at startup. `AuditLogIntegrationTest` holds all of this to a real database.
+- **The single sign-on handlers read `User-Agent` ahead of the audit write.** Spring Security's firewall checks a header's value when it is read, not when the request arrives, and throws for one holding a control character other than a tab. Tomcat reads a header as ISO-8859-1, so every byte from 0x80 to 0x9F is one: a crafted value, but also some ordinary UTF-8 text, such as an en dash. A controller gets the header from `RequestAuditContextArgumentResolver` before it runs, so such a request is refused with `400 REQUEST_REJECTED` before it does anything, and nothing of the header is logged or returned ([Requests the HTTP firewall refuses](#requests-the-http-firewall-refuses)). On the OAuth2 and SAML callbacks nothing reads the header before the success handler, and a read that throws next to the audit write, inside the block that logs a failed write and carries on, would let the sign-in complete without its `USER_LOGIN` row. Both handlers read it first, through `SignInUserAgent`. When the firewall refuses the header the sign-in itself is unchanged; its row is written with `user_agent` NULL and `metadata.user_agent_refused = true`, so it cannot be taken for a client that sent none. The handlers neither read the refused text around the firewall nor log it.
 - System-driven state transitions are audited by the listeners in `audit/internal/AuditEventListener` — these run after the publishing transaction commits (or at once, for the few events published with no transaction), on a separate thread; `ip_address` / `user_agent` are NULL on those rows by design.
 - **Audit actors.** `actor_id` is the authenticated user UUID for human-driven writes and NULL for system actors. The system-actor namespace is partitioned by `metadata.source`: `BOOTSTRAP` for env-driven reconciler writes ([AF-196](https://github.com/bablsoft/accessflow/issues/196)), unset for the existing query-lifecycle / datasource-deactivation listeners. Bootstrap writes also carry `metadata.change_kind` (`CREATE` / `UPDATE`) and a best-effort `metadata.changed_fields` list — encrypted fields (passwords, API keys, client secrets) are excluded from the diff because the persisted view masks them. Bootstrap rows participate in the same per-org HMAC chain as user-driven rows, so a mixed run (admin UI edit → restart with env vars → admin UI edit) verifies end-to-end.
 - `metadata` JSONB contains context-specific information but **never** stores query result data (rows returned), passwords, or encryption keys.
@@ -2656,12 +2668,26 @@ Implemented today:
 - **HMAC-SHA256 hash chain.** Every new row carries `previous_hash` (the predecessor's `current_hash`, NULL only for the org's first chained row) and `current_hash = HMAC-SHA256(key, canonical(row) ‖ previous_hash)`. The canonical form is a length-prefixed concatenation of `id`, `organization_id`, `actor_id`, `action`, `resource_type`, `resource_id`, normalised JSON metadata, `ip_address`, `user_agent`, and ISO-8601 `created_at` — length-prefixed so the encoding is injective. The key is `AUDIT_HMAC_KEY` (hex-encoded, ≥ 32 bytes); when unset, the audit module derives the key from `ENCRYPTION_KEY` via HKDF-SHA256 with info string `accessflow-audit-hmac-v1` and logs a single WARN. Startup fails if neither key is available.
 - **Per-organization insert serialization.** `DefaultAuditLogService.record(...)` takes a Postgres advisory lock (`pg_advisory_xact_lock(orgIdHigh ^ orgIdLow)`) inside the transaction before reading the prior row's hash, so concurrent writes to the same org cannot interleave and break the chain. The lock releases automatically on commit/rollback.
 - **Audit rows commit on their own connection.** `record(...)` runs in its own short transaction on the `auditDataSource` pool, never on the caller's JPA connection: the caller's transaction, uncommitted changes and row locks are untouched by an audit write, and the audit row is committed as soon as `record` returns — it **survives a later rollback of the caller** and cannot see the caller's uncommitted rows. The `@Qualifier`s in `AuditDataSourceConfiguration` are what guarantee this (`@Primary` beats parameter-name matching, so an unqualified `DataSource` parameter binds the general pool and the audit commit then commits the caller's transaction); `AuditDataSourceConfigurationIntegrationTest` pins it.
-- **Verifier endpoint.** `GET /api/v1/admin/audit-log/verify` (ADMIN only) walks the chain in ASC order, recomputes each row's HMAC, and returns the first row whose recorded `previous_hash` or `current_hash` does not match — see `docs/04-api-spec.md`. The verifier is scoped to the caller's organization. Pre-V26 rows have NULL hashes and are skipped without counting.
-- **Separate audit-writer DB role.** Issue #67 / V38, made effective by #1420 / V217. A dedicated Postgres role (`AUDIT_DB_USER`, default `accessflow_audit`) owns `audit_log` and is the only principal that can INSERT. The general `DB_USER` keeps SELECT for the admin read endpoint; INSERT/UPDATE/DELETE/TRUNCATE are revoked at the database layer — a compromised general connection cannot rewrite or wipe history. Writes are routed through a separate Hikari pool (`auditDataSource` bean in `audit/internal/config`); reads continue through the primary JPA `DataSource`. V38 aborts startup if the audit role is not provisioned ahead of time (`deploy/postgres-init/01-audit-role.sql` for Compose, the `audit-role-provisioner` initContainer for Helm). **Three conditions make the revoke real**, and all are checked by "Verifying the grants" in [docs/09-deployment.md → audit_log role separation](09-deployment.md#audit_log-role-separation): (1) `DB_USER` is not a member of the audit role — provisioning grants the membership only so a non-superuser can run V38's ownership transfer, and V217 ends it through the provisioned `accessflow_provisioning.release_audit_membership()` function, because a member holds the owner's privileges and can `SET ROLE` to it; deployments provisioned before #1420 keep the membership until upgraded as that section describes. (2) `DB_USER` does not own the `public` schema — a schema's owner may `DROP` any table in it, so provisioning hands the schema to an administrator and leaves `DB_USER` only `CREATE`; where a managed provider does not allow that, `DB_USER` can still drop `audit_log` wholesale (never edit it), which the backend's next audit write exposes. (3) `DB_USER` is not a superuser — PostgreSQL never checks a superuser's privileges. In the bundled Docker Compose stacks (the zero-config demo and the production-style file) `DB_USER` *is* the image's superuser, so there the database does not enforce the separation; only the application's routing and the HMAC chain apply.
+- **Verifier endpoint.** `GET /api/v1/admin/audit-log/verify` (ADMIN only) walks the chain in ASC order, recomputes each row's HMAC, and returns the first row whose recorded `previous_hash` or `current_hash` does not match — see `docs/04-api-spec.md`. The verifier is scoped to the caller's organization. Pre-V26 rows have NULL hashes and are skipped without counting. A row whose `ip_address` carries a netmask is reported as a `current_hash_mismatch` as well. `inet` holds a netmask beside the address and the address is read without it, so the HMAC cannot tell `10.0.0.1/8` from `10.0.0.1`; the netmask length is therefore read with the row, in the same statement (`AuditLogEntity.ipMaskLength`), and `AuditChainHasher.verifies` refuses a row that has one. `record` writes none, and a row written with one before addresses were normalised never verified, so no row that was left alone changes its answer. The verifier does not vouch for a chain read from a table that has row-level security switched on either. Under it a policy decides, statement by statement, which rows a reader is shown, and can change the role the rest of the transaction runs as, so the chain the verifier was shown says nothing about the rows another statement sees. AccessFlow never switches it on for `audit_log`. The verifier therefore asks the catalog whether it is on for the table, whoever is reading (`AuditLogRepository.isRowSecurityEnabled`), after the rows are read and in the same transaction, and if so answers `row_security_enabled` and names no row. The all-organizations sweep learns which organizations exist from the same table, so there it fails as a whole (`AuditChainUnverifiableException`) and the startup verifier logs an error. **The table is not trusted by its name alone.** Application code names it `audit_log`, and PostgreSQL resolves a bare name through the connection's `search_path`. `AuditTable` therefore finds the table on the writer's connection by what only the audit role can give it — an ordinary, permanent table that the writer's own role owns. `record` writes to it by its schema-qualified name, and every row the verifier reads says which relation it came from (`AuditLogEntity.tableOid`, read in the row's own statement): when the name does not lead to that table before the read, or any row came from another relation, it answers `not_the_audit_table`, names no row, and the sweep fails as a whole. The audit pool's role must therefore own the table, as V38 leaves it; where it does not, the backend refuses to start (`AuditTable.requireAtStartup`, on `ApplicationReadyEvent`), because every audit write would fail and most callers only log that.
+- **Separate audit-writer DB role.** Issue #67 / V38, made effective by #1420 / V217. A dedicated Postgres role (`AUDIT_DB_USER`, default `accessflow_audit`) owns `audit_log` and is the only principal that can INSERT. The general `DB_USER` keeps SELECT for the admin read endpoint; INSERT/UPDATE/DELETE/TRUNCATE are revoked at the database layer — a compromised general connection cannot rewrite or wipe history. Writes are routed through a separate Hikari pool (`auditDataSource` bean in `audit/internal/config`); reads continue through the primary JPA `DataSource`. V38 aborts startup if the audit role is not provisioned ahead of time (`deploy/postgres-init/01-audit-role.sql` for Compose, the `audit-role-provisioner` initContainer for Helm). **Four conditions make the revoke real**, and all are checked by "Verifying the grants" in [docs/09-deployment.md → audit_log role separation](09-deployment.md#audit_log-role-separation): (1) `DB_USER` is not a member of the audit role — provisioning grants the membership only so a non-superuser can run V38's ownership transfer, and V217 ends it through the provisioned `accessflow_provisioning.release_audit_membership()` function, because a member holds the owner's privileges and can `SET ROLE` to it; deployments provisioned before #1420 keep the membership until upgraded as that section describes. (2) `DB_USER` does not own the `public` schema — a schema's owner may `DROP` any table in it, so provisioning hands the schema to an administrator and leaves `DB_USER` only `CREATE`; where a managed provider does not allow that, `DB_USER` can still drop `audit_log` wholesale (never edit it), which the backend's next audit write exposes. (3) `DB_USER` is not a superuser — PostgreSQL never checks a superuser's privileges. (4) `DB_USER` cannot create a schema — a bare `audit_log` is looked up along the `search_path`, so provisioning gives it neither ownership of the database nor `CREATE` on it (a schema it already owns, and a temporary relation on one of its own sessions, are not taken away by that); the backend also writes to the table by its schema-qualified name and the verifier refuses a read that reached another relation. In the bundled Docker Compose stacks (the zero-config demo and the production-style file) `DB_USER` *is* the image's superuser, so there the database does not enforce the separation; only the application's routing and the HMAC chain apply.
 
 Deferred (tracked as separate GitHub issues):
 
 - Exporting hashes in `GET /admin/audit-log` row responses (the verifier is the canonical tamper-detection surface today).
+
+### What a passing verification does not show
+
+`ok: true` means that the rows with hashes which the application's database connection was shown for one organization form an unbroken chain made with the deployment's HMAC key. It does not mean that the log is complete, that every row the backend tried to write is in it, or that it holds what was first written. A verification passes in each of these cases:
+
+- **Rows missing from the end.** A row's hash covers the rows before it, and nothing covers the last row. When the newest rows of an organization are deleted, or all of them, what is left verifies, and so does a database restored from an older backup. `rows_checked` is lower only until as many rows have been written again: later rows chain on from what is left, so the gap ends up inside a chain that verifies. The all-organizations sweep does not list an organization that has no rows left.
+- **Rows that were never written.** Most callers treat an audit write as best-effort: a failed write is logged and the action it describes still happens. Such a row leaves no gap in the chain.
+- **Rows without hashes.** A row whose `current_hash` is NULL is skipped and not counted while no row with a hash comes before it, which is how rows written before V26 pass; such a row can also be changed or removed unseen. The verifier cannot tell it from a row added later with no hashes that sorts before the chain's first row, or from the rows of an organization whose hashes were all set to NULL: that organization verifies with `rows_checked` 0, and the next row written starts a new chain. An installation that started on V26 or later has no row without hashes, so there the `rows_checked` of a verification with no window should match the organization's row count (`total_elements` of `GET /admin/audit-log` with no filter), rows written between the two calls aside.
+- **A chain computed again with the key.** The hash is an HMAC, so whoever has `AUDIT_HMAC_KEY` (or, where that is unset, the `ENCRYPTION_KEY` it is derived from) and can write to the table can change a row and compute its hash, and every hash after it, again. The backend holds both the key and the audit role's password. The chain can therefore be evidence only of changes made without the key, and is none of what the backend, or someone holding its secrets, wrote.
+- **A read the table did not answer.** The verifier reads `audit_log` through the application's own database connection, as the list, the exports and the audit sinks do, and answers for the rows that read returned. Whoever decides what that connection is shown, a database superuser and the table's owner among them, decides what is verified. The verifier looks for two such arrangements: row-level security on the table, and a name that leads its read to another relation than the table the writer writes (`not_the_audit_table`). The list, the exports and the sinks make no such check of their own.
+
+Two smaller things pass as well. In `metadata`, a key whose value is JSON `null` is left out of the hash and a fraction is compared as a double, so adding `"key": null` to a row, or changing a fraction beyond a double's precision, is not seen. And a verification with a `to` bound says nothing about the rows at or after it.
+
+What shows rows that were removed, stripped of their hashes or rewritten is a copy kept outside the database, compared with the table; nothing shows a row that was never written. An [external audit sink](05-backend.md#siem--worm-audit-streaming-628) is sent each row with its `previous_hash` and `current_hash`, a new sink from the first row on, and an `S3_OBJECT_LOCK` sink keeps them under a retention lock. A row reaches a sink some time after it is written (the drain runs every 30 seconds by default, and an `S3_OBJECT_LOCK` sink holds a partial segment for up to `segment_max_age`, 15 minutes by default), so the newest rows may be in no copy yet. AccessFlow does not compare the table with a copy: that comparison, and keeping a row count outside the database to compare `rows_checked` with, is the operator's.
 
 ### Compliance reporting & signed exports (AF-459)
 
@@ -2737,6 +2763,169 @@ What follows from it:
 - The Spring Boot backend sets `server.ssl.enabled=false` by default — TLS is handled at the ingress layer.
 - `HttpOnly; Secure; SameSite=Strict` cookies for refresh tokens prevent CSRF and XSS token theft.
 - CORS is configured to allow only the configured frontend origin (`accessflow.cors.allowed-origin` env var).
+
+---
+
+## Requests the HTTP firewall refuses
+
+Spring Security's `StrictHttpFirewall` refuses a method or URL it does not allow when a request
+arrives. A header's value, a header's name and a parameter's name it checks only when something
+reads them: it refuses a control character in any of the three, a tab in a header's value
+excepted, and a code point Unicode has not assigned. Tomcat reads headers as ISO-8859-1, so every
+byte from 0x80 to 0x9F is a control character, and some ordinary UTF-8 text contains one. Left as
+it comes, that has four consequences, each closed in one place:
+
+- **A refusal that quotes the request.** The firewall's exception quotes what it refused: a
+  header's value, so a credential when the header is `Authorization` or `X-API-Key`. Spring's
+  `DEBUG` loggers print that message, and Spring Security's observations mark it on the request's
+  trace span, which a tracing backend receives. `ApplicationFirewall`, the `HttpFirewall` bean,
+  wraps the strict firewall and throws in its place an exception that says only what was refused:
+  *the value of the Authorization header*, never the value, and a header's name only when it is
+  an ordinary one (at most 64 letters, digits, hyphens and underscores), which is then not what
+  was refused. It logs the same words at `DEBUG`, the one line of the log that says which header
+  it was; the answer does not say. A refused URL is another matter. Its path is where the path of any request
+  is, in the `http.url` of the request's span and in an access log.
+- **An answer that is not one.** Left to itself, Spring Security answers a refusal through the
+  container's error page. `/error` needs authentication here, so a refused request was told
+  `401`. `SecurityExceptionHandler` is the `RequestRejectedHandler` bean instead and writes
+  `400 REQUEST_REJECTED` itself. `GlobalExceptionHandler` gives the same answer when a header is
+  read for a controller, where it had been the catch-all's `500` with the exception logged at
+  `ERROR`, and `ScimErrorHandler` gives it in the SCIM envelope. Nothing refuses a request once
+  part of its answer has gone out; if a filter ever did, `SecurityExceptionHandler` throws, and
+  the container appends its error page and ends the connection, where returning would have closed
+  a cut answer as if it were whole.
+- **A request refused after it was carried out.** Spring MVC reads `Accept` after a controller
+  has returned, to choose the form of the answer, and again while it looks for an exception
+  handler. Checked only then, a refused value turned a sign-in that had happened, its
+  `USER_LOGIN` row written and its refresh cookie set, into an error answer. It reads six more
+  headers that late once an answer carries an `ETag`, a `Last-Modified` or a file: `If-Match`,
+  `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` and `Range`. No answer
+  carries one today, so those values went unchecked and the request was served.
+  `ApplicationFirewall` checks all seven when the request arrives, so that the first answer to
+  carry one cannot be refused after it was made.
+  Every other header the application reads is read in a filter or before the controller runs,
+  but for `X-AccessFlow-Application`, which is read while the audit row is written and dropped
+  when it is refused ([Calling application](#calling-application-938)).
+  `RequestRejectedIntegrationTest` sends the refused byte in each of 32 headers and holds a
+  sign-in to *refused with nothing done, or carried out and answered 200*, and sends it in the
+  six on a `GET` that answers with a `ResponseEntity`. A new read of a request header after a
+  controller has acted would reopen this.
+- **An audit row lost.** The single sign-on handlers, under
+  [Audit Log Integrity](#audit-log-integrity) above.
+
+A header nothing reads is still never checked: checking every header on arrival would refuse a
+request for a cookie or a proxy header the application never looks at. Two endpoints read every
+header of a request, so there any header the firewall refuses refuses the request: `/mcp`, whose
+transport collects the headers before a tool runs, and the `/ws` handshake, which copies them
+before it upgrades the connection. A request refused when it arrives (its method, its URL, one of
+the seven headers above) is answered before any security filter has run, so that `400` carries
+none of the [security headers](#security-headers) below; one refused later carries them. And
+*nothing done* means nothing of what the request asked for: a request that presented an API key
+has by then had the key's `last_used_at` stamped and a slot of its rate limit taken, as any
+request with that key has.
+
+### A request that is malformed in other ways
+
+The same two things, a `500` and an `ERROR` line quoting the client, were what a request got that
+the framework could not take as it came, with no account needed: `GlobalExceptionHandler` had a
+catch-all and no case for these. Each is now answered as the client's error
+([04-api-spec.md → General](04-api-spec.md#general) lists the answers), and none of them lets the
+request write a line of its own into the log at the default level:
+
+- **A body that is no JSON, or holds a value of the wrong kind.** The JSON parser's message quotes
+  the value it could not convert, and an escaped line break in the body arrives in it as a line
+  break: in the default console format, a line of the client's own in the log. `400`.
+- **A multipart body that cannot be parsed.** Spring parses one before it looks for a controller,
+  on any path. A part whose `filename*` names a charset is asked for that charset, and the JDK's
+  exception is the name, line feed included. `400`. A fault of the server's own (an upload
+  directory that is gone, a request record whose constructor throws) ends up in the same
+  exceptions, so the handler logs which exceptions were in the chain, never their messages: at
+  `DEBUG` when the chain comes down to a parser's verdict on the input (whatever the parser hangs
+  under it: a date or an address that does not parse) or to the client going away, at `WARN`
+  otherwise.
+- **A query string or form body Tomcat cannot read as parameters** (`?a=%zz`, more than 1,000
+  parameters). Tomcat's exception quotes the request. It is thrown when the parameters are first
+  read, which the actuator does for every request, so `ApplicationFirewall` turns it into the
+  refusal above (`400 REQUEST_REJECTED`). A body Tomcat found too large is not a refusal and is
+  answered `413`.
+- **A method, a content type or an answer format the endpoint does not have, a missing
+  parameter.** Whatever Spring itself classes as the client's error (an `ErrorResponse` with a
+  4xx status) keeps that status (`405`, `415`, `406`, `400`, `413`) and the headers it
+  prescribes; which exception it was is logged at `DEBUG`.
+- **A form body sent with `PUT`, `PATCH` or `DELETE`.** Spring's form-content filter read it into
+  parameters ahead of the security filters, on any path, and a body it could not decode was thrown
+  from there: an `ERROR` line of the container's quoting the character, and a `401` through the
+  error page. No endpoint takes such a body, so the filter is off
+  (`spring.mvc.formcontent.filter.enabled=false`).
+- **A Slack callback whose body is no form.** With a query string on the request Spring hands the
+  controller the body as it was sent, and the callback decodes it itself. A body it cannot decode
+  is answered like one with a bad signature (`401`).
+- **A failed single sign-on.** The failure handlers log the provider's message, which on OAuth2 is
+  the `error` and `error_description` of the callback's query and on SAML quotes the posted
+  response. The handlers' own line is logged on one line: control characters and line separators
+  become `?`, and it is cut at 1,000 characters (`LoggedText`).
+
+Those are fixes at the place each line is written, and the next logger that quotes its input
+would reopen them. Two more are made where every line is written
+([05-backend.md → Observability and tracing](05-backend.md#observability-and-tracing)):
+
+- **The message of a log line** goes through `LineSafeMessageConverter`. A line break that a
+  logger's argument brings is written as an escape, so the argument stays on its line. A line
+  break the logger wrote itself, in its format or in a message it built whole, stays a line break
+  but every line after the first begins with `    | `. Every other control character but the tab,
+  and the characters that reorder how a line reads, are written as escapes. This is what covers
+  the loggers nobody here can change. With SAML active, OpenSAML logs attributes of a posted
+  response at `ERROR` before the failure handler runs, and an XML attribute can carry a line feed
+  (`&#10;`): it passes them as arguments, so they are escaped. With no configuration at all,
+  Spring Security's OAuth2 authorize filter logs the provider id of the path at `WARN`, and the
+  firewall keeps CR and LF out of a URL but not ESC, vertical tab, form feed or U+0085: escaped.
+  Tomcat logs a servlet exception's text in a message it builds whole, and so does Hibernate for
+  a database error, which quotes the offending value: a line break in those is marked. The
+  application has some fifty statements of the form `log.warn("…: {}", ex.getMessage())`:
+  arguments, escaped.
+- **The stack trace of a log line** goes through `OneLineThrowableProxyConverter`, which writes a
+  line break or other control character inside any exception message as an escape, however deep
+  in the cause chain.
+
+What that gives a reader of the plain-text log, and what it does not:
+
+- No text from a request starts at the margin, where an entry starts. A reader that anchors an
+  entry at the start of a line (a person, a multi-line rule keyed on the timestamp) cannot be
+  shown a forged entry.
+- A marked continuation line is still a line. Where a logger built the message whole around a
+  client's line break, a consumer that takes every line for a record, or matches an entry
+  anywhere in a line, still sees the client's text as one, six columns in. A deployment that
+  ships its logs to such a consumer should use a JSON format
+  (`ACCESSFLOW_LOGGING_STRUCTURED_FORMAT`), where an entry is one line by construction.
+- The stack trace half depends on the pattern. Spring Boot's default patterns name the
+  converter; a custom `logging.pattern.console` or `logging.pattern.file` that does not name
+  `%lineSafeEx` gets logback's own, and an exception message is printed as it is. The message
+  half serves every pattern.
+- Zero-width and other format characters are not escaped (they join letters in several
+  scripts), so a search for a word can be defeated. A message has no length limit, so text
+  padded to the width of a terminal wraps to the start of the next row on screen. The JSON
+  formats escape CR, LF and the control characters, but write U+2028 and U+2029 as they are.
+- To get logback's own behaviour back: `logging.exception-conversion-word=%wEx`, and a conversion
+  rule in a `logback-spring.xml` for each message word the pattern uses.
+
+What is left as it is:
+
+- **`DEBUG`.** With `org.springframework.web` at `DEBUG`, Spring prints the parser's message for an
+  unreadable body. Nothing here changes what the framework logs at that level; a line break in it
+  is escaped or marked like any other.
+- **A read in a Spring Security filter.** The OAuth2 authorize filter reads a parameter itself and
+  catches whatever that throws: an undecodable query there is logged by that filter, with the
+  firewall's wording and not Tomcat's, and answered through the error page (`401`), as an unknown
+  provider id is. A form body too large on a single sign-on callback goes to the error page the
+  same way.
+- **The `406`.** Spring MVC learns that it cannot write an answer in a form the client accepts
+  only once the controller has returned, so the `406` for `Accept: text/plain` on a `POST` comes
+  after the request was carried out: a sign-in sent that way writes its `USER_LOGIN` row and sets
+  the refresh cookie. Unlike a refused `Accept`, this one passes the firewall, and refusing it
+  earlier would take a `produces` on every mapping.
+
+`MalformedRequestIntegrationTest` holds these answers on a real Tomcat, the `406` included; the
+`413` and the missing parameter are held by `GlobalExceptionHandlerTest`.
 
 ---
 

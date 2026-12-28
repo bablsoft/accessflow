@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -129,6 +130,21 @@ class SlackInboundServiceTest {
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.ephemeralText()).isEqualTo("linked!");
+    }
+
+    // A body with a query string on the request reaches the service as it was sent, and the
+    // decoder throws for an escape that is none, quoting it.
+    @Test
+    void aBodyThatIsNoFormIsRejectedLikeABadSignature() {
+        when(appConfigService.findActiveByAppId(any())).thenReturn(Optional.empty());
+        var ts = nowTs();
+
+        for (var body : List.of("api_app_id=A1&text=%zz", "a=%\nX&api_app_id=A1", "payload=%")) {
+            assertThat(service.handleCommand(body, ts, sign(ts, body)).status()).as(body).isEqualTo(401);
+            assertThat(service.handleActions(body, ts, sign(ts, body)).status()).as(body).isEqualTo(401);
+        }
+        // No field of such a body is used, the app id that decoded cleanly included.
+        verify(appConfigService, never()).findActiveByAppId("A1");
     }
 
     @Test

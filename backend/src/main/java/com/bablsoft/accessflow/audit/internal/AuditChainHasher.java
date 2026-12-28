@@ -31,6 +31,8 @@ public final class AuditChainHasher {
 
     private static final String ALGORITHM = "HmacSHA256";
     private static final byte[] EMPTY = new byte[0];
+    private static final int IPV4_BITS = 32;
+    private static final int IPV6_BITS = 128;
 
     private final SecretKeySpec keySpec;
     private final ObjectMapper objectMapper;
@@ -44,11 +46,47 @@ public final class AuditChainHasher {
     }
 
     public byte[] hash(AuditLogEntity row, byte[] previousHash) {
-        var canonical = canonicalize(row);
+        var canonical = canonicalize(row, row.getIpAddress());
         return mac(canonical, previousHash);
     }
 
-    byte[] canonicalize(AuditLogEntity row) {
+    /**
+     * Whether {@code row} carries the hash of what it holds, chained to {@code previousHash}.
+     * {@code ip_address} is {@code inet}, which does not keep the text it was given: before
+     * {@link AuditIpAddress} a row was hashed over the text the request carried, and an IPv6
+     * client connected directly arrived as {@code 0:0:0:0:0:0:0:1} where PostgreSQL returns
+     * {@code ::1}. Such a row is intact, so one that does not match as read is compared once more
+     * with its address in that spelling; every other field still has to match as stored. Rows are
+     * never rewritten, so this stays for as long as they are kept. {@code inet} also holds a
+     * netmask, which the address is read without: a row that has one never verifies.
+     */
+    public boolean verifies(AuditLogEntity row, byte[] previousHash) {
+        if (holdsNetmask(row)) {
+            return false;
+        }
+        var stored = row.getCurrentHash();
+        if (equalHashes(hash(row, previousHash), stored)) {
+            return true;
+        }
+        var earlier = AuditIpAddress.uncompressed(row.getIpAddress());
+        return earlier != null && equalHashes(mac(canonicalize(row, earlier), previousHash), stored);
+    }
+
+    /**
+     * The canonical form has an address and no netmask, so the hash cannot tell {@code 10.0.0.1/8}
+     * from {@code 10.0.0.1}. {@code record} writes no netmask, and a row written with one before
+     * it refused them never matched its hash, so no row that verifies has one.
+     */
+    private static boolean holdsNetmask(AuditLogEntity row) {
+        var length = row.getIpMaskLength();
+        if (length == null) {
+            return false;
+        }
+        var address = row.getIpAddress();
+        return address == null || length != (address.indexOf(':') < 0 ? IPV4_BITS : IPV6_BITS);
+    }
+
+    private byte[] canonicalize(AuditLogEntity row, String ipAddress) {
         var out = new ByteArrayOutputStream(256);
         writeField(out, row.getId() == null ? null : row.getId().toString());
         writeField(out, row.getOrganizationId() == null ? null : row.getOrganizationId().toString());
@@ -57,7 +95,7 @@ public final class AuditChainHasher {
         writeField(out, row.getResourceType());
         writeField(out, row.getResourceId() == null ? null : row.getResourceId().toString());
         writeField(out, canonicalJson(row.getMetadata()));
-        writeField(out, row.getIpAddress());
+        writeField(out, ipAddress);
         writeField(out, row.getUserAgent());
         writeField(out, row.getCreatedAt() == null
                 ? null
