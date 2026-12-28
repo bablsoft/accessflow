@@ -88,7 +88,7 @@ class AnomalyNotificationTest {
         assertThat(payload.getText()).contains("Behavioral Anomaly Detected");
         var summary = (SectionBlock) payload.getBlocks().get(1);
         assertThat(summary.getFields()).extracting(field -> ((MarkdownTextObject) field).getText())
-                .containsExactly("*Datasource:*\norders-prod", "*User:*\nalice@example.com",
+                .containsExactly("*Datasource:*\norders-prod", "*User:*\nAlice (alice@example.com)",
                         "*Anomaly:*\nquery_count (score 4.2)");
         assertThat(payload.getBlocks().toString()).contains(ANOMALIES_URL);
     }
@@ -100,7 +100,7 @@ class AnomalyNotificationTest {
 
         assertThat(embed.path("title").asString()).contains("Behavioral Anomaly Detected");
         assertThat(pairs(embed.path("fields"), "name")).containsExactly(
-                "Datasource=orders-prod", "User=alice@example.com",
+                "Datasource=orders-prod", "User=Alice (alice@example.com)",
                 "Anomaly=query_count (score 4.2)", "Review URL=" + ANOMALIES_URL);
         assertThat(embed.path("url").asString()).isEqualTo(ANOMALIES_URL);
     }
@@ -113,7 +113,7 @@ class AnomalyNotificationTest {
         assertThat(card.path("body").path(0).path("text").asString())
                 .contains("Behavioral Anomaly Detected");
         assertThat(pairs(card.path("body").path(1).path("facts"), "title")).containsExactly(
-                "Datasource=orders-prod", "User=alice@example.com",
+                "Datasource=orders-prod", "User=Alice (alice@example.com)",
                 "Anomaly=query_count (score 4.2)");
         assertThat(card.path("actions").path(0).path("title").asString())
                 .isEqualTo("View in AccessFlow");
@@ -131,7 +131,7 @@ class AnomalyNotificationTest {
 
         assertThat(text).contains("*Anomaly:* query\\_count \\(score 4\\.2\\)");
         assertThat(text.replace("\\", "")).contains("Behavioral Anomaly Detected")
-                .contains("*Datasource:* orders-prod\n*User:* alice@example.com\n"
+                .contains("*Datasource:* orders-prod\n*User:* Alice (alice@example.com)\n"
                         + "*Anomaly:* query_count (score 4.2)\n")
                 .contains("[View in AccessFlow](" + ANOMALIES_URL + ")")
                 .doesNotContain("Submitted by");
@@ -145,14 +145,14 @@ class AnomalyNotificationTest {
         var embed = json.readTree(new DiscordPayloadFactory(json).buildEventBody(ctx,
                 discordConfig())).path("embeds").path(0);
         assertThat(pairs(embed.path("fields"), "name")).as("Discord").containsExactly(
-                "Datasource=orders-prod", "User=alice@example.com",
+                "Datasource=orders-prod", "User=Alice (alice@example.com)",
                 "Anomaly=query_count (score 4.2)");
         assertThat(embed.has("url")).as("Discord embed link").isFalse();
 
         var card = json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(ctx))
                 .path("attachments").path(0).path("content");
         assertThat(pairs(card.path("body").path(1).path("facts"), "title")).as("Teams")
-                .containsExactly("Datasource=orders-prod", "User=alice@example.com",
+                .containsExactly("Datasource=orders-prod", "User=Alice (alice@example.com)",
                         "Anomaly=query_count (score 4.2)");
         assertThat(card.has("actions")).as("Teams action").isFalse();
 
@@ -163,26 +163,33 @@ class AnomalyNotificationTest {
     }
 
     /**
-     * A display name is free text its owner can edit, and Slack, Discord and Teams render a field
-     * value as markup, so the alert about a user must not carry what that user typed. The email and
-     * the JSON channels, which escape it, keep the name. The needle is a plain word because
-     * Telegram would put a backslash inside any other part of the name.
+     * A display name is free text its owner can edit, and it is in the alert about its owner. Each
+     * channel escapes it like any other value, so it is read here as the platform reads it
+     * ({@link ChatReaders}): a mention and a link went in, and only their text comes out.
      */
     @Test
-    void noChatChannelRendersTheDisplayNameOfTheFlaggedUser() {
-        var ctx = anomalyCtx(URI.create(ANOMALIES_URL),
-                "<!channel> [acknowledge](https://evil.example)");
-        var slack = new SlackBlockKitFactory().buildEventPayload(ctx, null);
+    void theFlaggedUsersDisplayNameCannotAddMarkupOnAnyChannel() {
+        var name = "<!channel> [acknowledge](https://evil.example)";
+        var shown = name + " (alice@example.com)";
+        var ctx = anomalyCtx(URI.create(ANOMALIES_URL), name);
+        var slack = (SectionBlock) new SlackBlockKitFactory().buildEventPayload(ctx, null)
+                .getBlocks().get(1);
+        var discord = json.readTree(new DiscordPayloadFactory(json).buildEventBody(ctx,
+                discordConfig())).path("embeds").path(0).path("fields").path(1).path("value");
+        var teams = json.readTree(new MsTeamsPayloadFactory(json).buildEventBody(ctx))
+                .path("attachments").path(0).path("content").path("body").path(1).path("facts")
+                .path(1).path("value");
+        var telegram = json.readTree(new TelegramMessageFactory(json).buildEventBody(ctx, "42"))
+                .path("text").asString();
 
         assertSoftly(softly -> {
-            softly.assertThat(slack.getText() + slack.getBlocks()).as("Slack")
-                    .doesNotContain("evil");
-            softly.assertThat(new DiscordPayloadFactory(json).buildEventBody(ctx, discordConfig()))
-                    .as("Discord").doesNotContain("evil");
-            softly.assertThat(new MsTeamsPayloadFactory(json).buildEventBody(ctx))
-                    .as("Teams").doesNotContain("evil");
-            softly.assertThat(new TelegramMessageFactory(json).buildEventBody(ctx, "42"))
-                    .as("Telegram").doesNotContain("evil");
+            softly.assertThat(ChatReaders.slackField(slack.getFields().get(1), "User"))
+                    .as("Slack").isEqualTo(shown);
+            softly.assertThat(ChatReaders.discord(discord.asString())).as("Discord").isEqualTo(shown);
+            softly.assertThat(ChatReaders.adaptiveCard(teams.asString())).as("Teams").isEqualTo(shown);
+            // MarkdownV2: the brackets and parentheses of the link are escaped one by one.
+            softly.assertThat(telegram).as("Telegram").contains("*User:* <\\!channel\\> "
+                    + "\\[acknowledge\\]\\(https://evil\\.example\\) \\(alice@example\\.com\\)\n");
         });
     }
 

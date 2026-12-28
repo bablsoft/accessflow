@@ -253,10 +253,11 @@ class MsTeamsPayloadFactory {
         return block;
     }
 
+    /** A {@code TextBlock} reads its text as Markdown whatever the font, so the SQL is escaped. */
     private static Map<String, Object> codeBlock(String code) {
         var block = new LinkedHashMap<String, Object>();
         block.put("type", "TextBlock");
-        block.put("text", code);
+        block.put("text", ChatMarkdown.adaptiveCard(ChatValue.code(code)));
         block.put("wrap", true);
         block.put("fontType", "Monospace");
         block.put("isSubtle", true);
@@ -270,10 +271,11 @@ class MsTeamsPayloadFactory {
         return block;
     }
 
+    /** A fact's value is Markdown to Teams: it is sent on one line with that Markdown escaped. */
     private static Map<String, String> fact(String title, String value) {
         var fact = new LinkedHashMap<String, String>();
         fact.put("title", title);
-        fact.put("value", value);
+        fact.put("value", ChatMarkdown.adaptiveCard(ChatValue.singleLine(value)));
         return fact;
     }
 
