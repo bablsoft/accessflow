@@ -25,6 +25,7 @@ import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecuteQueryCo
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ReanalyzeQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
+import com.bablsoft.accessflow.workflow.internal.QueryDecisionExplanationService;
 import com.bablsoft.accessflow.workflow.internal.ReviewProgressService;
 import com.bablsoft.accessflow.workflow.internal.hook.DecisionHookResultService;
 import com.bablsoft.accessflow.workflow.internal.routing.RoutingDecisionService;
@@ -76,6 +77,7 @@ class QueryReadController {
     private final RoutingDecisionService routingDecisionService;
     private final DecisionHookResultService decisionHookResultService;
     private final ReviewProgressService reviewProgressService;
+    private final QueryDecisionExplanationService queryDecisionExplanationService;
     private final AccessGrantLookupService accessGrantLookupService;
     private final QueryTicketService queryTicketService;
     private final SqlReviewFindingService sqlReviewFindingService;
@@ -225,8 +227,10 @@ class QueryReadController {
                 .map(QuerySnapshotView::effectiveSql).orElse(null);
         var decisionHook = decisionHookResultService.findForQuery(id).orElse(null);
         var reviewProgress = reviewProgressService.forQuery(detail).orElse(null);
+        var explanation = queryDecisionExplanationService.findForQuery(id).orElse(null);
         return QueryDetailResponse.from(detail, matchedPolicy, approvingGrant, tickets,
-                includeApprovalPrediction, findings, effectiveSql, decisionHook, reviewProgress);
+                includeApprovalPrediction, findings, effectiveSql, decisionHook, reviewProgress,
+                explanation);
     }
 
     @PostMapping("/{id}/cancel")

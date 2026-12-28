@@ -24,13 +24,17 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.workflow.api.QueryCsvExportService;
-import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionCause;
+import com.bablsoft.accessflow.workflow.api.QueryDecisionFactor;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecutionOutcome;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
 import com.bablsoft.accessflow.workflow.api.QueryNotCancellableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotReanalyzableException;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.internal.ReviewProgress;
+import com.bablsoft.accessflow.workflow.internal.QueryDecisionExplanation;
+import com.bablsoft.accessflow.workflow.internal.QueryDecisionExplanationService;
 import com.bablsoft.accessflow.workflow.internal.ReviewProgressService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
 import org.junit.jupiter.api.AfterEach;
@@ -49,6 +53,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -78,6 +83,7 @@ class QueryReadControllerIntegrationTest {
     @MockitoBean AuditLogService auditLogService;
     @MockitoBean QuerySnapshotService querySnapshotService;
     @MockitoBean ReviewProgressService reviewProgressService;
+    @MockitoBean QueryDecisionExplanationService queryDecisionExplanationService;
 
     private MockMvcTester mvc;
     private OrganizationEntity org;
@@ -597,6 +603,57 @@ class QueryReadControllerIntegrationTest {
 
         assertThat(response).hasStatus(200);
         assertThat(response).bodyJson().doesNotHavePath("$.review_progress");
+    }
+
+    /** #1449: one shape for every permitted reader — the submitter and a QUERY_VIEW_ALL holder. */
+    @Test
+    void getReturnsTheSameDecisionExplanationToTheSubmitterAndAReviewer() {
+        var qid = UUID.randomUUID();
+        when(queryRequestLookupService.findDetailById(qid, org.getId()))
+                .thenReturn(Optional.of(detailWithPrediction(qid, analyst)));
+        when(queryDecisionExplanationService.findForQuery(qid)).thenReturn(Optional.of(
+                new QueryDecisionExplanation(QueryDecisionCause.REVIEW_PLAN_REQUIRES_REVIEW,
+                        List.of(QueryDecisionFactor.SQL_REVIEW_BLOCK,
+                                QueryDecisionFactor.PRE_APPROVAL_WITHHELD))));
+
+        for (var token : List.of(analystToken, reviewerToken)) {
+            var response = mvc.get().uri("/api/v1/queries/" + qid)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .exchange();
+
+            assertThat(response).hasStatus(200);
+            assertThat(response).bodyJson().extractingPath("$.decision_explanation").isEqualTo(
+                    Map.of("cause", "REVIEW_PLAN_REQUIRES_REVIEW",
+                            "factors", List.of("SQL_REVIEW_BLOCK", "PRE_APPROVAL_WITHHELD")));
+        }
+    }
+
+    @Test
+    void getOmitsTheDecisionExplanationWhenNoneWasRecorded() {
+        var qid = UUID.randomUUID();
+        when(queryRequestLookupService.findDetailById(qid, org.getId()))
+                .thenReturn(Optional.of(detailWithPrediction(qid, analyst)));
+
+        var response = mvc.get().uri("/api/v1/queries/" + qid)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        assertThat(response).bodyJson().doesNotHavePath("$.decision_explanation");
+    }
+
+    @Test
+    void getNeverReadsTheExplanationOfAQueryTheCallerMayNotSee() {
+        var qid = UUID.randomUUID();
+        when(queryRequestLookupService.findDetailById(qid, org.getId()))
+                .thenReturn(Optional.of(detailWithPrediction(qid, admin)));
+
+        var response = mvc.get().uri("/api/v1/queries/" + qid)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(404);
+        verify(queryDecisionExplanationService, never()).findForQuery(any());
     }
 
     private QueryDetailView detailWithPrediction(UUID qid, UserEntity submitter) {

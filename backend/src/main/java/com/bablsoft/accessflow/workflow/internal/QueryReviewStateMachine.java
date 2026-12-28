@@ -72,6 +72,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * consulted through {@link DecisionHookGateway#live()}; every consult is recorded in
  * {@code decision_hook_results} and audited as {@code QUERY_DECISION_HOOK_EVALUATED}.
  *
+ * <p>Every decision, whichever rule made it, also writes one redacted row through
+ * {@link QueryDecisionExplanationService} (#1449) — the record its submitter may read.
+ *
  * <p>Every entry point first reads the SQL review findings persisted at submission (#864) and hands
  * the {@code BLOCK} rule ids to the evaluator, which turns every auto-approve path into human review
  * when any are present. When that actually changed the outcome, one {@code SQL_REVIEW_BLOCKED} audit
@@ -109,6 +112,7 @@ class QueryReviewStateMachine {
     private final DataBudgetStatusService dataBudgetStatusService;
     private final DecisionHookGateway decisionHookGateway;
     private final DecisionHookResultService decisionHookResultService;
+    private final QueryDecisionExplanationService queryDecisionExplanationService;
 
     // Time-of-day / day-of-week routing conditions evaluate in the server's local zone. A field
     // (not an injected bean) so it can be overridden in tests without colliding with the proxy's
@@ -395,6 +399,9 @@ class QueryReviewStateMachine {
             // otherwise fall through silently and strand the query in PENDING_AI forever.
             default -> throw new IllegalStateException("Unhandled decision kind " + decision.kind());
         }
+        // Not swallowed like the audit rows below: a decided query always has its explanation, so a
+        // failure here takes the transition back with it, as a failed routing_decision write does.
+        queryDecisionExplanationService.record(query, decision);
         if (decision.hook() != null && !decision.hook().isSimulated()) {
             decisionHookResultService.record(query.id(), decision.hook());
             auditDecisionHook(query, decision);
@@ -420,7 +427,7 @@ class QueryReviewStateMachine {
             log.info("Query {} auto-approved under access grant {}", query.id(), decision.grantId());
         } else if (decision.kind() == QueryDecisionKind.PLAN_PENDING_REVIEW
                 && decision.trace().steps().stream().anyMatch(
-                        step -> "workflow.decision.plan.absent".equals(step.reasonKey()))) {
+                        step -> QueryDecisionReasonKeys.PLAN_ABSENT.equals(step.reasonKey()))) {
             // The one operational breadcrumb for a misconfigured datasource; it used to be an INFO
             // line inside the decision logic, which now also runs for simulations.
             log.info("Query {} has no review plan; routed to PENDING_REVIEW", query.id());

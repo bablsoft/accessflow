@@ -47,11 +47,14 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -80,6 +83,7 @@ class QueryReviewStateMachineTest {
     @Mock com.bablsoft.accessflow.core.api.DataBudgetStatusService dataBudgetStatusService;
     @Mock com.bablsoft.accessflow.workflow.internal.hook.DecisionHookGateway decisionHookGateway;
     @Mock com.bablsoft.accessflow.workflow.internal.hook.DecisionHookResultService decisionHookResultService;
+    @Mock QueryDecisionExplanationService queryDecisionExplanationService;
 
     // A real ConditionContextFactory over the same mocks, not a mock of it: the context builder is
     // what turns these signals into routing input, and mocking it away would stop testing that.
@@ -113,7 +117,8 @@ class QueryReviewStateMachineTest {
                 queryRequestStateService, routingDecisionService, sqlReviewFindingService,
                 auditLogService, messageSource, eventPublisher, bytesScannedCapResolutionService,
                 queryCostEstimateService, queryEstimateLookupService, transactionManager,
-                dataBudgetStatusService, decisionHookGateway, decisionHookResultService);
+                dataBudgetStatusService, decisionHookGateway, decisionHookResultService,
+                queryDecisionExplanationService);
         lenient().when(decisionHookGateway.live()).thenAnswer(inv -> hookInvoker);
         lenient().when(dataBudgetStatusService.statusFor(any(), any()))
                 .thenAnswer(inv -> com.bablsoft.accessflow.core.api.DataBudgetStatus.none(inv.getArgument(0)));
@@ -241,6 +246,69 @@ class QueryReviewStateMachineTest {
                 RiskLevel.LOW));
 
         verify(queryRequestStateService, never()).transitionTo(any(), any(), any());
+    }
+
+    // ── Decision explanation (#1449) ─────────────────────────────────────────
+
+    @Test
+    void aiCompletedRecordsOneExplanationOfTheDecision() {
+        givenPendingAiQuery(QueryType.DELETE);
+        givenPlan(false, true, RiskLevel.HIGH);
+        givenPolicyMatch(RoutingAction.AUTO_REJECT, null);
+
+        stateMachine.onAiCompleted(new AiAnalysisCompletedEvent(queryId, aiAnalysisId,
+                RiskLevel.HIGH, 95));
+
+        assertThat(recordedDecision().kind()).isEqualTo(QueryDecisionKind.ROUTING_AUTO_REJECT);
+    }
+
+    @Test
+    void aiSkippedRecordsOneExplanationOfTheDecision() {
+        givenPendingAiQuery(QueryType.UPDATE);
+        givenPlan(false, true, RiskLevel.LOW);
+
+        stateMachine.onAiSkipped(new AiAnalysisSkippedEvent(queryId, "ai_analysis_enabled=false"));
+
+        assertThat(recordedDecision().kind()).isEqualTo(QueryDecisionKind.PLAN_PENDING_REVIEW);
+    }
+
+    @Test
+    void aiFailedRecordsOneExplanationOfTheDecision() {
+        givenPendingAiQuery(QueryType.SELECT);
+
+        stateMachine.onAiFailed(new AiAnalysisFailedEvent(queryId, "provider error"));
+
+        assertThat(recordedDecision().kind()).isEqualTo(QueryDecisionKind.AI_FAILED_PENDING_REVIEW);
+    }
+
+    @Test
+    void aQueryThatIsNoLongerPendingAiGetsNoExplanation() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW)));
+
+        stateMachine.onAiCompleted(new AiAnalysisCompletedEvent(queryId, aiAnalysisId,
+                RiskLevel.LOW));
+        stateMachine.onAiFailed(new AiAnalysisFailedEvent(queryId, "boom"));
+
+        verifyNoInteractions(queryDecisionExplanationService);
+    }
+
+    @Test
+    void aFailedExplanationWriteFailsTheTransition() {
+        givenPendingAiQuery(QueryType.SELECT);
+        doThrow(new IllegalStateException("db down"))
+                .when(queryDecisionExplanationService).record(any(), any());
+
+        assertThatThrownBy(() -> stateMachine.onAiFailed(
+                new AiAnalysisFailedEvent(queryId, "provider error")))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private QueryDecision recordedDecision() {
+        var captor = ArgumentCaptor.forClass(QueryDecision.class);
+        verify(queryDecisionExplanationService).record(any(QueryRequestSnapshot.class),
+                captor.capture());
+        return captor.getValue();
     }
 
     // ── Routing-policy decisions ──────────────────────────────────────────────
