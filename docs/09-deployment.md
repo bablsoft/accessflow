@@ -2153,6 +2153,12 @@ single `version` input as build-arg, version-bump target, and tag name.
   absence proves nothing. A staged run of a policy that has been switched off or deleted now ends
   `FAILED` without acting. See
   [05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
+- **Retention: a failed run now leaves an audit row.** Only a completed retention run wrote an
+  audit row (`RETENTION_POLICY_EXECUTED`); a failed one was in `lifecycle_runs` and the server log
+  alone. A run that ends `FAILED` now writes `RETENTION_POLICY_FAILED`, with `reason`
+  `policy_missing`, `policy_disabled` or `execution_failed`, and audit sinks receive it like any
+  other row. If you alert on retention from a SIEM, this is the action to watch: until now the
+  only sign was that no `RETENTION_POLICY_EXECUTED` row came. No migration.
 - **BigQuery: a row-security policy on a nested field can no longer be sidestepped with a table
   alias.** A policy on a field of a `STRUCT` column (`profile.tenant`) was added to the statement
   without the table's name. BigQuery reads the first name of such a path as a table alias before

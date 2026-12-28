@@ -1,8 +1,10 @@
 package com.bablsoft.accessflow.lifecycle.internal;
 
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
@@ -33,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -106,6 +109,22 @@ class RetentionPolicyExecutionServiceTest {
                 RowSecurityOperator.IS_NULL, List.of());
     }
 
+    /** The one audit row a run writes: about the policy, in its organization, with no actor. */
+    private AuditEntry auditEntry() {
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        var entry = captor.getValue();
+        assertThat(entry.resourceType()).isEqualTo(AuditResourceType.RETENTION_POLICY);
+        assertThat(entry.organizationId()).isEqualTo(ORG);
+        assertThat(entry.actorId()).isNull();
+        return entry;
+    }
+
+    private Map<String, Object> failureMetadata(String reason, LifecycleAction action) {
+        return Map.of("reason", reason, "run_id", RUN.toString(), "action", action.name(),
+                "table", "events");
+    }
+
     @Test
     void execute_returnsFalseWhenNotStaged() {
         var run = stagedRun();
@@ -113,6 +132,7 @@ class RetentionPolicyExecutionServiceTest {
         when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
         assertThat(service.execute(RUN)).isFalse();
         verify(queryExecutor, never()).execute(any());
+        verifyNoInteractions(auditLogService);
     }
 
     @Test
@@ -132,7 +152,11 @@ class RetentionPolicyExecutionServiceTest {
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
         assertThat(runCaptor.getValue().getAffectedRows()).isEqualTo(7);
-        verify(auditLogService).record(any(AuditEntry.class));
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_EXECUTED);
+        assertThat(audit.resourceId()).isEqualTo(POLICY);
+        assertThat(audit.metadata()).isEqualTo(Map.of("affected_rows", 7L, "table", "events",
+                "method", "", "action", "HARD_DELETE"));
     }
 
     /** A policy written before the create-time check may still name a foreign datasource. */
@@ -150,7 +174,11 @@ class RetentionPolicyExecutionServiceTest {
         var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
-        verify(auditLogService, never()).record(any(AuditEntry.class));
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.resourceId()).isEqualTo(POLICY);
+        assertThat(audit.metadata())
+                .isEqualTo(failureMetadata("execution_failed", LifecycleAction.HARD_DELETE));
     }
 
     /** Without the read filter every run would stamp the marker again on rows already deleted. */
@@ -201,6 +229,10 @@ class RetentionPolicyExecutionServiceTest {
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
         assertThat(runCaptor.getValue().getMethod()).contains("read-time");
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_EXECUTED);
+        assertThat(audit.metadata()).isEqualTo(Map.of("affected_rows", 0L, "table", "events",
+                "method", "PSEUDONYMIZE(read-time)", "action", "PSEUDONYMIZE"));
     }
 
     @Test
@@ -213,6 +245,28 @@ class RetentionPolicyExecutionServiceTest {
         var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.resourceId()).isEqualTo(POLICY);
+        // The policy is gone, so the row has what the run kept of it: the action it was staged for.
+        assertThat(audit.metadata()).isEqualTo(Map.of("reason", "policy_missing",
+                "run_id", RUN.toString(), "action", "HARD_DELETE"));
+    }
+
+    @Test
+    void execute_failsARunThatNamesNoPolicy() {
+        var run = stagedRun();
+        run.setPolicyId(null);
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verifyNoInteractions(policyRepository, queryExecutor);
+        assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.resourceId()).isNull();
+        assertThat(audit.metadata()).containsEntry("reason", "policy_missing");
     }
 
     /**
@@ -236,6 +290,10 @@ class RetentionPolicyExecutionServiceTest {
         assertThat(runCaptor.getValue().getFailureReason()).isEqualTo("policy is disabled");
         assertThat(runCaptor.getValue().getAffectedRows()).isZero();
         assertThat(runCaptor.getValue().getFinishedAt()).isNotNull();
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.resourceId()).isEqualTo(POLICY);
+        assertThat(audit.metadata()).isEqualTo(failureMetadata("policy_disabled", action));
     }
 
     /**
@@ -259,6 +317,10 @@ class RetentionPolicyExecutionServiceTest {
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
         assertThat(runCaptor.getValue().getFailureReason())
                 .isEqualTo("soft-delete rewrite is not in force for this policy");
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.metadata())
+                .isEqualTo(failureMetadata("execution_failed", LifecycleAction.SOFT_DELETE));
     }
 
     /**
@@ -344,6 +406,80 @@ class RetentionPolicyExecutionServiceTest {
         var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+    }
+
+    /** A policy saved with a classification tag and no table has nothing a run can act on. */
+    @Test
+    void execute_failsAPolicyThatNamesNoTable() {
+        var tagOnly = policy(LifecycleAction.HARD_DELETE);
+        tagOnly.setTargetTable(null);
+        var run = stagedRun();
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
+        when(policyRepository.findById(POLICY)).thenReturn(Optional.of(tagOnly));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verifyNoInteractions(queryExecutor);
+        assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.metadata()).isEqualTo(Map.of("reason", "execution_failed",
+                "run_id", RUN.toString(), "action", "HARD_DELETE"));
+    }
+
+    /** An error's message can quote the values of a row; the audit row names the failure only. */
+    @Test
+    void execute_keepsTheErrorsTextOutOfTheAuditRow() {
+        var error = "duplicate key value violates unique constraint:"
+                + " Key (email)=(jane@example.com) already exists";
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.HARD_DELETE)));
+        when(queryExecutor.execute(any())).thenThrow(new IllegalStateException(error));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        assertThat(runCaptor.getValue().getFailureReason()).isEqualTo(error);
+        var audit = auditEntry();
+        assertThat(audit.action()).isEqualTo(AuditAction.RETENTION_POLICY_FAILED);
+        assertThat(audit.metadata())
+                .isEqualTo(failureMetadata("execution_failed", LifecycleAction.HARD_DELETE));
+    }
+
+    /** The audit row is written after the run's outcome; losing it does not change the outcome. */
+    @Test
+    void execute_keepsARunFailedWhenItsAuditRowCannotBeWritten() {
+        var disabled = policy(LifecycleAction.HARD_DELETE);
+        disabled.setEnabled(false);
+        var run = stagedRun();
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
+        when(policyRepository.findById(POLICY)).thenReturn(Optional.of(disabled));
+        doThrow(new IllegalStateException("audit log unavailable")).when(auditLogService)
+                .record(any(AuditEntry.class));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(runRepository).save(run);
+        assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+    }
+
+    @Test
+    void execute_keepsARunCompletedWhenItsAuditRowCannotBeWritten() {
+        var run = stagedRun();
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(run));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.HARD_DELETE)));
+        when(queryExecutor.execute(any())).thenReturn(new UpdateExecutionResult(7, Duration.ZERO));
+        doThrow(new IllegalStateException("audit log unavailable")).when(auditLogService)
+                .record(any(AuditEntry.class));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
+        assertThat(run.getAffectedRows()).isEqualTo(7);
     }
 
     @Test

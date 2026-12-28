@@ -33,9 +33,11 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 /**
@@ -156,8 +158,11 @@ class RetentionPolicyExecutionIntegrationTest {
             softly.assertThat(run.getAffectedRows()).isZero();
             softly.assertThat(run.getFinishedAt()).isNotNull();
             softly.assertThat(auditRows(policy)).as("audit rows of the run")
-                    .extracting(AuditLogView::action, AuditLogView::metadata)
-                    .isEmpty();
+                    .extracting(AuditLogView::action, AuditLogView::actorId,
+                            AuditLogView::metadata)
+                    .containsExactly(tuple(AuditAction.RETENTION_POLICY_FAILED, null,
+                            Map.of("reason", "policy_disabled", "run_id", runId.toString(),
+                                    "action", "SOFT_DELETE", "table", TABLE)));
         });
     }
 
@@ -176,7 +181,9 @@ class RetentionPolicyExecutionIntegrationTest {
             softly.assertThat(run.getFailureReason()).isEqualTo("policy is disabled");
             softly.assertThat(auditRows(policy)).as("audit rows of the run")
                     .extracting(AuditLogView::action, AuditLogView::metadata)
-                    .isEmpty();
+                    .containsExactly(tuple(AuditAction.RETENTION_POLICY_FAILED,
+                            Map.of("reason", "policy_disabled", "run_id", runId.toString(),
+                                    "action", "HARD_DELETE", "table", TABLE)));
         });
     }
 
@@ -194,13 +201,47 @@ class RetentionPolicyExecutionIntegrationTest {
             softly.assertThat(ids()).as("rows left").containsExactly(1, 2, 3);
             softly.assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
             softly.assertThat(run.getFailureReason()).isEqualTo("policy no longer exists");
+            softly.assertThat(auditRows(policy)).as("audit rows of the run")
+                    .extracting(AuditLogView::action, AuditLogView::metadata)
+                    .containsExactly(tuple(AuditAction.RETENTION_POLICY_FAILED,
+                            Map.of("reason", "policy_missing", "run_id", runId.toString(),
+                                    "action", "HARD_DELETE")));
+        });
+    }
+
+    /**
+     * The policy names a column the table does not have, so the database refuses the delete. The
+     * audit row says that the run failed and nothing of the error.
+     */
+    @Test
+    void aRunWhoseDeleteTheDatabaseRefusesIsStoredAsFailedWithoutTheErrorInTheAuditRow() {
+        var policy = createPolicy(LifecycleAction.HARD_DELETE, "expired_at");
+        var runId = stageRun(policy);
+
+        assertThat(executionService.execute(runId)).isTrue();
+
+        var run = runRepository.findById(runId).orElseThrow();
+        assertSoftly(softly -> {
+            softly.assertThat(ids()).as("rows left").containsExactly(1, 2, 3);
+            softly.assertThat(run.getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+            softly.assertThat(run.getFailureReason()).isNotBlank();
+            softly.assertThat(run.getAffectedRows()).isZero();
+            softly.assertThat(auditRows(policy)).as("audit rows of the run")
+                    .extracting(AuditLogView::action, AuditLogView::metadata)
+                    .containsExactly(tuple(AuditAction.RETENTION_POLICY_FAILED,
+                            Map.of("reason", "execution_failed", "run_id", runId.toString(),
+                                    "action", "HARD_DELETE", "table", TABLE)));
         });
     }
 
     private RetentionPolicyView createPolicy(LifecycleAction action) {
+        return createPolicy(action, "created_at");
+    }
+
+    private RetentionPolicyView createPolicy(LifecycleAction action, String timestampColumn) {
         return policyService.create(new CreateRetentionPolicyCommand(organizationId, datasourceId,
-                "Expired events", null, TABLE, List.of(), null, "created_at", "P30D", action, null,
-                null, null, null, null, true, UUID.randomUUID()));
+                "Expired events", null, TABLE, List.of(), null, timestampColumn, "P30D", action,
+                null, null, null, null, null, true, UUID.randomUUID()));
     }
 
     /** What an admin does on the policy page: the same policy, saved with the switch off. */

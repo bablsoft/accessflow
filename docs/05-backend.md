@@ -3727,7 +3727,9 @@ save/submit time (`InvalidErasureConfigException` → 422). **Retention executio
 `RetentionPolicyExecutionService`/`RetentionPolicyExecutionJob` drain STAGED `RETENTION_POLICY` runs
 through the proxy — HARD_DELETE issues a governed `DELETE`, SOFT_DELETE relies on the datasource's
 soft-delete rewrite, and PSEUDONYMIZE is recorded as read-time-enforced (no destructive batch write,
-consistent with the read-time masking model) — writing a `RETENTION_POLICY_EXECUTED` audit row.
+consistent with the read-time masking model) — writing a `RETENTION_POLICY_EXECUTED` audit row,
+or `RETENTION_POLICY_FAILED` for a run that fails (see
+[The audit row of a retention run](#retention-run-audit-row)).
 `ErasureScopeAnalyzer` derives scope from the request's own `target_table` when present (else the
 enabled-policy derivation), and `ErasureExecutionService` builds predicates from the request's config
 (a subject-only request is byte-for-byte the pre-AF-519 single-directive path).
@@ -3770,6 +3772,30 @@ them (unless another enabled soft-delete policy covered the same table), while t
 `RETENTION_POLICY_EXECUTED` audit row recorded `SOFT_DELETE`. Those rows are not rewritten. How to
 find such a run in the audit log is in
 [09-deployment.md → Upgrade notes](09-deployment.md#upgrade-notes).
+
+<a id="retention-run-audit-row"></a>**The audit row of a retention run.** A run that is picked up
+writes a system row (`actor_id` NULL) about its policy: `RETENTION_POLICY_EXECUTED` when it ended
+`COMPLETED`, `RETENTION_POLICY_FAILED` when it ended `FAILED`. The failed row says why in one fixed
+word under `reason`:
+
+- `policy_missing` — the policy was deleted after the run was staged;
+- `policy_disabled` — the policy was switched off after the run was staged;
+- `execution_failed` — the action was refused or failed.
+
+In the first two cases the run sent nothing to the database; `execution_failed` does not say
+whether a statement reached it. The row also carries `run_id`, `action` and, when the policy still
+exists and names a table, `table`. It has no `affected_rows` — a failed run confirms no count —
+and never an error's text, which can quote the values of a row. No endpoint returns the error:
+`lifecycle_runs.failure_reason` holds the exception's message (for a statement the database
+refused, only the proxy's generic `error.query_execution_failed` text) and the application log
+holds the database's own words, so reading it takes the `run_id` and access to that table or to
+the log. The outcome is a separate action, and not a marker in the metadata, because the audit log
+page's table and the syslog (CEF) sink show a row's action without its metadata. Until
+`RETENTION_POLICY_FAILED` existed, a failed run left no audit row at all.
+
+The audit row is committed on its own connection before the run's transaction commits, and a
+failed audit insert is only logged. A run whose transaction then fails to commit stays `STAGED`
+behind an audit row that is already written, and is picked up again at the next tick.
 
 **Review-plan-based erasure review (AF-519).** `DefaultErasureReviewService` was reworked from
 admin-only, single-stage to mirror `DefaultAccessReviewService`: it resolves the datasource
@@ -5498,7 +5524,7 @@ Mechanics:
 - **Durable keyset cursor, at-least-once.** Each `audit_sinks` row carries a `(cursor_created_at, cursor_id)` keyset cursor over the append-only `audit_log` (`created_at` is not unique — same rationale as the `grant_usage_watermark`, V135; the range read rides `idx_audit_log_org_created_id`). The cursor advances only after a successful delivery, so receivers dedupe on the immutable event `id`.
 - **Clustered-safe drain.** `AuditSinkDrainJob` (`audit/internal/scheduled/`, `@SchedulerLock(name = "auditSinkDrainJob", lockAtMostFor = "PT10M", lockAtLeastFor = "PT20S")`, cadence `accessflow.audit.sinks.drain-interval`, default `PT30S`) drains, per enabled+due sink, up to `max-batches-per-tick` (default 5) batches of `batch-size` (default 500) rows through the sink's deliverer.
 - **Failure isolation, retry forever.** Export is strictly downstream of the synchronous audit write path — a dead sink never blocks audit writes, and per-sink failures are isolated. On failure: `last_error` recorded (truncated to 500 chars), `consecutive_failures` incremented, retry with backoff 30 s → 2 min → 10 min, then every 10 min forever; the durable cursor makes retry-forever safe (no exhaustion state). Health (cursor position, last success, last error, consecutive failures, next retry, capped behind-count) is embedded in the admin list response.
-- **Canonical event.** Every sink type serializes the same canonical audit event JSON — all `audit_log` columns, metadata embedded, ISO-8601 microsecond `created_at`, lowercase-hex `previous_hash`/`current_hash` — so any exported window is independently chain-verifiable. Since #938 it also carries two **derived** top-level fields, `application_name` / `application_name_source`, copied out of `metadata` for SIEM convenience (CEF `cs5` / `cs6`); they are not `audit_log` columns and not part of the HMAC canonical form, so an external verifier must ignore them and re-hash from `metadata`.
+- **Canonical event.** Every sink type but `SYSLOG_CEF` serializes the same canonical audit event JSON — all `audit_log` columns, metadata embedded, ISO-8601 microsecond `created_at`, lowercase-hex `previous_hash`/`current_hash` — so any exported window is independently chain-verifiable. The CEF line is built from the same event and carries the action, actor, source address, resource and the two hashes, and **not** the metadata. Since #938 it also carries two **derived** top-level fields, `application_name` / `application_name_source`, copied out of `metadata` for SIEM convenience (CEF `cs5` / `cs6`); they are not `audit_log` columns and not part of the HMAC canonical form, so an external verifier must ignore them and re-hash from `metadata`.
 - **WORM segments.** The S3 deliverer flushes a segment when the batch is full or the oldest pending row exceeds `segment_max_age` (default `PT15M`): key `<prefix><yyyy/MM/dd>/audit-<orgId>-<fromCreatedAt>-<toCreatedAt>-<lastRowId>.jsonl`, uploaded with the Object Lock retention (`retention_mode` default `COMPLIANCE`), plus a sibling `<key>.sig` holding the base64 SHA256withRSA signature of the segment bytes (the JWT RSA key — same as compliance exports, verifiable via `GET /admin/compliance/signing-certificate`). The segment's last line carries the org chain head, so the signature covers the chain head — combined with the in-DB HMAC chain, an externally verifiable WORM copy.
 - **Test endpoint.** `POST /admin/audit-sinks/{id}/test` synchronously delivers one synthetic event through the sink's deliverer (for S3: a small test segment **without** a retention lock, named `<prefix>test/…`); destination rejection maps to 502 `AUDIT_SINK_TEST_FAILED`.
 - **Audit of the sinks themselves.** Admin CRUD writes best-effort `AUDIT_SINK_CREATED`/`_UPDATED`/`_DELETED` rows (resource `audit_sink`; metadata name + type, never secrets). Deliveries are deliberately not audited per batch — that would feed back into the stream being drained.
