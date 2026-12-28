@@ -1,8 +1,13 @@
 package com.bablsoft.accessflow.lifecycle.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditLogQuery;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditLogView;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -12,6 +17,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceReposito
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.lifecycle.api.ErasureStatus;
+import com.bablsoft.accessflow.lifecycle.internal.ErasureExecutionService;
 import com.bablsoft.accessflow.lifecycle.internal.persistence.repo.DeletionRequestRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import org.awaitility.Awaitility;
@@ -32,6 +38,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.io.UnsupportedEncodingException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +53,8 @@ class ErasureRequestControllerIntegrationTest {
     @Autowired OrganizationRepository organizationRepository;
     @Autowired DatasourceRepository datasourceRepository;
     @Autowired DeletionRequestRepository deletionRequestRepository;
+    @Autowired ErasureExecutionService executionService;
+    @Autowired AuditLogService auditLogService;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
     @Autowired JdbcTemplate jdbcTemplate;
@@ -127,6 +136,37 @@ class ErasureRequestControllerIntegrationTest {
         assertThat(res).bodyJson().extractingPath("$.status").asString().isEqualTo("APPROVED");
         assertThat(res).bodyJson().extractingPath("$.scope_snapshot").asString()
                 .contains("approve@example.com");
+    }
+
+    /**
+     * A request that names only a subject takes its tables from the datasource's retention
+     * policies. This datasource has none, so the approved request has nothing to delete from: it
+     * must not end as an executed erasure.
+     */
+    @Test
+    void anApprovedRequestWithNoTableInScopeEndsFailedAndIsNotAuditedAsCompleted() {
+        var id = submitAndAwaitReview(userToken, "nothing-in-scope@example.com");
+        assertThat(mvc.post().uri("/api/v1/lifecycle/erasure-reviews/{id}/approve", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(200);
+
+        assertThat(executionService.execute(id)).isTrue();
+
+        var request = deletionRequestRepository.findById(id).orElseThrow();
+        assertThat(request.getStatus()).isEqualTo(ErasureStatus.FAILED);
+        assertThat(request.getFailureReason()).isEqualTo("No table in scope");
+        var organizationId = request.getOrganizationId();
+        assertThat(auditRows(organizationId, id, AuditAction.DATA_ERASURE_COMPLETED)).isEmpty();
+        assertThat(auditRows(organizationId, id, AuditAction.DATA_ERASURE_FAILED)).singleElement()
+                .satisfies(row -> assertThat(row.metadata())
+                        .containsEntry("reason", "no_table_in_scope")
+                        .containsEntry("tables", List.of()));
+    }
+
+    private List<AuditLogView> auditRows(UUID organizationId, UUID requestId, AuditAction action) {
+        return auditLogService.query(organizationId,
+                new AuditLogQuery(null, action, null, requestId, null, null),
+                PageRequest.of(0, 20)).content();
     }
 
     /**
