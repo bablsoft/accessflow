@@ -243,6 +243,28 @@ class DefaultResultExportGovernanceServiceTest {
         assertThat(decision.classificationsPresent()).containsExactly(DataClassification.PII);
     }
 
+    /**
+     * {@code SELECT query_to_xml('select ssn from customers', …)} names no table and returns one
+     * column called {@code query_to_xml}: nothing in it matches a tag by name.
+     */
+    @Test
+    void denyClassifiedAppliesToAStatementThatReachesATableItDoesNotName() {
+        when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))
+                .thenReturn(List.of(tag("customers", "ssn", DataClassification.PII),
+                        tag("cards", null, DataClassification.PCI)));
+        var deny = policy(ExportPolicyMode.DENY_CLASSIFIED, null,
+                List.of(DataClassification.PCI));
+        when(exportPolicyResolutionService.resolveApplicable(orgId, datasourceId, userId))
+                .thenReturn(List.of(deny));
+
+        var decision = service.decide(snapshot(List.of("*")), List.of("query_to_xml"), userId);
+
+        assertThat(decision.allowed()).isFalse();
+        assertThat(decision.effectiveMode()).isEqualTo(ExportPolicyMode.DENY_CLASSIFIED);
+        assertThat(decision.classificationsPresent())
+                .containsExactlyInAnyOrder(DataClassification.PII, DataClassification.PCI);
+    }
+
     @Test
     void denyWithEmptyListDeniesOnAnyClassification() {
         when(dataClassificationQueryService.findByDatasource(datasourceId, orgId))

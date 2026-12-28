@@ -2133,6 +2133,23 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Queries that reach a table without naming it now count against every tag, cap and protected
+  table.** A statement that calls a function which runs SQL text (`query_to_xml`, `dblink`, …), or
+  an engine query with no table name (a Neo4j pattern with no label), names no table. Four things
+  that look a table up therefore saw nothing: an export policy in `DENY_CLASSIFIED` mode, the
+  classified-access report, a per-table row limit and the `protected_table` SQL review rule. Each
+  now treats such a statement as touching every table: its export is refused where any
+  classification on the datasource is denied, it is listed in the report against every tag, it
+  takes the lowest row limit that applies to the submitter, and it gets a `protected_table`
+  finding. Expect refused exports and `protected_table` findings for these statements where there
+  were none.
+- **AI risk scores rise for tagged data on engine datasources.** The score added for a query that
+  touches a classified table was worked out with the SQL parser only, so a query in an engine's own
+  language (MongoDB, Redis, Elasticsearch, DynamoDB, Neo4j, and any Cassandra, Couchbase or
+  warehouse statement that is not plain SQL) never received it. It is now read with the
+  datasource's own parser. A query on a tagged collection gets the same addition
+  as a SQL query on a tagged table (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15, SENSITIVE +10), so
+  routing policies keyed on risk may send more of them to review.
 - **BigQuery: a row-security policy on a nested field can no longer be sidestepped with a table
   alias.** A policy on a field of a `STRUCT` column (`profile.tenant`) was added to the statement
   without the table's name. BigQuery reads the first name of such a path as a table alias before

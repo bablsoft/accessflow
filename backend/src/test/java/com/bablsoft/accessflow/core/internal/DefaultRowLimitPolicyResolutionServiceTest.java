@@ -110,6 +110,21 @@ class DefaultRowLimitPolicyResolutionServiceTest {
         assertThat(result.policyIds()).containsExactly(orders.getId());
     }
 
+    /** A statement that reaches a table it does not name may read any of the capped ones. */
+    @Test
+    void aStatementThatReachesATableItDoesNotNameTakesTheLowestCapOnTheDatasource() {
+        var customer = policy("crm", "customer", 1000);
+        var orders = policy("crm", "orders", 200);
+        var notForThisUser = policy("crm", "invoices", 5);
+        notForThisUser.setAppliesToUserIds(new UUID[]{user2});
+        stubPolicies(customer, orders, notForThisUser);
+
+        var result = resolve(user1, "*").orElseThrow();
+
+        assertThat(result.maxRows()).isEqualTo(200);
+        assertThat(result.policyIds()).containsExactly(orders.getId());
+    }
+
     @Test
     void tiedLowestCapsReportEveryWinningPolicy() {
         var a = policy("crm", "customer", 50);

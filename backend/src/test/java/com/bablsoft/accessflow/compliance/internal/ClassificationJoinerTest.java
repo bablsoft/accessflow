@@ -89,4 +89,19 @@ class ClassificationJoinerTest {
     void emptyInputsProduceNoRows() {
         assertThat(ClassificationJoiner.join(List.of(), List.of(), Map.of(), Map.of())).isEmpty();
     }
+
+    /** A statement that reaches a table it does not name may have touched any tagged one. */
+    @Test
+    void aSnapshotThatReachesATableItDoesNotNameIsListedAgainstEveryTagOfItsDatasource() {
+        var snapshots = List.of(snapshot(dsA, List.of("*")));
+        var tags = List.of(tag(dsA, "customers", "ssn", DataClassification.PII),
+                tag(dsA, "cards", null, DataClassification.PCI),
+                tag(dsB, "patients", null, DataClassification.PHI));
+
+        var rows = ClassificationJoiner.join(snapshots, tags, Map.of(), Map.of());
+
+        assertThat(rows).singleElement().satisfies(row ->
+                assertThat(row.matched()).extracting(m -> m.classification())
+                        .containsExactly(DataClassification.PII, DataClassification.PCI));
+    }
 }
