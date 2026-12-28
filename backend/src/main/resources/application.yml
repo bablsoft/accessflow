@@ -109,7 +109,9 @@ spring:
           list_pending_reviews and review_query. Every tool is advertised to every caller,
           but a service account may be limited to a subset: a call outside its allow-list
           returns {"code":"permission_denied"} without running. Report that to the user;
-          do not retry it or reach for another tool to obtain the same data.
+          do not retry it or reach for another tool to obtain the same data. A tool that fails
+          returns an error result with {"code","message"}: permission_denied, not_found,
+          invalid_state, validation_failed or internal_error.
 
 server:
   port: ${SERVER_PORT:8080}

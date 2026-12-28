@@ -154,15 +154,15 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
 | `get_query_status` | `queryId` | Full detail: status, AI risk, review decisions, execution outcome. Submitter-or-admin only. |
 | `get_query_result` | `queryId` | Rows + columns (as JSON strings) for an `EXECUTED` `SELECT` — which includes a MySQL / MariaDB metadata statement (`SHOW TABLES`, `SHOW COLUMNS`, `SHOW INDEX`, `SHOW CREATE TABLE`, `DESCRIBE`; #1246), submitted through `submit_query` like any read. Returns `invalid_state` if the query is the wrong type or not executed yet. |
 | `validate_sql` | `datasourceId`, `sql` | Parse-only check against the datasource's engine — **no AI cost, no execution**. Returns `{ valid, queryType, referencedTables, hasWhereClause, hasLimitClause, unknownTables, schemaChecked, parseError }`. Parse errors come back as `valid: false` + `parseError` (data, not an MCP error). `unknownTables` are referenced tables absent from the schema you can see — tables outside your grant count as absent (#936); `hasWhereClause` is also `true` for an UPDATE / DELETE that names its records in the engine's own way, such as Redis keys (#1434). `schemaChecked` is `false` when the database was unreachable (mismatch skipped). Use it to sanity-check a draft before `submit_query`. |
-| `get_column_samples` | `datasourceId`, `schema?`, `table`, `limit?` | Bounded sample rows (default 50, max 200) with the **same row-level security and column masking** as a governed read — masked columns carry the masked value, never the raw one (`restricted` flags them). Requires read access to the table; `not_found` for an unknown or forbidden table. |
+| `get_column_samples` | `datasourceId`, `schema?`, `table`, `limit?` | Bounded sample rows (default 50, max 200) with the **same row-level security and column masking** as a governed read — masked columns carry the masked value, never the raw one (`restricted` flags them). Requires read access to the table; `not_found` for an unknown or forbidden table; `permission_denied` when the table has a column denied to the caller. |
 | `get_audit_log` | `action?`, `resourceType?`, `from?`, `to?`, `page?`, `size?` | The **caller's own** audit entries (newest first), scoped to the caller + their organisation — never another user's activity. `from`/`to` are ISO-8601 instants; `resourceType` accepts the enum name (`QUERY_REQUEST`) or db value (`query_request`); `action` is an `AuditAction`. |
 
 ### Workflow
 
 | Tool | Args | Notes |
 |------|------|-------|
-| `submit_query` | `datasourceId`, `sql`, `justification?` | Submits a SQL query for review. Returns `{ queryRequestId, status: "PENDING_AI" }`. The query proceeds through AI analysis and the datasource's configured review workflow. Permission and parse errors come back as structured MCP errors. |
-| `execute_query` | `queryId` | Runs an `APPROVED` query — approval does not execute a query by itself — and returns `{ queryRequestId, status, rowsAffected, durationMs }`, where `status` is `EXECUTED` or `FAILED` (a statement the database refused is a normal result, not an MCP error). Submitter or admin only; the same path as `POST /api/v1/queries/{id}/execute`. Fetch a `SELECT`'s rows with `get_query_result` afterwards. |
+| `submit_query` | `datasourceId`, `sql`, `justification?` | Submits a SQL query for review. Returns `{ queryRequestId, status: "PENDING_AI" }`. The query proceeds through AI analysis and the datasource's configured review workflow. Permission and parse errors come back as [structured errors](#4-limits-errors-and-audit). |
+| `execute_query` | `queryId` | Runs an `APPROVED` query — approval does not execute a query by itself — and returns `{ queryRequestId, status, rowsAffected, durationMs }`, where `status` is `EXECUTED` or `FAILED`. A run that starts and then fails is a normal result with `FAILED`, not an MCP error: the database refused the statement, it timed out, the datasource is unreachable, or a data budget is used up. Submitter or admin only; the same path as `POST /api/v1/queries/{id}/execute`. Fetch a `SELECT`'s rows with `get_query_result` afterwards. |
 | `cancel_query` | `queryId` | Cancels a `PENDING_AI` or `PENDING_REVIEW` query. Submitter only. |
 
 ### Reviewer-only
@@ -186,8 +186,8 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   - `execute_query` delegates to `QueryLifecycleService.execute`, which requires the caller to be
     the submitter (or an admin) and the query to be `APPROVED`, and refuses a recurring series or
     one of its occurrences. It is the command the REST endpoint issues, so everything a manual
-    execution enforces there is enforced here too. A statement the database refuses comes back as
-    `status: FAILED`; a query that can no longer be parsed or row-filtered is raised as a tool
+    execution enforces there is enforced here too. A run that starts and then fails, for any
+    of the reasons listed for the tool above, comes back as `status: FAILED` and is final; a query that can no longer be parsed or row-filtered is raised as a tool
     error instead and stays `APPROVED`, as on the REST endpoint (422). The execution is claimed
     before it runs (#1375), so an agent that retries cannot run a query twice: a call that
     overlaps a running execution is refused (the REST endpoint's 409
@@ -265,12 +265,40 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   writes carries `application_name` / `application_name_source` in its metadata. Name the key after
   the agent (`application_name` on `POST /me/api-keys` or the service-account key endpoints) so its
   activity is filterable on the audit log without any client-side change.
-- **Errors:** tools return a structured `{ code, message }` rather than raw exceptions. Codes:
-  - `permission_denied` — caller is not allowed; also returned when the tool is outside the
-    caller's allow-list (the message names the tool).
-  - `not_found` — unknown id, or the resource is in a different org.
-  - `invalid_state` — wrong status, wrong query type, etc.
-  - `validation_failed` — SQL parse or argument validation.
+- **Errors:** a tool that fails answers HTTP 200 with `isError: true`, and the text of the first
+  content item is a JSON object with exactly two fields, `code` and `message`:
+
+  ```json
+  {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "content": [
+        { "type": "text", "text": "{\"code\":\"not_found\",\"message\":\"Query request not found\"}" }
+      ],
+      "isError": true
+    }
+  }
+  ```
+
+  Branch on `code`. `message` is for people, and its wording can change. It uses the key owner's
+  saved language, else `Accept-Language`, else English; the refusal to review your own query is English only.
+
+  | Code | When |
+  |------|------|
+  | `permission_denied` | The caller lacks the grant or the role, did not submit the query, or is not allowed to review it (their own query, or not an approver at this stage). Also a list too long to filter by the caller's network zone, and a tool outside the caller's allow-list (the message names the tool). |
+  | `not_found` | Unknown id, or the resource is in another organisation or outside the caller's network zone. A caller with no grant at all on a datasource gets this code for it, not `permission_denied`. |
+  | `invalid_state` | The request is valid but not possible right now: wrong query status or type, an execution already running, a daily query quota used up. For the tools that read a datasource directly, also an inactive or unreachable datasource, a missing driver, a secret store that does not answer, a timeout, or a data budget used up; `execute_query` reports those as `status: FAILED` instead. |
+  | `validation_failed` | The SQL cannot be parsed or row-filtered, or an argument has an unknown value or the wrong format. |
+  | `internal_error` | Anything unexpected. The message is always generic; the details are in the server log. |
+
+  Three answers look different:
+  - **Allow-list and on-behalf-of denials** carry the same `permission_denied` JSON but
+    `isError: false`, because the tool never ran. Check `code` as well as `isError`.
+  - **Arguments that break the tool's input schema** (a missing required argument, text where a
+    number is expected) are refused by the MCP library before the tool runs: `isError: true` with a
+    plain-text message and no code.
+  - **An unknown tool name** is a JSON-RPC error (`-32602`), not a tool result.
 - **Audit:** MCP-driven submissions and review decisions hit the same audit log entries as the
   web UI — `submit_query` writes `QUERY_SUBMITTED` itself (`metadata.channel = "mcp"`; no client
   IP / user agent, because the tool layer has no `RequestAuditContext` the way a controller does —

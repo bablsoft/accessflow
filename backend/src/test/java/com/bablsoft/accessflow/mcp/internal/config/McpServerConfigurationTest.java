@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.mcp.internal.tools.GuardedToolCallback;
 import com.bablsoft.accessflow.mcp.internal.tools.McpCurrentUser;
 import com.bablsoft.accessflow.mcp.internal.tools.McpDataToolService;
 import com.bablsoft.accessflow.mcp.internal.tools.McpReviewToolService;
+import com.bablsoft.accessflow.mcp.internal.tools.McpToolErrorMapper;
 import com.bablsoft.accessflow.mcp.internal.tools.McpToolService;
 import com.bablsoft.accessflow.serviceaccounts.api.McpToolName;
 import com.bablsoft.accessflow.serviceaccounts.api.ServiceAccountToolPolicyService;
@@ -42,6 +43,7 @@ class McpServerConfigurationTest {
         var provider = config.accessFlowMcpToolCallbacks(queryTools, reviewTools, dataTools,
                 Mockito.mock(ServiceAccountToolPolicyService.class), new McpCurrentUser(),
                 Mockito.mock(OnBehalfOfPrincipalService.class),
+                new McpToolErrorMapper(new StaticMessageSource()),
                 new StaticMessageSource(), new ObjectMapper());
         assertThat(provider).isNotNull();
         // Every tool object's @Tool methods (8 + 2 + 3 = 13), each behind the allow-list guard.

@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.mcp.internal.tools;
 
 import com.bablsoft.accessflow.serviceaccounts.api.OnBehalfOfPrincipalService;
+import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.serviceaccounts.api.ServiceAccountToolPolicyService;
@@ -14,6 +15,7 @@ import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
@@ -54,8 +56,11 @@ class GuardedToolCallbackTest {
                 "Not allowed to call ''{0}''");
         messages.addMessage(GuardedToolCallback.ON_BEHALF_OF_DENIAL_MESSAGE_KEY, Locale.ENGLISH,
                 "No voting on behalf of another user");
-        guarded = new GuardedToolCallback(delegate, policy, new McpCurrentUser(), onBehalfOf, messages,
-                objectMapper);
+        messages.addMessage("error.mcp.unauthenticated", Locale.ENGLISH, "Sign in first");
+        messages.addMessage("error.query_request_not_found", Locale.ENGLISH, "No such query");
+        messages.addMessage("error.internal", Locale.ENGLISH, "Something went wrong");
+        guarded = new GuardedToolCallback(delegate, policy, new McpCurrentUser(), onBehalfOf,
+                new McpToolErrorMapper(messages), messages, objectMapper);
         SecurityContextHolder.clearContext();
         LocaleContextHolder.setLocale(Locale.ENGLISH);
     }
@@ -179,9 +184,39 @@ class GuardedToolCallbackTest {
 
     @Test
     void unauthenticatedContextFailsClosedBeforeConsultingThePolicy() {
+        stubDefinition();
+
         assertThatThrownBy(() -> guarded.call("{}", null))
-                .isInstanceOf(McpAuthenticationException.class);
+                .isInstanceOf(McpToolFailedException.class)
+                .hasMessage("{\"code\":\"permission_denied\",\"message\":\"Sign in first\"}");
         verifyNoInteractions(policy);
+        verify(delegate, never()).call(any(), any());
+    }
+
+    // Spring AI turns a thrown message into the content text of an isError result, so the JSON has
+    // to be the message of the exception, never the return value.
+    @Test
+    void toolExceptionIsThrownAsTheStructuredError() {
+        authenticate(UserRoleType.ANALYST);
+        stubDefinition();
+        when(policy.isAllowed(userId, TOOL)).thenReturn(true);
+        when(delegate.call("{}", null)).thenThrow(new ToolExecutionException(definition(TOOL),
+                new QueryRequestNotFoundException(UUID.randomUUID())));
+
+        assertThatThrownBy(() -> guarded.call("{}", null))
+                .isInstanceOf(McpToolFailedException.class)
+                .hasMessage("{\"code\":\"not_found\",\"message\":\"No such query\"}");
+    }
+
+    @Test
+    void failureOfTheGuardItselfIsAlsoHidden() {
+        authenticate(UserRoleType.ANALYST);
+        stubDefinition();
+        when(policy.isAllowed(userId, TOOL)).thenThrow(new IllegalStateException("pool at db-7 down"));
+
+        assertThatThrownBy(() -> guarded.call("{}", null))
+                .isInstanceOf(McpToolFailedException.class)
+                .hasMessage("{\"code\":\"internal_error\",\"message\":\"Something went wrong\"}");
         verify(delegate, never()).call(any(), any());
     }
 

@@ -24,9 +24,10 @@ import tools.jackson.databind.ObjectMapper;
  * environment: the tool body runs inline on the request thread, the same property
  * {@link McpCurrentUser} already relies on. {@code McpToolAllowListIntegrationTest} pins it.
  *
- * <p>A denial is <em>returned</em> as the documented {@code { code, message }} shape rather than
- * thrown, so the client sees a normal tool result it can reason about instead of an
- * {@code isError} envelope. {@code tools/list} is deliberately untouched — the SDK's stateless
+ * <p>A denial by this guard is <em>returned</em> as the documented {@code { code, message }} shape
+ * rather than thrown, so the client sees a normal tool result. An exception from the tool is mapped
+ * to the same shape by {@link McpToolErrorMapper} but <em>thrown</em>, which keeps
+ * {@code isError: true} on the result. {@code tools/list} is deliberately untouched — the SDK's stateless
  * list handler ignores the transport context, so every caller still sees every tool.
  *
  * <p>Second guard (#874): {@code /mcp} multiplexes every tool through one endpoint, so the
@@ -44,6 +45,7 @@ public final class GuardedToolCallback implements ToolCallback {
     private final ServiceAccountToolPolicyService policy;
     private final McpCurrentUser currentUser;
     private final OnBehalfOfPrincipalService onBehalfOfPrincipalService;
+    private final McpToolErrorMapper errorMapper;
     private final MessageSource messageSource;
     private final ObjectMapper objectMapper;
 
@@ -51,12 +53,14 @@ public final class GuardedToolCallback implements ToolCallback {
                                ServiceAccountToolPolicyService policy,
                                McpCurrentUser currentUser,
                                OnBehalfOfPrincipalService onBehalfOfPrincipalService,
+                               McpToolErrorMapper errorMapper,
                                MessageSource messageSource,
                                ObjectMapper objectMapper) {
         this.delegate = delegate;
         this.policy = policy;
         this.currentUser = currentUser;
         this.onBehalfOfPrincipalService = onBehalfOfPrincipalService;
+        this.errorMapper = errorMapper;
         this.messageSource = messageSource;
         this.objectMapper = objectMapper;
     }
@@ -78,8 +82,19 @@ public final class GuardedToolCallback implements ToolCallback {
 
     @Override
     public String call(String toolInput, ToolContext toolContext) {
-        var userId = currentUser.userId();
         var toolName = delegate.getToolDefinition().name();
+        try {
+            return guardedCall(toolName, toolInput, toolContext);
+        } catch (RuntimeException ex) {
+            // The MCP counterpart of the REST catch-all handler: past this point Spring AI would
+            // send the raw exception message to the client.
+            throw new McpToolFailedException(
+                    objectMapper.writeValueAsString(errorMapper.map(toolName, ex)), ex);
+        }
+    }
+
+    private String guardedCall(String toolName, String toolInput, ToolContext toolContext) {
+        var userId = currentUser.userId();
         if (!policy.isAllowed(userId, toolName)) {
             log.debug("MCP tool {} denied for user {} by allow-list", toolName, userId);
             var message = messageSource.getMessage(DENIAL_MESSAGE_KEY, new Object[] {toolName},

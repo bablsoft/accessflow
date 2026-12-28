@@ -32,7 +32,6 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -49,10 +48,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /**
@@ -86,7 +85,8 @@ class McpToolAllowListIntegrationTest {
     // handler on the transport, so it has to exist before the first /mcp request.
     @Autowired McpStatelessSyncServer mcpServer;
 
-    @MockitoBean QuerySubmissionService querySubmissionService;
+    // The same three spies as McpToolErrorIntegrationTest, so both classes share one context.
+    @MockitoSpyBean QuerySubmissionService querySubmissionService;
     @MockitoSpyBean ServiceAccountToolPolicyService toolPolicy;
     @MockitoSpyBean QueryLifecycleService queryLifecycleService;
 
@@ -114,8 +114,8 @@ class McpToolAllowListIntegrationTest {
         provisioningService.ensureRegistered(org.getId(), bot.getId(), ServiceAccountSource.UI);
         botKey = apiKeyService.issue(bot.getId(), org.getId(), "bot", null).rawKey();
 
-        when(querySubmissionService.submit(any())).thenAnswer(inv ->
-                new QuerySubmissionService.QuerySubmissionResult(UUID.randomUUID(), QueryStatus.PENDING_AI));
+        doAnswer(inv -> new QuerySubmissionService.QuerySubmissionResult(
+                UUID.randomUUID(), QueryStatus.PENDING_AI)).when(querySubmissionService).submit(any());
     }
 
     @AfterEach
@@ -197,7 +197,9 @@ class McpToolAllowListIntegrationTest {
         assertThat(result).hasStatus(200);
         var toolResult = json(result).path("result");
         assertThat(toolResult.path("isError").asBoolean(false)).isTrue();
-        assertThat(toolResult.path("content").get(0).path("text").asString())
+        var error = objectMapper.readTree(toolResult.path("content").get(0).path("text").asString());
+        assertThat(error.path("code").asString()).isEqualTo("permission_denied");
+        assertThat(error.path("message").asString())
                 .isEqualTo("Only the submitter can perform this action on the query");
         verify(queryLifecycleService).execute(argThat(command ->
                 command.callerUserId().equals(bot.getId()) && !command.isAdmin()));

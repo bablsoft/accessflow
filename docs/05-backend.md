@@ -7657,6 +7657,18 @@ The **`mcp/` module** hosts the Spring AI stateless MCP server. It depends on `s
   every caller sees all thirteen tools and a restricted agent learns its limits only when it calls.
   `McpToolNameParityTest` keeps the `McpToolName` catalog equal to the registered `@Tool` set, and
   the policy denies any name outside it, so a fourteenth tool defaults closed.
+- **Tool errors.** `GuardedToolCallback` catches what the delegate or its own checks throw, has `McpToolErrorMapper`
+  turn it into an `McpToolError` (`permission_denied`, `not_found`, `invalid_state`,
+  `validation_failed`, `internal_error`) and rethrows it as `McpToolFailedException`, whose message
+  is the JSON. Spring AI puts the message of a thrown exception into an `isError: true` result, so
+  throwing keeps `isError` set; returning the JSON, as the allow-list denial does, would report the
+  failure as a success. The mapper is an allow-list: an exception it does not name is logged at
+  `ERROR` and answered as `internal_error` with a generic text, because the message of an arbitrary
+  exception can quote SQL, hosts or class names. A tool that refuses something itself throws
+  `McpToolException` with a code and a message key. When a service behind a tool gains an exception
+  that a caller can act on, add it to the mapper. `McpToolErrorIntegrationTest` pins each code on
+  the wire. The SDK checks arguments against the input schema before any callback runs, so that
+  one error stays plain text.
 
 ### Exposed MCP tools
 
@@ -7694,6 +7706,8 @@ spring:
           to every caller, but a service account may be limited to a subset: a call outside
           its allow-list returns {"code":"permission_denied"} without running. Report that
           to the user; do not retry it or reach for another tool to obtain the same data.
+          A tool that fails returns an error result with {"code","message"}: permission_denied,
+          not_found, invalid_state, validation_failed or internal_error.
 ```
 
 Default endpoint: `POST /mcp` (the security chain already requires authentication on it via
