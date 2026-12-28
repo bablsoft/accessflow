@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.compliance.internal;
 import com.bablsoft.accessflow.compliance.api.ClassifiedAccessReportRow;
 import com.bablsoft.accessflow.compliance.api.MatchedClassification;
 import com.bablsoft.accessflow.core.api.OrganizationDataClassificationView;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
 
 import java.util.ArrayList;
@@ -17,7 +18,9 @@ import java.util.UUID;
  * Joins executed-query snapshots to data-classification tags by datasource + table name, producing
  * one {@link ClassifiedAccessReportRow} per snapshot that touched at least one classified object
  * (#459). Snapshots with no classified match are dropped — the report is "queries touching
- * classified objects".
+ * classified objects". A snapshot that reaches a table it does not name
+ * ({@link SqlParseResult#UNNAMED_TABLE}) may have touched any of them, so it is listed against every
+ * tag of its datasource.
  */
 final class ClassificationJoiner {
 
@@ -61,6 +64,13 @@ final class ClassificationJoiner {
     private static List<MatchedClassification> matchesFor(List<String> referencedTables,
                                                           List<OrganizationDataClassificationView> tags) {
         Set<MatchedClassification> matched = new LinkedHashSet<>();
+        if (SqlParseResult.reachesUnnamedData(referencedTables)) {
+            for (var tag : tags) {
+                matched.add(new MatchedClassification(tag.tableName(), tag.columnName(),
+                        tag.classification()));
+            }
+            return List.copyOf(matched);
+        }
         for (var referenced : referencedTables) {
             var refNormalized = TableNameNormalizer.normalize(referenced);
             for (var tag : tags) {

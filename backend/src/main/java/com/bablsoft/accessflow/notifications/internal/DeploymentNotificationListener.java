@@ -11,8 +11,9 @@ import com.bablsoft.accessflow.deploygov.events.DeploymentStatusChangedEvent;
 import com.bablsoft.accessflow.deploygov.events.DeploymentVerificationFailedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import lombok.RequiredArgsConstructor;
-import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Fans out deployment-governance notifications (#695, epic #682). {@code DEPLOYMENT_SUBMITTED}
@@ -25,7 +26,8 @@ import org.springframework.stereotype.Component;
  * plus the submitter; a break-glass release alerts every org admin; an idle review is
  * escalated / nudged via the shared {@code REVIEW_ESCALATED} / {@code REVIEW_NUDGE} types (#985).
  * Break-glass publishes no {@code DeploymentDecidedEvent}, so the submitter never self-notifies on
- * that path. Delivery is best-effort and never blocks the deployment flow.
+ * that path. Delivery is best-effort and never blocks the deployment flow. No handler opens a
+ * transaction; see {@link NotificationListener}.
  */
 @Component
 @RequiredArgsConstructor
@@ -33,7 +35,8 @@ class DeploymentNotificationListener {
 
     private final NotificationDispatcher dispatcher;
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onStatusChanged(DeploymentStatusChangedEvent event) {
         if (event.newStatus() == QueryStatus.PENDING_REVIEW) {
             dispatcher.dispatchDeployment(NotificationEventType.DEPLOYMENT_SUBMITTED,
@@ -41,7 +44,8 @@ class DeploymentNotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onDecided(DeploymentDecidedEvent event) {
         var type = mapStatus(event.status());
         if (type != null) {
@@ -49,7 +53,8 @@ class DeploymentNotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onOutcomeReported(DeploymentOutcomeReportedEvent event) {
         if (event.outcome() == DeploymentOutcome.FAILED
                 || event.outcome() == DeploymentOutcome.ROLLED_BACK) {
@@ -59,13 +64,15 @@ class DeploymentNotificationListener {
     }
 
     // #1026: the breached check rides in the decision-reason slot.
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onVerificationFailed(DeploymentVerificationFailedEvent event) {
         dispatcher.dispatchDeployment(NotificationEventType.DEPLOYMENT_VERIFICATION_FAILED,
                 event.deploymentRequestId(), null, event.detail());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onBreakGlassExecuted(DeploymentBreakGlassExecutedEvent event) {
         dispatcher.dispatchDeployment(NotificationEventType.DEPLOYMENT_BREAK_GLASS_EXECUTED,
                 event.deploymentRequestId(), null, null);
@@ -73,13 +80,15 @@ class DeploymentNotificationListener {
 
     // #985: reuse the #622 event types rather than adding deployment-specific ones; the context
     // builder resolves recipients (undecided reviewers, plus admins on escalation).
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewEscalated(DeploymentReviewEscalatedEvent event) {
         dispatcher.dispatchDeployment(NotificationEventType.REVIEW_ESCALATED,
                 event.deploymentRequestId(), null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewNudged(DeploymentReviewNudgedEvent event) {
         dispatcher.dispatchDeployment(NotificationEventType.REVIEW_NUDGE,
                 event.deploymentRequestId(), null, null);

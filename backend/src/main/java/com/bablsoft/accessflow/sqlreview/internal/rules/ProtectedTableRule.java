@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.sqlreview.internal.rules;
 
 import com.bablsoft.accessflow.core.api.GlobMatcher;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewFinding;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewSeverity;
 import com.bablsoft.accessflow.sqlreview.api.SqlRuleCategory;
@@ -15,7 +16,9 @@ import java.util.regex.Pattern;
  * Any statement touching a table that matches a configured glob. Param {@code globs} — the
  * routing-policy glob dialect ({@code payroll.*}, {@code *.audit_log}); a glob is tried against the
  * normalised {@code schema.table} name and against the bare table name, so {@code audit_log}
- * matches both {@code audit_log} and {@code public.audit_log}. No globs, no findings.
+ * matches both {@code audit_log} and {@code public.audit_log}. No globs, no findings. A statement
+ * that reaches a table it does not name ({@link SqlParseResult#UNNAMED_TABLE}) is reported against
+ * the first glob, with {@code *} as its table.
  */
 public final class ProtectedTableRule implements SqlRule {
 
@@ -60,13 +63,24 @@ public final class ProtectedTableRule implements SqlRule {
         var walker = StatementWalker.walk(context.statement());
         var findings = new ArrayList<SqlReviewFinding>();
         for (String table : context.referencedTables()) {
-            var matched = firstMatch(globs, table);
+            // A statement that reaches a table it does not name may touch a protected one.
+            var matched = SqlParseResult.UNNAMED_TABLE.equals(table)
+                    ? firstGlob(globs) : firstMatch(globs, table);
             if (matched != null) {
                 findings.add(context.finding(this, anchorFor(walker.tables(), table),
                         Map.of("table", table, "glob", matched)));
             }
         }
         return findings;
+    }
+
+    private static String firstGlob(List<String> globs) {
+        for (String glob : globs) {
+            if (glob != null && !glob.isBlank()) {
+                return glob.trim();
+            }
+        }
+        return null;
     }
 
     private static String firstMatch(List<String> globs, String table) {

@@ -47,7 +47,7 @@ class SqlParserServiceImpl implements SqlParserService {
      * Reported among the referenced tables when the statement reaches data it does not name. The
      * same marker the engine plugins use: an allow-list and a deny-list refuse it.
      */
-    static final String UNNAMED_TABLE = "*";
+    static final String UNNAMED_TABLE = SqlParseResult.UNNAMED_TABLE;
 
     private static final List<String> DDL_SUBPACKAGES =
             List.of("create", "alter", "drop", "truncate");

@@ -86,7 +86,8 @@ public class DiscoveryScanJob {
 - **Catching `Exception`** → swallows `InterruptedException` and programming errors alongside the
   row failure you meant to tolerate. `RuntimeException` is the documented carve-out here.
 - **Publishing an event with no transaction open and consuming it with
-  `@ApplicationModuleListener`** → that listener runs only after a commit, so it is never called,
+  `@ApplicationModuleListener`**, or with a `@TransactionalEventListener` that has no
+  `fallbackExecution` → that listener runs only after a commit, so it is never called,
   and nothing fails or logs above `DEBUG`. `AnomalyDetectedEvent` shipped that way and no anomaly
   notification was ever sent. Either publish inside the `@Transactional` service method the job
   calls (`DefaultAiAnalyzerService.recoverStrandedAnalysis`), or declare the consumers

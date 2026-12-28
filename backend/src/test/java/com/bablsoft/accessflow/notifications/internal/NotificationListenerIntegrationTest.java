@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.ai.internal.persistence.entity.BehaviorAnomalyEnt
 import com.bablsoft.accessflow.ai.internal.persistence.repo.BehaviorAnomalyRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
+import com.bablsoft.accessflow.core.api.DataBudgetBreachAction;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
@@ -14,6 +15,7 @@ import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.core.events.AnomalyDetectedEvent;
+import com.bablsoft.accessflow.core.events.DataBudgetThresholdCrossedEvent;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
@@ -33,6 +35,7 @@ import com.bablsoft.accessflow.core.events.QueryAutoApprovedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryApprovedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryRejectedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
+import com.bablsoft.accessflow.core.events.QueryTimedOutEvent;
 import com.sun.net.httpserver.HttpServer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -53,9 +56,11 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -79,11 +84,15 @@ class NotificationListenerIntegrationTest {
 
     private static final AtomicReference<HttpServer> SERVER = new AtomicReference<>();
     private static final ConcurrentLinkedQueue<CapturedRequest> REQUESTS = new ConcurrentLinkedQueue<>();
+    /** Counted by the webhook endpoint while it holds the request, when a test asks for it. */
+    private static final AtomicReference<Supplier<Integer>> INBOX_ROWS_ON_ARRIVAL = new AtomicReference<>();
     private static int serverPort;
 
     private UUID queryRequestId;
     private UUID organizationId;
     private UUID submitterId;
+    private UUID adminId;
+    private UUID reviewPlanId;
     private UUID datasourceId;
     private UUID channelId;
 
@@ -97,17 +106,27 @@ class NotificationListenerIntegrationTest {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             var bytes = exchange.getRequestBody().readAllBytes();
+            var inboxRows = INBOX_ROWS_ON_ARRIVAL.get();
             REQUESTS.add(new CapturedRequest(
                     exchange.getRequestHeaders().getFirst("X-AccessFlow-Event"),
                     exchange.getRequestHeaders().getFirst("X-AccessFlow-Signature"),
                     exchange.getRequestHeaders().getFirst("X-AccessFlow-Delivery"),
-                    new String(bytes, StandardCharsets.UTF_8)));
+                    new String(bytes, StandardCharsets.UTF_8),
+                    inboxRows == null ? null : inboxRows.get()));
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
         server.createContext("/unavailable", exchange -> {
             exchange.getRequestBody().readAllBytes();
             exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
+        server.createContext("/jira", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            var created = "{\"id\":\"10001\",\"key\":\"AF-1\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(201, created.length);
+            exchange.getResponseBody().write(created);
             exchange.close();
         });
         server.start();
@@ -148,6 +167,7 @@ class NotificationListenerIntegrationTest {
         admin.setActive(true);
         admin.setOrganization(org);
         userRepository.save(admin);
+        adminId = admin.getId();
 
         var channel = new NotificationChannelEntity();
         channel.setId(UUID.randomUUID());
@@ -172,6 +192,7 @@ class NotificationListenerIntegrationTest {
         plan.setAutoApproveReads(false);
         plan.setNotifyChannels(new String[]{channel.getId().toString()});
         reviewPlanRepository.save(plan);
+        reviewPlanId = plan.getId();
 
         var ds = new DatasourceEntity();
         ds.setId(UUID.randomUUID());
@@ -207,10 +228,12 @@ class NotificationListenerIntegrationTest {
 
     @AfterEach
     void cleanup() {
+        INBOX_ROWS_ON_ARRIVAL.set(null);
         jdbcTemplate.update("UPDATE query_requests SET ai_analysis_id = NULL");
         aiAnalysisRepository.deleteAll();
         queryRequestRepository.deleteAll();
         datasourceRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM review_plan_approvers");
         reviewPlanRepository.deleteAll();
         channelRepository.deleteAll();
         userRepository.deleteAll();
@@ -395,7 +418,125 @@ class NotificationListenerIntegrationTest {
                         .containsExactly("WEBHOOK QUERY_APPROVED attempts=4 status=503"));
     }
 
-    private record CapturedRequest(String event, String signature, String delivery, String body) {
+    /**
+     * The submitter's row is committed before the first channel hears of the event: the webhook
+     * endpoint counts it while the handler is still waiting for the answer.
+     */
+    @Test
+    void theInboxRowIsCommittedBeforeTheWebhookIsCalled() {
+        INBOX_ROWS_ON_ARRIVAL.set(() -> jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM user_notifications
+                 WHERE user_id = ? AND event_type = 'QUERY_APPROVED'
+                """, Integer.class, submitterId));
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new QueryAutoApprovedEvent(queryRequestId)));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(REQUESTS)
+                        .filteredOn(r -> "QUERY_APPROVED".equals(r.event()))
+                        .extracting(CapturedRequest::inboxRowsOnArrival)
+                        .containsExactly(1));
+    }
+
+    /**
+     * The organization has system SMTP set up, but its stored password no longer decrypts — the
+     * encryption key changed, say. The plan names no EMAIL channel, so the review request falls
+     * back to system SMTP: the last thing the dispatcher does, after the reviewer's inbox row is
+     * written and the webhook is called. The mail cannot go out. The row must stay.
+     */
+    @Test
+    void aReviewRequestStaysInTheInboxWhenTheSystemSmtpPasswordNoLongerDecrypts() {
+        jdbcTemplate.update("""
+                INSERT INTO review_plan_approvers (id, review_plan_id, user_id, stage)
+                VALUES (?, ?, ?, 1)
+                """, UUID.randomUUID(), reviewPlanId, adminId);
+        storeSystemSmtpWhosePasswordNoLongerDecrypts();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new QueryReadyForReviewEvent(queryRequestId)));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(REQUESTS)
+                        .anyMatch(r -> "QUERY_SUBMITTED".equals(r.event())));
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT query_request_id FROM user_notifications
+                         WHERE user_id = ? AND event_type = 'QUERY_SUBMITTED'
+                        """, UUID.class, adminId)).containsExactly(queryRequestId));
+    }
+
+    /**
+     * An inbox row is not all a notification writes. A ticketing channel opens the ticket in the
+     * other system and stores the link afterwards; without the link nothing maps the ticket back
+     * to its query.
+     */
+    @Test
+    void aTicketOpenedForATimeoutKeepsItsLinkWhenTheSystemSmtpPasswordNoLongerDecrypts() {
+        var jira = new NotificationChannelEntity();
+        jira.setId(UUID.randomUUID());
+        jira.setOrganizationId(organizationId);
+        jira.setChannelType(NotificationChannelType.JIRA);
+        jira.setName("test-jira");
+        jira.setActive(true);
+        jira.setConfigJson("{\"base_url\":\"http://127.0.0.1:" + serverPort + "/jira\","
+                + "\"user_email\":\"bot@example.com\","
+                + "\"api_token_encrypted\":\"" + encryptionService.encrypt("token") + "\","
+                + "\"project_key\":\"AF\",\"triggers\":[\"REVIEW_TIMEOUT\"]}");
+        channelRepository.save(jira);
+        var plan = reviewPlanRepository.findById(reviewPlanId).orElseThrow();
+        plan.setNotifyChannels(new String[]{channelId.toString(), jira.getId().toString()});
+        reviewPlanRepository.save(plan);
+        storeSystemSmtpWhosePasswordNoLongerDecrypts();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new QueryTimedOutEvent(queryRequestId, 24)));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT metadata ->> 'external_key' FROM audit_log
+                         WHERE action = 'TICKET_CREATED' AND resource_id = ?
+                        """, String.class, queryRequestId)).containsExactly("AF-1"));
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT external_key FROM query_tickets
+                         WHERE query_request_id = ? AND trigger_event = 'REVIEW_TIMEOUT'
+                        """, String.class, queryRequestId)).containsExactly("AF-1"));
+    }
+
+    /**
+     * The data-budget handler reads the datasource's name and carries on without it when that
+     * lookup throws. Nothing deletes a datasource today, so an id nothing answers to stands in for
+     * one: the notice may lose the name, never the row.
+     */
+    @Test
+    void aBudgetWarningStaysInTheInboxWhenItsDatasourceCannotBeFound() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                eventPublisher.publishEvent(new DataBudgetThresholdCrossedEvent(organizationId,
+                        submitterId, UUID.randomUUID(), UUID.randomUUID(), "Nightly reads", false,
+                        80, 85, 1000L, null, 850L, 0L, 60, DataBudgetBreachAction.REJECT)));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(REQUESTS)
+                        .anyMatch(r -> "DATA_BUDGET_THRESHOLD_REACHED".equals(r.event())));
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbcTemplate.queryForList("""
+                        SELECT payload ->> 'budget' FROM user_notifications
+                         WHERE user_id = ? AND event_type = 'DATA_BUDGET_THRESHOLD_REACHED'
+                        """, String.class, submitterId)).containsExactly("Nightly reads"));
+    }
+
+    /** As after a change of encryption key: well-formed, and the tag check fails. */
+    private void storeSystemSmtpWhosePasswordNoLongerDecrypts() {
+        jdbcTemplate.update("""
+                INSERT INTO system_smtp_config
+                    (id, organization_id, host, port, username, password_encrypted, tls, from_address)
+                VALUES (?, ?, 'smtp.invalid', 587, 'mailer', ?, TRUE, 'accessflow@example.com')
+                """, UUID.randomUUID(), organizationId, Base64.getEncoder().encodeToString(new byte[40]));
+    }
+
+    private record CapturedRequest(String event, String signature, String delivery, String body,
+                                   Integer inboxRowsOnArrival) {
     }
 
     static {

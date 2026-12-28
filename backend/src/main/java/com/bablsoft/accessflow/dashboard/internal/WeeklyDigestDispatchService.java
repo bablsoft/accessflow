@@ -14,7 +14,7 @@ import java.util.UUID;
 /**
  * Transactional per-subscription unit of work for the weekly digest (AF-498). Builds the user's
  * summary, publishes {@link WeeklyDigestReadyEvent}, and stamps {@code last_sent_at} in one
- * transaction so the {@code notifications} {@code @ApplicationModuleListener} (AFTER_COMMIT) actually
+ * transaction so the {@code notifications} listener, which runs only after a commit, actually
  * fires — an event published outside a transaction would be silently dropped.
  */
 @Service

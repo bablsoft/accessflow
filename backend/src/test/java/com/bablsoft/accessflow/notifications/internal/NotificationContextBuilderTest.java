@@ -648,10 +648,7 @@ class NotificationContextBuilderTest {
         assertThat(ctx.queryRequestId()).isNull();
     }
 
-    /**
-     * The lookup that throws for an id it cannot find is never asked: its exception would cross a
-     * transactional proxy and take the listener's transaction, and the inbox row, with it.
-     */
+    /** The lookup that throws for an id it cannot find is never asked: a miss is not an error here. */
     @Test
     void buildLifecycleErasureLeavesADatasourceItCannotFindUnnamed() {
         var submitter = UUID.randomUUID();

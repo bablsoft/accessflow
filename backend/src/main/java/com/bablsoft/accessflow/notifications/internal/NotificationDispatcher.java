@@ -31,6 +31,10 @@ import java.util.UUID;
  * <p>All per-channel exceptions are caught individually so a misconfigured channel cannot
  * affect any other delivery, and listeners can swallow the dispatcher's own exceptions to
  * keep the workflow state machine isolated from notification failures.
+ *
+ * <p>The recipients' inbox rows are written first and commit by themselves, in
+ * {@link UserNotificationService#recordForUsers}'s own transaction, as long as the caller holds
+ * none. {@link NotificationListener} says why no caller does.
  */
 @Component
 @Slf4j
@@ -494,10 +498,8 @@ class NotificationDispatcher {
 
     private List<UUID> lookupPlanChannelIds(NotificationContext ctx) {
         if (ctx.datasourceId() == null) {
-            // The lookup throws for a null id, through a transactional proxy: that marks the
-            // listener's transaction rollback-only even though the listener catches it, and the
-            // inbox rows written above are lost. An event that gets here has no rule of its own
-            // in resolveChannels.
+            // The lookup throws for a null id. An event that gets here has no rule of its own in
+            // resolveChannels.
             log.warn("{} names no datasource and has no channel rule, so it reaches no channel",
                     ctx.eventType());
             return List.of();

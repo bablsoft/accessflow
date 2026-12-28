@@ -983,6 +983,18 @@ exceeding it streams returns `413 CUSTOM_DRIVER_TOO_LARGE`.
 | Column masks, restricted columns | not refused: every column of the result is masked as a derived value (`***`), as for any shape `StatementMaskAnalyzer` cannot decide |
 | Routing `referenced_table` | unknown when no named table matches, as for an engine's `*` |
 | SELECT result cache | never cached (no write could invalidate it) |
+| Export policy `DENY_CLASSIFIED` | applies as if the result held **every** classification tagged on the datasource; the sensitive-export alert lists them all |
+| Classified-access report | listed against every tag of its datasource |
+| Classification AI-risk bump | the strongest bump of any tag on the datasource |
+| Per-table row limits (#934) | the lowest cap of any policy on the datasource that applies to the submitter |
+| SQL review `protected_table` | one finding against the first configured glob, with `*` as the table |
+
+The last five read `referenced_tables` to look a table up, and `*` is not a table: read as a name it
+matches nothing, so the statement would look as if it touched no tagged, capped or protected table.
+`SqlParseResult.reachesUnnamedData` is the one test for it, and it holds for an engine's `*` too (a
+Neo4j pattern with no label, a MongoDB collection given as a value). Custom SQL review rules are
+not covered: a `referenced_table` condition still sees `*` as a name no glob matches, because a
+condition may be negated and "any table" has no sound meaning under a `NOT`.
 
 A user with none of those controls is unaffected. The list, by family: PostgreSQL `query_to_xml*`, `cursor_to_xml*`, `table_to_xml*`, `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`, `crosstab*`, `connectby`, `xpath_table`, `lo_*` / `loread` / `lowrite`, `pg_read_file`, `pg_read_binary_file`, `pg_stat_file`, `pg_ls_*`, `pg_logical_slot_*`; MySQL / MariaDB `load_file`; SQL Server `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `fn_dblog`, `fn_dump_dblog`, `fn_get_audit_file`, `fn_xe_file_target_read_file`, `fn_trace_gettable`; Oracle packages `DBMS_XMLGEN`, `DBMS_XMLQUERY`, `DBMS_XMLSTORE`, `DBMS_SQL`, `DBMS_UTILITY`, `DBMS_JAVA`, `DBMS_SCHEDULER`, `DBMS_LDAP`, `UTL_HTTP`, `UTL_FILE`, `UTL_TCP`, `UTL_SMTP`, `UTL_INADDR` and the types `DBURITYPE`, `XDBURITYPE`, `HTTPURITYPE`. A name is matched by its last segment (`pg_catalog.query_to_xml`), an Oracle package by any segment, quoted or not, on every dialect — a user-defined function that shares a name is refused too.
 
@@ -1871,8 +1883,10 @@ REST surface lives in the `security` module (`DataClassificationTagController`,
 - **AI risk hook.** `DefaultAiAnalyzerService` fetches the datasource's tags before analysis, annotates
   the schema context the LLM sees (`users(email … [PII,GDPR])`, reusing the `*RESTRICTED*` mechanism in
   `SystemPromptRenderer.describeSchema`), and after the LLM returns applies a **deterministic risk bump**
-  via `ClassificationRiskBooster`: it re-parses the SQL (`proxy.api.SqlParserService`) for referenced
-  tables, adds the strongest per-classification weight (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15,
+  via `ClassificationRiskBooster`: it re-parses the query with the datasource's own parser
+  (`proxy.api.QueryParser`, so an engine's query language is read too) for referenced tables — a
+  statement that [reaches a table it does not name](#sql-text-functions) counts as referencing every
+  tagged one — adds the strongest per-classification weight (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15,
   SENSITIVE +10, clamped to 100) to the score, and recomputes the risk level by quartile thresholds —
   the level can only rise, never drop below the LLM's verdict. The boosted score/level is what persists
   and drives the workflow router.
@@ -2125,7 +2139,8 @@ introduces no module cycle. (It cannot live in `audit`: `workflow` already depen
   `DataClassificationAdminService.listForOrganization(orgId)` keyed by datasource. `TableNameNormalizer`
   folds both sides (lowercase, strip quotes) and matches a schema-qualified name against a bare tag
   (and vice-versa) while never matching across different schemas. Snapshots with no classified match are
-  dropped. Submitter emails are batch-resolved via `UserAdminService.findByIds`.
+  dropped; one that [reaches a table it does not name](#sql-text-functions) is listed against every
+  tag of its datasource. Submitter emails are batch-resolved via `UserAdminService.findByIds`.
 - **Regulatory audit-trail report.** Snapshots whose `query_type` is `DDL` or `DELETE`, **or whose
   `statement_types` holds one of the two**; approver names are
   parsed from the snapshot's embedded `review_decisions` JSON by `ReviewDecisionsParser` (tolerant —
@@ -2183,6 +2198,8 @@ data the in-app table shows) and is deliberately not export-governed.
   parses are taken to reference every tagged column of the tables they touch. On an engine-plugin
   datasource that means any export from a collection with a column-level tag carries that tag's
   classification; tag the collection, or export from an untagged one, where that is too broad.
+  A statement that [reaches a table it does not name](#sql-text-functions) (`referenced_tables`
+  holds `*`) carries every classification tagged on the datasource.
   `WATERMARK` and `ROW_CAP` both watermark (a capped file must carry its cap provenance); no
   applicable policy ⇒ `ALLOW`, unwatermarked.
 - **Export pipeline** (`compliance/internal/DefaultResultExportService`) mirrors the compliance
@@ -3209,7 +3226,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `JobExecutionRetentionJob` | scheduling | `jobExecutionRetentionJob` | `accessflow.scheduling.executions.retention-poll-interval` | `PT6H` |
 | `DataBudgetUsagePruneJob` | core | `dataBudgetUsagePruneJob` | `accessflow.core.data-budget.prune-interval` | `PT1H` |
 
-`WeeklyDigestJob` implements the opt-in weekly dashboard digest (AF-498): it scans `dashboard_digest_subscription` for `enabled = true` rows whose `last_sent_at` is null or older than `accessflow.dashboard.weekly-digest.period` (default `P7D`, a partial index backs the scan) and, per row, builds that user's weekly summary, publishes a `dashboard.events.WeeklyDigestReadyEvent`, and stamps `last_sent_at`. The per-row build+publish+stamp runs inside `WeeklyDigestDispatchService.publishDigest` (`@Transactional`) so the event is published within a committed transaction — otherwise the notifications module's AFTER_COMMIT `@ApplicationModuleListener` would silently drop it. Per-row `RuntimeException`s are swallowed (`log.error`) so one bad subscription cannot abort the batch. The `notifications` module consumes the event and delivers the summary to that user only — by email (the org's Email channels or the system SMTP fallback) and in-app — never to shared chat channels, webhooks or PagerDuty (`WEEKLY_DIGEST`, #1519).
+`WeeklyDigestJob` implements the opt-in weekly dashboard digest (AF-498): it scans `dashboard_digest_subscription` for `enabled = true` rows whose `last_sent_at` is null or older than `accessflow.dashboard.weekly-digest.period` (default `P7D`, a partial index backs the scan) and, per row, builds that user's weekly summary, publishes a `dashboard.events.WeeklyDigestReadyEvent`, and stamps `last_sent_at`. The per-row build+publish+stamp runs inside `WeeklyDigestDispatchService.publishDigest` (`@Transactional`) so the event is published within a committed transaction — otherwise the notifications module's listener, which runs only after a commit, would silently drop it. Per-row `RuntimeException`s are swallowed (`log.error`) so one bad subscription cannot abort the batch. The `notifications` module consumes the event and delivers the summary to that user only — by email (the org's Email channels or the system SMTP fallback) and in-app — never to shared chat channels, webhooks or PagerDuty (`WEEKLY_DIGEST`, #1519).
 
 `AccessGrantExpiryJob` implements JIT access-grant expiry (AF-378): it scans for `access_grant_request` rows in `APPROVED` with `expires_at ≤ now()` (a partial index backs the scan) and, per row, revokes the materialised `datasource_user_permissions` row and transitions the request to `EXPIRED`. It is idempotent (`AccessGrantExpiryService.expireAndRevoke` returns `false` if the row is no longer `APPROVED` — an admin revoke may have raced) and swallows per-row `RuntimeException`s so one bad row cannot abort the batch. The system-driven `ACCESS_GRANT_EXPIRED` audit row is written by the `access` module itself (not the audit-module listener) so there is no reverse `audit → access` module dependency.
 
@@ -3558,7 +3575,7 @@ AUDITOR); the export writes an `OVER_PROVISIONED_ACCESS_EXPORTED` audit row (res
 
 `ScheduledGroupRunJob` / `GroupTimeoutJob` drive deferred grouped requests (AF-501, the `requestgroups` module) — see [§ Request chaining & grouping](#request-chaining--grouping-af-501). The run job scans `APPROVED` groups whose `scheduled_for ≤ now()` and executes their ordered sequence via `GroupExecutionService`; the timeout job auto-rejects `PENDING_REVIEW` groups past the review timeout to `TIMED_OUT`. Both are idempotent and swallow per-group `RuntimeException`s so one bad group cannot abort the batch.
 
-`GrantUsageAggregationJob` refreshes the per-grant usage summaries behind least-privilege intelligence (#625) — see [§ Least-privilege intelligence](#least-privilege-intelligence-625). It loops the active organizations and runs four phases per organization, each in one transaction: (1) **reconcile + backfill** — upsert one `grant_usage_summary` per live standing grant across both resource kinds, delete rows whose grant is gone, and replay `[observed_since, cursor)` for rows summarised for the first time (without that replay a grant created after the cursor moved forward would read as never-used forever); (2) **fold** new `audit_log` execution events from the cursor forward into the counters, `first_used_at` / `last_used_at`, and the exercised-target set; (3) **recompute** every recommendation, so a threshold change or the mere passage of time is reflected without waiting for new activity; (4) **nudge** — publish `GrantStaleEvent` for `NEVER_USED` / `STALE` rows outside `accessflow.access.usage.nudge-cooldown`, stamping `nudged_at`. The transaction is what makes the nudge safe at all: the notifications listener is an AFTER_COMMIT `@ApplicationModuleListener`, and an event published outside a transaction would be dropped silently. Per-organization `RuntimeException`s are logged and skipped so one bad tenant cannot abort the batch; without the `@SchedulerLock` every replica would fold the same audit window and multiply every usage count.
+`GrantUsageAggregationJob` refreshes the per-grant usage summaries behind least-privilege intelligence (#625) — see [§ Least-privilege intelligence](#least-privilege-intelligence-625). It loops the active organizations and runs four phases per organization, each in one transaction: (1) **reconcile + backfill** — upsert one `grant_usage_summary` per live standing grant across both resource kinds, delete rows whose grant is gone, and replay `[observed_since, cursor)` for rows summarised for the first time (without that replay a grant created after the cursor moved forward would read as never-used forever); (2) **fold** new `audit_log` execution events from the cursor forward into the counters, `first_used_at` / `last_used_at`, and the exercised-target set; (3) **recompute** every recommendation, so a threshold change or the mere passage of time is reflected without waiting for new activity; (4) **nudge** — publish `GrantStaleEvent` for `NEVER_USED` / `STALE` rows outside `accessflow.access.usage.nudge-cooldown`, stamping `nudged_at`. The transaction is what makes the nudge safe at all: the notifications listener runs only after a commit, and an event published outside a transaction would be dropped silently. Per-organization `RuntimeException`s are logged and skipped so one bad tenant cannot abort the batch; without the `@SchedulerLock` every replica would fold the same audit window and multiply every usage count.
 
 The fold cursor (`grant_usage_watermark`) is **per organization, not per summary row**, and that is forced by the read shape rather than chosen: `audit_log` is indexed on `(organization_id, created_at DESC)` with **no index on `action`**, and since `V38` the table is owned by the dedicated audit role while Flyway runs as the application role — so no index can ever be added, and an org-scoped range read is the only shape that stays off a sequential scan. One such read advances every row in the organization together, which is why a newly-created row needs the explicit backfill above; keeping the cursor out of the summary row is what makes that gap visible rather than silent. When a tick comes back with a **full page** (`accessflow.access.usage.max-rows-per-tick`), the window was not drained, so the cursor advances to the last event's timestamp + 1 ms instead of to the window end — resuming from the window end would silently skip everything after the last event seen; the +1 ms keeps the half-open read from re-serving that final row forever.
 
@@ -7372,10 +7389,12 @@ section records the engineering rules of the **authoring half (#879)** and the *
 (#880)**.
 
 **Notifications (#882).** `notifications.internal.SchemaChangeNotificationListener` consumes
-`SchemaChangePromotionStatusChangedEvent` as an `@ApplicationModuleListener` (every publisher holds a
-transaction) and `SchemaDriftDetectedEvent` as `@Async @TransactionalEventListener(AFTER_COMMIT,
+`SchemaChangePromotionStatusChangedEvent` as an `@Async @TransactionalEventListener` (every publisher
+holds a transaction) and `SchemaDriftDetectedEvent` as `@Async @TransactionalEventListener(AFTER_COMMIT,
 fallbackExecution = true)` — the drift scan publishes with no transaction, where a plain after-commit
-listener would never run. `SchemaDriftScanService` publishes that event only when
+listener would never run. Neither opens a transaction of its own, like every handler that calls the
+notification dispatcher ([08-notifications.md](08-notifications.md#in-app-inbox)).
+`SchemaDriftScanService` publishes that event only when
 `SchemaDriftFindingReconciler.reconcile` reports it **opened** findings through a callback — any
 transition into `OPEN` (created, reopened from `RESOLVED`, or an `ACKNOWLEDGED` finding whose values
 changed), counted as each row commits so a part-way failure still reports them; a finding re-seen
