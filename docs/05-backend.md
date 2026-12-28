@@ -988,13 +988,22 @@ exceeding it streams returns `413 CUSTOM_DRIVER_TOO_LARGE`.
 | Classification AI-risk bump | the strongest bump of any tag on the datasource |
 | Per-table row limits (#934) | the lowest cap of any policy on the datasource that applies to the submitter |
 | SQL review `protected_table` | one finding against the first configured glob, with `*` as the table |
+| Custom SQL review rules | a `referenced_table` or `referenced_column` condition that no name matched is **unknown**, and the rule fires unless its condition is certainly false |
 
-The last five read `referenced_tables` to look a table up, and `*` is not a table: read as a name it
+The last six read `referenced_tables` to look a table up, and `*` is not a table: read as a name it
 matches nothing, so the statement would look as if it touched no tagged, capped or protected table.
 `SqlParseResult.reachesUnnamedData` is the one test for it, and it holds for an engine's `*` too (a
-Neo4j pattern with no label, a MongoDB collection given as a value). Custom SQL review rules are
-not covered: a `referenced_table` condition still sees `*` as a name no glob matches, because a
-condition may be negated and "any table" has no sound meaning under a `NOT`.
+Neo4j pattern with no label, a MongoDB collection given as a value).
+
+A custom rule's condition may be negated, so "any table" cannot simply be read as a match:
+`SqlRuleConditionEvaluator` works in three values. A table or column condition is *true* when a
+name the statement writes matches, *unknown* when none does but the statement reaches data it does
+not name, and *false* otherwise; `not` keeps *unknown*, `all` is false when any part is false, and
+`any` is true when any part is true. A rule fires on *true* and on *unknown*. So a rule on
+`payroll.*` fires for `SELECT query_to_xml('select * from payroll.salaries', …)`, and so does a
+rule written as "not `tmp_*`"; a rule that also requires `DELETE` does not, because that part is
+certainly false. The other conditions (function called, `WHERE`, row limit, …) describe the
+statement as written and are never unknown. In the message, `{tables}` renders the marker as `*`.
 
 A user with none of those controls is unaffected. The list, by family: PostgreSQL `query_to_xml*`, `cursor_to_xml*`, `table_to_xml*`, `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`, `crosstab*`, `connectby`, `xpath_table`, `lo_*` / `loread` / `lowrite`, `pg_read_file`, `pg_read_binary_file`, `pg_stat_file`, `pg_ls_*`, `pg_logical_slot_*`; MySQL / MariaDB `load_file`; SQL Server `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `fn_dblog`, `fn_dump_dblog`, `fn_get_audit_file`, `fn_xe_file_target_read_file`, `fn_trace_gettable`; Oracle packages `DBMS_XMLGEN`, `DBMS_XMLQUERY`, `DBMS_XMLSTORE`, `DBMS_SQL`, `DBMS_UTILITY`, `DBMS_JAVA`, `DBMS_SCHEDULER`, `DBMS_LDAP`, `UTL_HTTP`, `UTL_FILE`, `UTL_TCP`, `UTL_SMTP`, `UTL_INADDR` and the types `DBURITYPE`, `XDBURITYPE`, `HTTPURITYPE`. A name is matched by its last segment (`pg_catalog.query_to_xml`), an Oracle package by any segment, quoted or not, on every dialect — a user-defined function that shares a name is refused too.
 

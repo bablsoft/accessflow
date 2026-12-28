@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "aeddbfc7e625",
-  "generatedAt": "2026-12-28T07:04:59.688Z",
-  "sourceCommit": "fa4f404a981c96dcdeef6e146abf656e37eb0b16",
-  "chunkCount": 679,
-  "sha256": "aeddbfc7e6253bca86f9eb07c9e972c19939dffdd25f703606acc5dc723d8450",
+  "corpusVersion": "e5e8a3d9b8ed",
+  "generatedAt": "2026-12-28T07:28:18.139Z",
+  "sourceCommit": "8dee45bb1ce38e7e7c146fa59da4a427e9768c9d",
+  "chunkCount": 680,
+  "sha256": "e5e8a3d9b8ed58b33218549bb61755f8112675ee0aece2088be8e0cff392f539",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 122,
-      "sha256": "626a9da4886e801b0546f0b552701be21c46b2d6d757823c4df2b83c1657a8c6"
+      "chunks": 123,
+      "sha256": "230ea99930d10376e3750bc31d6f62f0b87dbaa763cd830f4582913a7920e75a"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

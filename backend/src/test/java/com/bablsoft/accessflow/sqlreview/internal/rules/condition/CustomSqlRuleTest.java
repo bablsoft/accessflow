@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.sqlreview.internal.rules.condition;
 
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewSeverity;
 import com.bablsoft.accessflow.sqlreview.api.SqlRuleCategory;
 import com.bablsoft.accessflow.sqlreview.api.SqlRuleCondition;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +62,19 @@ class CustomSqlRuleTest {
             assertThat(finding.args()).containsExactly(Map.entry("message",
                     "UPDATE on billing.invoices, billing.lines calling abs, round — {unknown}"));
         });
+    }
+
+    @Test
+    void aStatementThatNamesNoTableYieldsAFindingForATableRule() throws JSQLParserException {
+        var rule = rule("{statement_type} on {tables}",
+                new SqlRuleCondition.ReferencedTableMatches(List.of("billing.*")));
+        var unnamed = new SqlRuleContext(0,
+                CCJSqlParserUtil.parse("SELECT query_to_xml('select * from billing.invoices', true, true, '')"),
+                false, true, Set.of(SqlParseResult.UNNAMED_TABLE));
+
+        assertThat(rule.apply(unnamed, Map.of())).singleElement()
+                .satisfies(finding -> assertThat(finding.args())
+                        .containsExactly(Map.entry("message", "SELECT on *")));
     }
 
     @Test

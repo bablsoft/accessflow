@@ -296,6 +296,19 @@ class DefaultSqlReviewCustomRuleServiceTest {
                 .satisfies(finding -> assertThat(finding.severity()).isEqualTo(SqlReviewSeverity.WARN));
     }
 
+    /** What the proxy parser reports for a function that runs SQL text reaches the draft rule. */
+    @Test
+    void testOfAStatementThatNamesNoTableMatchesATableRule() {
+        var sql = "SELECT query_to_xml('select * from payroll.salaries', true, true, '')";
+        when(sqlParserService.parse(sql, DbType.POSTGRESQL)).thenReturn(new SqlParseResult(QueryType.SELECT,
+                false, List.of(sql), Set.of(SqlParseResult.UNNAMED_TABLE)));
+        var payroll = new SqlRuleCondition.ReferencedTableMatches(List.of("payroll.*"));
+
+        assertThat(service.test(command("custom_payroll", payroll), sql, DbType.POSTGRESQL).findings())
+                .singleElement()
+                .satisfies(finding -> assertThat(finding.ruleId()).isEqualTo("custom_payroll"));
+    }
+
     @Test
     void testOfANonMatchingStatementIsClean() {
         var sql = "UPDATE t SET a = 1 WHERE id = 2";
