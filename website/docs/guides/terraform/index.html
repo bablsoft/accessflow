@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-11-18",
+      "dateModified": "2026-12-28",
       "url": "https://accessflow.io/docs/guides/terraform/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/terraform/",
       "image": "https://accessflow.io/og-image.png",
@@ -282,7 +282,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Manage AccessFlow with Terraform.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-11-18">18 November 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-28">28 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -472,9 +472,8 @@ resource <span class="c-str">"accessflow_datasource"</span> <span class="c-str">
   password      = var.prod_postgres_password <span class="c-com"># write-only</span>
   ssl_mode      = <span class="c-str">"REQUIRE"</span>
 
-  require_review_writes = true
-  ai_analysis_enabled   = true
-  review_plan_id        = accessflow_review_plan.standard.id
+  ai_analysis_enabled = true
+  review_plan_id      = accessflow_review_plan.standard.id
 }
 </pre>
           </div>

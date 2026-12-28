@@ -11,9 +11,7 @@ public record McpDatasourceSummary(
         String host,
         Integer port,
         String databaseName,
-        boolean active,
-        boolean requireReviewReads,
-        boolean requireReviewWrites
+        boolean active
 ) {
     public static McpDatasourceSummary from(DatasourceView view) {
         return new McpDatasourceSummary(
@@ -23,9 +21,7 @@ public record McpDatasourceSummary(
                 view.host(),
                 view.port(),
                 view.databaseName(),
-                view.active(),
-                view.requireReviewReads(),
-                view.requireReviewWrites()
+                view.active()
         );
     }
 }

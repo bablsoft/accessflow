@@ -37,8 +37,6 @@ const baseDs: Datasource = {
   ssl_mode: 'REQUIRE',
   connection_pool_size: 10,
   max_rows_per_query: 1000,
-  require_review_reads: false,
-  require_review_writes: true,
   review_plan_id: 'rp-1',
   ai_analysis_enabled: true,
   ai_config_id: 'aic-1',

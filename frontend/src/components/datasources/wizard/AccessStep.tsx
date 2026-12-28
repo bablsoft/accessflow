@@ -1,4 +1,4 @@
-import { Alert, Button, Form, Select, Switch } from 'antd';
+import { Alert, Button, Form, Select } from 'antd';
 import type { FormInstance } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -11,8 +11,6 @@ import type { Datasource } from '@/types/api';
 
 export interface AccessFormValues {
   review_plan_id: string | null;
-  require_review_reads: boolean;
-  require_review_writes: boolean;
 }
 
 interface AccessStepProps {
@@ -53,8 +51,6 @@ export function AccessStep({
         onValuesChange={onValuesChange}
         initialValues={{
           review_plan_id: createdDatasource.review_plan_id ?? null,
-          require_review_reads: createdDatasource.require_review_reads,
-          require_review_writes: createdDatasource.require_review_writes,
         }}
       >
         <Section
@@ -110,24 +106,6 @@ export function AccessStep({
               )
             }
           </Form.Item>
-          <div className="af-wizard-fields">
-            <Form.Item
-              label={t('datasources.create.label_require_writes')}
-              name="require_review_writes"
-              extra={t('datasources.create.require_writes_help')}
-              valuePropName="checked"
-            >
-              <Switch />
-            </Form.Item>
-            <Form.Item
-              label={t('datasources.create.label_require_reads')}
-              name="require_review_reads"
-              extra={t('datasources.create.require_reads_help')}
-              valuePropName="checked"
-            >
-              <Switch />
-            </Form.Item>
-          </div>
         </Section>
       </Form>
       {/* Outside the form: grants are saved one by one, not with the step. */}

@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.bootstrap.internal.reconcile;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.bablsoft.accessflow.audit.events.BootstrapResourceType;
 import com.bablsoft.accessflow.audit.events.BootstrapResourceUpsertedEvent;
 import com.bablsoft.accessflow.bootstrap.internal.BootstrapStateTracker;
@@ -13,6 +17,8 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +26,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.List;
@@ -45,6 +52,21 @@ class DatasourceReconcilerTest {
     @InjectMocks DatasourceReconciler reconciler;
 
     private static final UUID ORG_ID = UUID.randomUUID();
+
+    private final Logger reconcilerLogger =
+            (Logger) LoggerFactory.getLogger(DatasourceReconciler.class);
+    private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
+
+    @BeforeEach
+    void captureLog() {
+        logAppender.start();
+        reconcilerLogger.addAppender(logAppender);
+    }
+
+    @AfterEach
+    void releaseLog() {
+        reconcilerLogger.detachAppender(logAppender);
+    }
 
     @Test
     void rejectsCustomDbType() {
@@ -160,6 +182,52 @@ class DatasourceReconcilerTest {
         assertThatThrownBy(() -> reconciler.reconcile(ORG_ID, List.of(spec), Map.of(), Map.of()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("missing-ai");
+    }
+
+    @Test
+    void warnsAboutADeprecatedReviewFlagAndStillPassesItOn() {
+        var command = createWithReviewFlags(true, null);
+
+        assertThat(command.requireReviewReads()).isTrue();
+        assertThat(command.requireReviewWrites()).isNull();
+        assertThat(warnings()).singleElement().asString()
+                .contains("prod-pg", "requireReviewReads", "deprecated", "no effect");
+    }
+
+    @Test
+    void warnsWhenOnlyTheWritesFlagIsSetEvenToFalse() {
+        createWithReviewFlags(null, false);
+
+        assertThat(warnings()).hasSize(1);
+    }
+
+    @Test
+    void doesNotWarnWhenTheDeprecatedReviewFlagsAreLeftOut() {
+        createWithReviewFlags(null, null);
+
+        assertThat(warnings()).isEmpty();
+    }
+
+    private CreateDatasourceCommand createWithReviewFlags(Boolean reads, Boolean writes) {
+        when(datasourceAdminService.listForAdmin(eq(ORG_ID), isNull(), any(PageRequest.class)))
+                .thenReturn(new PageResponse<>(List.of(), 0, 500, 0, 0));
+        when(datasourceAdminService.create(any(CreateDatasourceCommand.class)))
+                .thenAnswer(inv -> view(UUID.randomUUID(), "prod-pg"));
+        var spec = new DatasourceSpec("prod-pg", DbType.POSTGRESQL, "host", 5432, "db", "user", "pw",
+                SslMode.DISABLE, 10, 100, reads, writes, null, false, null, null, null, null);
+
+        reconciler.reconcile(ORG_ID, List.of(spec), Map.of(), Map.of());
+
+        var captor = ArgumentCaptor.forClass(CreateDatasourceCommand.class);
+        verify(datasourceAdminService).create(captor.capture());
+        return captor.getValue();
+    }
+
+    private List<String> warnings() {
+        return logAppender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     private DatasourceSpec ds(String name, DbType dbType, String reviewPlan, String aiConfig) {

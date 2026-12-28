@@ -286,8 +286,6 @@ export default function DatasourceCreateWizardPage() {
       }
       return updateDatasource(createdDatasource.id, {
         review_plan_id: values.review_plan_id ?? null,
-        require_review_reads: values.require_review_reads,
-        require_review_writes: values.require_review_writes,
       });
     },
     onMutate: () => setSaveError(null),

@@ -77,6 +77,7 @@ public class DatasourceEntity {
     @Column(name = "max_rows_per_query", nullable = false)
     private int maxRowsPerQuery = 1000;
 
+    // Deprecated: kept for API compatibility. No query decision reads either flag.
     @Column(name = "require_review_reads", nullable = false)
     private boolean requireReviewReads = false;
 

@@ -607,8 +607,6 @@ bootstrap:
   #   sslMode: REQUIRE             # DISABLE | REQUIRE | VERIFY_CA | VERIFY_FULL
   #   connectionPoolSize: 10
   #   maxRowsPerQuery: 10000
-  #   requireReviewReads: false
-  #   requireReviewWrites: true
   #   reviewPlanName: standard     # resolved against reviewPlans above
   #   aiAnalysisEnabled: true
   #   aiConfigName: claude         # resolved against aiConfigs above

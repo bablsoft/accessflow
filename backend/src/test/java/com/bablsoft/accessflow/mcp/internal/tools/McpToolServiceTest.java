@@ -37,9 +37,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -95,6 +97,17 @@ class McpToolServiceTest {
         assertThat(page.items().get(0).id()).isEqualTo(view.id());
         verify(datasourceAdminService).listForUser(orgId, userId, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+    }
+
+    @Test
+    void list_datasources_omits_the_review_flags_that_decide_nothing() {
+        when(datasourceAdminService.listForUser(any(), any(), any(), any())).thenReturn(
+                new PageResponse<>(List.of(newDatasourceView()), 0, 20, 1, 1));
+
+        var json = new ObjectMapper().valueToTree(tools.listDatasources(0, 20).items().get(0));
+
+        assertThat(json.propertyNames()).contains("id", "active")
+                .noneMatch(name -> name.toLowerCase(Locale.ROOT).contains("review"));
     }
 
     @Test

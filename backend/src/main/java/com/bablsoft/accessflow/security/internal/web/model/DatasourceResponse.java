@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.DatasourceView;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.JdbcUrlCredentials;
 import com.bablsoft.accessflow.core.api.SslMode;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +24,9 @@ public record DatasourceResponse(
         SslMode sslMode,
         int connectionPoolSize,
         int maxRowsPerQuery,
+        @Schema(deprecated = true, description = DatasourceResponse.REVIEW_FLAG_DEPRECATED)
         boolean requireReviewReads,
+        @Schema(deprecated = true, description = DatasourceResponse.REVIEW_FLAG_DEPRECATED)
         boolean requireReviewWrites,
         UUID reviewPlanId,
         boolean aiAnalysisEnabled,
@@ -42,6 +45,14 @@ public record DatasourceResponse(
         Long maxBytesScannedPerQuery,
         BytesCapMissingEstimateAction bytesCapMissingEstimate
 ) {
+    /**
+     * The two review flags are stored and returned so that older API clients and Terraform providers
+     * keep working, but no query decision reads them: the review plan decides what needs a reviewer.
+     */
+    static final String REVIEW_FLAG_DEPRECATED =
+            "Deprecated. Stored and returned, but has no effect: the datasource's review plan "
+                    + "decides which queries need a reviewer.";
+
     /** One read-replica endpoint — never carries the password; a credential in the URL is masked. */
     public record ReadReplicaResponse(UUID id, String jdbcUrl, String username) {
         static ReadReplicaResponse from(DatasourceView.ReadReplicaView view) {

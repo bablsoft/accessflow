@@ -24,9 +24,8 @@ resource "accessflow_datasource" "prod_postgres" {
   ssl_mode      = "REQUIRE"
   environment   = "PRODUCTION" # selects the SQL review ruleset bound to PRODUCTION
 
-  require_review_writes = true
-  ai_analysis_enabled   = true
-  review_plan_id        = accessflow_review_plan.standard.id
+  ai_analysis_enabled = true
+  review_plan_id      = accessflow_review_plan.standard.id
 }
 
 variable "prod_postgres_password" {
@@ -58,8 +57,8 @@ variable "prod_postgres_password" {
 - `max_rows_per_query` (Number)
 - `password` (String, Sensitive) Write-only. Never returned by the API, so changes are applied but not detected as drift.
 - `port` (Number)
-- `require_review_reads` (Boolean)
-- `require_review_writes` (Boolean)
+- `require_review_reads` (Boolean, Deprecated) Has no effect. Set `review_plan_id`: the review plan decides which queries need a reviewer.
+- `require_review_writes` (Boolean, Deprecated) Has no effect. Set `review_plan_id`: the review plan decides which queries need a reviewer.
 - `review_plan_id` (String)
 - `text_to_sql_enabled` (Boolean)
 - `username` (String)

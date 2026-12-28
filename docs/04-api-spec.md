@@ -395,8 +395,6 @@ Results are scoped to the caller's organization. ADMINs see all datasources in t
   "private_key_passphrase": null,
   "connection_pool_size": 10,
   "max_rows_per_query": 1000,
-  "require_review_reads": false,
-  "require_review_writes": true,
   "review_plan_id": "uuid",
   "ai_analysis_enabled": true,
   "ai_config_id": "uuid",
@@ -438,6 +436,14 @@ for an id that does not exist and for a plan of another organization, so it neve
 id exists elsewhere. On `PUT`, omitted or `null` leaves the plan unchanged (and is not checked),
 and a `PUT` that names the plan already bound is checked like any other. This endpoint can replace
 a datasource's plan but has no field that removes it.
+
+`require_review_reads` and `require_review_writes` are **deprecated and have no effect**: no query
+decision reads them. `POST` and `PUT` still accept both and every datasource object still returns the
+stored values (defaults `false` and `true`), so older API clients and Terraform providers keep
+working; a later release removes them. To make queries wait for a reviewer, use the review plan
+(`requires_human_approval`, `auto_approve_reads`) or a routing policy — see
+[Requests on a datasource with no review plan](05-backend.md#requests-on-a-datasource-with-no-review-plan-1517)
+for a datasource without a plan. API connectors have fields of the same name that **do** apply.
 
 `environment` (#861, epic #860) is optional: one of `DEVELOPMENT` / `TEST` / `STAGING` /
 `PRODUCTION`, or omitted. It selects which SQL review ruleset the datasource's queries are
