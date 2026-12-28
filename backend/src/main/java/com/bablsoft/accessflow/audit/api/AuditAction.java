@@ -262,7 +262,13 @@ public enum AuditAction {
     RETENTION_POLICY_CREATED,
     RETENTION_POLICY_UPDATED,
     RETENTION_POLICY_DELETED,
+    /** A staged retention run that was carried out and ended {@code COMPLETED}. */
     RETENTION_POLICY_EXECUTED,
+    /**
+     * A staged retention run that ended {@code FAILED}. Names why in one fixed word, never in the
+     * error's own text.
+     */
+    RETENTION_POLICY_FAILED,
     DATA_ERASURE_REQUESTED,
     DATA_ERASURE_APPROVED,
     DATA_ERASURE_REJECTED,

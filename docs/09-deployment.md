@@ -2133,6 +2133,46 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Retention: a policy that was switched off could still run once — check soft-delete policies
+  switched off through the API.** A retention run is staged while its policy is enabled and
+  executed at the next execution tick (`ACCESSFLOW_LIFECYCLE_POLICY_EXECUTION_INTERVAL`, 5 minutes
+  by default). The policy was not read again, so a run staged before its policy was switched off
+  was still executed once. A `HARD_DELETE` policy deleted its expired rows, and a `SOFT_DELETE`
+  policy **removed the rows for good** instead of marking them — unless another enabled soft-delete
+  policy covered the same table — while the run and its audit row still say `SOFT_DELETE`. A saved
+  policy is switched off only by `PUT /api/v1/lifecycle/policies/{id}` with `enabled: false`; the
+  web app does not edit a saved policy, so an organization that never sent that request is not
+  affected. To find such a run, export the `RETENTION_POLICY_UPDATED` audit rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_UPDATED`) and keep those whose
+  `metadata_json` has `enabled` false. Use the export and not the audit-log query: the query is
+  paged and returns the newest 20 rows unless asked for more, and the audit page's action filter
+  does not offer this action. For each row kept, look in the same export for
+  `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
+  and before the policy was switched on again — normally one, within one execution interval. Its
+  `table` and `affected_rows` say what was removed. An export stops at 50,000 rows and then
+  answers with the header `X-AccessFlow-Export-Truncated: true`; narrow it with `from` and `to`.
+  Rows removed before the upgrade are not restored, and neither that audit row nor the run's
+  `lifecycle_runs` row, which the retention-adherence report is built from, is rewritten. The
+  `RETENTION_POLICY_UPDATED` row is written best-effort, so its absence proves nothing. A staged
+  run of a policy that has been switched off or deleted now ends `FAILED` without acting. See
+  [05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
+- **Retention: a run of a policy edited after staging was recorded with its old action.** A run is
+  executed from the policy as it is stored when the run is picked up, and its `lifecycle_runs` row
+  kept the action it was staged with. For a policy whose action was changed in between
+  (`PUT /api/v1/lifecycle/policies/{id}`; the web app does not edit a saved policy) the rows were
+  handled as the new action says, while the run row, the retention-adherence report built from it
+  and the audit row's `method` kept the old one — a physical delete could be recorded as
+  `SOFT_DELETE`. The run row now takes the stored policy's action and method when it is picked up.
+  To find a past run, export the `RETENTION_POLICY_EXECUTED` audit rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_EXECUTED`) and look for a
+  `metadata_json` whose `action` and `method` disagree, such as `action` `HARD_DELETE` with
+  `method` `SOFT_DELETE(deleted_at)`. Those audit rows and their run rows are not rewritten.
+- **Retention: a failed run now leaves an audit row.** Only a completed retention run wrote an
+  audit row (`RETENTION_POLICY_EXECUTED`); a failed one was in `lifecycle_runs` and the server log
+  alone. A run that ends `FAILED` now writes `RETENTION_POLICY_FAILED`, with `reason`
+  `policy_missing`, `policy_disabled` or `execution_failed`, and audit sinks receive it like any
+  other row. If you alert on retention from a SIEM, this is the action to watch: until now the
+  only sign was that no `RETENTION_POLICY_EXECUTED` row came. No migration.
 - **Custom SQL review rules now fire for a statement that names no table.** A statement that calls
   a function which runs SQL text (`query_to_xml`, `dblink`, `OPENQUERY`, …) writes no table or
   column name, so a custom rule with a *referenced table* or *referenced column* condition never
