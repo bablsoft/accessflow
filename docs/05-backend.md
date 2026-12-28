@@ -2545,6 +2545,30 @@ or below the grant-derived cap) the step reports `row_cap_source=ROW_LIMIT_POLIC
 binding policy ids — the same test the lifecycle applies before auditing `applied_row_limit_policy_ids`.
 `RowCapSource.ROW_LIMIT_POLICY` exists for that caller alone; `EffectiveRowCap.of` never returns it.
 
+#### The caller's own access (#1448)
+
+`GET /me/access` and `GET /me/access/datasources/{datasourceId}` give any signed-in user the same answer
+about themselves. `workflow.api.MyAccessService` (`DefaultMyAccessService`) computes no access of its own:
+
+- **Overview** — `DatasourceUserPermissionLookupService.findContributionsForUser` reads the user's
+  unexpired direct and group rows across datasources in three queries (the group is fetched with its
+  permission row, so its name costs nothing extra). They are grouped by datasource, merged with
+  `mergeContributions`, and restricted to `DatasourceLookupService.findActiveRefsByOrganization`, which
+  sets the organization boundary and the name order.
+- **Detail** — calls `EffectivePermissionExplorerService.explain` and copies named fields into
+  `MyDatasourceAccessDetail`. It is a projection, never the explanation itself: the record has no
+  component for a policy id, a grant id, a masking strategy, a predicate or a match reason, so a field
+  added to the explanation later does not reach a non-admin by accident. Grant ids become positions in
+  `sources` (direct grant first, then groups by name).
+- **Names only** — `masked_columns` joins the masking policies that apply with the retention masks, and
+  `row_filtered_tables` joins row security with the soft-delete filters, because execution applies both.
+- **404, never 403** — the datasource must be active in the organization and `hasGrant` must be true.
+  Only one permission read decides this, so a grant cannot expire between the check and the answer.
+- **`jit_requestable`** mirrors `AccessGrantMaterializer`, which refuses to replace a direct grant
+  without expiry. Such a grant is always among the unexpired contributions, so no extra read is needed.
+
+The subject is the authenticated principal; no request input names a user. Nothing is audited.
+
 ### Privileged-access report (#968)
 
 The standing answer to *who can reach data without appearing in any permission table*. Owned by the

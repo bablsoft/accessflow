@@ -43,7 +43,7 @@ class DefaultDatasourceLookupService implements DatasourceLookupService {
             return Optional.empty();
         }
         return datasourceRepository.findById(datasourceId)
-                .map(d -> new DatasourceRef(d.getId(), d.getName()));
+                .map(d -> new DatasourceRef(d.getId(), d.getName(), d.getDbType()));
     }
 
     @Override
@@ -53,7 +53,7 @@ class DefaultDatasourceLookupService implements DatasourceLookupService {
             return List.of();
         }
         return datasourceRepository.findAllByOrganization_IdAndActiveTrue(organizationId).stream()
-                .map(d -> new DatasourceRef(d.getId(), d.getName()))
+                .map(d -> new DatasourceRef(d.getId(), d.getName(), d.getDbType()))
                 .sorted(Comparator.comparing(DatasourceRef::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
     }
@@ -67,7 +67,7 @@ class DefaultDatasourceLookupService implements DatasourceLookupService {
         }
         var refs = datasourceRepository.findAllByOrganization_IdAndAiConfigId(organizationId, aiConfigId)
                 .stream()
-                .map(d -> new DatasourceRef(d.getId(), d.getName()))
+                .map(d -> new DatasourceRef(d.getId(), d.getName(), d.getDbType()))
                 .toList();
         if (refs.isEmpty()) {
             warnOfCarriersOutside(aiConfigId, organizationId);

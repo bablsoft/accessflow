@@ -1527,6 +1527,15 @@ against a *draft policy*; this one replays *current policy* against a *hypotheti
   every read. It computes nothing itself: every value comes from the resolution services enforcement
   uses, including the executor's own row-cap clamp, so it cannot report access the proxy would refuse.
 
+- **Everyone may read their own access, and less of it (#1448).** `GET /me/access` and
+  `GET /me/access/datasources/{datasourceId}` need no permission because the subject is always the
+  authenticated user (`MeAccessController` takes no user id). The response is a separate projection
+  (`MyDatasourceAccessDetail`), not the explorer's: masking and row security appear as column and table
+  names only, and it never carries policy or grant ids, masking strategies or parameters, revealed
+  masks, row-security columns, values or expressions, match reasons, the names of groups that give the
+  caller no access, or anyone's email. A datasource the caller holds no grant on is
+  `404 DATASOURCE_NOT_FOUND`, the same as one that does not exist. These reads are not audited.
+
 The explainer's honesty rule is the same one the policy simulator follows. A hypothetical request
 carries no client context and no cost estimate, so conditions keyed on those evaluate to `false`; a
 policy that would fire on the real submission can therefore report as unmatched. Those approximations

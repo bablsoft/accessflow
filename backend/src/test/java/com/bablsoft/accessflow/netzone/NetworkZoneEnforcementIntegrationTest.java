@@ -350,6 +350,22 @@ class NetworkZoneEnforcementIntegrationTest {
     }
 
     @Test
+    void theCallersOwnAccessListsOnlyTheZone() {
+        var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);
+        grantRead(analyst, devDatasource);
+        grantRead(analyst, prodDatasource);
+        enableZones(false);
+        var token = generateToken(analyst);
+
+        assertThat(contentOf(send(mvc.get().uri("/api/v1/me/access"), token, DEV_IP)))
+                .contains("dev-orders").doesNotContain("prod-orders");
+        assertThat(send(mvc.get().uri("/api/v1/me/access/datasources/" + devDatasource.getId()),
+                token, DEV_IP)).hasStatus(200);
+        assertThat(send(mvc.get().uri("/api/v1/me/access/datasources/" + prodDatasource.getId()),
+                token, DEV_IP)).hasStatus(404);
+    }
+
+    @Test
     void theReviewQueueOnlyListsQueriesOfTheZone() {
         var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);
         var devQuery = savePendingReview(devDatasource, analyst);

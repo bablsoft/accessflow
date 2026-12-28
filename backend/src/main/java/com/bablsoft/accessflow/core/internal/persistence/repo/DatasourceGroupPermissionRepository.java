@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.core.internal.persistence.repo;
 
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceGroupPermissionEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
@@ -17,6 +19,11 @@ public interface DatasourceGroupPermissionRepository
     List<DatasourceGroupPermissionEntity> findAllByDatasource_Id(UUID datasourceId);
 
     List<DatasourceGroupPermissionEntity> findAllByGroup_IdIn(Collection<UUID> groupIds);
+
+    // #1448: the group is fetched with the row, so reading its name costs no query per group.
+    @Query("select p from DatasourceGroupPermissionEntity p join fetch p.group g where g.id in :groupIds")
+    List<DatasourceGroupPermissionEntity> findAllWithGroupByGroupIdIn(
+            @Param("groupIds") Collection<UUID> groupIds);
 
     List<DatasourceGroupPermissionEntity> findAllByGroup_IdInAndCanBreakGlassTrue(
             Collection<UUID> groupIds);

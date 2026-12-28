@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal;
 
+import com.bablsoft.accessflow.core.api.DatasourcePermissionContribution;
 import com.bablsoft.accessflow.core.api.DatasourcePermissionSourceKind;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.QueryShape;
@@ -850,6 +851,48 @@ class DefaultDatasourceUserPermissionLookupServiceTest {
         assertThat(merged.allowedTables()).containsExactly("orders", "payments");
         assertThat(merged.restrictedColumns()).containsExactly("ssn");
         assertThat(merged.expiresAt()).isEqualTo(Instant.parse("2099-11-01T00:00:00Z"));
+    }
+
+    @Test
+    void findContributionsForUserSpansDatasourcesAndSkipsExpiredGrants() {
+        var userId = UUID.randomUUID();
+        var datasourceA = UUID.randomUUID();
+        var datasourceB = UUID.randomUUID();
+        var groupId = UUID.randomUUID();
+        var direct = newPermission(UUID.randomUUID(), userId, datasourceA);
+        var requestId = UUID.randomUUID();
+        direct.setAccessGrantRequestId(requestId);
+        direct.setExpiresAt(Instant.parse("2099-10-01T00:00:00Z"));
+        var expiredDirect = newPermission(UUID.randomUUID(), userId, datasourceB);
+        expiredDirect.setExpiresAt(Instant.now().minusSeconds(60));
+        when(permissionRepository.findAllByUser_Id(userId)).thenReturn(List.of(direct, expiredDirect));
+        when(membershipRepository.findGroupIdsForUser(userId)).thenReturn(List.of(groupId));
+        var viaGroup = newGroupPermission(groupId, datasourceB);
+        viaGroup.getGroup().setName("analysts");
+        var expiredGroup = newGroupPermission(groupId, datasourceA);
+        expiredGroup.setExpiresAt(Instant.now().minusSeconds(60));
+        when(groupPermissionRepository.findAllWithGroupByGroupIdIn(List.of(groupId)))
+                .thenReturn(List.of(viaGroup, expiredGroup));
+
+        var contributions = service.findContributionsForUser(userId);
+
+        assertThat(contributions).extracting(DatasourcePermissionContribution::sourceId)
+                .containsExactly(direct.getId(), viaGroup.getId());
+        assertThat(contributions).extracting(DatasourcePermissionContribution::userId)
+                .containsOnly(userId);
+        assertThat(contributions.get(0).accessGrantRequestId()).isEqualTo(requestId);
+        assertThat(contributions.get(1).groupName()).isEqualTo("analysts");
+        assertThat(contributions.get(1).datasourceId()).isEqualTo(datasourceB);
+    }
+
+    @Test
+    void findContributionsForUserSkipsTheGroupQueryWithoutMemberships() {
+        var userId = UUID.randomUUID();
+        when(permissionRepository.findAllByUser_Id(userId)).thenReturn(List.of());
+        when(membershipRepository.findGroupIdsForUser(userId)).thenReturn(List.of());
+
+        assertThat(service.findContributionsForUser(userId)).isEmpty();
+        verifyNoInteractions(groupPermissionRepository);
     }
 
     @Test

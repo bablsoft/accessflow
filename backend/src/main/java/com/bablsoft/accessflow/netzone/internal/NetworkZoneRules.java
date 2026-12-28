@@ -113,8 +113,9 @@ final class NetworkZoneRules {
                 // Permission rows: their own id, and the grant or user group they come from.
                 ignore(Set.of(),
                         Set.of("id", "sourceId", "groupId", "accessGrantRequestId")),
-                checked("findFor", "findDirectFor", "findContributions", "findContributionsForDatasource",
-                        "findBreakGlassContributionsForOrganization", "findBreakGlassEligible"),
+                checked("findFor", "findDirectFor", "findContributions", "findContributionsForUser",
+                        "findContributionsForDatasource", "findBreakGlassContributionsForOrganization",
+                        "findBreakGlassEligible"),
                 // Pure merge of contributions that were read through the guarded methods.
                 exempt("mergeContributions"));
         guard(QueryRequestLookupService.class, Map.of("parentId", ReferenceKind.QUERY_REQUEST), Map.of(),

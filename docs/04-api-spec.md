@@ -1812,6 +1812,8 @@ Synchronous.
 | `POST` | `/queries` | Submit a query for review/execution |
 | `POST` | `/queries/break-glass` | **Emergency access (AF-385):** execute a query immediately, bypassing pre-approval. Requires a `can_break_glass` grant on the datasource; justification mandatory. Returns **200 synchronously** (execution already ran), not 202 |
 | `GET` | `/me/break-glass` | List the datasources the caller may currently break-glass on (backs the editor's "Emergency access" button gating) |
+| `GET` | `/me/access` | The caller's own access: every datasource they hold a grant on, with capabilities, expiry and where each grant comes from (#1448) |
+| `GET` | `/me/access/datasources/{datasourceId}` | The caller's own access on one datasource in full: scope, denials, row cap, and the names of masked columns and row-filtered tables (#1448) |
 | `GET` | `/queries` | List query requests (filterable by status, datasource, user, date range) |
 | `GET` | `/queries/{id}` | Get full query request details including AI analysis |
 | `POST` | `/queries/{id}/cancel` | Cancel a pending query (submitter only, while `PENDING_AI`, `PENDING_REVIEW`, or `APPROVED` with `scheduled_for` set). For a recurring series (#627, `recurrence_rule` set) the `APPROVED` parent may additionally be cancelled by any holder of `QUERY_REVIEW` in the organization |
@@ -2037,6 +2039,120 @@ grants). Any authenticated role. Backs the editor's conditional "Emergency acces
 ```json
 { "eligible_datasources": [{ "datasource_id": "uuid", "expires_at": "2026-12-31T23:59:59Z" }] }
 ```
+
+### GET /me/access — The caller's own access (#1448)
+
+Every active datasource the caller holds an unexpired grant on, directly or through a group. Any
+authenticated user, no permission needed. The subject is always the authenticated user: no path,
+query parameter or body names another one. An API key answers for the user who owns it. The list is
+not paginated (one row per datasource, sorted by name). Read-only and not audited.
+
+**Response 200**
+```json
+{
+  "query_admin": false,
+  "datasources": [
+    {
+      "datasource_id": "3b1c…",
+      "name": "prod-orders",
+      "db_type": "POSTGRESQL",
+      "can_read": true,
+      "can_write": true,
+      "can_ddl": false,
+      "can_break_glass": false,
+      "expires_at": "2026-10-06T00:00:00Z",
+      "jit_requestable": true,
+      "sources": [
+        { "kind": "DIRECT", "can_read": true, "can_write": true, "can_ddl": false,
+          "can_break_glass": false, "expires_at": "2026-10-01T12:00:00Z",
+          "access_request_id": "77aa…" },
+        { "kind": "GROUP", "group_name": "analysts", "can_read": true, "can_write": false,
+          "can_ddl": false, "can_break_glass": false, "expires_at": "2026-10-06T00:00:00Z" }
+      ]
+    }
+  ]
+}
+```
+
+- **`query_admin: true`** means the caller's role skips the per-datasource grant check, so they can
+  submit against datasources that are not listed here. The list still holds only their grants.
+- **`can_*` and `expires_at`** are the merged result of all sources, as enforcement computes it.
+  `expires_at` is absent when the access never expires.
+- **`sources`** holds the caller's own grants, each with its own flags and expiry: the direct grant
+  first, then group grants by group name. `kind` is `DIRECT` or `GROUP`. `group_name` is present only
+  on a `GROUP` source, `access_request_id` only on a `DIRECT` source created by an approved access
+  request.
+- **`jit_requestable`** is `false` when the caller's direct grant has no expiry: approving an access
+  request would then fail with `409 ACCESS_GRANT_ALREADY_EXISTS`.
+- Fields without a value are omitted, not sent as `null`.
+- When [network zones](07-security.md#network-zones-1423) are on, datasources the caller's network
+  cannot reach are left out.
+
+**Response 401:** no valid credentials.
+
+### GET /me/access/datasources/{datasourceId} — The caller's own access on one datasource (#1448)
+
+The row above plus the scope of the access. Same rules: any authenticated user, about themselves only,
+not audited.
+
+**Response 200**
+```json
+{
+  "datasource_id": "3b1c…",
+  "name": "prod-orders",
+  "db_type": "POSTGRESQL",
+  "can_read": true,
+  "can_write": true,
+  "can_ddl": false,
+  "can_break_glass": false,
+  "expires_at": "2026-10-06T00:00:00Z",
+  "jit_requestable": true,
+  "sources": [
+    { "kind": "DIRECT", "can_read": true, "can_write": true, "can_ddl": false,
+      "can_break_glass": false, "expires_at": "2026-10-01T12:00:00Z", "access_request_id": "77aa…" },
+    { "kind": "GROUP", "group_name": "analysts", "can_read": true, "can_write": false,
+      "can_ddl": false, "can_break_glass": false, "expires_at": "2026-10-06T00:00:00Z" }
+  ],
+  "allowed_schemas": { "unrestricted": true, "entries": [] },
+  "allowed_tables": { "unrestricted": false,
+                      "entries": [{ "value": "public.orders", "source_indexes": [0, 1] }] },
+  "denied_schemas": [],
+  "denied_tables": [],
+  "denied_columns": [{ "value": "public.users.ssn", "source_indexes": [0] }],
+  "restricted_columns": [],
+  "denied_shapes": [{ "value": "CTE", "source_indexes": [1] }],
+  "row_cap": { "value": 50, "source_indexes": [1] },
+  "bytes_scanned_limit": { "value": 1073741824, "source_indexes": [0] },
+  "table_row_limits": [{ "schema": "public", "table": "orders", "max_rows": 10 }],
+  "masked_columns": ["public.users.email"],
+  "row_filtered_tables": ["orders"]
+}
+```
+
+- **`source_indexes`** are zero-based positions in `sources` of the grants an entry comes from.
+- **Scopes.** `unrestricted: true` means every schema or table is allowed. Denials from any source
+  apply, whatever another source allows.
+- **`row_cap`** is the most rows a query returns when it touches no table in `table_row_limits`. Empty
+  `source_indexes` mean the limit comes from the datasource or the deployment, not from a grant.
+  `bytes_scanned_limit` is absent when no grant sets one. A data budget can shorten a result further
+  and is not shown.
+- **`masked_columns` and `row_filtered_tables` are names only**: columns whose values the caller sees
+  masked, and tables of which they see only some rows. They cover masking and row-security policies as
+  well as data-lifecycle rules (retention masks, soft-delete filters).
+
+**What is left out on purpose.** This is a separate, smaller response, not the admin one of
+[`GET /admin/effective-access/users/{userId}/datasources/{datasourceId}`](#get-admineffective-accessusersuseriddatasourcesdatasourceid--effective-permission-explorer-946).
+It never contains a policy or grant id, a masking strategy or its parameters, the masks that are
+revealed to the caller, a row-security column, value or expression, the reason a policy matches
+(`matched_by`), the name of a group that gives the caller no access here, or the caller's email and
+display name.
+
+**Response 401:** no valid credentials.
+**Response 404:** `error: DATASOURCE_NOT_FOUND` when the caller holds no unexpired grant on the
+datasource, and equally when it does not exist, is inactive, belongs to another organization or is
+outside the caller's network zone. The cases are not told apart, and none of them is a `403`. A
+`QUERY_ADMIN` holder without a grant gets the same 404; `query_admin` in the overview tells them why
+they need none.
 
 ### GET /admin/break-glass — Break-glass log (AF-385)
 
