@@ -19,6 +19,7 @@ import com.bablsoft.accessflow.scim.internal.protocol.ScimListResponse;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimMeta;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimName;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimPatchOperation;
+import com.bablsoft.accessflow.scim.internal.protocol.ScimPatchPath;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimPatchRequest;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimResourceNotFoundException;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimSchemas;
@@ -78,7 +79,9 @@ public class ScimUserOrchestrator {
                     email,
                     extractDisplayName(resource, config),
                     blankToNull(resource.externalId()),
-                    config.defaultRole()));
+                    config.defaultRole(),
+                    // A user the identity provider creates as disabled must not start out active.
+                    !Boolean.FALSE.equals(resource.active())));
             return toResource(created, config, baseUrl);
         } catch (EmailAlreadyExistsException ex) {
             throw new ScimUniquenessException("A user with this email already exists");
@@ -119,53 +122,84 @@ public class ScimUserOrchestrator {
         var config = configService.get(principal.organizationId());
         var existing = loadOrThrow(principal, id);
 
-        String email = null;
-        String displayName = null;
-        String externalId = null;
-        Boolean active = null;
+        var changes = new Changes();
         for (var operation : operationsOf(patch)) {
             var op = operation.op() == null ? "" : operation.op().toLowerCase(Locale.ROOT);
             if (!op.equals("add") && !op.equals("replace")) {
                 throw new ScimInvalidPathException("Unsupported patch op: " + operation.op());
             }
-            var path = normalizePath(operation.path());
-            var value = operation.value();
-            if (path == null) {
-                // No path: the value is an object of attribute -> new value.
-                if (value == null || !value.isObject()) {
-                    throw new ScimInvalidValueException("Patch value must be an object");
-                }
-                var it = value.properties().iterator();
-                while (it.hasNext()) {
-                    var entry = it.next();
-                    switch (entry.getKey().toLowerCase(Locale.ROOT)) {
-                        case "active" -> active = parseBoolean(entry.getValue());
-                        case "displayname" -> displayName = textOf(entry.getValue());
-                        case "externalid" -> externalId = textOf(entry.getValue());
-                        case "username" -> email = emailFromUserName(entry.getValue(), config);
-                        default -> {
-                            // Unknown attributes (password, name.*, emails rewrites, enterprise
-                            // extension fields) are ignored — SCIM owns a narrow attribute set.
-                        }
-                    }
-                }
+            if (operation.path() == null || operation.path().isBlank()) {
+                applyWithoutPath(changes, operation.value(), config);
                 continue;
             }
-            switch (path) {
-                case "active" -> active = parseBoolean(value);
-                case "displayname", "name.formatted" -> displayName = textOf(value);
-                case "externalid" -> externalId = textOf(value);
-                case "username" -> email = emailFromUserName(value, config);
+            var path = ScimPatchPath.parse(operation.path(), ScimSchemas.USER);
+            if (path != null) {
+                applyPath(changes, path, operation.value(), existing, config);
+            }
+            // A null path is another schema's attribute, or a form this server does not read.
+        }
+        var command = new UpdateExternalUserCommand(changes.email, changes.displayName,
+                changes.externalId, changes.active);
+        return apply(principal, existing, command, config, baseUrl);
+    }
+
+    /** What one PatchOp request changes; a field stays {@code null} when nothing addressed it. */
+    private static final class Changes {
+        private String email;
+        private String displayName;
+        private String externalId;
+        private Boolean active;
+    }
+
+    /** No path: the value is an object of attribute -> new value. */
+    private void applyWithoutPath(Changes changes, JsonNode value, ScimConfigView config) {
+        if (value == null || !value.isObject()) {
+            throw new ScimInvalidValueException("Patch value must be an object");
+        }
+        for (var entry : value.properties()) {
+            // A key may carry the core schema URN; another schema's attribute is not ours.
+            var name = ScimPatchPath.localName(entry.getKey(), ScimSchemas.USER);
+            if (name == null) {
+                continue;
+            }
+            switch (name.toLowerCase(Locale.ROOT)) {
+                case "active" -> changes.active = parseBoolean(entry.getValue());
+                case "displayname" -> changes.displayName = textOf(entry.getValue());
+                case "externalid" -> changes.externalId = textOf(entry.getValue());
+                case "username" ->
+                        changes.email = orKeep(emailFromUserName(entry.getValue(), config), changes.email);
+                case "emails" ->
+                        changes.email = orKeep(emailFromList(entry.getValue(), config), changes.email);
                 default -> {
-                    if (path.startsWith("emails")) {
-                        email = "emails.primary".equals(config.attrEmail()) ? textOf(value) : email;
-                    }
-                    // Other paths are outside the SCIM-owned attribute set — ignored.
+                    // Unknown attributes (password, name.*, enterprise extension fields) are
+                    // ignored — SCIM owns a narrow attribute set.
                 }
             }
         }
-        var command = new UpdateExternalUserCommand(email, displayName, externalId, active);
-        return apply(principal, existing, command, config, baseUrl);
+    }
+
+    private void applyPath(Changes changes, ScimPatchPath path, JsonNode value, UserView existing,
+                           ScimConfigView config) {
+        if (path.is("name", "formatted")) {
+            changes.displayName = textOf(value);
+            return;
+        }
+        if ("emails".equals(path.attribute())) {
+            changes.email = orKeep(emailFromPath(path, value, existing, config), changes.email);
+            return;
+        }
+        if (!path.isPlain()) {
+            return;
+        }
+        switch (path.attribute()) {
+            case "active" -> changes.active = parseBoolean(value);
+            case "displayname" -> changes.displayName = textOf(value);
+            case "externalid" -> changes.externalId = textOf(value);
+            case "username" -> changes.email = orKeep(emailFromUserName(value, config), changes.email);
+            default -> {
+                // Other paths are outside the SCIM-owned attribute set — ignored.
+            }
+        }
     }
 
     /** DELETE — AccessFlow never hard-deletes users; this deactivates (idempotently). */
@@ -255,7 +289,98 @@ public class ScimUserOrchestrator {
 
     private String emailFromUserName(JsonNode value, ScimConfigView config) {
         // userName is the email source unless the mapping reads emails.primary.
-        return "userName".equals(config.attrEmail()) ? textOf(value) : null;
+        return "userName".equals(config.attrEmail()) ? emailText(value) : null;
+    }
+
+    /**
+     * The address a patch on an {@code emails} path sets, or {@code null} when the path does not
+     * address the one address AccessFlow keeps. That address is shown to the identity provider as
+     * the primary {@code work} email, so only a path that names it writes it:
+     * {@code emails[type eq "work"].value}, {@code emails[primary eq true].value},
+     * {@code emails[value eq "<current>"].value}, {@code emails.value} or {@code emails} itself.
+     * A path into another entry ({@code type eq "home"}) or another sub-attribute
+     * ({@code .primary}, {@code .type}) is not an address to sign in with.
+     */
+    private String emailFromPath(ScimPatchPath path, JsonNode value, UserView existing,
+                                 ScimConfigView config) {
+        if (!"emails.primary".equals(config.attrEmail())) {
+            return null;
+        }
+        if (path.isPlain()) {
+            return emailFromList(value, config);
+        }
+        if (path.filterAttribute() != null && !addressesKeptEmail(path, existing)) {
+            return null;
+        }
+        if (path.subAttribute() == null) {
+            return value != null && value.isObject() ? emailText(value.get("value")) : null;
+        }
+        return "value".equals(path.subAttribute()) ? emailText(value) : null;
+    }
+
+    private static boolean addressesKeptEmail(ScimPatchPath path, UserView existing) {
+        return switch (path.filterAttribute()) {
+            case "type" -> "work".equalsIgnoreCase(path.filterValue());
+            case "primary" -> "true".equalsIgnoreCase(path.filterValue());
+            case "value" -> path.filterValue() != null
+                    && path.filterValue().trim().equalsIgnoreCase(existing.email());
+            default -> false;
+        };
+    }
+
+    /**
+     * The address a whole {@code emails} value carries — the primary entry, else the first, as
+     * {@link #extractEmail} reads a full resource — or {@code null} when the mapping does not read
+     * {@code emails} or the value holds no address.
+     */
+    private String emailFromList(JsonNode value, ScimConfigView config) {
+        if (!"emails.primary".equals(config.attrEmail()) || value == null || value.isNull()) {
+            return null;
+        }
+        if (value.isString()) {
+            return emailText(value);
+        }
+        if (value.isObject()) {
+            return emailText(value.get("value"));
+        }
+        if (!value.isArray()) {
+            throw new ScimInvalidValueException("emails must be a list of email entries");
+        }
+        JsonNode chosen = null;
+        for (JsonNode entry : value) {
+            if (!entry.isObject() || entry.get("value") == null || entry.get("value").isNull()) {
+                continue;
+            }
+            if (chosen == null) {
+                chosen = entry;
+            }
+            if (isPrimary(entry.get("primary"))) {
+                chosen = entry;
+                break;
+            }
+        }
+        return chosen == null ? null : emailText(chosen.get("value"));
+    }
+
+    private static boolean isPrimary(JsonNode primary) {
+        return primary != null && (primary.isBoolean()
+                ? primary.asBoolean()
+                : primary.isString() && "true".equalsIgnoreCase(primary.asString().trim()));
+    }
+
+    /** An address as text; anything else is refused rather than written as its JSON form. */
+    private static String emailText(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isString() || value.asString().isBlank()) {
+            throw new ScimInvalidValueException("An email value must be a non-empty string");
+        }
+        return value.asString();
+    }
+
+    private static String orKeep(String candidate, String current) {
+        return candidate != null ? candidate : current;
     }
 
     static ScimUserResource toResource(UserView user, ScimConfigView config, String baseUrl) {
@@ -278,15 +403,6 @@ public class ScimUserOrchestrator {
             throw new ScimInvalidValueException("PatchOp must carry at least one operation");
         }
         return patch.operations();
-    }
-
-    private static String normalizePath(String path) {
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        var lastColon = path.lastIndexOf(':');
-        var stripped = lastColon >= 0 ? path.substring(lastColon + 1) : path;
-        return stripped.toLowerCase(Locale.ROOT);
     }
 
     /** Entra sends booleans as strings ("True"/"False"); Okta sends real booleans. */

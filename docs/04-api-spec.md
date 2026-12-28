@@ -8901,10 +8901,10 @@ email still returns `409 uniqueness`.
 | `GET` | `/scim/v2/ResourceTypes` | Resource-type discovery (User, Group) |
 | `GET` | `/scim/v2/Schemas` | Schema discovery |
 | `GET` | `/scim/v2/Users` | List/filter users — `filter=userName eq "…"`, `externalId eq "…"`, `emails eq "…"`; `startIndex` (1-based), `count` (max 200) |
-| `POST` | `/scim/v2/Users` | Provision a user (201; 409 `uniqueness` when the email exists; 403 when the org user quota is exceeded) |
+| `POST` | `/scim/v2/Users` | Provision a user (201; 409 `uniqueness` when the email exists; 403 when the org user quota is exceeded). `active: false` creates the user deactivated |
 | `GET` | `/scim/v2/Users/{id}` | Fetch a user (404 when unknown in this org) |
 | `PUT` | `/scim/v2/Users/{id}` | Replace SCIM-owned attributes (mapped email, display name, `externalId`, `active`) |
-| `PATCH` | `/scim/v2/Users/{id}` | PatchOp — `replace`/`add` on `active`, `displayName`, `externalId`, the mapped email attribute |
+| `PATCH` | `/scim/v2/Users/{id}` | PatchOp — `replace`/`add` on `active`, `displayName`, `name.formatted`, `externalId`, the mapped email attribute (`userName`, or the `emails` forms below). Other paths are ignored; an email value that is not a non-empty string is 400 `invalidValue` |
 | `DELETE` | `/scim/v2/Users/{id}` | Deactivates the user (AccessFlow never hard-deletes users) — 204 |
 | `GET` | `/scim/v2/Groups` | List/filter groups — `filter=displayName eq "…"`, `externalId eq "…"` |
 | `POST` | `/scim/v2/Groups` | Create a group (409 `uniqueness` on duplicate name/externalId) |
@@ -8926,6 +8926,23 @@ Semantics worth knowing (full detail in [docs/07-security.md → SCIM 2.0 provis
 - **`active: false`** (via PUT, PATCH, or DELETE) deactivates the user: login is disabled, refresh
   tokens are revoked, and active JIT access grants are revoked. Deactivating an already-inactive
   user is an idempotent no-op.
+- **A user created with `active: false` is created deactivated.** Some identity providers
+  provision an account that is disabled at the source (Entra ID with `accountEnabled` mapped to
+  `active`). It is stored inactive, the response says `"active": false`, and it takes no seat of
+  the user quota until it is activated.
+- **Attribute names are read as SCIM writes them.** A PatchOp path, and a key of a path-less
+  value object, may carry the resource's core schema URN
+  (`urn:ietf:params:scim:schemas:core:2.0:User:active`) and is compared without regard to case.
+  A name under any other schema URN is another schema's attribute and is not read: an extension
+  attribute called `active` never changes the user's `active`.
+- **Which `emails` path sets the email** (only with the `emails.primary` mapping). AccessFlow keeps
+  one address per user and returns it as the primary `work` entry, so a PatchOp writes it only
+  through a path that names that entry: `emails[type eq "work"].value`,
+  `emails[primary eq true].value`, `emails[value eq "<the current address>"].value`,
+  `emails.value`, or `emails` with a list (its primary entry, else its first — the rule a `POST` /
+  `PUT` uses) — also as an `emails` key of a path-less value. A path into another entry
+  (`emails[type eq "home"].value`) or another sub-attribute (`.primary`, `.type`, `.display`) is
+  ignored and leaves the email as it was.
 - **Group memberships written by SCIM are tracked with `source=SCIM`** — they coexist with
   memberships an admin created manually (`MANUAL`) and with SSO-login group mapping (`IDP`); SCIM
   member ops never touch the other two sources, and vice versa.

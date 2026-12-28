@@ -292,6 +292,197 @@ class ScimUserOrchestratorTest {
         assertThat(json).contains("\"externalId\":\"ext-1\"");
     }
 
+    @Test
+    void createHonoursAUserTheIdentityProviderSendsAsDisabled() {
+        when(directory.createExternal(any())).thenAnswer(inv -> {
+            CreateExternalUserCommand cmd = inv.getArgument(0);
+            return userView(cmd.email(), cmd.displayName(), null, cmd.active());
+        });
+
+        var created = orchestrator.create(principal,
+                oktaUser("leaver@example.com", "Leaver", "ext-9", false), BASE);
+
+        var captor = ArgumentCaptor.forClass(CreateExternalUserCommand.class);
+        verify(directory).createExternal(captor.capture());
+        assertThat(captor.getValue().active()).isFalse();
+        assertThat(created.active()).isFalse();
+    }
+
+    @Test
+    void createWithoutAnActiveFlagIsActive() {
+        when(directory.createExternal(any())).thenAnswer(inv -> {
+            CreateExternalUserCommand cmd = inv.getArgument(0);
+            return userView(cmd.email(), cmd.displayName(), null, cmd.active());
+        });
+
+        orchestrator.create(principal, oktaUser("new@example.com", "New", null, null), BASE);
+
+        var captor = ArgumentCaptor.forClass(CreateExternalUserCommand.class);
+        verify(directory).createExternal(captor.capture());
+        assertThat(captor.getValue().active()).isTrue();
+    }
+
+    private UpdateExternalUserCommand patched(String attrEmail, String operationsJson) {
+        when(configService.get(orgId)).thenReturn(config(attrEmail, "displayName"));
+        when(directory.findById(orgId, userId))
+                .thenReturn(Optional.of(userView("jane@example.com", "Jane", null, true)));
+        when(directory.updateExternal(eq(orgId), eq(userId), any()))
+                .thenAnswer(inv -> userView("jane@example.com", "Jane", null, true));
+
+        orchestrator.patch(principal, userId, patchRequest("{\"Operations\":" + operationsJson + "}"), BASE);
+
+        var captor = ArgumentCaptor.forClass(UpdateExternalUserCommand.class);
+        verify(directory).updateExternal(eq(orgId), eq(userId), captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void patchWithTheCoreSchemaUrnOnAKeyStillDeactivates() {
+        var command = patched("userName", """
+                [{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User:active":false}}]
+                """);
+
+        assertThat(command.active()).isFalse();
+    }
+
+    @Test
+    void patchWithTheCoreSchemaUrnOnThePathStillDeactivates() {
+        var command = patched("userName", """
+                [{"op":"replace","path":"urn:ietf:params:scim:schemas:core:2.0:User:active","value":false}]
+                """);
+
+        assertThat(command.active()).isFalse();
+    }
+
+    @Test
+    void anExtensionAttributeNamedActiveIsNotTheUsersActive() {
+        var command = patched("userName", """
+                [{"op":"replace","path":"urn:example:params:scim:schemas:extension:hr:2.0:User:active","value":true},
+                 {"op":"replace","value":{"urn:example:params:scim:schemas:extension:hr:2.0:User:active":true}}]
+                """);
+
+        assertThat(command.active()).isNull();
+    }
+
+    @Test
+    void patchOnTheWorkEmailSetsTheEmail() {
+        var command = patched("emails.primary", """
+                [{"op":"Replace","path":"emails[type eq \\"work\\"].value","value":"New@Example.com"}]
+                """);
+
+        assertThat(command.email()).isEqualTo("New@Example.com");
+    }
+
+    @Test
+    void patchOnThePrimaryOrCurrentEmailSetsTheEmail() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","path":"emails[primary eq true].value","value":"p@example.com"}]
+                """).email()).isEqualTo("p@example.com");
+    }
+
+    @Test
+    void patchOnTheEntryHoldingTheCurrentAddressSetsTheEmail() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","path":"emails[value eq \\"Jane@example.com\\"].value","value":"j2@example.com"}]
+                """).email()).isEqualTo("j2@example.com");
+    }
+
+    @Test
+    void patchOnAnotherEmailEntryLeavesTheEmailAlone() {
+        var command = patched("emails.primary", """
+                [{"op":"replace","path":"emails[type eq \\"home\\"].value","value":"private@example.net"},
+                 {"op":"replace","path":"emails[value eq \\"other@example.com\\"].value","value":"x@example.net"}]
+                """);
+
+        assertThat(command.email()).isNull();
+    }
+
+    @Test
+    void patchOnAnEmailSubAttributeThatIsNotTheAddressLeavesTheEmailAlone() {
+        var command = patched("emails.primary", """
+                [{"op":"replace","path":"emails[type eq \\"work\\"].primary","value":true},
+                 {"op":"replace","path":"emails[type eq \\"work\\"].type","value":"other"}]
+                """);
+
+        assertThat(command.email()).isNull();
+    }
+
+    @Test
+    void patchWithAWholeEmailsListTakesThePrimaryEntry() {
+        assertThat(patched("emails.primary", """
+                [{"op":"add","path":"emails","value":[
+                    {"value":"home@example.net","type":"home"},
+                    {"value":"work@example.com","type":"work","primary":"True"}]}]
+                """).email()).isEqualTo("work@example.com");
+    }
+
+    @Test
+    void patchWithAWholeEmailsListWithoutAPrimaryTakesTheFirstEntry() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","value":{"emails":[{"type":"x"},{"value":"first@example.com"},
+                    {"value":"second@example.com"}]}}]
+                """).email()).isEqualTo("first@example.com");
+    }
+
+    @Test
+    void patchWithAnEmailEntryObjectReadsItsValue() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","path":"emails[type eq \\"work\\"]","value":{"value":"obj@example.com","type":"work"}}]
+                """).email()).isEqualTo("obj@example.com");
+    }
+
+    @Test
+    void patchOnEmailsIsIgnoredWhenTheEmailComesFromUserName() {
+        var command = patched("userName", """
+                [{"op":"replace","path":"emails[type eq \\"work\\"].value","value":"new@example.com"},
+                 {"op":"replace","value":{"emails":[{"value":"list@example.com","primary":true}]}}]
+                """);
+
+        assertThat(command.email()).isNull();
+    }
+
+    @Test
+    void aLaterOperationThatDoesNotAddressTheEmailKeepsAnEarlierOne() {
+        var command = patched("emails.primary", """
+                [{"op":"replace","path":"emails[type eq \\"work\\"].value","value":"new@example.com"},
+                 {"op":"replace","path":"userName","value":"jdoe"},
+                 {"op":"replace","value":{"userName":"jdoe"}}]
+                """);
+
+        assertThat(command.email()).isEqualTo("new@example.com");
+    }
+
+    @Test
+    void anEmailValueThatIsNotTextIsInvalidValue() {
+        when(configService.get(orgId)).thenReturn(config("emails.primary", "displayName"));
+        when(directory.findById(orgId, userId))
+                .thenReturn(Optional.of(userView("jane@example.com", "Jane", null, true)));
+
+        for (String operations : List.of(
+                "[{\"op\":\"replace\",\"path\":\"emails[type eq \\\"work\\\"].value\",\"value\":true}]",
+                "[{\"op\":\"replace\",\"path\":\"emails.value\",\"value\":\" \"}]",
+                "[{\"op\":\"replace\",\"path\":\"emails\",\"value\":42}]")) {
+            var patch = patchRequest("{\"Operations\":" + operations + "}");
+            assertThatThrownBy(() -> orchestrator.patch(principal, userId, patch, BASE))
+                    .as(operations)
+                    .isInstanceOf(ScimInvalidValueException.class);
+        }
+    }
+
+    @Test
+    void aPathThisServerDoesNotReadIsIgnored() {
+        var command = patched("emails.primary", """
+                [{"op":"replace","path":"emails[type eq \\"work\\" and primary eq true].value","value":"x@example.com"},
+                 {"op":"replace","path":"active.value","value":false},
+                 {"op":"replace","path":"name.givenName","value":"J"},
+                 {"op":"replace","path":"name.formatted","value":"Jane D"}]
+                """);
+
+        assertThat(command.email()).isNull();
+        assertThat(command.active()).isNull();
+        assertThat(command.displayName()).isEqualTo("Jane D");
+    }
+
     private ScimPatchRequest patchRequest(String json) {
         return objectMapper.readValue(json, ScimPatchRequest.class);
     }

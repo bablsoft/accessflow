@@ -19,6 +19,7 @@ import com.bablsoft.accessflow.scim.internal.protocol.ScimInvalidValueException;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimListResponse;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimMemberRef;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimMeta;
+import com.bablsoft.accessflow.scim.internal.protocol.ScimPatchPath;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimPatchRequest;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimResourceNotFoundException;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimSchemas;
@@ -152,12 +153,13 @@ public class ScimGroupOrchestrator {
         }
         for (var operation : patch.operations()) {
             var op = operation.op() == null ? "" : operation.op().toLowerCase(Locale.ROOT);
-            var path = operation.path() == null ? null
-                    : operation.path().trim().toLowerCase(Locale.ROOT);
+            // The path as written, without the Group schema URN an identity provider may put first.
+            var rawPath = localPath(operation.path());
+            var path = rawPath == null ? null : rawPath.toLowerCase(Locale.ROOT);
             var value = operation.value();
 
             if (path != null) {
-                var memberMatcher = MEMBERS_VALUE_PATH.matcher(operation.path().trim());
+                var memberMatcher = MEMBERS_VALUE_PATH.matcher(rawPath);
                 if (memberMatcher.matches()) {
                     if (!op.equals("remove")) {
                         throw new ScimInvalidPathException(
@@ -196,14 +198,18 @@ public class ScimGroupOrchestrator {
             if (value == null || !value.isObject()) {
                 throw new ScimInvalidValueException("Patch value must be an object");
             }
-            if (value.has("displayName")) {
-                rename(principal, groupId, value.get("displayName").asString());
-            }
-            if (value.has("externalId")) {
-                reExternalId(principal, groupId, value.get("externalId").asString());
-            }
-            if (value.has("members")) {
-                replaceOrAddMembers(principal, groupId, op, value.get("members"));
+            for (var entry : value.properties()) {
+                // Attribute names are case-insensitive and may carry the Group schema URN. Read
+                // exactly as written, a "Members" key would leave the membership as it was.
+                var name = ScimPatchPath.localName(entry.getKey(), ScimSchemas.GROUP);
+                switch (name == null ? "" : name.toLowerCase(Locale.ROOT)) {
+                    case "displayname" -> rename(principal, groupId, textOf(entry.getValue()));
+                    case "externalid" -> reExternalId(principal, groupId, textOf(entry.getValue()));
+                    case "members" -> replaceOrAddMembers(principal, groupId, op, entry.getValue());
+                    default -> {
+                        // Attributes outside the group's SCIM-owned set are ignored.
+                    }
+                }
             }
             return;
         }
@@ -253,6 +259,15 @@ public class ScimGroupOrchestrator {
                 // already rollback-only — the catch keeps the loop going, not the commit.
             }
         }
+    }
+
+    /** {@code null} for no path; a path under another schema's URN is kept, and then refused. */
+    private static String localPath(String path) {
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        var local = ScimPatchPath.localName(path, ScimSchemas.GROUP);
+        return local == null ? path.trim() : local;
     }
 
     private void removeMember(ScimPrincipal principal, UUID groupId, String rawMemberId) {

@@ -204,6 +204,18 @@ SSO. Implemented by the standalone `scim` module.
   carry `auth_provider = SCIM` and a NULL password hash: local login is impossible and they
   sign in through the org's SAML/OIDC SSO (whose email-match provisioning accepts non-LOCAL
   rows without tripping the local-account takeover guard).
+- **A request is read the way the identity provider means it.** Three places where a looser
+  reading would leave AccessFlow disagreeing with the IdP about who a user is or whether they are
+  active: (1) a `POST` with `active: false` creates the user **deactivated** — a user disabled at
+  the source never starts out active here; (2) `ScimPatchPath` splits a PatchOp path into
+  attribute, value filter and sub-attribute, and only a path that names the one address
+  AccessFlow keeps (`emails[type eq "work"].value`, `emails[primary eq true].value`, the entry
+  holding the current address, `emails.value`, or a whole `emails` list) writes the email — a
+  path into a `home` entry or a `.primary` flag used to overwrite the sign-in address with a
+  second address or with the text `true`, and the email is what SSO sign-in matches an account
+  by; (3) an attribute name is compared case-insensitively and may carry the resource's own
+  core schema URN, while a name under another schema's URN is never read as a core attribute.
+  The exact forms are in [docs/04-api-spec.md](04-api-spec.md) → SCIM.
 - **Deactivation fan-out.** `active=false` (PATCH, PUT, or DELETE — AccessFlow never
   hard-deletes users) flips `is_active` and publishes `core.events.UserDeactivatedEvent`; the
   security module revokes all refresh tokens and the access module revokes the user's APPROVED

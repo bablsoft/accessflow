@@ -2133,6 +2133,23 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **SCIM: a user your identity provider creates as disabled is now created deactivated.** A
+  `POST /scim/v2/Users` with `active: false` used to create an active user and answer
+  `"active": true`. It now creates the user deactivated and takes no seat of the user quota. This
+  matters where the provider sends disabled accounts (Entra ID with `accountEnabled` mapped to
+  `active`). Users created before the upgrade are not changed: compare the accounts your provider
+  holds as disabled with the active users on the **Users** page and deactivate the ones that
+  should not be active, at the provider or here.
+- **SCIM: only the work or primary email changes a user's email.** With the email mapping set to
+  `emails.primary`, a PATCH on any `emails` path used to replace the user's email with the value
+  sent — also for a second address (`emails[type eq "home"].value`), and for a flag
+  (`emails[…].primary`), which stored the text `true` as the email. Such a user can no longer be
+  matched at SSO sign-in. A PATCH now changes the email only through the work entry, the primary
+  entry, the entry holding the current address, or a whole `emails` list; other `emails` paths are
+  ignored, and a value that is not a non-empty string is refused with **400**. If you use that
+  mapping with a provider that sends several email types, check **Users** for emails that are not
+  the work address and correct them at the provider (a later sync of the work address fixes the
+  row). The default mapping (`userName`) is unaffected.
 - **Custom SQL review rules now fire for a statement that names no table.** A statement that calls
   a function which runs SQL text (`query_to_xml`, `dblink`, `OPENQUERY`, …) writes no table or
   column name, so a custom rule with a *referenced table* or *referenced column* condition never

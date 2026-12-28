@@ -71,7 +71,8 @@ class ScimUserController {
         auditWriter.record(AuditAction.SCIM_USER_PROVISIONED, AuditResourceType.USER,
                 UUID.fromString(created.id()), principal,
                 Map.of("email", created.userName(),
-                        "external_id", String.valueOf(created.externalId())),
+                        "external_id", String.valueOf(created.externalId()),
+                        "active", String.valueOf(created.active())),
                 auditContext);
         return ResponseEntity.created(URI.create(created.meta().location())).body(created);
     }
