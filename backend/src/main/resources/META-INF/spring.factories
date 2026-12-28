@@ -1,3 +1,5 @@
 # AF-454: bridge OTEL_EXPORTER_OTLP_* env vars onto Spring Boot's OTLP tracing properties.
+# The second one has stack traces logged with each exception message on one line.
 org.springframework.boot.EnvironmentPostProcessor=\
-  com.bablsoft.accessflow.OtlpTracingEnvironmentPostProcessor
+  com.bablsoft.accessflow.OtlpTracingEnvironmentPostProcessor,\
+  com.bablsoft.accessflow.LogLineEnvironmentPostProcessor
