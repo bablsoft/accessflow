@@ -125,8 +125,8 @@ class McpToolErrorIntegrationTest {
         var error = failure("submit_query", """
                 {"datasourceId":"%s","sql":"DELETE FROM orders WHERE id = 1"}""".formatted(datasourceId));
 
-        assertThat(error.path("code").asString()).isEqualTo("permission_denied");
-        assertThat(error.path("message").asString()).contains("Insufficient permission for DELETE");
+        assertError(error, "permission_denied", "The permission on this datasource does not include the "
+                + "WRITE capability the query needs");
     }
 
     @Test

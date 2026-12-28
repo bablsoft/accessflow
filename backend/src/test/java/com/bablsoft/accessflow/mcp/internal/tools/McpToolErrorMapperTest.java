@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.core.api.ConnectionFailureReason;
 import com.bablsoft.accessflow.core.api.DataBudgetExhaustedException;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
@@ -12,6 +14,8 @@ import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QuotaExceededException;
 import com.bablsoft.accessflow.core.api.QuotaType;
+import com.bablsoft.accessflow.core.api.SecretProviderDisabledException;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
 import com.bablsoft.accessflow.core.api.TableNotFoundException;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
@@ -29,6 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -92,6 +97,14 @@ class McpToolErrorMapperTest {
                 Arguments.of(new TableNotFoundException(ID, "t"), "not_found", "Table not found"),
                 Arguments.of(new QueryNotExecutableException(ID, QueryStatus.REJECTED), "invalid_state",
                         "This action is not possible while the query has the status REJECTED"),
+                Arguments.of(new QueryNotExecutableException(ID, QueryStatus.APPROVED), "invalid_state",
+                        "This query is APPROVED but cannot be executed by hand, because it belongs to a "
+                                + "recurring series or a break-glass request"),
+                Arguments.of(new DriverResolutionException(DbType.MYSQL,
+                                DriverResolutionException.Reason.DOWNLOAD_FAILED, "source: http://mirror.internal"),
+                        "invalid_state", "Driver for MYSQL is unavailable"),
+                Arguments.of(new SecretResolutionException("vault", "vault:kv/orders#password", "no answer"),
+                        "invalid_state", "Failed to resolve the credential through the vault secret store"),
                 Arguments.of(new QueryNotCancellableException(ID, QueryStatus.EXECUTED), "invalid_state",
                         "This action is not possible while the query has the status EXECUTED"),
                 Arguments.of(new IllegalQueryStatusTransitionException(ID, QueryStatus.FAILED, QueryStatus.APPROVED),
@@ -134,12 +147,30 @@ class McpToolErrorMapperTest {
         assertThat(error.message()).isNotBlank().doesNotContain("db-7");
     }
 
+    @Test
+    void disabledSecretProviderIsInvalidState() {
+        var error = mapper.map("a_tool", new SecretProviderDisabledException("vault"));
+        assertThat(error.code()).isEqualTo("invalid_state");
+        assertThat(error.message()).contains("vault");
+    }
+
     @ParameterizedTest
     @EnumSource(QuotaType.class)
     void quotaNamesTheLimit(QuotaType type) {
         var error = mapper.map("a_tool", new QuotaExceededException(type, ID, 7, 7));
         assertThat(error.code()).isEqualTo("invalid_state");
         assertThat(error.message()).contains("7").doesNotContain(ID.toString());
+    }
+
+    // The keys the tools throw themselves: a missing one would surface as a raw lookup failure.
+    @ParameterizedTest
+    @ValueSource(strings = {"error.mcp.query_has_no_results", "error.mcp.query_status_not_allowed",
+            "error.mcp.argument_unknown_value", "error.mcp.argument_not_instant",
+            "error.mcp.decision_required", "validation.review_comment.max"})
+    void everyKeyAToolThrowsExists(String key) {
+        var error = mapper.map("a_tool", McpToolException.validationFailed(key, "one", "two"));
+        assertThat(error.code()).isEqualTo("validation_failed");
+        assertThat(error.message()).isNotBlank().isNotEqualTo(key);
     }
 
     @Test

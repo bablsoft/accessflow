@@ -34,6 +34,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -179,8 +180,10 @@ class McpToolServiceTest {
         when(queryRequestLookupService.findDetailById(detail.id(), orgId))
                 .thenReturn(Optional.of(detail));
         assertThatThrownBy(() -> tools.getQueryResult(detail.id()))
-                .isInstanceOfSatisfying(McpToolException.class, ex ->
-                        assertThat(ex.code()).isEqualTo("invalid_state"));
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("invalid_state");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.query_has_no_results");
+                });
     }
 
     @Test
@@ -189,8 +192,10 @@ class McpToolServiceTest {
         when(queryRequestLookupService.findDetailById(detail.id(), orgId))
                 .thenReturn(Optional.of(detail));
         assertThatThrownBy(() -> tools.getQueryResult(detail.id()))
-                .isInstanceOfSatisfying(McpToolException.class, ex ->
-                        assertThat(ex.code()).isEqualTo("invalid_state"));
+                .isInstanceOfSatisfying(McpToolException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo("invalid_state");
+                    assertThat(ex.messageKey()).isEqualTo("error.mcp.query_status_not_allowed");
+                });
     }
 
     @Test

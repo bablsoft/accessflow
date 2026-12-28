@@ -4,12 +4,15 @@ import com.bablsoft.accessflow.core.api.ConnectionFailureReason;
 import com.bablsoft.accessflow.core.api.DataBudgetExhaustedException;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
+import com.bablsoft.accessflow.core.api.DriverResolutionException;
 import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionTimeoutException;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QuotaExceededException;
+import com.bablsoft.accessflow.core.api.SecretProviderDisabledException;
+import com.bablsoft.accessflow.core.api.SecretResolutionException;
 import com.bablsoft.accessflow.core.api.SqlParsingException;
 import com.bablsoft.accessflow.core.api.TableNotFoundException;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
@@ -67,6 +70,9 @@ public class McpToolErrorMapper {
             case QueryRequestNotFoundException _ -> notFound("error.query_request_not_found");
             case DatasourceNotFoundException _ -> notFound("error.datasource_not_found");
             case TableNotFoundException _ -> notFound("error.table_not_found");
+            // An APPROVED query is refused only when it is not run by hand, so the status is no reason.
+            case QueryNotExecutableException ex when ex.currentStatus() == QueryStatus.APPROVED ->
+                    invalidState("error.mcp.query_not_run_by_hand");
             case QueryNotExecutableException ex -> wrongStatus(ex.currentStatus());
             case QueryNotCancellableException ex -> wrongStatus(ex.currentStatus());
             case IllegalQueryStatusTransitionException ex -> wrongStatus(ex.actual());
@@ -76,6 +82,15 @@ public class McpToolErrorMapper {
                     invalidState("error.query_execution_timeout", ex.timeout().toSeconds());
             case QuotaExceededException ex -> invalidState(quotaKey(ex), ex.limit());
             case DatasourceConnectionTestException ex -> invalidState(connectionKey(ex));
+            // Its message can name a cache path or a download URL: logged, not shown.
+            case DriverResolutionException ex -> {
+                log.warn("MCP tool {} found no usable driver", toolName, ex);
+                yield invalidState("error.datasource_driver_unavailable.unavailable", ex.dbType().name());
+            }
+            case SecretResolutionException ex ->
+                    invalidState("error.secret_resolution_failed", ex.provider());
+            case SecretProviderDisabledException ex ->
+                    invalidState("error.secret_provider_disabled", ex.provider());
             case QueryExecutionFailedException ex -> invalidState(ex);
             case DatasourcePoolException ex -> invalidState(ex);
             case QueryConcurrencyLimitExceededException ex -> invalidState(ex);

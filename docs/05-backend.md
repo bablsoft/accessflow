@@ -7657,7 +7657,7 @@ The **`mcp/` module** hosts the Spring AI stateless MCP server. It depends on `s
   every caller sees all thirteen tools and a restricted agent learns its limits only when it calls.
   `McpToolNameParityTest` keeps the `McpToolName` catalog equal to the registered `@Tool` set, and
   the policy denies any name outside it, so a fourteenth tool defaults closed.
-- **Tool errors.** `GuardedToolCallback` catches what the delegate throws, has `McpToolErrorMapper`
+- **Tool errors.** `GuardedToolCallback` catches what the delegate or its own checks throw, has `McpToolErrorMapper`
   turn it into an `McpToolError` (`permission_denied`, `not_found`, `invalid_state`,
   `validation_failed`, `internal_error`) and rethrows it as `McpToolFailedException`, whose message
   is the JSON. Spring AI puts the message of a thrown exception into an `isError: true` result, so
