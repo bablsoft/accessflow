@@ -527,7 +527,7 @@ class QueryDecisionEvaluator {
                                               List<SuppressedAutoApproval> suppressed) {
         if (context.anomalyActive()) {
             steps.add(DecisionTraceStep.of(QueryDecisionStepKind.GRANT_FAST_PATH, StepOutcome.NO_MATCH,
-                    "workflow.decision.grant.suppressed_anomaly"));
+                    QueryDecisionReasonKeys.GRANT_SUPPRESSED_ANOMALY));
             return null;
         }
         // Gate on the risk level alone (not hasRiskSignal(), which also requires a score) so a
@@ -536,7 +536,7 @@ class QueryDecisionEvaluator {
                 && context.riskLevel() != RiskLevel.LOW
                 && context.riskLevel() != RiskLevel.MEDIUM) {
             steps.add(new DecisionTraceStep(QueryDecisionStepKind.GRANT_FAST_PATH, StepOutcome.NO_MATCH,
-                    "workflow.decision.grant.suppressed_risk",
+                    QueryDecisionReasonKeys.GRANT_SUPPRESSED_RISK,
                     List.of(context.riskLevel().name()), Map.of()));
             return null;
         }
@@ -579,7 +579,7 @@ class QueryDecisionEvaluator {
             }
         }
         steps.add(DecisionTraceStep.of(QueryDecisionStepKind.GRANT_FAST_PATH, StepOutcome.NO_MATCH,
-                "workflow.decision.grant.no_covering_grant", consideredGrants(grants)));
+                QueryDecisionReasonKeys.GRANT_NOT_COVERING, consideredGrants(grants)));
         return null;
     }
 
@@ -600,7 +600,7 @@ class QueryDecisionEvaluator {
         if (plan == null) {
             log.debug("Query {} has no review plan; routing to PENDING_REVIEW", query.id());
             nextStatus = QueryStatus.PENDING_REVIEW;
-            reasonKey = "workflow.decision.plan.absent";
+            reasonKey = QueryDecisionReasonKeys.PLAN_ABSENT;
         } else if (!plan.requiresHumanApproval()) {
             nextStatus = QueryStatus.APPROVED;
             reasonKey = "workflow.decision.plan.no_human_approval";

@@ -37,7 +37,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -47,6 +49,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -64,6 +67,7 @@ class QueryReviewStateMachineIntegrationTest {
     @Autowired CredentialEncryptionService encryptionService;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired ReviewService reviewService;
+    @Autowired QueryReviewStateMachine stateMachine;
 
     private OrganizationEntity organization;
     private UserEntity submitter;
@@ -328,6 +332,107 @@ class QueryReviewStateMachineIntegrationTest {
             assertThat(loaded.getStatus()).isEqualTo(QueryStatus.PENDING_REVIEW);
             assertThat(loaded.getApprovedByGrantId()).isNull();
         });
+    }
+
+    // ── Decision explanation (#1449) ─────────────────────────────────────────
+
+    @Test
+    void recordsThatTheReviewPlanRequiredReview() {
+        var query = persistPendingAiQuery(persistDatasource(persistPlan(true, true, false)),
+                QueryType.UPDATE);
+
+        publish(new AiAnalysisCompletedEvent(query.getId(), null, RiskLevel.MEDIUM));
+
+        assertExplained(query, "REVIEW_PLAN_REQUIRES_REVIEW", "");
+    }
+
+    @Test
+    void recordsThatTheDatasourceHasNoReviewPlan() {
+        var query = persistPendingAiQuery(persistDatasource(null), QueryType.SELECT);
+
+        publish(new AiAnalysisSkippedEvent(query.getId(), "ai_analysis_enabled=false"));
+
+        assertExplained(query, "REVIEW_PLAN_REQUIRES_REVIEW", "NO_REVIEW_PLAN");
+    }
+
+    @Test
+    void recordsThatTheAiAnalysisFailed() {
+        var query = persistPendingAiQuery(persistDatasource(persistPlan(true, false, false)),
+                QueryType.SELECT);
+
+        publish(new AiAnalysisFailedEvent(query.getId(), "boom"));
+
+        assertExplained(query, "AI_ANALYSIS_FAILED", "");
+    }
+
+    @Test
+    void recordsAWithheldPreApprovalOnlyForASubmitterWhoHoldsOne() {
+        var plan = persistPlan(true, true, false);
+        var datasource = persistDatasource(plan);
+        persistPreApprovedGrant(datasource, persistApprover(),
+                Instant.now().plus(Duration.ofHours(4)));
+        var held = persistPendingAiQuery(datasource, QueryType.SELECT, "SELECT * FROM orders");
+        var notHeld = persistPendingAiQuery(persistDatasource(plan), QueryType.SELECT,
+                "SELECT * FROM orders");
+
+        publish(new AiAnalysisCompletedEvent(held.getId(), null, RiskLevel.HIGH));
+        publish(new AiAnalysisCompletedEvent(notHeld.getId(), null, RiskLevel.HIGH));
+
+        assertExplained(held, "REVIEW_PLAN_REQUIRES_REVIEW", "PRE_APPROVAL_WITHHELD");
+        assertExplained(notHeld, "REVIEW_PLAN_REQUIRES_REVIEW", "");
+    }
+
+    @Test
+    void recordsAPreApprovalThatDoesNotCoverTheQuery() {
+        var datasource = persistDatasource(persistPlan(true, true, false));
+        persistPreApprovedGrant(datasource, persistApprover(),
+                Instant.now().plus(Duration.ofHours(4)));
+        var query = persistPendingAiQuery(datasource, QueryType.SELECT, "SELECT * FROM payroll");
+
+        publish(new AiAnalysisCompletedEvent(query.getId(), null, RiskLevel.LOW));
+
+        assertExplained(query, "REVIEW_PLAN_REQUIRES_REVIEW", "PRE_APPROVAL_NOT_COVERING");
+    }
+
+    @Test
+    void aFailedExplanationWriteLeavesTheQueryPendingAi() {
+        var datasource = persistDatasource(persistPlan(true, true, false));
+        var completed = persistPendingAiQuery(datasource, QueryType.UPDATE);
+        var failed = persistPendingAiQuery(datasource, QueryType.UPDATE);
+        // The target, not the proxy: the listeners are async, so the proxy would hide the failure.
+        QueryReviewStateMachine target = AopTestUtils.getTargetObject(stateMachine);
+
+        jdbcTemplate.execute("ALTER TABLE query_decision_explanations "
+                + "ADD CONSTRAINT chk_test_refuse_all CHECK (false) NOT VALID");
+        try {
+            assertThatThrownBy(() -> target.onAiCompleted(
+                    new AiAnalysisCompletedEvent(completed.getId(), null, RiskLevel.MEDIUM)))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            // onAiFailed takes its transaction from @ApplicationModuleListener.
+            assertThatThrownBy(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(status -> target.onAiFailed(
+                            new AiAnalysisFailedEvent(failed.getId(), "boom"))))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE query_decision_explanations "
+                    + "DROP CONSTRAINT chk_test_refuse_all");
+        }
+
+        assertThat(queryRequestRepository.findById(completed.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.PENDING_AI);
+        assertThat(queryRequestRepository.findById(failed.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.PENDING_AI);
+    }
+
+    /** Exactly one row, holding exactly these enum values. */
+    private void assertExplained(QueryRequestEntity query, String cause, String factors) {
+        Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(jdbcTemplate.queryForList("""
+                        SELECT cause, array_to_string(factors, ',') AS factors
+                        FROM query_decision_explanations WHERE query_request_id = ?
+                        """, query.getId()))
+                        .extracting(row -> row.get("cause"), row -> row.get("factors"))
+                        .containsExactly(tuple(cause, factors)));
     }
 
     private UserEntity persistApprover() {

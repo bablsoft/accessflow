@@ -2624,6 +2624,49 @@ holders plus its break-glass grantees — is capped by its user quota. Every 200
 explainer's — an audit outage must not deny an auditor the report). **Advisory only:** no field carries a
 recommendation, nothing consumes the report, and nothing revokes on its strength.
 
+### Decision explanation (#1449)
+
+Every decision `QueryReviewStateMachine` applies also writes one `query_decision_explanations` row, so
+the submitter can later read why the query was approved automatically, rejected automatically or sent to
+review. It is a record of the decision, not a replay: the [access explainer](#access-explainer-af-859) answers for today's
+policies and stays admin-only.
+
+- **Where.** `QueryReviewStateMachine.apply` calls `QueryDecisionExplanationService.record` once, after
+  the transition and in its transaction, for every `QueryDecisionKind`. Unlike the audit rows written
+  next to it, a failed write is not swallowed: it rolls the transition back, as a failed
+  `routing_decision` write does.
+- **Redaction.** `QueryDecisionExplainer` maps the decision to a `QueryDecisionCause` and a list of
+  `QueryDecisionFactor`s and drops everything else. The cause comes from a `switch` with no `default`,
+  so a new decision kind does not compile until it has a cause. Factors come from the decision's own
+  fields and from four trace reason keys, which `QueryDecisionReasonKeys` shares with the evaluator.
+  Only a query sent to review gets factors. A grant skipped because the SQL could not be parsed again
+  (`workflow.decision.grant.parse_failed`) has no factor.
+- **`PRE_APPROVAL_WITHHELD` needs a grant.** The evaluator leaves the grant fast path for a high risk or
+  an open anomaly *before* it looks for a grant, so its trace says "suppressed" for submitters who have
+  no grant either. The service therefore looks for an active pre-approving grant and drops the factor
+  when there is none. The evaluator and the simulators are unchanged.
+- **Once.** Re-running a failed AI analysis leaves the query in `PENDING_REVIEW`, so it is not decided
+  again and the cause stays `AI_ANALYSIS_FAILED`.
+
+| `QueryDecisionKind` | `QueryDecisionCause` |
+|---|---|
+| `ROUTING_AUTO_APPROVE` | `ROUTING_POLICY_APPROVED` |
+| `ROUTING_AUTO_REJECT` | `ROUTING_POLICY_REJECTED` |
+| `ROUTING_AUTO_APPROVE_SUPPRESSED`, `ROUTING_REQUIRE_APPROVALS`, `ROUTING_ESCALATE` | `ROUTING_POLICY_REQUIRED_REVIEW` |
+| `DECISION_HOOK_REJECT` | `DECISION_HOOK_REJECTED` |
+| `DECISION_HOOK_REQUIRE_APPROVALS`, `DECISION_HOOK_ESCALATE` | `DECISION_HOOK_REQUIRED_REVIEW` |
+| `GRANT_FAST_PATH` | `GRANT_PRE_APPROVED` |
+| `PLAN_APPROVED` | `REVIEW_PLAN_APPROVED` |
+| `PLAN_PENDING_REVIEW` | `REVIEW_PLAN_REQUIRES_REVIEW` |
+| `AI_FAILED_PENDING_REVIEW` | `AI_ANALYSIS_FAILED` |
+| `BYTES_CAP_REJECTED` | `BYTES_SCANNED_CAP_REJECTED` |
+| `DATA_BUDGET_REJECTED` | `DATA_BUDGET_REJECTED` |
+
+What each value means to a caller:
+[docs/04-api-spec.md → `decision_explanation`](04-api-spec.md#get-queriesid--response). What it must not
+reveal, and what can still be inferred from it:
+[docs/07-security.md → Decision explanations](07-security.md#decision-explanations-1449).
+
 ### Policy-as-code routing engine (AF-379)
 
 Routing policies are ordered, attribute-based rules that decide how a submitted query is routed **before** the default review-plan logic runs. The engine is owned by the `workflow` module and evaluated inside the same `QueryReviewStateMachine` listener, **after** AI analysis (or the skip event) and **before** reviewer fan-out:
