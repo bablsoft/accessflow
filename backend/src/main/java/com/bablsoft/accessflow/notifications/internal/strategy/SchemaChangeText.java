@@ -12,10 +12,22 @@ final class SchemaChangeText {
     private SchemaChangeText() {
     }
 
+    /**
+     * The error on one line, then cut. Cut first, its line breaks and any padding nobody can see
+     * would count toward the length and leave less of the error to read.
+     */
     static String truncate(String error) {
-        if (error == null || error.length() <= ERROR_MAX_LENGTH) {
-            return error;
+        if (error == null) {
+            return null;
         }
-        return error.substring(0, ERROR_MAX_LENGTH - 1) + "…";
+        var line = ChatValue.singleLine(error);
+        if (line.length() <= ERROR_MAX_LENGTH) {
+            return line;
+        }
+        var end = ERROR_MAX_LENGTH - 1;
+        if (Character.isHighSurrogate(line.charAt(end - 1))) {
+            end--;
+        }
+        return line.substring(0, end) + "…";
     }
 }

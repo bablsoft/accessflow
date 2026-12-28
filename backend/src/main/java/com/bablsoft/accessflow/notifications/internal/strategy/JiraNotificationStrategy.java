@@ -28,8 +28,10 @@ import java.util.Map;
 /**
  * Creates Jira issues through the REST v2 API ({@code POST {base_url}/rest/api/2/issue}, Basic
  * auth {@code email:api_token}) for the triggers enabled on a {@code JIRA} channel (AF-453). v2 is
- * deliberate: its plain-text {@code description} avoids the Atlassian Document Format that v3
- * requires. The response's {@code id} / {@code key} become the persisted ticket link.
+ * deliberate: it takes the {@code description} as a string on Cloud and on Data Center alike,
+ * where v3 requires the Atlassian Document Format. Jira reads that string as wiki markup, so the
+ * values in it are escaped ({@link TicketText#JIRA}). The response's {@code id} / {@code key}
+ * become the persisted ticket link.
  */
 @Component
 class JiraNotificationStrategy extends TicketingNotificationStrategy {
@@ -75,8 +77,8 @@ class JiraNotificationStrategy extends TicketingNotificationStrategy {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("project", Map.of("key", jira.projectKey()));
         fields.put("issuetype", Map.of("name", jira.issueType()));
-        fields.put("summary", TicketDescriptionBuilder.summary(ctx));
-        fields.put("description", TicketDescriptionBuilder.description(ctx));
+        fields.put("summary", TicketDescriptionBuilder.summary(ctx, TicketText.JIRA));
+        fields.put("description", TicketDescriptionBuilder.description(ctx, TicketText.JIRA));
         fields.put("labels", isDeployment(ctx)
                 ? List.of("accessflow", "deployment")
                 : List.of("accessflow"));
