@@ -1253,7 +1253,20 @@
       "source_connector_help": "Vorkonfigurierte Treiber, die aus dem Konnektorkatalog installiert werden.",
       "label_environment": "Umgebung",
       "environment_not_set": "Nicht gesetzt (Standardregeln der Organisation)",
-      "environment_help": "Legt fest, welcher SQL-Prüfregelsatz für Abfragen an dieser Datenquelle gilt."
+      "environment_help": "Legt fest, welcher SQL-Prüfregelsatz für Abfragen an dieser Datenquelle gilt.",
+      "duplicate_name": "{{name}} (Kopie)",
+      "duplicate_notice_title": "Kopie von {{name}}",
+      "duplicate_notice_body": "Verbindungsdaten, Limits, Umgebung, Prüfplan sowie die Einstellungen für KI und Ergebnis-Cache wurden daraus übernommen. Nicht kopiert: Passwörter und Schlüssel, Lesereplikate, Zugriffsberechtigungen, Prüfer, Maskierung, Zeilensicherheit, Klassifizierungs-Tags, Discovery-Einstellungen, Exportrichtlinien, Zeilenlimits, Datenbudgets sowie Routing-Richtlinien, Entscheidungs-Hooks und Aufbewahrungsrichtlinien, die nur für sie gelten. Richten Sie die benötigten ein, bevor Sie jemandem Zugriff gewähren.",
+      "duplicate_notice_link": "Einstellungen des Originals öffnen",
+      "duplicate_source_missing": "Die zu kopierende Datenquelle wurde nicht gefunden",
+      "duplicate_source_missing_body": "Möglicherweise wurde sie entfernt oder der Link ist falsch.",
+      "duplicate_type_missing": "Diese Datenquelle kann nicht kopiert werden",
+      "duplicate_type_missing_body": "Der Treiber oder Connector, den {{name}} verwendet, ist nicht mehr verfügbar. Fügen Sie ihn wieder hinzu oder beginnen Sie mit einem leeren Assistenten.",
+      "duplicate_start_empty": "Mit leerem Assistenten beginnen",
+      "start_from_existing": "Vorhandene Datenquelle kopieren",
+      "start_from_existing_placeholder": "Datenquelle auswählen",
+      "start_from_existing_help": "Optional. Übernimmt Verbindung und Einstellungen. Das Passwort oder den Schlüssel geben Sie neu ein.",
+      "start_from_existing_truncated": "Es werden nur die ersten {{count}} Datenquellen aufgeführt. Um eine andere zu kopieren, öffnen Sie deren Einstellungen und wählen Sie „Duplizieren“."
     },
     "secret_ref": {
       "help_intro": "Statt eines Klartextwerts kann auch eine externe Secret-Referenz eingegeben werden.",

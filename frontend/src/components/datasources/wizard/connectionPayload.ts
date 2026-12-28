@@ -1,5 +1,7 @@
+import type { TFunction } from 'i18next';
 import type {
   CreateDatasourceInput,
+  Datasource,
   DatasourceTypeOption,
   SslMode,
   UpdateDatasourceInput,
@@ -172,4 +174,69 @@ export function toUpdateInput(
     input.private_key_passphrase = values.private_key_passphrase || '';
   }
   return input;
+}
+
+/** Backend `@Size(max = 255)` on the datasource name. */
+const NAME_MAX = 255;
+
+/** The type a stored datasource was created with, or null when it is no longer offered. */
+export function findTypeOption(
+  types: readonly DatasourceTypeOption[],
+  source: Datasource,
+): DatasourceTypeOption | null {
+  // The API omits null fields, so an absent id and a null one mean the same.
+  return (
+    types.find(
+      (type) =>
+        type.code === source.db_type &&
+        (type.connector_id ?? null) === (source.connector_id ?? null) &&
+        (type.custom_driver_id ?? null) === (source.custom_driver_id ?? null),
+    ) ?? null
+  );
+}
+
+/** The suggested name of a copy. A long source name is cut, never the part that marks the copy. */
+export function duplicateName(t: TFunction, name: string): string {
+  const suffixLength = t('datasources.create.duplicate_name', { name: '' }).length;
+  // A cut through an emoji would leave half of it behind.
+  const kept = name.slice(0, NAME_MAX - suffixLength).replace(/[\uD800-\uDBFF]$/, '');
+  return t('datasources.create.duplicate_name', { name: kept });
+}
+
+/**
+ * The connection form for a copy of `source`: the inverse of `toCreateInput`. Credentials are not
+ * in the API response, so they are never set. A value the source does not have is left out, which
+ * keeps the type's default.
+ */
+export function fromDatasource(
+  type: DatasourceTypeOption,
+  source: Datasource,
+): Partial<ConnectionFormValues> {
+  const flags = engineFlags(type);
+  const values: Partial<ConnectionFormValues> = { ssl_mode: source.ssl_mode };
+  const url = source.jdbc_url_override;
+  if (flags.isDynamic) {
+    if (url) values.jdbc_url = url;
+  } else {
+    if (source.database_name) values.database_name = source.database_name;
+    if (!flags.isDynamoDb && !flags.isBigQuery) {
+      if (source.host) values.host = source.host;
+      if (source.port && !flags.isSnowflake && !flags.isDatabricks) values.port = source.port;
+    }
+  }
+  if (url) {
+    if (flags.isDynamoDb) values.dynamodb_endpoint = url;
+    else if (flags.isBigQuery) values.bigquery_endpoint = url;
+    else if (flags.isSnowflake) values.snowflake_url_override = url;
+    else if (flags.isDatabricks) values.databricks_http_path = url;
+    else if (flags.isNeo4j) values.neo4j_bolt_uri = url;
+  }
+  if (flags.isCqlEngine && source.local_datacenter) {
+    values.local_datacenter = source.local_datacenter;
+  }
+  const hasUsername = !!source.username?.trim();
+  if (hasUsername && !flags.isBigQuery && !flags.isDatabricks) values.username = source.username;
+  // API-key sign-in is stored with a blank username (see `credentials`).
+  if (flags.isSearchEngine) values.auth_method = hasUsername ? 'basic' : 'api_key';
+  return values;
 }

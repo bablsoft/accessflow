@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Alert, App, Button, Form } from 'antd';
+import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { ArrowLeftOutlined, EditOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import axios from 'axios';
 import {
   UnsavedChangesGuard,
@@ -21,6 +22,7 @@ import { TraceIdFooter } from '@/components/common/TraceIdFooter';
 import {
   createDatasource,
   datasourceKeys,
+  getDatasource,
   getDatasourceTypes,
   testConnection,
   updateDatasource,
@@ -44,6 +46,8 @@ import type {
 import { DatasourceTypeSelector, optionKey } from '@/components/datasources/DatasourceTypeSelector';
 import { ConnectionTester } from '@/components/datasources/ConnectionTester';
 import { ConnectionStep } from '@/components/datasources/wizard/ConnectionStep';
+import { DuplicateNotice } from '@/components/datasources/wizard/DuplicateNotice';
+import { StartFromExisting } from '@/components/datasources/wizard/StartFromExisting';
 import { ConnectionStringInput } from '@/components/datasources/wizard/ConnectionStringInput';
 import {
   clearedValues,
@@ -61,6 +65,9 @@ import {
   type AccessFormValues,
 } from '@/components/datasources/wizard/AccessStep';
 import {
+  duplicateName,
+  findTypeOption,
+  fromDatasource,
   toCreateInput,
   toUpdateInput,
   type ConnectionFormValues,
@@ -83,13 +90,158 @@ interface SaveError {
   traceId: string | null;
 }
 
+/** What a duplicate starts from: the datasource to copy and the type it was created with. */
+interface DuplicateSource {
+  datasource: Datasource;
+  type: DatasourceTypeOption;
+}
+
+function wizardSteps(t: TFunction): WizardStepDef<StepKey>[] {
+  return [
+    { key: 'type', title: t('datasources.create.step_type') },
+    { key: 'connection', title: t('datasources.create.step_connection') },
+    { key: 'test', title: t('datasources.create.step_test'), optional: true },
+    { key: 'settings', title: t('datasources.create.step_settings') },
+    { key: 'access', title: t('datasources.create.step_access') },
+  ];
+}
+
+function WizardHeader() {
+  const { t } = useTranslation();
+  return (
+    <PageHeader
+      docsAnchor="cfg-datasources"
+      title={t('datasources.create.title')}
+      subtitle={t('datasources.create.subtitle')}
+    />
+  );
+}
+
+/** `/datasources/new`, or `/datasources/new?from=<id>` to start from a copy of a datasource. */
 export default function DatasourceCreateWizardPage() {
+  const [searchParams] = useSearchParams();
+  const from = searchParams.get('from');
+  return from ? <DuplicateLoader key={from} from={from} /> : <DatasourceWizard key="empty" />;
+}
+
+/** Loads what a duplicate needs before the wizard mounts, so its forms can start from it. */
+function DuplicateLoader({ from }: { from: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
+  const [source, setSource] = useState<DuplicateSource | null>(null);
+  const datasourceQuery = useQuery({
+    queryKey: datasourceKeys.detail(from),
+    queryFn: () => getDatasource(from),
+    retry: false,
+    refetchOnMount: 'always',
+  });
+  const typesQuery = useQuery({
+    queryKey: datasourceKeys.types(),
+    queryFn: getDatasourceTypes,
+  });
+  // Only what was fetched for this copy: a cached row may be outdated, or deleted since.
+  const datasource =
+    datasourceQuery.isFetchedAfterMount && !datasourceQuery.isError
+      ? datasourceQuery.data
+      : undefined;
+  const types = typesQuery.data?.types;
+  const type = datasource && types ? findTypeOption(types, datasource) : null;
+
+  // Kept from the first load on: a later refetch must not take a half-filled form away.
+  if (!source && datasource && type) setSource({ datasource, type });
+  if (source) return <DatasourceWizard source={source} />;
+
+  const startEmpty = (
+    <Button onClick={() => setSearchParams({}, { replace: true })}>
+      {t('datasources.create.duplicate_start_empty')}
+    </Button>
+  );
+  let content = <Skeleton active paragraph={{ rows: 8 }} />;
+  if (datasourceQuery.isError && isMissing(datasourceQuery.error)) {
+    content = (
+      <EmptyState
+        title={t('datasources.create.duplicate_source_missing')}
+        description={t('datasources.create.duplicate_source_missing_body')}
+        action={startEmpty}
+      />
+    );
+  } else if (datasource && types && !type) {
+    content = (
+      <EmptyState
+        title={t('datasources.create.duplicate_type_missing')}
+        description={t('datasources.create.duplicate_type_missing_body', { name: datasource.name })}
+        action={startEmpty}
+      />
+    );
+  } else if (datasourceQuery.isError || (!types && typesQuery.isError)) {
+    content = (
+      <EmptyState
+        title={
+          datasourceQuery.isError
+            ? t('datasources.settings.load_error')
+            : t('datasources.create.types_error_title')
+        }
+        description={extractDetail(datasourceQuery.error ?? typesQuery.error) ?? undefined}
+        action={
+          <div className="u-flex u-gap-2">
+            <Button
+              type="primary"
+              onClick={() => {
+                if (datasourceQuery.isError) void datasourceQuery.refetch();
+                if (typesQuery.isError) void typesQuery.refetch();
+              }}
+            >
+              {t('common.retry')}
+            </Button>
+            {startEmpty}
+          </div>
+        }
+      />
+    );
+  }
+
+  return (
+    <WizardLayout
+      stepKey="connection"
+      header={<WizardHeader />}
+      steps={
+        <WizardSteps
+          ariaLabel={t('datasources.create.steps_label')}
+          steps={wizardSteps(t)}
+          current="connection"
+        />
+      }
+      footer={
+        <WizardFooter
+          start={
+            <Button type="text" onClick={() => navigate('/datasources')}>
+              {t('common.cancel')}
+            </Button>
+          }
+        />
+      }
+    >
+      {content}
+    </WizardLayout>
+  );
+}
+
+/** A malformed id is a 400; for the reader it is a datasource that does not exist, like a 404. */
+function isMissing(err: unknown): boolean {
+  const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+  return status === 404 || status === 400;
+}
+
+function DatasourceWizard({ source }: { source?: DuplicateSource }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { message } = App.useApp();
   const confirm = useConfirm();
-  const [selectedType, setSelectedType] = useState<DatasourceTypeOption | null>(null);
+  const [selectedType, setSelectedType] = useState<DatasourceTypeOption | null>(
+    source?.type ?? null,
+  );
   const [connectionForm] = Form.useForm<ConnectionFormValues>();
   const [settingsForm] = Form.useForm<SettingsFormValues>();
   const [accessForm] = Form.useForm<AccessFormValues>();
@@ -97,9 +249,11 @@ export default function DatasourceCreateWizardPage() {
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [testFailure, setTestFailure] = useState<ConnectionTestFailure | null>(null);
   const [focusField, setFocusField] = useState<ConnectionFailureField | null>(null);
-  const [connectionDirty, setConnectionDirty] = useState(false);
-  const [settingsDirty, setSettingsDirty] = useState(false);
-  const [accessDirty, setAccessDirty] = useState(false);
+  // A copied value is unsaved until its step is. It also keeps Access closed until the copied
+  // configuration is saved; finishing there would leave the copy with the default one.
+  const [connectionDirty, setConnectionDirty] = useState(!!source);
+  const [settingsDirty, setSettingsDirty] = useState(!!source);
+  const [accessDirty, setAccessDirty] = useState(!!source);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [stringOutcome, setStringOutcome] = useState<ConnectionStringOutcome | null>(null);
   const filledByString = useRef<ConnectionStringField[]>([]);
@@ -110,15 +264,15 @@ export default function DatasourceCreateWizardPage() {
   // would drop them.
   const canShow = useCallback(
     (key: StepKey) => {
-      if (key === 'type') return !createdDatasource;
+      if (key === 'type') return !createdDatasource && !source;
       if (key === 'connection') return !!selectedType;
       if (!createdDatasource || connectionDirty) return false;
       return key !== 'access' || !settingsDirty;
     },
-    [connectionDirty, createdDatasource, selectedType, settingsDirty],
+    [connectionDirty, createdDatasource, selectedType, settingsDirty, source],
   );
-  const [searchParams] = useSearchParams();
-  let fallbackStep: StepKey = createdDatasource ? 'connection' : 'type';
+  const [searchParams, setSearchParams] = useSearchParams();
+  let fallbackStep: StepKey = createdDatasource || source ? 'connection' : 'type';
   if (searchParams.get('step') === 'access' && canShow('settings')) fallbackStep = 'settings';
   const [currentStep, goToStep] = useWizardStep(STEP_KEYS, fallbackStep, canShow);
   const openStep = useCallback(
@@ -177,6 +331,9 @@ export default function DatasourceCreateWizardPage() {
       onDismiss={() => setStringOutcome(null)}
     />
   );
+
+  // The guard below asks first when something was typed: changing `from` remounts the wizard.
+  const startFrom = (datasourceId: string) => setSearchParams({ from: datasourceId });
 
   const reportSaveError = (err: unknown) => {
     const text =
@@ -252,6 +409,12 @@ export default function DatasourceCreateWizardPage() {
       };
       if (!values.ai_analysis_enabled && !values.text_to_sql_enabled) {
         input.clear_ai_config = true;
+      }
+      // The wizard has no field for the result cache, so a copy takes it over here.
+      if (source) {
+        input.result_cache_enabled = source.datasource.result_cache_enabled;
+        const ttl = source.datasource.result_cache_ttl_seconds;
+        if (ttl) input.result_cache_ttl_seconds = ttl;
       }
       // Bytes-scanned cap (#941): warehouse engines only, and never sent elsewhere.
       if (supportsBytesCap(createdDatasource.db_type)) {
@@ -330,13 +493,7 @@ export default function DatasourceCreateWizardPage() {
     navigate('/datasources');
   };
 
-  const steps: WizardStepDef<StepKey>[] = [
-    { key: 'type', title: t('datasources.create.step_type') },
-    { key: 'connection', title: t('datasources.create.step_connection') },
-    { key: 'test', title: t('datasources.create.step_test'), optional: true },
-    { key: 'settings', title: t('datasources.create.step_settings') },
-    { key: 'access', title: t('datasources.create.step_access') },
-  ];
+  const steps = wizardSteps(t);
 
   const previousStep: StepKey | null =
     currentStep === 'access'
@@ -345,7 +502,7 @@ export default function DatasourceCreateWizardPage() {
         ? 'test'
         : currentStep === 'test'
           ? 'connection'
-          : currentStep === 'connection' && !createdDatasource
+          : currentStep === 'connection' && !createdDatasource && !source
             ? 'type'
             : null;
 
@@ -380,13 +537,7 @@ export default function DatasourceCreateWizardPage() {
     <WizardLayout
       stepKey={currentStep}
       width={currentStep === 'access' ? 'full' : 'form'}
-      header={
-        <PageHeader
-          docsAnchor="cfg-datasources"
-          title={t('datasources.create.title')}
-          subtitle={t('datasources.create.subtitle')}
-        />
-      }
+      header={<WizardHeader />}
       steps={
         <WizardSteps
           ariaLabel={t('datasources.create.steps_label')}
@@ -469,7 +620,7 @@ export default function DatasourceCreateWizardPage() {
         />
       }
     >
-      <UnsavedChangesGuard when={dirty} />
+      <UnsavedChangesGuard when={dirty} param="from" />
       {currentStep === 'type' && (
         <WizardStep
           title={t('datasources.create.step_type')}
@@ -487,6 +638,7 @@ export default function DatasourceCreateWizardPage() {
           {typesQuery.data && (
             <div className="u-flex u-col u-gap-4">
               {connectionStringInput}
+              <StartFromExisting onSelect={startFrom} />
               <Alert
                 type="info"
                 showIcon
@@ -511,6 +663,7 @@ export default function DatasourceCreateWizardPage() {
           })}
         >
           {errorAlert}
+          {source && <DuplicateNotice source={source.datasource} />}
           <ConnectionStep
             form={connectionForm}
             formId={CONNECTION_FORM_ID}
@@ -518,6 +671,12 @@ export default function DatasourceCreateWizardPage() {
             onFinish={(values) => persistConnection.mutate(values)}
             onValuesChange={() => setConnectionDirty(true)}
             focusField={focusField}
+            initialValues={
+              source && {
+                ...fromDatasource(source.type, source.datasource),
+                name: duplicateName(t, source.datasource.name),
+              }
+            }
             connectionStringInput={
               acceptsConnectionString(selectedType) ? connectionStringInput : null
             }
@@ -557,6 +716,7 @@ export default function DatasourceCreateWizardPage() {
             form={settingsForm}
             formId={SETTINGS_FORM_ID}
             createdDatasource={createdDatasource}
+            defaults={source?.datasource}
             onFinish={(values) => persistSettings.mutate(values)}
             onValuesChange={() => setSettingsDirty(true)}
           />
@@ -572,6 +732,7 @@ export default function DatasourceCreateWizardPage() {
             form={accessForm}
             formId={ACCESS_FORM_ID}
             createdDatasource={createdDatasource}
+            defaults={source?.datasource}
             onFinish={(values) => persistAccess.mutate(values)}
             onValuesChange={() => setAccessDirty(true)}
           />

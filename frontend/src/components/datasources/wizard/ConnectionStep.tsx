@@ -27,6 +27,8 @@ interface ConnectionStepProps {
   focusField?: ConnectionFailureField | null;
   /** The paste-a-connection-string input, for the types that have such a string. */
   connectionStringInput?: ReactNode;
+  /** Values to start from instead of the type's defaults. */
+  initialValues?: Partial<ConnectionFormValues>;
 }
 
 /** The connection form: where the database is and how AccessFlow signs in to it. */
@@ -38,6 +40,7 @@ export function ConnectionStep({
   onValuesChange,
   focusField,
   connectionStringInput,
+  initialValues,
 }: ConnectionStepProps) {
   const { t } = useTranslation();
   const secretProviders = useSecretProviders();
@@ -96,6 +99,7 @@ export function ConnectionStep({
         port: selectedType.default_port,
         ssl_mode: selectedType.default_ssl_mode,
         auth_method: 'basic',
+        ...initialValues,
       }}
     >
       {dynamicMode && (
