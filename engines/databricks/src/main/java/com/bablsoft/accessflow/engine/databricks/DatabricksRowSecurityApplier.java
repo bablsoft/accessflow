@@ -93,7 +93,7 @@ class DatabricksRowSecurityApplier {
             // After a pipe a WHERE filters the piped result, which |> SET or an alias can overwrite.
             throw unrewritable(table);
         }
-        if (hasPatternMatch(tokens)) {
+        if (hasPatternMatch(tokens) || hasPivot(tokens)) {
             throw unrewritable(table);
         }
         if (statement.kind() == DatabricksStatementKind.DDL) {
@@ -200,6 +200,24 @@ class DatabricksRowSecurityApplier {
      */
     private static boolean hasPatternMatch(List<Token> tokens) {
         return tokens.stream().anyMatch(token -> token.isWord("MATCH_RECOGNIZE"));
+    }
+
+    /**
+     * {@code PIVOT (…)} / {@code UNPIVOT (…)} on a table: the WHERE that follows filters the
+     * operator's output, whose columns the statement names itself, and the table's own policy
+     * column is gone once an aggregate has read it. Either word is also a legal name, so it only
+     * counts in front of the operator's body.
+     */
+    private static boolean hasPivot(List<Token> tokens) {
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            var token = tokens.get(i);
+            var next = tokens.get(i + 1);
+            if (token.depth() == 0 && (token.isWord("PIVOT") || token.isWord("UNPIVOT"))
+                    && (next.isSymbol("(") || next.isWord("INCLUDE") || next.isWord("EXCLUDE"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

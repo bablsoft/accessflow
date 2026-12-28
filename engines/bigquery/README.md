@@ -128,14 +128,22 @@ BigQuery specifics:
   the table's schema (one `tables.get` per statement that binds a value) and sends each value as
   its column's type — `INT64`, `FLOAT64`, `NUMERIC`, `BIGNUMERIC`, `BOOL`; a value that is not one
   of that type is refused (`error.row_security_bigquery_value_type`). Without
-  `bigquery.tables.get` the values stay text. The rewrite **fails closed**
+  `bigquery.tables.get` the values stay text. A policy column that names a nested field
+  (`profile.tenant`) is written behind the table's alias, or its own name: GoogleSQL reads the
+  first name of a path as a table alias before a column, so `FROM users AS profile` would
+  otherwise turn it into the top-level `tenant`. A table written as one backticked path keeps
+  the bare column and is refused when its last segment is the column's first. The rewrite **fails closed**
   (`error.row_security_bigquery_unrewritable`) on CTEs, subqueries anywhere, JOINs, comma-joins,
-  set operations, MERGE, and multi-table statements; INSERT into a policied table is rejected
+  set operations, MERGE, `PIVOT` / `UNPIVOT` (the WHERE would filter columns the statement
+  names itself), `UPDATE … FROM`, and multi-table statements; INSERT into a policied table is rejected
   outright (`error.row_security_bigquery_insert_unsupported`). An empty value list is a
   **fail-closed deny-all** — the executor returns an empty result without touching BigQuery.
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, applied **recursively by
   dot-path**: a mask on `profile.ssn` redacts the nested STRUCT leaf while siblings stay visible;
   a bare column mask recurses into nested records/arrays (FULL collapses them to the mask token).
+  A `JSON` column, or a `STRING` one storing a document, arrives as text: the path is followed
+  into it by `BigQueryJsonPathMasker` and the document written back with only the addressed
+  values replaced. Text that opens an object or array but is not strict JSON becomes `***`.
 - **Dry-run (AF-445 / AF-634)** — `dryRun` submits the governed statement (row security spliced,
   same as execution) as a **native BigQuery dry-run job** (`JobConfiguration.dryRun=true`):
   validated and estimated server-side, never executed, returning synchronously with no polling.

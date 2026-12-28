@@ -32,8 +32,10 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.io.UnsupportedEncodingException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -58,6 +60,7 @@ class ErasureRequestControllerIntegrationTest {
     @Autowired JdbcTemplate jdbcTemplate;
 
     private MockMvcTester mvc;
+    private OrganizationEntity org;
     private UUID datasourceId;
     private String adminToken;
     private String userToken;
@@ -66,7 +69,7 @@ class ErasureRequestControllerIntegrationTest {
     void setUp() {
         mvc = MockMvcTester.from(context, builder -> builder.apply(springSecurity()).build());
         cleanup();
-        var org = saveOrganization("Primary");
+        org = saveOrganization("Primary");
         datasourceId = saveDatasource(org);
         adminToken = token(saveUser(org, "admin@example.com", UserRoleType.ADMIN), org);
         userToken = token(saveUser(org, "user@example.com", UserRoleType.ANALYST), org);
@@ -250,9 +253,66 @@ class ErasureRequestControllerIntegrationTest {
 
     @Test
     void getReturns404WhenMissing() {
-        var res = mvc.get().uri("/api/v1/lifecycle/erasure-requests/{id}", UUID.randomUUID())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken).exchange();
+        var res = getRequest(UUID.randomUUID(), userToken);
         assertThat(res).hasStatus(404);
+    }
+
+    @Test
+    void getReturnsTheCallersOwnRequest() {
+        var id = submitAndAwaitReview(userToken, "own@example.com");
+
+        var res = getRequest(id, userToken);
+
+        assertThat(res).hasStatus(200);
+        assertThat(res).bodyJson().extractingPath("$.id").asString().isEqualTo(id.toString());
+        assertThat(res).bodyJson().extractingPath("$.subject_identifier").asString()
+                .isEqualTo("own@example.com");
+    }
+
+    /**
+     * A request names a data subject and the person who asked for the erasure. Another member of the
+     * organization gets the answer of an id that does not exist, so the read does not even confirm
+     * the id.
+     */
+    @Test
+    void getReturns404ForARequestOfAnotherUser() {
+        var id = submitAndAwaitReview(userToken, "subject@example.com");
+        var otherToken = token(saveUser(org, "other@example.com", UserRoleType.ANALYST), org);
+
+        var res = getRequest(id, otherToken);
+
+        assertThat(res).hasStatus(404);
+        assertThat(res).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DELETION_REQUEST_NOT_FOUND");
+        assertThat(problemOf(res)).isEqualTo(problemOf(getRequest(UUID.randomUUID(), otherToken)));
+    }
+
+    @Test
+    void cancelReturns404ForARequestOfAnotherUser() {
+        var id = submitAndAwaitReview(userToken, "kept@example.com");
+        var otherToken = token(saveUser(org, "other@example.com", UserRoleType.ANALYST), org);
+
+        var res = mvc.post().uri("/api/v1/lifecycle/erasure-requests/{id}/cancel", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + otherToken).exchange();
+
+        assertThat(res).hasStatus(404);
+        assertThat(deletionRequestRepository.findById(id).orElseThrow().getStatus())
+                .isEqualTo(ErasureStatus.PENDING_REVIEW);
+    }
+
+    /** A reviewer reads a pending request in the review queue; the read by id stays the requester's. */
+    @Test
+    void getReturns404ForAReviewerWhoCanDecideTheRequest() {
+        var id = submitAndAwaitReview(userToken, "queued@example.com");
+
+        assertThat(getRequest(id, adminToken)).hasStatus(404);
+
+        var queue = mvc.get().uri("/api/v1/lifecycle/erasure-reviews")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken).exchange();
+        assertThat(queue).bodyJson().extractingPath("$.content[0].id").asString()
+                .isEqualTo(id.toString());
+        assertThat(queue).bodyJson().extractingPath("$.content[0].subject_identifier").asString()
+                .isEqualTo("queued@example.com");
     }
 
     @Test
@@ -262,6 +322,21 @@ class ErasureRequestControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{}").exchange())
                 .hasStatus(403);
+    }
+
+    private MvcTestResult getRequest(UUID id, String token) {
+        return mvc.get().uri("/api/v1/lifecycle/erasure-requests/{id}", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).exchange();
+    }
+
+    /** A problem body without the two members that differ between any two requests. */
+    private static String problemOf(MvcTestResult result) {
+        try {
+            return result.getResponse().getContentAsString()
+                    .replaceAll("\"(timestamp|traceId)\":\"[^\"]*\"", "\"$1\":\"-\"");
+        } catch (UnsupportedEncodingException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private UUID saveDatasource(OrganizationEntity org) {

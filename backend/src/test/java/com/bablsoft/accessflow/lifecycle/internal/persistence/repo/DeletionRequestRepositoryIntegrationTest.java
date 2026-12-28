@@ -94,6 +94,16 @@ class DeletionRequestRepositoryIntegrationTest {
         assertThat(found).extracting(DeletionRequestEntity::getId).containsExactly(kept.getId());
     }
 
+    /** The read by id and the network-zone lookup both find a request through this query. */
+    @Test
+    void findByIdAndOrganizationId_staysInsideTheOrganization() {
+        var request = repository.save(newRequest(ErasureStatus.PENDING_REVIEW, CUTOFF));
+
+        assertThat(repository.findByIdAndOrganizationId(request.getId(), request.getOrganizationId()))
+                .isPresent();
+        assertThat(repository.findByIdAndOrganizationId(request.getId(), UUID.randomUUID())).isEmpty();
+    }
+
     private DeletionRequestEntity newRequest(ErasureStatus status, Instant updatedAt) {
         var entity = new DeletionRequestEntity();
         entity.setId(UUID.randomUUID());

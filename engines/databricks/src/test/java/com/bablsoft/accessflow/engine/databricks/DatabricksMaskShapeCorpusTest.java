@@ -181,6 +181,18 @@ class DatabricksMaskShapeCorpusTest {
             shape("SELECT IDENTIFIER('ssn') AS x FROM users", "x", "*"),
             shape("SELECT IDENTIFIER('users.ssn') AS x, IDENTIFIER('name') AS y FROM users",
                     "x,y", "*-"),
+            // The masked column may be any part of the name: a field of it follows.
+            shape("SELECT IDENTIFIER('ssn.digits') AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER('u.ssn.digits') AS x, IDENTIFIER('u.name') AS y FROM users u",
+                    "x,y", "*-"),
+            shape("SELECT IDENTIFIER('`ssn`.`digits`') AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER(\"ssn.digits\") AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER(r'ssn') AS x, IDENTIFIER(R\"u.ssn\") AS y, id FROM users u",
+                    "x,y,id", "**-"),
+            shape("SELECT IDENTIFIER('u') AS x, id FROM users u", "x,id", "*-"),
+            // Not a plain dotted name: it is read as any column of the row.
+            shape("SELECT IDENTIFIER('ssn -- c') AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER('s' 'sn') AS x, id FROM users", "x,id", "*-"),
             shape("SELECT \"ssn\" AS x, \"name\" AS y FROM users", "x,y", "*-"),
             shape("SELECT transform(tags, t -> concat(t, ssn)) AS x, id FROM users", "x,id", "*-"),
             shape("SELECT CAST(array(struct(ssn, name)) AS ARRAY<STRUCT<a: STRING, b: STRING>>) AS x,"

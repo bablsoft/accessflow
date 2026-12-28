@@ -163,8 +163,13 @@ class DatabricksRowSecurityShapeCorpusTest {
             where("SELECT * FROM orders TIMESTAMP AS OF '2026-01-01' AS o WHERE o.a = 1 OR o.b = 2",
                     "o.a = 1 OR o.b = 2"),
             filtered("SELECT * FROM orders@v3 ORDER BY id"),
-            filtered("SELECT * FROM orders PIVOT (SUM(total) FOR status IN ('A', 'B')) ORDER BY id"),
-            filtered("SELECT * FROM orders UNPIVOT (amount FOR kind IN (net, gross))"),
+            // A WHERE after PIVOT filters the pivot's output, whose columns the statement names.
+            refused("SELECT * FROM orders PIVOT (SUM(total) FOR status IN ('A', 'B')) ORDER BY id"),
+            refused("SELECT * FROM orders PIVOT (MAX(IF(tenant IS NULL, 'acme', 'acme')) "
+                    + "FOR status IN ('A' AS tenant))"),
+            refused("SELECT * FROM orders UNPIVOT (amount FOR kind IN (net, gross))"),
+            refused("SELECT * FROM orders UNPIVOT EXCLUDE NULLS (amount FOR kind IN (net, gross))"),
+            where("SELECT pivot, unpivot FROM orders WHERE pivot = 1", "pivot = 1"),
             refused("SELECT * FROM orders LATERAL VIEW explode(tags) t AS tag"),
             // The pattern is matched, and its measures computed, before a trailing WHERE filters.
             refused("SELECT * FROM orders MATCH_RECOGNIZE(PARTITION BY status ORDER BY id "

@@ -12,7 +12,7 @@
       (connectors/bigquery/connector.json) pins this version + the SHA-256 of the shaded JAR; bump
       them together whenever the engine (or a core.api type it compiles against) changes.
     -->
-    <version>1.0.11</version>
+    <version>1.0.12</version>
     <packaging>jar</packaging>
 
     <name>AccessFlow BigQuery Query Engine</name>
@@ -248,6 +248,12 @@
                     <artifactId>google-http-client-apache-v2</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <!-- Already in the JAR through the client above; named because the engine reads JSON
+             column values with it. The version stays the one the client resolves. -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
         </dependency>
 
         <!-- Tests -->

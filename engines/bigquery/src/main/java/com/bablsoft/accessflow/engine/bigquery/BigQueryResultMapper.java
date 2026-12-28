@@ -37,7 +37,9 @@ import java.util.UUID;
  * {@code phone} — and one computed from a masked column is fully masked. And the column's own
  * name: a mask ref is a <em>dot-path</em> into the row, so {@code user.email}
  * redacts only that nested RECORD leaf while siblings stay intact (a bare {@code email} masks the
- * whole column, recursing into nested maps/lists).
+ * whole column, recursing into nested maps/lists). The same path is followed into a value that
+ * arrives as JSON text — a {@code JSON} column or a {@code STRING} one storing a document — by
+ * {@link BigQueryJsonPathMasker}.
  * A ref may also carry the table/schema qualification the AF-447 tag derivation
  * prepends ({@code orders.user.email}) — the plan anchors on the first segment naming the
  * column and treats everything before it as the qualification (AF-658).
@@ -229,6 +231,11 @@ class BigQueryResultMapper {
                 out.add(maskPath(element, path, mask));
             }
             return out;
+        }
+        if (value instanceof String text) {
+            // A JSON column, or a STRING one that stores JSON, arrives as text with the path
+            // still to follow inside it.
+            return BigQueryJsonPathMasker.mask(text, path, mask.strategy(), mask.params());
         }
         return value;
     }
