@@ -37,28 +37,65 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.apache.catalina.connector.ClientAbortException;
+import org.apache.coyote.BadRequestException;
+import org.apache.tomcat.util.http.InvalidParameterException;
+import org.apache.tomcat.util.http.fileupload.MultipartStream.MalformedStreamException;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingPathVariableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.exc.ValueInstantiationException;
 
+import java.io.EOFException;
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.nio.charset.IllegalCharsetNameException;
+import java.nio.charset.UnsupportedCharsetException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class GlobalExceptionHandlerTest {
@@ -482,6 +519,247 @@ class GlobalExceptionHandlerTest {
         assertThat(pd.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
         assertThat(pd.getProperties()).containsEntry("error", "QUERY_CONCURRENCY_LIMIT");
         assertThat(pd.getDetail()).isEqualTo("too many in flight");
+    }
+
+    // The JSON parser's message quotes what it could not read, with the line break an escape
+    // stood for. Read at TRACE: the handler must not write it at any level.
+    @Test
+    void anUnreadableBodyReturns400AndLogsNothingOfIt() {
+        handlerLogger.setLevel(Level.TRACE);
+        var ex = new HttpMessageNotReadableException("JSON parse error: Cannot deserialize value of type "
+                + "`java.lang.Boolean` from String \"x\nforged-line-marker\"", new MockHttpInputMessage(new byte[0]));
+
+        var pd = handler.handleUnreadableBody(ex);
+
+        assertThat(pd.getStatus()).isEqualTo(400);
+        assertThat(pd.getDetail()).isEqualTo("error.request_body_unreadable");
+        assertThat(pd.getProperties()).containsEntry("error", "VALIDATION_ERROR").containsKey("timestamp");
+        assertThat(pd.toString()).doesNotContain("forged-line-marker");
+        assertThat(logAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+            assertThat(event.getFormattedMessage()).isEqualTo("A request body could not be read: "
+                    + "org.springframework.http.converter.HttpMessageNotReadableException");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
+    // Not an ErrorResponse, and its cause quotes the part's headers: a charset name holding a
+    // line feed. Which exceptions is logged at DEBUG, never what they say.
+    @Test
+    void aMultipartBodyThatCannotBeParsedReturns400AndLogsNothingOfIt() {
+        handlerLogger.setLevel(Level.TRACE);
+        var ex = new MultipartException("Failed to parse multipart servlet request",
+                new IllegalCharsetNameException("x\nforged-line-marker"));
+
+        var answer = handler.handleUnhandled(ex);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(400);
+        assertThat(answer.getBody().getDetail()).isEqualTo("error.request_body_unreadable");
+        assertThat(answer.getBody().getProperties()).containsEntry("error", "VALIDATION_ERROR");
+        assertThat(logAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+            assertThat(event.getFormattedMessage()).isEqualTo("A request body could not be read: "
+                    + "org.springframework.web.multipart.MultipartException <- "
+                    + "java.nio.charset.IllegalCharsetNameException");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
+    // Reached only where the parameters are not read through the firewall, which refuses these.
+    @Test
+    void parametersTomcatCouldNotReadAreAnsweredAsTheFirewallAnswersThem() {
+        handlerLogger.setLevel(Level.TRACE);
+
+        var answer = handler.handleUnhandled(new InvalidParameterException("Parameter [forged-line-marker] ignored"));
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(400);
+        assertThat(answer.getBody().getDetail()).isEqualTo("error.request_rejected");
+        assertThat(answer.getBody().getProperties()).containsEntry("error", "REQUEST_REJECTED");
+        assertThat(logAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("A request was refused while it was being handled");
+    }
+
+    // What Spring itself classes as the client's error keeps its status and the headers it
+    // prescribes; its message, which can name what was sent, is neither returned nor logged.
+    @ParameterizedTest
+    @MethodSource("clientErrors")
+    void anExceptionSpringClassesAsTheClientsErrorKeepsItsStatus(Exception ex, int status, String error,
+                                                                String detail) {
+        handlerLogger.setLevel(Level.TRACE);
+
+        var answer = handler.handleUnhandled(ex);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(status);
+        assertThat(answer.getBody().getStatus()).isEqualTo(status);
+        assertThat(answer.getBody().getDetail()).isEqualTo(detail);
+        assertThat(answer.getBody().getProperties()).containsEntry("error", error).containsKey("timestamp");
+        assertThat(answer.getBody().toString()).doesNotContain("zq-marker");
+        assertThat(logAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+            assertThat(event.getFormattedMessage()).doesNotContain("zq-marker")
+                    .isEqualTo("Answering " + status + " for " + ex.getClass().getName());
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
+    // Tomcat's own exception for a form body over its limit: its message quotes nothing.
+    @Test
+    void aFormBodyTomcatFoundTooLargeIsA413() {
+        handlerLogger.setLevel(Level.TRACE);
+
+        var answer = handler.handleUnhandled(new InvalidParameterException("too large", 413));
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(413);
+        assertThat(answer.getBody().getProperties()).containsEntry("error", "CONTENT_TOO_LARGE");
+        assertThat(logAppender.list).isEmpty();
+    }
+
+    static Stream<Arguments> clientErrors() {
+        return Stream.of(
+                Arguments.of(new HttpRequestMethodNotSupportedException("zq-marker", List.of("POST")), 405,
+                        "METHOD_NOT_ALLOWED", "error.method_not_allowed"),
+                Arguments.of(new HttpMediaTypeNotSupportedException(new MediaType("text", "zq-marker"),
+                        List.of(MediaType.APPLICATION_JSON)), 415, "UNSUPPORTED_MEDIA_TYPE",
+                        "error.unsupported_media_type"),
+                Arguments.of(new HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON)), 406,
+                        "NOT_ACCEPTABLE", "error.not_acceptable"),
+                Arguments.of(new MissingServletRequestParameterException("zq-marker", "String"), 400,
+                        "VALIDATION_ERROR", "error.validation_failed"),
+                Arguments.of(new MaxUploadSizeExceededException(10), 413, "CONTENT_TOO_LARGE",
+                        "error.content_too_large"),
+                Arguments.of(new ResponseStatusException(HttpStatus.GONE, "zq-marker"), 410, "HTTP_410",
+                        "error.request_not_servable"));
+    }
+
+    // The same exceptions carry faults that are not the client's: a request record whose
+    // constructor throws, an upload directory that is gone. Still a 400, because the handler
+    // cannot tell for sure, but logged where it is seen, and still without any message.
+    @ParameterizedTest
+    @MethodSource("bodiesThatFailedForMoreThanWhatTheyHeld")
+    void aBodyThatFailedForMoreThanWhatItHeldIsLoggedAtWarnWithoutItsText(Exception ex, String kinds) {
+        handlerLogger.setLevel(Level.TRACE);
+
+        var answer = ex instanceof HttpMessageNotReadableException unreadable
+                ? handler.handleUnreadableBody(unreadable) : handler.handleUnhandled(ex).getBody();
+
+        assertThat(answer.getStatus()).isEqualTo(400);
+        assertThat(logAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage())
+                    .isEqualTo("A request body could not be read, and not only for what it held: " + kinds);
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
+    static Stream<Arguments> bodiesThatFailedForMoreThanWhatTheyHeld() {
+        return Stream.of(
+                Arguments.of(new MultipartException("Failed to parse multipart servlet request",
+                                new IOException("The temporary upload location [/zq-marker] is not valid")),
+                        "org.springframework.web.multipart.MultipartException <- java.io.IOException"),
+                Arguments.of(new HttpMessageNotReadableException("JSON parse error: zq-marker",
+                                new IllegalStateException("a constructor threw: zq-marker"),
+                                new MockHttpInputMessage(new byte[0])),
+                        "org.springframework.http.converter.HttpMessageNotReadableException <- "
+                                + "java.lang.IllegalStateException"));
+    }
+
+    // A parser's verdict on the body, or the client going away, is the client's whatever the
+    // exception is wrapped in.
+    @ParameterizedTest
+    @MethodSource("causesThatAreTheInputsOwn")
+    void aBodyTheParserRefusedIsLoggedAtDebug(Throwable cause) {
+        handlerLogger.setLevel(Level.TRACE);
+
+        handler.handleUnhandled(new MultipartException("Failed to parse multipart servlet request", cause));
+
+        assertThat(logAppender.list).singleElement()
+                .satisfies(event -> assertThat(event.getLevel()).isEqualTo(Level.DEBUG));
+    }
+
+    static Stream<Throwable> causesThatAreTheInputsOwn() {
+        return Stream.of(new IllegalCharsetNameException("x"), new UnsupportedCharsetException("x"),
+                new EOFException("cut"), new SocketTimeoutException("slow"), new SocketException("reset"),
+                new MalformedStreamException("Stream ended unexpectedly"),
+                new BadRequestException("Invalid chunk header"),
+                new ClientAbortException(new SocketException("Connection reset")),
+                mock(JacksonException.class),
+                whatJacksonThrowsFor("{\"at\":\"tomorrow\"}", Scheduled.class),
+                whatJacksonThrowsFor("{\"at\":\"2026-12-28T10:00:00Z\",\"where\":\"http://a b\"}", Scheduled.class),
+                whatJacksonThrowsFor("{\"at\":", Scheduled.class));
+    }
+
+    record Scheduled(Instant at, URI where) {
+    }
+
+    // The parser hangs the JDK's own exception under its verdict: a date or an address that does
+    // not parse is a DateTimeParseException or a URISyntaxException two causes down.
+    private static Throwable whatJacksonThrowsFor(String json, Class<?> type) {
+        try {
+            JsonMapper.builder().build().readValue(json, type);
+            throw new AssertionError("expected " + json + " to be refused");
+        } catch (JacksonException refused) {
+            return refused;
+        }
+    }
+
+    @Test
+    void theChainOfABadDateIsTheOneThisTestIsAbout() {
+        var refused = whatJacksonThrowsFor("{\"at\":\"tomorrow\"}", Scheduled.class);
+
+        assertThat(refused.getCause()).isInstanceOf(DateTimeParseException.class);
+    }
+
+    // A read that failed is judged by what failed it: the client's connection, or something else.
+    @Test
+    void aReadThatFailedForNoReasonOfTheClientsIsLoggedAtWarn() {
+        handlerLogger.setLevel(Level.TRACE);
+        var read = mock(JacksonIOException.class);
+        when(read.getCause()).thenReturn(new IOException("No space left on device"));
+
+        handler.handleUnhandled(new MultipartException("x", read));
+
+        assertThat(logAppender.list).singleElement()
+                .satisfies(event -> assertThat(event.getLevel()).isEqualTo(Level.WARN));
+    }
+
+    @Test
+    void aBodyWhoseRecordThrewInItsConstructorIsLoggedAtWarn() {
+        handlerLogger.setLevel(Level.TRACE);
+
+        handler.handleUnhandled(new MultipartException("x", mock(ValueInstantiationException.class)));
+
+        assertThat(logAppender.list).singleElement()
+                .satisfies(event -> assertThat(event.getLevel()).isEqualTo(Level.WARN));
+    }
+
+    @Test
+    void aMethodTheEndpointDoesNotHaveIsAnsweredWithTheOnesItHas() {
+        var answer = handler.handleUnhandled(new HttpRequestMethodNotSupportedException("DELETE", List.of("POST")));
+
+        assertThat(answer.getHeaders().getAllow()).containsExactly(HttpMethod.POST);
+    }
+
+    // Spring classes a path variable the mapping does not supply as the server's error, and it is.
+    @Test
+    void anExceptionSpringClassesAsTheServersErrorIsStillA500AndLogged() throws Exception {
+        var parameter = new MethodParameter(Object.class.getMethod("equals", Object.class), 0);
+
+        var answer = handler.handleUnhandled(new MissingPathVariableException("id", parameter));
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(500);
+        assertThat(answer.getBody().getProperties()).containsEntry("error", "INTERNAL_SERVER_ERROR");
+        assertThat(logAppender.list).singleElement()
+                .satisfies(event -> assertThat(event.getLevel()).isEqualTo(Level.ERROR));
+    }
+
+    @Test
+    void anythingElseUnhandledIsA500AndLogged() {
+        var answer = handler.handleUnhandled(new IllegalStateException("boom"));
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(500);
+        assertThat(answer.getBody().getProperties()).containsEntry("error", "INTERNAL_SERVER_ERROR");
+        assertThat(logAppender.list).singleElement()
+                .satisfies(event -> assertThat(event.getLevel()).isEqualTo(Level.ERROR));
     }
 
     @Test

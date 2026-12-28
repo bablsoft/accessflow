@@ -80,8 +80,8 @@ class SqlReviewController {
 
     /**
      * A body that will not deserialize — malformed JSON or a non-UUID {@code datasource_id} — is a
-     * client error; nothing maps the parse failure globally, and the editor calls this on a debounce
-     * so a 500 per keystroke would be both wrong and noisy.
+     * client error. The global handler answers it 400 as well, in general words; the editor calls
+     * this on a debounce, and this one says what it sent wrong.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {

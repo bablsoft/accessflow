@@ -269,10 +269,9 @@ class ServiceAccountController {
 
     /**
      * A body that will not deserialize (an unknown {@code role} literal, a malformed
-     * {@code grace_period}) or an unknown {@code managed_by} query value is a client error. Nothing
-     * maps the unreadable body globally, so without this the security module's {@code Exception}
-     * catch-all turns it into a 500 — the sqlreview precedent; the type mismatch is also caught by
-     * the global handler since #875, and stays here for the module-specific detail.
+     * {@code grace_period}) or an unknown {@code managed_by} query value is a client error. The
+     * global handler answers both 400 as well, in general words; they stay here for the
+     * module-specific detail (the sqlreview precedent).
      */
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ProblemDetail handleUnreadableInput(Exception ex) {

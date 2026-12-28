@@ -125,8 +125,8 @@ class AdminApiRoutingPolicyController {
 
     /**
      * A body Jackson cannot bind — an unknown {@code action} or {@code min_risk_level}, a non-UUID
-     * {@code connector_id} — is a client error. Nothing maps the parse failure globally, so without
-     * this the security module's catch-all turns it into a 500.
+     * {@code connector_id} — is a client error. The global handler answers it 400 as well, in
+     * general words; this one says what to check.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {

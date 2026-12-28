@@ -363,8 +363,8 @@ class ApiConnectorController {
     }
 
     /**
-     * A body Jackson cannot bind, such as an unknown enum value. Nothing maps this globally, so without
-     * the handler it would be a 500.
+     * A body Jackson cannot bind, such as an unknown enum value. The global handler answers it 400
+     * as well, in general words; this one names the connector.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {

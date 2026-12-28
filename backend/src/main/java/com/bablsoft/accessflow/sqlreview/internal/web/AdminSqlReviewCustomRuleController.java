@@ -156,7 +156,7 @@ class AdminSqlReviewCustomRuleController {
 
     /**
      * A body that will not deserialize — an unknown {@code category}, {@code default_severity} or
-     * {@code dialect} literal — is a client error, not the security catch-all's 500.
+     * {@code dialect} literal — is a client error, answered here with what to check.
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {

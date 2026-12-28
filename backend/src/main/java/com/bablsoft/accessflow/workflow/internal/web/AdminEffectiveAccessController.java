@@ -108,8 +108,7 @@ class AdminEffectiveAccessController {
 
     /**
      * All three query parameters are required, and the endpoint advertises 400 for a missing one.
-     * Nothing maps {@code MissingServletRequestParameterException} globally, so without this the
-     * security module's {@code Exception} catch-all would make that promise a 500.
+     * The global handler answers that 400 as well, in general words; this one names the parameter.
      */
     @ExceptionHandler(MissingServletRequestParameterException.class)
     ProblemDetail handleMissingParameter(MissingServletRequestParameterException ex) {
