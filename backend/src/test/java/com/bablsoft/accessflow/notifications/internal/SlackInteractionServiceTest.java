@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -66,12 +67,16 @@ class SlackInteractionServiceTest {
     }
 
     private void linkUser() {
+        linkUser("Rev");
+    }
+
+    private void linkUser(String displayName) {
         var mapping = new UserSlackMappingEntity();
         mapping.setUserId(userId);
         when(mappingRepository.findByOrganizationIdAndSlackUserId(orgId, "U1"))
                 .thenReturn(Optional.of(mapping));
         when(userQueryService.findById(userId)).thenReturn(Optional.of(
-                new UserView(userId, "rev@example.com", "Rev", UserRoleType.REVIEWER, orgId,
+                new UserView(userId, "rev@example.com", displayName, UserRoleType.REVIEWER, orgId,
                         true, AuthProviderType.LOCAL, null, null, "en", false, Instant.now())));
     }
 
@@ -126,6 +131,40 @@ class SlackInteractionServiceTest {
 
         verify(reviewService).reject(eq(queryId), any(), eq("slack.action.reject_comment"));
         assertThat(capturePayload().get("text")).isEqualTo("slack.action.rejected");
+    }
+
+    /**
+     * The reply is posted to the whole channel and names the reviewer, whose display name is theirs
+     * to edit: a mention, a link and a line of their own went in, and only text comes out.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void theReviewersNameCannotAddMarkupToTheReply() {
+        linkUser("<!channel> *Bob*\n<https://evil.example|approve here> R&D");
+        when(messages.forOrg(any(), eq("slack.action.approved"), any()))
+                .thenAnswer(call -> "Approved by " + call.getArgument(2));
+
+        service.handleAction(app(), "U1", "approve", queryId.toString(), "https://resp");
+
+        var shown = "Approved by &lt;!channel&gt; *Bob* &lt;https://evil.example|approve here&gt; R&amp;D";
+        var payload = capturePayload();
+        assertThat(payload.get("text")).isEqualTo(shown);
+        assertThat(payload.get("mrkdwn")).isEqualTo(false);
+        var blocks = (List<Map<String, Object>>) payload.get("blocks");
+        assertThat(blocks).hasSize(1);
+        assertThat(blocks.getFirst().get("text"))
+                .isEqualTo(Map.of("type", "plain_text", "text", shown, "emoji", false));
+    }
+
+    @Test
+    void anOrdinaryNameReadsAsItIsInTheReply() {
+        linkUser("Alice O'Brien (Ops)");
+        when(messages.forOrg(any(), eq("slack.action.rejected"), any()))
+                .thenAnswer(call -> "Rejected by " + call.getArgument(2));
+
+        service.handleAction(app(), "U1", "reject", queryId.toString(), "https://resp");
+
+        assertThat(capturePayload().get("text")).isEqualTo("Rejected by Alice O'Brien (Ops)");
     }
 
     @Test

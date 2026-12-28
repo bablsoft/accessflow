@@ -33,6 +33,8 @@ class DiscordPayloadFactory {
         applyIdentityOverrides(envelope, config);
         envelope.put("content", headerLabel(ctx));
         envelope.put("embeds", List.of(buildEventEmbed(ctx)));
+        // An incoming webhook parses every mention by default; an alert never means to ping.
+        envelope.put("allowed_mentions", Map.of("parse", List.of()));
         return objectMapper.writeValueAsString(envelope);
     }
 
@@ -69,7 +71,7 @@ class DiscordPayloadFactory {
             addField(fields, "Open anomalies", Long.toString(d.openAnomalies()));
             addField(fields, "Open suggestions", Long.toString(d.openSuggestions()));
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Dashboard", ctx.reviewUrl().toString());
+                addLinkField(fields, "Dashboard", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -81,7 +83,7 @@ class DiscordPayloadFactory {
                 addField(fields, "Due", ctx.attestationDueAt().toString());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Review URL", ctx.reviewUrl().toString());
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -93,7 +95,7 @@ class DiscordPayloadFactory {
                 addField(fields, field.getKey(), field.getValue());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Open", ctx.reviewUrl().toString());
+                addLinkField(fields, "Open", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -105,7 +107,7 @@ class DiscordPayloadFactory {
                 addField(fields, field.getKey(), field.getValue());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Open", ctx.reviewUrl().toString());
+                addLinkField(fields, "Open", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -160,7 +162,7 @@ class DiscordPayloadFactory {
                 addField(fields, field.getKey(), field.getValue());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Review URL", ctx.reviewUrl().toString());
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -191,7 +193,7 @@ class DiscordPayloadFactory {
                     : ctx.exportFormat());
         }
         if (ctx.reviewUrl() != null) {
-            addField(fields, "Review URL", ctx.reviewUrl().toString());
+            addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
             embed.put("url", ctx.reviewUrl().toString());
         }
         embed.put("fields", fields);
@@ -199,18 +201,29 @@ class DiscordPayloadFactory {
     }
 
     private static String buildDescription(NotificationContext ctx) {
-        var preview = ctx.sqlPreview300() != null ? ctx.sqlPreview300() : "";
-        var fenced = "```sql\n" + preview + "\n```";
+        var sql = ChatValue.fenceSafe(ChatValue.code(ctx.sqlPreview300()));
+        var fenced = "```sql\n" + sql + "\n```";
         if (fenced.length() > DISCORD_EMBED_DESCRIPTION_LIMIT) {
             return fenced.substring(0, DISCORD_EMBED_DESCRIPTION_LIMIT);
         }
         return fenced;
     }
 
+    /** A value: one line, with the Markdown and the mention syntax of an embed escaped. */
     private static void addField(List<Map<String, Object>> fields, String name, String value) {
+        add(fields, name, ChatMarkdown.discord(ChatValue.singleLine(value),
+                ChatMarkdown.DISCORD_FIELD_LIMIT));
+    }
+
+    /** A link the builder wrote itself, sent as is so Discord still makes it clickable. */
+    private static void addLinkField(List<Map<String, Object>> fields, String name, String url) {
+        add(fields, name, url);
+    }
+
+    private static void add(List<Map<String, Object>> fields, String name, String text) {
         var field = new LinkedHashMap<String, Object>();
         field.put("name", name);
-        field.put("value", value);
+        field.put("value", text);
         field.put("inline", true);
         fields.add(field);
     }
