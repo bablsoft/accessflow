@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import com.bablsoft.accessflow.core.api.ApplicableRowLimitPolicy;
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
@@ -28,11 +29,13 @@ import com.bablsoft.accessflow.workflow.api.MyDatasourceAccessDetail.TableRowLim
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -122,9 +125,7 @@ class DefaultMyAccessService implements MyAccessService {
                 entries(e.deniedShapes(), grants),
                 new Limit(e.rowCap().value(), indexes(e.rowCap().grantIds(), grants)),
                 bytes == null ? null : new Limit(bytes.value(), indexes(bytes.grantIds(), grants)),
-                e.tableRowLimits().stream()
-                        .map(p -> new TableRowLimit(p.schemaName(), p.tableName(), p.maxRows()))
-                        .toList(),
+                tableRowLimits(e.tableRowLimits()),
                 names(e.maskedColumns().stream().map(ResolvedColumnMask::columnRef),
                         e.retentionMasks().stream().map(ColumnMaskDirective::columnRef)),
                 names(e.rowSecurity().stream().map(r -> r.predicate().tableRef()),
@@ -169,6 +170,22 @@ class DefaultMyAccessService implements MyAccessService {
         return IntStream.range(0, grants.size())
                 .filter(i -> grantIds.contains(grants.get(i).grantId()))
                 .boxed().toList();
+    }
+
+    /** One entry per table with its lowest limit, the one enforcement applies when policies overlap. */
+    private static List<TableRowLimit> tableRowLimits(List<ApplicableRowLimitPolicy> policies) {
+        return List.copyOf(policies.stream()
+                .map(p -> new TableRowLimit(p.schemaName(), p.tableName(), p.maxRows()))
+                .collect(Collectors.toMap(
+                        limit -> Arrays.asList(lowerCase(limit.schema()), lowerCase(limit.table())),
+                        Function.identity(),
+                        BinaryOperator.minBy(Comparator.comparingInt(TableRowLimit::maxRows)),
+                        LinkedHashMap::new))
+                .values());
+    }
+
+    private static String lowerCase(String name) {
+        return name == null ? null : name.toLowerCase(Locale.ROOT);
     }
 
     /** Both lists without repeats; spellings that differ only in case name the same object. */

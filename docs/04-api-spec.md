@@ -2075,9 +2075,12 @@ not paginated (one row per datasource, sorted by name). Read-only and not audite
 ```
 
 - **`query_admin: true`** means the caller's role skips the per-datasource grant check, so they can
-  submit against datasources that are not listed here. The list still holds only their grants.
+  submit against datasources that are not listed here. The list still holds only their grants, and on a
+  listed datasource their `can_*` flags, allow-lists and denials are not consulted either.
 - **`can_*` and `expires_at`** are the merged result of all sources, as enforcement computes it.
-  `expires_at` is absent when the access never expires.
+  `expires_at` is the latest expiry of any source, and absent when one of them never expires. A single
+  capability can end earlier: in the example, write access ends with the direct grant on 1 October. Read each
+  source's own `expires_at` for that.
 - **`sources`** holds the caller's own grants, each with its own flags and expiry: the direct grant
   first, then group grants by group name. `kind` is `DIRECT` or `GROUP`. `group_name` is present only
   on a `GROUP` source, `access_request_id` only on a `DIRECT` source created by an approved access
@@ -2093,7 +2096,8 @@ not paginated (one row per datasource, sorted by name). Read-only and not audite
 ### GET /me/access/datasources/{datasourceId} — The caller's own access on one datasource (#1448)
 
 The row above plus the scope of the access. Same rules: any authenticated user, about themselves only,
-not audited.
+not audited. For a caller with `query_admin: true` in the overview, the capabilities, allow-lists and
+denials describe grants that are not consulted when they submit.
 
 **Response 200**
 ```json
@@ -2122,7 +2126,6 @@ not audited.
   "restricted_columns": [],
   "denied_shapes": [{ "value": "CTE", "source_indexes": [1] }],
   "row_cap": { "value": 50, "source_indexes": [1] },
-  "bytes_scanned_limit": { "value": 1073741824, "source_indexes": [0] },
   "table_row_limits": [{ "schema": "public", "table": "orders", "max_rows": 10 }],
   "masked_columns": ["public.users.email"],
   "row_filtered_tables": ["orders"]
@@ -2130,15 +2133,27 @@ not audited.
 ```
 
 - **`source_indexes`** are zero-based positions in `sources` of the grants an entry comes from.
-- **Scopes.** `unrestricted: true` means every schema or table is allowed. Denials from any source
+- **Scopes.** `unrestricted: true` means only that this one list is empty. The two allow-lists work
+  together: when both are unrestricted every table is allowed, otherwise a table must be covered by an
+  entry in one of them. In the example only `public.orders` can be queried. Denials from any source
   apply, whatever another source allows.
+- **`restricted_columns`** can be queried, but their values come back as `***`. `denied_columns` cannot
+  be queried at all.
 - **`row_cap`** is the most rows a query returns when it touches no table in `table_row_limits`. Empty
   `source_indexes` mean the limit comes from the datasource or the deployment, not from a grant.
-  `bytes_scanned_limit` is absent when no grant sets one. A data budget can shorten a result further
-  and is not shown.
-- **`masked_columns` and `row_filtered_tables` are names only**: columns whose values the caller sees
-  masked, and tables of which they see only some rows. They cover masking and row-security policies as
-  well as data-lifecycle rules (retention masks, soft-delete filters).
+  A data budget can shorten a result further and is not shown.
+- **`table_row_limits`** has one entry per schema and table, with the lowest limit that applies to the
+  caller. An entry without `schema` covers the table in every schema. When several entries match a query
+  the lowest applies, and it can only lower `row_cap`, never raise it.
+- **`bytes_scanned_limit`** (`{ "value", "source_indexes" }`, BigQuery, Snowflake and Databricks only) is
+  the limit set by the caller's grants. It is absent when no grant sets one, which does not mean there is
+  no limit: the datasource can have its own, it is not shown here, and the lower of the two applies.
+- **`masked_columns` and `row_filtered_tables` are names only**: columns that are masked for the caller,
+  and tables of which they see only some rows. They cover masking and row-security policies as well as
+  data-lifecycle rules (retention masks, soft-delete filters). `restricted_columns` are masked too and
+  are not repeated in `masked_columns`.
+- **These two lists and `table_row_limits` cover the whole datasource.** They are not narrowed to the
+  tables the caller may query, so they can name an object outside the caller's scope.
 
 **What is left out on purpose.** This is a separate, smaller response, not the admin one of
 [`GET /admin/effective-access/users/{userId}/datasources/{datasourceId}`](#get-admineffective-accessusersuseriddatasourcesdatasourceid--effective-permission-explorer-946).

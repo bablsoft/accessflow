@@ -9,9 +9,10 @@ import java.util.List;
  * can reach a non-admin. Do not add one.
  *
  * @param bytesScannedLimit {@code null} when no grant sets one
- * @param maskedColumns     names only: masking policies that apply to the reader and retention masks
+ * @param maskedColumns     names only: masking policies that apply to the reader and retention masks,
+ *                          for the whole datasource; {@code restrictedColumns} are masked as well
  * @param rowFilteredTables names only: row-security policies that apply to the reader and soft-delete
- *                          filters
+ *                          filters, for the whole datasource
  */
 public record MyDatasourceAccessDetail(
         MyDatasourceAccess access,

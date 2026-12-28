@@ -228,7 +228,17 @@ class DefaultMyAccessServiceTest {
         assertThat(detail.deniedShapes()).containsExactly(new Entry("CTE", List.of(2)));
         assertThat(detail.rowCap()).isEqualTo(new Limit(50, List.of(1)));
         assertThat(detail.bytesScannedLimit()).isEqualTo(new Limit(1024, List.of(0)));
-        assertThat(detail.tableRowLimits()).containsExactly(new TableRowLimit("public", "orders", 10));
+    }
+
+    @Test
+    void detailListsATableOnceWithItsLowestRowLimit() {
+        when(explorerService.explain(organizationId, userId, datasourceId))
+                .thenReturn(explanation());
+
+        var detail = service.datasource(organizationId, userId, datasourceId);
+
+        assertThat(detail.tableRowLimits()).containsExactly(new TableRowLimit("public", "orders", 10),
+                new TableRowLimit(null, "orders", 500));
     }
 
     @Test
@@ -322,8 +332,10 @@ class DefaultMyAccessServiceTest {
                 List.of(new AttributedValue("CTE", List.of(oncallGrantId))),
                 new RowCap(50, RowCapSource.OVERRIDE, 50, 1000, 10_000, List.of(analystsGrantId)),
                 new BytesScannedLimit(1024L, List.of(directId)),
-                List.of(new ApplicableRowLimitPolicy(UUID.randomUUID(), "public", "orders", 10,
-                        matchedBy)),
+                List.of(rowLimit("Public", "Orders", 100, matchedBy),
+                        rowLimit("public", "orders", 10, matchedBy),
+                        rowLimit("public", "orders", 40, matchedBy),
+                        rowLimit(null, "orders", 500, matchedBy)),
                 List.of(new ResolvedColumnMask(UUID.randomUUID(), "users.email",
                         MaskingStrategy.PARTIAL, Map.of("visible_suffix", "4"))),
                 List.of(new RevealedColumnMask(UUID.randomUUID(), "users.nickname",
@@ -340,6 +352,11 @@ class DefaultMyAccessServiceTest {
                         RowSecurityOperator.IS_NULL, List.of())),
                 Map.of(analystsId, "analysts", oncallId, "oncall", foreignGroupId,
                         "finance-secret"));
+    }
+
+    private static ApplicableRowLimitPolicy rowLimit(String schema, String table, int maxRows,
+                                                     List<AccessTargetMatch> matchedBy) {
+        return new ApplicableRowLimitPolicy(UUID.randomUUID(), schema, table, maxRows, matchedBy);
     }
 
     private EffectivePermissionExplanation standingOnly() {

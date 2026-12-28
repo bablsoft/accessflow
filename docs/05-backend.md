@@ -2547,8 +2547,9 @@ binding policy ids — the same test the lifecycle applies before auditing `appl
 
 #### The caller's own access (#1448)
 
-`GET /me/access` and `GET /me/access/datasources/{datasourceId}` give any signed-in user the same answer
-about themselves. `workflow.api.MyAccessService` (`DefaultMyAccessService`) computes no access of its own:
+`GET /me/access` and `GET /me/access/datasources/{datasourceId}` give any signed-in user a smaller version
+of that answer, about themselves. `workflow.api.MyAccessService` (`DefaultMyAccessService`) computes no
+access of its own:
 
 - **Overview** — `DatasourceUserPermissionLookupService.findContributionsForUser` reads the user's
   unexpired direct and group rows across datasources in three queries (the group is fetched with its
@@ -2562,6 +2563,10 @@ about themselves. `workflow.api.MyAccessService` (`DefaultMyAccessService`) comp
   `sources` (direct grant first, then groups by name).
 - **Names only** — `masked_columns` joins the masking policies that apply with the retention masks, and
   `row_filtered_tables` joins row security with the soft-delete filters, because execution applies both.
+  Neither is narrowed to the caller's allow-lists: a policy's column reference is free text, so a partly
+  qualified one cannot always be tied to a table.
+- **`table_row_limits`** — one entry per table with the lowest limit, the one execution applies when
+  policies overlap.
 - **404, never 403** — the datasource must be active in the organization and `hasGrant` must be true.
   Only one permission read decides this, so a grant cannot expire between the check and the answer.
 - **`jit_requestable`** mirrors `AccessGrantMaterializer`, which refuses to replace a direct grant
