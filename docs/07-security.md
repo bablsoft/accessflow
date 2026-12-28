@@ -2740,7 +2740,8 @@ request write a line of its own into the log at the default level:
   exception is the name, line feed included. `400`. A fault of the server's own (an upload
   directory that is gone, a request record whose constructor throws) ends up in the same
   exceptions, so the handler logs which exceptions were in the chain, never their messages: at
-  `DEBUG` when each is a parser's verdict on the input or the client going away, at `WARN`
+  `DEBUG` when the chain comes down to a parser's verdict on the input (whatever the parser hangs
+  under it: a date or an address that does not parse) or to the client going away, at `WARN`
   otherwise.
 - **A query string or form body Tomcat cannot read as parameters** (`?a=%zz`, more than 1,000
   parameters). Tomcat's exception quotes the request. It is thrown when the parameters are first
@@ -2762,35 +2763,56 @@ request write a line of its own into the log at the default level:
 - **A failed single sign-on.** The failure handlers log the provider's message, which on OAuth2 is
   the `error` and `error_description` of the callback's query and on SAML quotes the posted
   response. The handlers' own line is logged on one line: control characters and line separators
-  become `?`, and it is cut at 1,000 characters (`LoggedText`). That is the handlers' line only;
-  see OpenSAML below.
+  become `?`, and it is cut at 1,000 characters (`LoggedText`).
 
-Those are fixes at the place each line is written. One is wider: a stack trace in the log goes
-through `OneLineThrowableProxyConverter`, which writes a line break or other control character
-inside any exception message as an escape, so the stack trace of an exception that quotes a
-client, however deep in the cause chain, cannot start a line of its own
-([05-backend.md → Observability and tracing](05-backend.md#observability-and-tracing)). It is the
-default of Spring Boot's `logging.exception-conversion-word`, which an operator can set back to
-`%wEx`.
+Those are fixes at the place each line is written, and the next logger that quotes its input
+would reopen them. Two more are made where every line is written
+([05-backend.md → Observability and tracing](05-backend.md#observability-and-tracing)):
+
+- **The message of a log line** goes through `LineSafeMessageConverter`. A line break that a
+  logger's argument brings is written as an escape, so the argument stays on its line. A line
+  break the logger wrote itself, in its format or in a message it built whole, stays a line break
+  but every line after the first begins with `    | `. Every other control character but the tab,
+  and the characters that reorder how a line reads, are written as escapes. This is what covers
+  the loggers nobody here can change. With SAML active, OpenSAML logs attributes of a posted
+  response at `ERROR` before the failure handler runs, and an XML attribute can carry a line feed
+  (`&#10;`): it passes them as arguments, so they are escaped. With no configuration at all,
+  Spring Security's OAuth2 authorize filter logs the provider id of the path at `WARN`, and the
+  firewall keeps CR and LF out of a URL but not ESC, vertical tab, form feed or U+0085: escaped.
+  Tomcat logs a servlet exception's text in a message it builds whole, and so does Hibernate for
+  a database error, which quotes the offending value: a line break in those is marked. The
+  application has some fifty statements of the form `log.warn("…: {}", ex.getMessage())`:
+  arguments, escaped.
+- **The stack trace of a log line** goes through `OneLineThrowableProxyConverter`, which writes a
+  line break or other control character inside any exception message as an escape, however deep
+  in the cause chain.
+
+What that gives a reader of the plain-text log, and what it does not:
+
+- No text from a request starts at the margin, where an entry starts. A reader that anchors an
+  entry at the start of a line (a person, a multi-line rule keyed on the timestamp) cannot be
+  shown a forged entry.
+- A marked continuation line is still a line. Where a logger built the message whole around a
+  client's line break, a consumer that takes every line for a record, or matches an entry
+  anywhere in a line, still sees the client's text as one, six columns in. A deployment that
+  ships its logs to such a consumer should use a JSON format
+  (`ACCESSFLOW_LOGGING_STRUCTURED_FORMAT`), where an entry is one line by construction.
+- The stack trace half depends on the pattern. Spring Boot's default patterns name the
+  converter; a custom `logging.pattern.console` or `logging.pattern.file` that does not name
+  `%lineSafeEx` gets logback's own, and an exception message is printed as it is. The message
+  half serves every pattern.
+- Zero-width and other format characters are not escaped (they join letters in several
+  scripts), so a search for a word can be defeated. A message has no length limit, so text
+  padded to the width of a terminal wraps to the start of the next row on screen. The JSON
+  formats escape CR, LF and the control characters, but write U+2028 and U+2029 as they are.
+- To get logback's own behaviour back: `logging.exception-conversion-word=%wEx`, and a conversion
+  rule in a `logback-spring.xml` for each message word the pattern uses.
 
 What is left as it is:
 
-- **The message part of a log line.** The converter covers the stack trace, not the text a
-  logger puts into its own message, and several loggers put request text there. With SAML
-  active, OpenSAML logs attributes of a posted response at `ERROR` before any signature is
-  trusted and before the failure handler runs, and an XML attribute can carry a line feed
-  (`&#10;`): an anonymous `POST` to the assertion consumer URL can still write a line of its own.
-  With no configuration at all, Spring Security's OAuth2 authorize filter logs the provider id
-  from the path at `WARN`; the firewall keeps CR and LF out of a URL but not the other control
-  characters (ESC, vertical tab, form feed, U+0085). Tomcat logs a servlet exception's text in
-  its own message, Hibernate logs a database error's message, which quotes the offending value,
-  and the application has some fifty statements of the form `log.warn("…: {}", ex.getMessage())`.
-  Closing these in one place means making the message part line-safe where every line is
-  written, as the stack trace now is.
-
 - **`DEBUG`.** With `org.springframework.web` at `DEBUG`, Spring prints the parser's message for an
-  unreadable body, line break included. Nothing here changes what the framework logs at that
-  level.
+  unreadable body. Nothing here changes what the framework logs at that level; a line break in it
+  is escaped or marked like any other.
 - **A read in a Spring Security filter.** The OAuth2 authorize filter reads a parameter itself and
   catches whatever that throws: an undecodable query there is logged by that filter, with the
   firewall's wording and not Tomcat's, and answered through the error page (`401`), as an unknown
