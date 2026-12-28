@@ -14,8 +14,8 @@ const { StartFromExisting } = await import('../StartFromExisting');
 const LABEL = 'Copy an existing datasource';
 const PAGE = {
   content: [
-    { id: 'ds-1', name: 'Orders', db_type: 'POSTGRESQL' },
-    { id: 'ds-2', name: 'Billing', db_type: 'MYSQL' },
+    { id: 'ds-1', name: 'Orders', db_type: 'POSTGRESQL', active: false },
+    { id: 'ds-2', name: 'Billing', db_type: 'MYSQL', active: true },
   ],
   total_elements: 2,
 };
@@ -50,6 +50,17 @@ describe('StartFromExisting', () => {
     await waitFor(() => expect(options()).toEqual(['Billing · MySQL']));
     fireEvent.click(document.querySelector('.ant-select-item-option')!);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith('ds-2');
+  });
+
+  it('marks an inactive datasource', async () => {
+    listDatasources.mockResolvedValue(PAGE);
+    renderPicker();
+    fireEvent.mouseDown(await screen.findByLabelText(LABEL));
+    await waitFor(() =>
+      expect(document.querySelector('.ant-select-item-option')?.textContent).toBe(
+        'Orders · PostgreSQL · inactive',
+      ),
+    );
   });
 
   it('is not there when the organization has no datasource', async () => {

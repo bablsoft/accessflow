@@ -52,7 +52,12 @@ export function StartFromExisting({ onSelect }: StartFromExistingProps) {
         aria-describedby={`${id}-help`}
         options={content.map((ds) => ({
           value: ds.id,
-          label: `${ds.name} · ${dbTypeLabel(t, ds.db_type)}`,
+          // A deleted datasource stays in the list as an inactive one.
+          label: [
+            ds.name,
+            dbTypeLabel(t, ds.db_type),
+            ...(ds.active ? [] : [t('datasources.list.status_inactive')]),
+          ].join(' · '),
         }))}
         onChange={(value: string | null) => {
           if (value) onSelect(value);
