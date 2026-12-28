@@ -2142,16 +2142,19 @@ single `version` input as build-arg, version-bump target, and tag name.
   policy covered the same table — while the run and its audit row still say `SOFT_DELETE`. A saved
   policy is switched off only by `PUT /api/v1/lifecycle/policies/{id}` with `enabled: false`; the
   web app does not edit a saved policy, so an organization that never sent that request is not
-  affected. To find such a run, list the `RETENTION_POLICY_UPDATED` audit rows
-  (`GET /api/v1/admin/audit-log?action=RETENTION_POLICY_UPDATED`; the audit page's action filter
-  does not offer it) and keep those whose metadata has `enabled: false`. For each, look for a
-  `RETENTION_POLICY_EXECUTED` row of the same policy (`resource_id`) written after it and before
-  the policy was switched on again — normally one, within one execution interval. Its `table` and
-  `affected_rows` say what was removed. Rows removed before the upgrade are not restored, and
-  neither that audit row nor the run's `lifecycle_runs` row, which the retention-adherence report
-  is built from, is rewritten. The `RETENTION_POLICY_UPDATED` row is written best-effort, so its
-  absence proves nothing. A staged run of a policy that has been switched off or deleted now ends
-  `FAILED` without acting. See
+  affected. To find such a run, export the `RETENTION_POLICY_UPDATED` audit rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_UPDATED`) and keep those whose
+  `metadata_json` has `enabled` false. Use the export and not the audit-log query: the query is
+  paged and returns the newest 20 rows unless asked for more, and the audit page's action filter
+  does not offer this action. For each row kept, look in the same export for
+  `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
+  and before the policy was switched on again — normally one, within one execution interval. Its
+  `table` and `affected_rows` say what was removed. An export stops at 50,000 rows and then
+  answers with the header `X-AccessFlow-Export-Truncated: true`; narrow it with `from` and `to`.
+  Rows removed before the upgrade are not restored, and neither that audit row nor the run's
+  `lifecycle_runs` row, which the retention-adherence report is built from, is rewritten. The
+  `RETENTION_POLICY_UPDATED` row is written best-effort, so its absence proves nothing. A staged
+  run of a policy that has been switched off or deleted now ends `FAILED` without acting. See
   [05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
 - **Retention: a failed run now leaves an audit row.** Only a completed retention run wrote an
   audit row (`RETENTION_POLICY_EXECUTED`); a failed one was in `lifecycle_runs` and the server log
