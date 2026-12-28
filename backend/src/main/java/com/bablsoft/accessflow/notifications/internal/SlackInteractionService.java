@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserSlackMappingRepository;
+import com.bablsoft.accessflow.notifications.internal.strategy.SlackMrkdwn;
 import com.bablsoft.accessflow.workflow.api.QueryNotPendingReviewException;
 import com.bablsoft.accessflow.workflow.api.ReviewService;
 import com.bablsoft.accessflow.workflow.api.ReviewerNotEligibleException;
@@ -59,13 +60,13 @@ public class SlackInteractionService {
             if (ACTION_APPROVE.equals(actionId)) {
                 reviewService.approve(queryRequestId, context,
                         messages.forOrg(organizationId, "slack.action.approve_comment"));
-                replaceMessage(responseUrl,
-                        messages.forOrg(organizationId, "slack.action.approved", user.displayName()));
+                replaceMessage(responseUrl, messages.forOrg(organizationId, "slack.action.approved",
+                        SlackMrkdwn.line(user.displayName())));
             } else {
                 reviewService.reject(queryRequestId, context,
                         messages.forOrg(organizationId, "slack.action.reject_comment"));
-                replaceMessage(responseUrl,
-                        messages.forOrg(organizationId, "slack.action.rejected", user.displayName()));
+                replaceMessage(responseUrl, messages.forOrg(organizationId, "slack.action.rejected",
+                        SlackMrkdwn.line(user.displayName())));
             }
         } catch (AccessDeniedException ex) {
             ephemeral(responseUrl, messages.forOrg(organizationId, "slack.action.self_approval"));
@@ -88,13 +89,18 @@ public class SlackInteractionService {
                 .orElse(null);
     }
 
+    /**
+     * The reply names the reviewer, and a display name is its owner's to edit: the whole channel
+     * sees this message, so it is sent as plain text, where Slack reads no styling, link or mention.
+     */
     private void replaceMessage(String responseUrl, String text) {
         var section = Map.<String, Object>of(
                 "type", "section",
-                "text", Map.of("type", "mrkdwn", "text", text));
+                "text", Map.of("type", "plain_text", "text", text, "emoji", false));
         var payload = new LinkedHashMap<String, Object>();
         payload.put("replace_original", true);
         payload.put("text", text);
+        payload.put("mrkdwn", false);
         payload.put("blocks", List.of(section));
         responseSender.send(responseUrl, payload);
     }

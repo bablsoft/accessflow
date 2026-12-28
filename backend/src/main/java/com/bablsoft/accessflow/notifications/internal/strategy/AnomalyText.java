@@ -11,9 +11,9 @@ import java.util.Map;
 /**
  * Shared field set for {@code ANOMALY_DETECTED} (UBA, AF-383), so Slack, Discord, Teams and Telegram
  * show the same lines in the same order. Nobody submitted anything: the {@code submitter*} fields
- * carry the flagged user, who is labelled as the user the anomaly is about. They are named by email
- * and not by {@code anomalyUserLabel}, because a display name is free text its owner can edit and
- * Slack, Discord and Teams render a field value as markup.
+ * carry the flagged user, who is labelled as the user the anomaly is about and named as
+ * {@link DataBudgetText} names its user — {@code Name (email)}. A display name is free text its
+ * owner can edit; each channel escapes it like any other value.
  */
 final class AnomalyText {
 
@@ -27,7 +27,8 @@ final class AnomalyText {
     static List<Map.Entry<String, String>> fields(NotificationContext ctx) {
         var fields = new ArrayList<Map.Entry<String, String>>();
         fields.add(Map.entry("Datasource", dash(ctx.datasourceName())));
-        fields.add(Map.entry("User", dash(ctx.submitterEmail())));
+        fields.add(Map.entry("User",
+                dash(ChatValue.user(ctx.submitterDisplayName(), ctx.submitterEmail()))));
         var feature = ctx.anomalyFeature();
         if (feature != null && !feature.isBlank()) {
             fields.add(Map.entry("Anomaly", anomaly(feature, ctx.anomalyScore())));

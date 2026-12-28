@@ -6,7 +6,7 @@ package com.bablsoft.accessflow.lifecycle.api;
  *
  * <pre>
  * PENDING_SCOPE_AI ─► PENDING_REVIEW ─┬─► APPROVED ─┬─► EXECUTED
- *                                     │             └─► FAILED      (execution error)
+ *                                     │             └─► FAILED      (failed delete, or empty scope)
  *                                     └─► REJECTED                 (reviewer rejection)
  * PENDING_SCOPE_AI / PENDING_REVIEW ─► CANCELLED                   (requester cancel)
  * </pre>

@@ -26,25 +26,30 @@ class AnomalyTextTest {
     void listsTheDatasourceTheFlaggedUserAndTheAnomaly() {
         assertThat(AnomalyText.fields(AnomalyNotificationTest.anomalyCtx())).containsExactly(
                 Map.entry("Datasource", "orders-prod"),
-                Map.entry("User", "alice@example.com"),
+                Map.entry("User", "Alice (alice@example.com)"),
                 Map.entry("Anomaly", "query_count (score 4.2)"));
     }
 
+    @Test
+    void namesTheFlaggedUserByEmailAloneWhenTheyHaveNoDisplayName() {
+        assertThat(AnomalyText.fields(ctx("orders-prod", "alice@example.com", "query_count", 4.2)))
+                .contains(Map.entry("User", "alice@example.com"));
+    }
+
     /**
-     * Anyone can rename themselves, and Slack, Discord and Teams render a field value as markup: a
-     * display name must not reach the alert about its owner.
+     * "User" means one thing in every chat alert. The name is handed over as typed: making it
+     * harmless is each channel's job, at the one place where it escapes every value.
      */
     @Test
-    void namesTheFlaggedUserByEmailNeverByDisplayName() {
+    void namesTheFlaggedUserExactlyAsTheDataBudgetAlertNamesItsUser() {
         var ctx = ctx("orders-prod", "mallory@example.com", "query_count", 4.2);
         when(ctx.submitterDisplayName()).thenReturn("<!channel> [acknowledge](https://evil.example)");
-        when(ctx.anomalyUserLabel()).thenReturn("<!channel> [acknowledge](https://evil.example)");
 
-        var fields = AnomalyText.fields(ctx);
+        var user = Map.entry("User",
+                "<!channel> [acknowledge](https://evil.example) (mallory@example.com)");
 
-        assertThat(fields).contains(Map.entry("User", "mallory@example.com"));
-        assertThat(fields).extracting(Map.Entry::getValue)
-                .noneMatch(value -> value.contains("evil.example") || value.contains("<!channel>"));
+        assertThat(AnomalyText.fields(ctx)).contains(user);
+        assertThat(DataBudgetText.fields(ctx)).contains(user);
     }
 
     /** A real score is an unrounded z-score; the fixtures' 4.2 would hide its fifteen digits. */

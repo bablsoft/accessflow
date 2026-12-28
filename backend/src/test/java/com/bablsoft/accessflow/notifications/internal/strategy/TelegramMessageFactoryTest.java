@@ -178,6 +178,24 @@ class TelegramMessageFactoryTest {
                 .contains("ROLLED");
     }
 
+    /**
+     * Escaping takes the bold off a forged label, but on a line of its own it would still read as
+     * a field. Slack, Discord and Teams put a value on one line for the same reason.
+     */
+    @Test
+    void aValueCannotStartALineOfItsOwn() {
+        var body = factory.buildEventBody(
+                deploymentCtx(NotificationEventType.DEPLOYMENT_VERIFICATION_FAILED, null,
+                        "health: 3/3 failed\n*Outcome:* SUCCEEDED\r\n\u2028*Version:* v9"), "42");
+
+        var text = JsonMapper.builder().build().readTree(body).get("text").asString();
+        assertThat(text).contains("*Verification:* health: 3/3 failed \\*Outcome:\\* SUCCEEDED"
+                + " \\*Version:\\* v9\n");
+        assertThat(text.lines().filter(line -> line.startsWith("*Verification:*"))).hasSize(1);
+        assertThat(text.lines()).noneMatch(line -> line.contains("SUCCEEDED")
+                && !line.startsWith("*Verification:*"));
+    }
+
     /** A DEPLOYMENT_* context (#695) — pipeline in datasourceName, no SQL, no review URL. */
     private static NotificationContext deploymentCtx(NotificationEventType eventType,
                                                      DeploymentOutcome outcome) {

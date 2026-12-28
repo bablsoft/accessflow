@@ -11689,7 +11689,11 @@ Review queue — **review-plan based, REVIEWER or ADMIN** (AF-519; replaces the 
 
 Requests stuck in `PENDING_REVIEW` past `accessflow.lifecycle.review-timeout` are auto-rejected by
 `ErasureReviewTimeoutJob`. State machine: `PENDING_SCOPE_AI → PENDING_REVIEW → APPROVED → EXECUTED`
-(+ `REJECTED`, `FAILED`, `CANCELLED`).
+(+ `REJECTED`, `FAILED`, `CANCELLED`). An approved request ends `FAILED`, not `EXECUTED`, when a
+table's delete failed (`failure_reason`: `Failed tables: …`) or when it had no table in scope
+(`failure_reason`: `No table in scope`). A request that names only a subject takes its tables from
+the datasource's enabled retention policies, so where none names a table it has nothing to delete
+from.
 
 ### Retention-adherence compliance report
 
