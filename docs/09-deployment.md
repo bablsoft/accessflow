@@ -2133,6 +2133,26 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Retention: a policy that was switched off could still run once — check soft-delete policies
+  switched off through the API.** A retention run is staged while its policy is enabled and
+  executed at the next execution tick (`ACCESSFLOW_LIFECYCLE_POLICY_EXECUTION_INTERVAL`, 5 minutes
+  by default). The policy was not read again, so a run staged before its policy was switched off
+  was still executed once. A `HARD_DELETE` policy deleted its expired rows, and a `SOFT_DELETE`
+  policy **removed the rows for good** instead of marking them — unless another enabled soft-delete
+  policy covered the same table — while the run and its audit row still say `SOFT_DELETE`. A saved
+  policy is switched off only by `PUT /api/v1/lifecycle/policies/{id}` with `enabled: false`; the
+  web app does not edit a saved policy, so an organization that never sent that request is not
+  affected. To find such a run, list the `RETENTION_POLICY_UPDATED` audit rows
+  (`GET /api/v1/admin/audit-log?action=RETENTION_POLICY_UPDATED`; the audit page's action filter
+  does not offer it) and keep those whose metadata has `enabled: false`. For each, look for a
+  `RETENTION_POLICY_EXECUTED` row of the same policy (`resource_id`) written after it and before
+  the policy was switched on again — normally one, within one execution interval. Its `table` and
+  `affected_rows` say what was removed. Rows removed before the upgrade are not restored, and
+  neither that audit row nor the run's `lifecycle_runs` row, which the retention-adherence report
+  is built from, is rewritten. The `RETENTION_POLICY_UPDATED` row is written best-effort, so its
+  absence proves nothing. A staged run of a policy that has been switched off or deleted now ends
+  `FAILED` without acting. See
+  [05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
 - **BigQuery: a row-security policy on a nested field can no longer be sidestepped with a table
   alias.** A policy on a field of a `STRUCT` column (`profile.tenant`) was added to the statement
   without the table's name. BigQuery reads the first name of such a path as a table alias before

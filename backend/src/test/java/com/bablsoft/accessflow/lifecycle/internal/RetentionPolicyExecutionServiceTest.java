@@ -5,6 +5,9 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
+import com.bablsoft.accessflow.core.api.RowSecurityOperator;
+import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.bablsoft.accessflow.lifecycle.api.LifecycleAction;
 import com.bablsoft.accessflow.lifecycle.api.LifecycleDirectiveResolutionService;
@@ -19,6 +22,8 @@ import com.bablsoft.accessflow.proxy.api.SqlParserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -89,6 +94,16 @@ class RetentionPolicyExecutionServiceTest {
         p.setRetentionWindow("P30D");
         p.setAction(action);
         return p;
+    }
+
+    /** What the resolver returns for this policy while it is enabled. */
+    private static SoftDeleteDirective ownRewrite() {
+        return new SoftDeleteDirective(POLICY, "events", "deleted_at");
+    }
+
+    private static RowSecurityDirective ownLiveRowsFilter() {
+        return new RowSecurityDirective(POLICY, "events", "deleted_at",
+                RowSecurityOperator.IS_NULL, List.of());
     }
 
     @Test
@@ -195,6 +210,137 @@ class RetentionPolicyExecutionServiceTest {
 
         assertThat(service.execute(RUN)).isTrue();
 
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+    }
+
+    /**
+     * A run is staged while its policy is enabled and carried out up to one tick later. Switched
+     * off in between, the policy acts on nothing: no delete, no marker, no completed run.
+     */
+    @ParameterizedTest
+    @EnumSource(LifecycleAction.class)
+    void execute_doesNotCarryOutARunWhosePolicyWasDisabledAfterStaging(LifecycleAction action) {
+        var disabled = policy(action);
+        disabled.setEnabled(false);
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY)).thenReturn(Optional.of(disabled));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(queryExecutor, never()).execute(any());
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        assertThat(runCaptor.getValue().getFailureReason()).isEqualTo("policy is disabled");
+        assertThat(runCaptor.getValue().getAffectedRows()).isZero();
+        assertThat(runCaptor.getValue().getFinishedAt()).isNotNull();
+    }
+
+    /**
+     * The rewrite into a marker update is looked up apart from the policy, from the enabled
+     * policies. A delete that does not carry this policy's own directive would run as written.
+     */
+    @Test
+    void execute_softDeleteSendsNoDeleteWhenNoSoftDeleteDirectiveIsResolved() {
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.SOFT_DELETE)));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS)).thenReturn(List.of());
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(List.of(ownLiveRowsFilter()));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(queryExecutor, never()).execute(any());
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        assertThat(runCaptor.getValue().getFailureReason())
+                .isEqualTo("soft-delete rewrite is not in force for this policy");
+    }
+
+    /**
+     * Another enabled policy on the same table would have the proxy rewrite the delete, with that
+     * policy's marker. This policy's own rewrite is still not in force, so its run does nothing.
+     */
+    @Test
+    void execute_softDeleteSendsNoDeleteWhenOnlyAnotherPolicysDirectiveIsResolved() {
+        var other = new SoftDeleteDirective(UUID.randomUUID(), "events", "archived_at");
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.SOFT_DELETE)));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS)).thenReturn(List.of(other));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(List.of(ownLiveRowsFilter()));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(queryExecutor, never()).execute(any());
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        assertThat(runCaptor.getValue().getFailureReason())
+                .isEqualTo("soft-delete rewrite is not in force for this policy");
+    }
+
+    /** The proxy matches a directive to the statement by table, so the policy's id is not enough. */
+    @Test
+    void execute_softDeleteSendsNoDeleteWhenItsDirectiveNamesAnotherTable() {
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.SOFT_DELETE)));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS))
+                .thenReturn(List.of(new SoftDeleteDirective(POLICY, "orders", "deleted_at")));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(List.of(ownLiveRowsFilter()));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(queryExecutor, never()).execute(any());
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+    }
+
+    /**
+     * The live-rows filter is a third read of the enabled policies. Without it the marker update
+     * would stamp again the rows an earlier run marked.
+     */
+    @Test
+    void execute_softDeleteSendsNoDeleteWhenItsLiveRowsFilterIsNotResolved() {
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.SOFT_DELETE)));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS))
+                .thenReturn(List.of(ownRewrite()));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS)).thenReturn(List.of());
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(queryExecutor, never()).execute(any());
+        var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
+        verify(runRepository).save(runCaptor.capture());
+        assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);
+        assertThat(runCaptor.getValue().getFailureReason())
+                .isEqualTo("soft-delete rewrite is not in force for this policy");
+    }
+
+    @Test
+    void execute_softDeleteSendsNoDeleteWhenItsLiveRowsFilterNamesAnotherTable() {
+        when(runRepository.findByIdForUpdate(RUN)).thenReturn(Optional.of(stagedRun()));
+        when(policyRepository.findById(POLICY))
+                .thenReturn(Optional.of(policy(LifecycleAction.SOFT_DELETE)));
+        when(directiveResolutionService.resolveSoftDeletes(ORG, DS))
+                .thenReturn(List.of(ownRewrite()));
+        when(directiveResolutionService.resolveSoftDeleteFilters(ORG, DS))
+                .thenReturn(List.of(new RowSecurityDirective(POLICY, "orders", "deleted_at",
+                        RowSecurityOperator.IS_NULL, List.of())));
+
+        assertThat(service.execute(RUN)).isTrue();
+
+        verify(queryExecutor, never()).execute(any());
         var runCaptor = ArgumentCaptor.forClass(LifecycleRunEntity.class);
         verify(runRepository).save(runCaptor.capture());
         assertThat(runCaptor.getValue().getStatus()).isEqualTo(LifecycleRunStatus.FAILED);

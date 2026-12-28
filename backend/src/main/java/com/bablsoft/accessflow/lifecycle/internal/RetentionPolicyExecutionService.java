@@ -49,7 +49,9 @@ import java.util.stream.Stream;
  *       completed (read-time-enforced) for the audit ledger.</li>
  * </ul>
  *
- * Writes a {@code lifecycle_runs} outcome + a {@code RETENTION_POLICY_EXECUTED} audit row. Structured
+ * The policy is read when the run is picked up, up to one tick after it was staged: a run whose
+ * policy has been deleted or switched off by then does nothing and ends {@code FAILED}. Writes a
+ * {@code lifecycle_runs} outcome + a {@code RETENTION_POLICY_EXECUTED} audit row. Structured
  * condition values are bound as JDBC parameters — never string-concatenated. Mirrors
  * {@link ErasureExecutionService}.
  */
@@ -79,7 +81,10 @@ public class RetentionPolicyExecutionService {
                 LifecycleRunStatus.STAGED, LifecycleRunKind.RETENTION_POLICY);
     }
 
-    /** @return {@code true} if the run was executed; {@code false} if it was no longer STAGED. */
+    /**
+     * @return {@code true} if the run was picked up and ended {@code COMPLETED} or {@code FAILED};
+     *     {@code false} if it was no longer STAGED
+     */
     @Transactional
     public boolean execute(UUID runId) {
         var run = runRepository.findByIdForUpdate(runId).orElse(null);
@@ -90,7 +95,16 @@ public class RetentionPolicyExecutionService {
         var policy = run.getPolicyId() == null ? null
                 : policyRepository.findById(run.getPolicyId()).orElse(null);
         if (policy == null) {
+            log.info("Retention run {} not executed: policy {} no longer exists", runId,
+                    run.getPolicyId());
             fail(run, "policy no longer exists", 0);
+            return true;
+        }
+        // Staged while the policy was enabled, and switched off since: nothing is deleted, marked
+        // or recorded as enforced for a policy that is off.
+        if (!policy.isEnabled()) {
+            log.info("Retention run {} not executed: policy {} is disabled", runId, policy.getId());
+            fail(run, "policy is disabled", 0);
             return true;
         }
 
@@ -126,16 +140,29 @@ public class RetentionPolicyExecutionService {
                 policy.getTimestampColumn(), cutoff);
         String sql = "DELETE FROM " + table
                 + (compiled.whereClause() == null ? "" : " WHERE " + compiled.whereClause());
-        List<SoftDeleteDirective> softDeletes = policy.getAction() == LifecycleAction.SOFT_DELETE
-                ? directiveResolutionService.resolveSoftDeletes(
-                        policy.getOrganizationId(), policy.getDatasourceId())
-                : List.of();
-        // A soft delete marks live rows only: without the read filter every run would stamp the
-        // marker again on the rows an earlier run already deleted.
-        var directives = softDeletes.isEmpty() ? compiled.directives()
-                : Stream.concat(compiled.directives().stream(), directiveResolutionService
-                        .resolveSoftDeleteFilters(policy.getOrganizationId(),
-                                policy.getDatasourceId()).stream()).toList();
+        List<SoftDeleteDirective> softDeletes = List.of();
+        var directives = compiled.directives();
+        if (policy.getAction() == LifecycleAction.SOFT_DELETE) {
+            // The rewrite into a marker update and the live-rows filter each come from a separate
+            // read of the enabled policies, not from this policy, and the proxy matches them to the
+            // statement by table.
+            softDeletes = directiveResolutionService.resolveSoftDeletes(
+                    policy.getOrganizationId(), policy.getDatasourceId());
+            var liveRows = directiveResolutionService.resolveSoftDeleteFilters(
+                    policy.getOrganizationId(), policy.getDatasourceId());
+            // Without its own rewrite the statement would run as written: a physical delete of the
+            // rows the policy keeps. Without its own filter every run would stamp the marker again
+            // on the rows an earlier run already deleted.
+            boolean rewritten = softDeletes.stream().anyMatch(directive ->
+                    isOwn(policy, table, directive.policyId(), directive.tableRef()));
+            boolean liveRowsOnly = liveRows.stream().anyMatch(filter ->
+                    isOwn(policy, table, filter.policyId(), filter.tableRef()));
+            if (!rewritten || !liveRowsOnly) {
+                throw new IllegalStateException(
+                        "soft-delete rewrite is not in force for this policy");
+            }
+            directives = Stream.concat(compiled.directives().stream(), liveRows.stream()).toList();
+        }
         // referencedTables drives SELECT result-cache invalidation (AF-457) — retention-expired
         // rows must not survive in cached reads.
         var request = new QueryExecutionRequest(policy.getDatasourceId(), sql, QueryType.DELETE,
@@ -143,6 +170,11 @@ public class RetentionPolicyExecutionService {
                 Set.of(table.toLowerCase(Locale.ROOT)));
         var result = queryExecutor.execute(request);
         return result instanceof UpdateExecutionResult u ? u.rowsAffected() : 0;
+    }
+
+    private static boolean isOwn(RetentionPolicyEntity policy, String table, UUID policyId,
+                                 String tableRef) {
+        return policy.getId().equals(policyId) && table.equals(tableRef);
     }
 
     private void complete(LifecycleRunEntity run, long affected, String table, String method) {
