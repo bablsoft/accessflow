@@ -161,7 +161,7 @@ class SchemaChangeNotificationTest {
     @ParameterizedTest
     @EnumSource(value = NotificationEventType.class, mode = EnumSource.Mode.MATCH_ANY, names = ALL)
     void ticketHeadlineIsSpecificAndNothingTickets(NotificationEventType type) {
-        assertThat(TicketDescriptionBuilder.summary(schemaChangeCtx(type)))
+        assertThat(TicketDescriptionBuilder.summary(schemaChangeCtx(type), TicketText.JIRA))
                 .contains("pipeline billing-pipeline")
                 .doesNotContain(type.name());
         assertThat(TicketingTrigger.forEvent(type)).isEmpty();

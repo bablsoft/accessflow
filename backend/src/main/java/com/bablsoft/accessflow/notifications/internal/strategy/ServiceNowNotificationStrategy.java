@@ -71,8 +71,10 @@ class ServiceNowNotificationStrategy extends TicketingNotificationStrategy {
                                                TicketingChannelConfig config) {
         var sn = (ServiceNowChannelConfig) config;
         var body = new LinkedHashMap<String, Object>();
-        body.put("short_description", TicketDescriptionBuilder.summary(ctx));
-        body.put("description", TicketDescriptionBuilder.description(ctx));
+        body.put("short_description",
+                TicketDescriptionBuilder.summary(ctx, TicketText.SERVICENOW));
+        body.put("description",
+                TicketDescriptionBuilder.description(ctx, TicketText.SERVICENOW));
         if (isDeployment(ctx)) {
             body.put("correlation_id", "accessflow-deployment-" + ctx.deploymentRequestId());
         } else if (ctx.queryRequestId() != null) {
