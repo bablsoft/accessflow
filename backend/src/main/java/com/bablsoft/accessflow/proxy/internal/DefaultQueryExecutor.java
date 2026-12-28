@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanner;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlannerRegistry;
 import com.bablsoft.accessflow.proxy.internal.dryrun.PlanRedaction;
+import com.bablsoft.accessflow.core.api.QueryExecutionException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
@@ -192,6 +193,7 @@ class DefaultQueryExecutor implements QueryExecutor {
             }
         }
         observation.lowCardinalityKeyValue("cache", cacheable ? "miss" : "off");
+        boolean writeSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 request.queryType(), descriptor.dbType())) {
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
@@ -211,6 +213,7 @@ class DefaultQueryExecutor implements QueryExecutor {
                     }
                     return result.withEffectiveSql(effectiveSql);
                 }
+                writeSent = true;
                 var result = runUpdate(statement, start, rewrite.appliedPolicyIds(), effectiveSql,
                         request.queryType() == QueryType.INSERT || request.queryType() == QueryType.UPDATE
                                 || request.queryType() == QueryType.DELETE);
@@ -222,8 +225,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
-                    LocaleContextHolder.getLocale(), hidesValues(request));
+            throw translateWrite(ex, writeSent, effectiveTimeout, request);
         }
     }
 
@@ -468,6 +470,8 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
         var steps = BatchInsertPlanner.plan(statements, batchable);
         int chunkSize = properties.execution().insertBatchChunkSize();
+        // A transaction whose connection is lost before the commit is rolled back by the server.
+        boolean commitSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 QueryType.OTHER, dbType)) {
             connection.setReadOnly(false);
@@ -484,6 +488,7 @@ class DefaultQueryExecutor implements QueryExecutor {
                                         chunkSize);
                     };
                 }
+                commitSent = true;
                 connection.commit();
             } catch (SQLException ex) {
                 try {
@@ -498,9 +503,19 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("Transactional SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
-                    LocaleContextHolder.getLocale(), hidesValues(request));
+            throw translateWrite(ex, commitSent, effectiveTimeout, request);
         }
+    }
+
+    private QueryExecutionException translateWrite(SQLException ex, boolean sent,
+                                                   Duration effectiveTimeout,
+                                                   QueryExecutionRequest request) {
+        var locale = LocaleContextHolder.getLocale();
+        return sent
+                ? sqlExceptionTranslator.translateSentWrite(ex, effectiveTimeout, locale,
+                        hidesValues(request))
+                : sqlExceptionTranslator.translate(ex, effectiveTimeout, locale,
+                        hidesValues(request));
     }
 
     private long runTransactionalStatement(Connection connection,

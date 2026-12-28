@@ -894,6 +894,10 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         // (user, datasource) from audit_log alone.
         failureMetadata.put("datasource_id", query.datasourceId().toString());
         failureMetadata.put("query_type", query.queryType().name());
+        if (outcomeUnknown(ex)) {
+            failureMetadata.put("outcome_unknown", true);
+            failureMetadata.put("driver_error", ((QueryExecutionFailedException) ex).detail());
+        }
         if (ex instanceof QueryExecutionFailedException qef && qef.sqlState() != null) {
             failureMetadata.put("sql_state", qef.sqlState());
             failureMetadata.put("vendor_code", qef.vendorCode());
@@ -909,8 +913,13 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         return new ExecutionOutcome(query.id(), QueryStatus.FAILED, null, durationMs);
     }
 
+    private static boolean outcomeUnknown(RuntimeException ex) {
+        return ex instanceof QueryExecutionFailedException qef && qef.outcomeUnknown();
+    }
+
     private static String resolveFailureDetail(RuntimeException ex) {
-        if (ex instanceof QueryExecutionFailedException qef
+        // The message already says what to do; the driver's text alone reads as "nothing ran".
+        if (!outcomeUnknown(ex) && ex instanceof QueryExecutionFailedException qef
                 && qef.detail() != null && !qef.detail().isBlank()) {
             return qef.detail();
         }

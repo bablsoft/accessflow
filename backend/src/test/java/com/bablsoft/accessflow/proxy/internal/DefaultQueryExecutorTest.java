@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -338,6 +339,81 @@ class DefaultQueryExecutorTest {
                 .isInstanceOf(QueryExecutionFailedException.class)
                 .satisfies(ex -> assertThat(((QueryExecutionFailedException) ex).sqlState())
                         .isEqualTo("42P01"));
+    }
+
+    @Test
+    void aConnectionLostWhileAWriteRunsLeavesItsOutcomeUnknown() throws SQLException {
+        when(messageSource.getMessage(eq("error.query_execution_outcome_unknown"), any(), any()))
+                .thenReturn("outcome unknown");
+        when(statement.execute()).thenThrow(new SQLException(
+                "An I/O error occurred while sending to the backend.", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex -> {
+                    assertThat(ex.outcomeUnknown()).isTrue();
+                    assertThat(ex).hasMessage("outcome unknown");
+                    assertThat(ex.sqlState()).isEqualTo("08006");
+                    assertThat(ex.detail())
+                            .isEqualTo("An I/O error occurred while sending to the backend.");
+                });
+    }
+
+    @Test
+    void aWriteTheServerAnsweredWithAnErrorHasAKnownOutcome() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("deadlock detected", "40P01"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+    }
+
+    @Test
+    void aConnectionThatCouldNotBeOpenedSentNothing() throws SQLException {
+        when(dataSource.getConnection()).thenThrow(new SQLException("connection refused", "08001"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+    }
+
+    @Test
+    void aConnectionLostWhileReadingChangedNothing() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasourceId,
+                "SELECT 1", QueryType.SELECT, null, null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+    }
+
+    @Test
+    void aConnectionLostDuringTheCommitLeavesTheOutcomeUnknown() throws SQLException {
+        doThrow(new SQLException("connection reset", "08006")).when(connection).commit();
+
+        assertThatThrownBy(() -> executor.execute(transactionalUpdate()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isTrue());
+    }
+
+    @Test
+    void aConnectionLostBeforeTheCommitCommittedNothing() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(transactionalUpdate()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+        verify(connection, never()).commit();
+    }
+
+    private QueryExecutionRequest update() {
+        return new QueryExecutionRequest(datasourceId, "UPDATE t SET v = 1", QueryType.UPDATE,
+                null, null);
+    }
+
+    private QueryExecutionRequest transactionalUpdate() {
+        return new QueryExecutionRequest(datasourceId, "BEGIN; UPDATE t SET v = 1; COMMIT;",
+                QueryType.UPDATE, null, null, List.of(), List.of(), List.of(), true,
+                List.of("UPDATE t SET v = 1"));
     }
 
     @Test

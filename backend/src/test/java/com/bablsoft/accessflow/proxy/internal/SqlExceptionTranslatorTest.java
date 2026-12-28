@@ -12,6 +12,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.MessageSource;
 
 import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
 import java.sql.SQLTimeoutException;
 import java.time.Duration;
 import java.util.Locale;
@@ -35,6 +37,41 @@ class SqlExceptionTranslatorTest {
         when(messageSource.getMessage(anyString(), any(), any(Locale.class))).thenAnswer(
                 inv -> inv.getArgument(0));
         return new SqlExceptionTranslator(messageSource);
+    }
+
+    static Stream<Arguments> lostConnections() {
+        return Stream.of(
+                arguments(new SQLException("I/O error", "08006")),
+                arguments(new SQLException("Communications link failure", "08S01")),
+                arguments(new SQLException("resolution unknown", "08007")),
+                arguments(new SQLRecoverableException("Closed Connection")),
+                arguments(new SQLNonTransientConnectionException("closed")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("lostConnections")
+    void aSentWriteThatLostItsConnectionHasAnUnknownOutcome(SQLException ex) {
+        var translated = translator().translateSentWrite(ex, timeout, Locale.ENGLISH, false);
+
+        assertThat(translated).isInstanceOfSatisfying(QueryExecutionFailedException.class, failed -> {
+            assertThat(failed.outcomeUnknown()).isTrue();
+            assertThat(failed).hasMessage("error.query_execution_outcome_unknown").hasCause(ex);
+            assertThat(failed.detail()).isEqualTo(ex.getMessage());
+            assertThat(failed.sqlState()).isEqualTo(ex.getSQLState());
+        });
+    }
+
+    @Test
+    void aSentWriteTheServerAnsweredKeepsItsOrdinaryTranslation() {
+        var translator = translator();
+
+        assertThat(translator.translateSentWrite(new SQLException("duplicate key", "23505"),
+                timeout, Locale.ENGLISH, false))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        failed -> assertThat(failed.outcomeUnknown()).isFalse());
+        assertThat(translator.translateSentWrite(new SQLException("cancelled", "57014"),
+                timeout, Locale.ENGLISH, false))
+                .isInstanceOf(QueryExecutionTimeoutException.class);
     }
 
     @Test
