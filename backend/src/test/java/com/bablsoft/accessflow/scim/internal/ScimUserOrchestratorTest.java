@@ -470,6 +470,78 @@ class ScimUserOrchestratorTest {
     }
 
     @Test
+    void patchByPlainPathsSetsTheOwnedAttributes() {
+        var command = patched("userName", """
+                [{"op":"replace","path":"displayName","value":"Jane D"},
+                 {"op":"replace","path":"externalId","value":"ext-7"},
+                 {"op":"replace","path":"userName","value":"jd@example.com"},
+                 {"op":"replace","path":"title","value":"Boss"}]
+                """);
+
+        assertThat(command.displayName()).isEqualTo("Jane D");
+        assertThat(command.scimExternalId()).isEqualTo("ext-7");
+        assertThat(command.email()).isEqualTo("jd@example.com");
+        assertThat(command.active()).isNull();
+    }
+
+    @Test
+    void patchByValueObjectSetsTheOwnedAttributes() {
+        var command = patched("userName", """
+                [{"op":"replace","value":{"DisplayName":"Jane D","externalId":"ext-7",
+                    "userName":"jd@example.com","title":"Boss"}}]
+                """);
+
+        assertThat(command.displayName()).isEqualTo("Jane D");
+        assertThat(command.scimExternalId()).isEqualTo("ext-7");
+        assertThat(command.email()).isEqualTo("jd@example.com");
+    }
+
+    @Test
+    void patchOnEmailsAcceptsTheSimplerValueShapes() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","path":"emails","value":"plain@example.com"}]
+                """).email()).isEqualTo("plain@example.com");
+    }
+
+    @Test
+    void patchOnEmailsReadsASingleEntryObject() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","value":{"emails":{"value":"single@example.com","primary":true}}}]
+                """).email()).isEqualTo("single@example.com");
+    }
+
+    @Test
+    void patchOnEmailsValueWithoutAFilterSetsTheEmail() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","path":"emails.value","value":"direct@example.com"}]
+                """).email()).isEqualTo("direct@example.com");
+    }
+
+    @Test
+    void patchWithAWholeEmailsListStopsAtABooleanPrimary() {
+        assertThat(patched("emails.primary", """
+                [{"op":"replace","path":"emails","value":[
+                    "not-an-entry",
+                    {"value":"first@example.com","primary":false},
+                    {"value":"main@example.com","primary":true},
+                    {"value":"later@example.com","primary":true}]}]
+                """).email()).isEqualTo("main@example.com");
+    }
+
+    @Test
+    void patchOnEmailsThatCarriesNoAddressLeavesTheEmailAlone() {
+        var command = patched("emails.primary", """
+                [{"op":"replace","path":"emails","value":null},
+                 {"op":"replace","path":"emails","value":[]},
+                 {"op":"replace","path":"emails[display eq \\"Work\\"].value","value":"x@example.com"},
+                 {"op":"replace","path":"emails[type eq \\"work\\"]","value":"not-an-object"},
+                 {"op":"replace","path":"emails[type eq \\"work\\"]","value":{"type":"work"}}]
+                """);
+
+        assertThat(command.email()).isNull();
+    }
+
+    @Test
     void aPathThisServerDoesNotReadIsIgnored() {
         var command = patched("emails.primary", """
                 [{"op":"replace","path":"emails[type eq \\"work\\" and primary eq true].value","value":"x@example.com"},
