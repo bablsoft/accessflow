@@ -245,10 +245,10 @@ describe('fromDatasource', () => {
   });
 
   it.each(ROUND_TRIPS)('never sets a credential for %s', (_name, option, source) => {
-    const prefill = fromDatasource(option, source);
-    for (const secret of ['password', 'api_key', 'private_key_passphrase']) {
-      expect(prefill).not.toHaveProperty(secret);
-    }
+    // The API never sends these; if it ever did, they must still not reach the form.
+    const secrets = { password: 's3cret', api_key: 's3cret', private_key_passphrase: 's3cret' };
+    const prefill = fromDatasource(option, { ...source, ...secrets });
+    expect(JSON.stringify(prefill)).not.toContain('s3cret');
   });
 
   it('chooses the API key for a search engine stored without a username', () => {
@@ -315,5 +315,6 @@ describe('duplicateName', () => {
     const long = duplicateName(i18n.t, 'x'.repeat(255));
     expect(long).toHaveLength(255);
     expect(long.endsWith('x (copy)')).toBe(true);
+    expect(duplicateName(i18n.t, `${'x'.repeat(247)}🚀 tail`)).toBe(`${'x'.repeat(247)} (copy)`);
   });
 });

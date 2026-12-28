@@ -198,7 +198,9 @@ export function findTypeOption(
 /** The suggested name of a copy. A long source name is cut, never the part that marks the copy. */
 export function duplicateName(t: TFunction, name: string): string {
   const suffixLength = t('datasources.create.duplicate_name', { name: '' }).length;
-  return t('datasources.create.duplicate_name', { name: name.slice(0, NAME_MAX - suffixLength) });
+  // A cut through an emoji would leave half of it behind.
+  const kept = name.slice(0, NAME_MAX - suffixLength).replace(/[\uD800-\uDBFF]$/, '');
+  return t('datasources.create.duplicate_name', { name: kept });
 }
 
 /**

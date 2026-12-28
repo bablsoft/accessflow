@@ -10,7 +10,7 @@ describe('DuplicateNotice', () => {
     const notice = screen.getByRole('alert');
     expect(notice).toHaveTextContent('Copy of Prod');
     for (const part of [
-      'credentials',
+      'passwords and keys',
       'read replicas',
       'access grants',
       'reviewers',
@@ -21,6 +21,9 @@ describe('DuplicateNotice', () => {
       'export policies',
       'row limits',
       'data budgets',
+      'routing policy',
+      'decision hook',
+      'retention policy',
     ]) {
       expect(notice).toHaveTextContent(part);
     }

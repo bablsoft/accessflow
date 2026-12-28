@@ -1256,7 +1256,7 @@
       "environment_help": "决定对此数据源的查询应用哪个 SQL 审查规则集。",
       "duplicate_name": "{{name}}（副本）",
       "duplicate_notice_title": "{{name}} 的副本",
-      "duplicate_notice_body": "连接信息、限制、AI 和审核设置已从原数据源填入。以下内容不会复制：凭据、读副本、访问授权、审核人、脱敏、行级安全、分类标签、发现设置、导出策略、行数限制和数据预算。请先配置所需的内容，再向他人授予访问权限。",
+      "duplicate_notice_body": "连接信息、限制、环境、AI、结果缓存和审核设置已从原数据源填入。以下内容不会复制：密码和密钥、读副本、访问授权、审核人、脱敏、行级安全、分类标签、发现设置、导出策略、行数限制、数据预算，以及仅适用于原数据源的路由策略、决策钩子和保留策略。请先配置所需的内容，再向他人授予访问权限。",
       "duplicate_notice_link": "打开原数据源的设置",
       "duplicate_source_missing": "未找到要复制的数据源",
       "duplicate_source_missing_body": "它可能已被移除，或者链接有误。",
@@ -1265,7 +1265,7 @@
       "duplicate_start_empty": "从空白向导开始",
       "start_from_existing": "复制现有数据源",
       "start_from_existing_placeholder": "选择数据源",
-      "start_from_existing_help": "可选。填入其连接和设置。凭据需要重新输入。",
+      "start_from_existing_help": "可选。填入其连接和设置。密码或密钥需要重新输入。",
       "start_from_existing_truncated": "仅列出前 {{count}} 个数据源。要复制其他数据源，请打开其设置并选择“复制”。"
     },
     "secret_ref": {

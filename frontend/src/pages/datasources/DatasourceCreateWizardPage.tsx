@@ -14,7 +14,6 @@ import {
   WizardStep,
   WizardSteps,
   useConfirm,
-  useConfirmDiscard,
   type WizardStepDef,
 } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -135,12 +134,17 @@ function DuplicateLoader({ from }: { from: string }) {
     queryKey: datasourceKeys.detail(from),
     queryFn: () => getDatasource(from),
     retry: false,
+    refetchOnMount: 'always',
   });
   const typesQuery = useQuery({
     queryKey: datasourceKeys.types(),
     queryFn: getDatasourceTypes,
   });
-  const datasource = datasourceQuery.data;
+  // Only what was fetched for this copy: a cached row may be outdated, or deleted since.
+  const datasource =
+    datasourceQuery.isFetchedAfterMount && !datasourceQuery.isError
+      ? datasourceQuery.data
+      : undefined;
   const types = typesQuery.data?.types;
   const type = datasource && types ? findTypeOption(types, datasource) : null;
 
@@ -170,7 +174,7 @@ function DuplicateLoader({ from }: { from: string }) {
         action={startEmpty}
       />
     );
-  } else if ((!datasource && datasourceQuery.isError) || (!types && typesQuery.isError)) {
+  } else if (datasourceQuery.isError || (!types && typesQuery.isError)) {
     content = (
       <EmptyState
         title={
@@ -235,7 +239,6 @@ function DatasourceWizard({ source }: { source?: DuplicateSource }) {
   const queryClient = useQueryClient();
   const { message } = App.useApp();
   const confirm = useConfirm();
-  const confirmDiscard = useConfirmDiscard();
   const [selectedType, setSelectedType] = useState<DatasourceTypeOption | null>(
     source?.type ?? null,
   );
@@ -329,10 +332,8 @@ function DatasourceWizard({ source }: { source?: DuplicateSource }) {
     />
   );
 
-  // Replaces the history entry: the browser's Back would otherwise return to the empty wizard and
-  // drop the copy without asking.
-  const startFrom = (datasourceId: string) =>
-    confirmDiscard(dirty, () => setSearchParams({ from: datasourceId }, { replace: true }));
+  // The guard below asks first when something was typed: changing `from` remounts the wizard.
+  const startFrom = (datasourceId: string) => setSearchParams({ from: datasourceId });
 
   const reportSaveError = (err: unknown) => {
     const text =
@@ -619,7 +620,7 @@ function DatasourceWizard({ source }: { source?: DuplicateSource }) {
         />
       }
     >
-      <UnsavedChangesGuard when={dirty} />
+      <UnsavedChangesGuard when={dirty} param="from" />
       {currentStep === 'type' && (
         <WizardStep
           title={t('datasources.create.step_type')}

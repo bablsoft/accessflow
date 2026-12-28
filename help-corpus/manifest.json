@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "6bda1c7c9023",
-  "generatedAt": "2026-12-28T13:02:15.061Z",
-  "sourceCommit": "32b645622bd3223c9d6fd228f80f095bb3aac690",
+  "corpusVersion": "95577945deee",
+  "generatedAt": "2026-12-28T13:02:20.316Z",
+  "sourceCommit": "e410a2ff40e1de0f72e71c1d61453887bfaa7fbd",
   "chunkCount": 688,
-  "sha256": "6bda1c7c90235f3d06b20a132191ac2c998b0546099048735f6e6e401a90d9cc",
+  "sha256": "95577945deee38b3167fdf0e94bf166e7e36ee321ea14249cbccc6d2e3f2e54b",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 22,
-      "sha256": "7206fba95d3e448aa3d802e41a1222018bbe6d31206ab1a70a15b934d63df93a"
+      "sha256": "ab24cd49aceb7aaa373918501c6b94ddf52a2d8a704cf65f5e5bd00fc15b9898"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -253,7 +253,7 @@
       "url": "https://accessflow.io/docs/guides/datasource/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "8927f626ab77098b8356ee1721f9a118897f739699ea207a93e42cc0f0ef714a"
+      "sha256": "b4759ff303868e3cee79b97c76933e109aa11439446cf9c6e2dd072e7133c930"
     },
     {
       "path": "website/docs/guides/deployment-approval/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "7cac3b329cf227a959b6d60e7fcea104b9d655ada2eaae5a67712dcffef27813"
+      "sha256": "f4c8e877a64b377db16db4894dbdc6709f78362748cd11b40839a7213468f8b4"
     }
   ]
 }

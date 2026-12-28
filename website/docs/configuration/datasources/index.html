@@ -316,15 +316,23 @@
             <li><strong>Configuration.</strong> Set the limits and, optionally, enable AI analysis and/or <em>text-to-query</em> + pick an <em>AI configuration</em>. The AI configuration is shared by both features, so it is required whenever either toggle is on. With text-to-query on, users can draft a query from a natural-language prompt in the editor — in the engine's native query language (SQL or a NoSQL query) — and the draft still flows through the normal review pipeline. Pool size and max rows default sensibly but can be tightened per datasource. An optional <em>Environment</em> (<em>Development</em>, <em>Test</em>, <em>Staging</em> or <em>Production</em>) picks which <a href="/docs/configuration/review-workflows/#cfg-sql-review">SQL review ruleset</a> applies to queries on this datasource — leave it unset to use the organization default. The same environment decides which client networks can reach the datasource when <a href="/docs/configuration/users-roles/#cfg-network-zones">network zones</a> are on.</li>
             <li><strong>Access.</strong> Pick the <a href="/docs/configuration/review-workflows/#cfg-review-plans"><em>Review plan</em></a> that decides which queries on this datasource wait for approval, reads included, and who approves them, then grant users and groups access to it. Each grant is saved as soon as you make it. Both are optional here and can be changed later in the datasource's settings, but the step warns you when one is missing. Without a review plan, queries wait for someone who can override review decisions (an administrator by default) and are rejected if nobody decides in time, after 24 hours by default. Without a grant, only query administrators can use the datasource. If your role cannot manage datasource permissions, the step shows a note instead of the grants.</li>
           </ol>
-          <p>
+          <p id="cfg-datasource-duplicate">
             <strong>Duplicate a datasource.</strong> To add a similar datasource, such as a staging
             twin, open an existing one and click <em>Duplicate</em>, or choose it under
             <em>Copy an existing datasource</em> on the wizard's first step. The wizard opens with
-            the connection details, limits, environment, AI settings, result caching and review
-            settings filled in. You enter the credentials again: AccessFlow never copies them.
-            Read replicas, access grants, reviewers, masking, row security, classification tags,
-            discovery settings, export policies, row limits and data budgets are not copied either,
-            so set up the ones you need before you give anyone access.
+            the original's connection details, username, pool size, max rows, environment, AI
+            settings and review settings filled in. Change what is different, usually the host and
+            the <em>Environment</em>. You always enter the password or key yourself, because
+            AccessFlow never copies it. Result caching settings are copied too; the wizard does not
+            show them, but you can change them later in the settings.
+          </p>
+          <p>
+            Some things are not copied: read replicas, access grants, reviewers, masking, row
+            security, classification tags, discovery settings, export policies, the policies on the
+            <em>Row limits</em> tab and data budgets. The same goes for routing policies, decision
+            hooks and retention policies that apply only to the original. If the copy needs these
+            protections, finish the wizard without granting access, set them up, and then grant
+            access on the settings page's <em>Permissions</em> tab.
           </p>
           <p>
             <strong>Read replicas &amp; load balancing (optional).</strong> On the datasource

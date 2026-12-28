@@ -111,6 +111,11 @@ test('the wizard can start from a datasource picked on its first step', async ({
   await expect(page.locator('#name')).toHaveValue(`${sourceName} (copy)`);
   await expect(page.locator('#password')).toHaveValue('');
   expect(new URL(page.url()).searchParams.get('from')).toBe(source.id);
+
+  // Going back would drop the copy, so the browser's Back asks first.
+  await page.goBack();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.locator('#name')).toHaveValue(`${sourceName} (copy)`);
 });
 
 test('a source that does not exist leads to an empty wizard', async ({ page }) => {

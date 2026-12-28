@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { Datasource, DatasourceTypeOption } from '@/types/api';
@@ -138,22 +139,30 @@ function Location() {
   return <output data-testid="location">{pathname + search}</output>;
 }
 
-function renderWizard(url = '/datasources/new?from=ds-src') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+/** Under a data router, as in `main.tsx`: without one the unsaved-changes guard does nothing. */
+function renderWizard(
+  url = '/datasources/new?from=ds-src',
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  const page = (node: ReactNode) => (
+    <AntdApp>
+      {node}
+      <Location />
+    </AntdApp>
+  );
+  const router = createMemoryRouter(
+    [
+      { path: '/datasources/new', element: page(<DatasourceCreateWizardPage />) },
+      { path: '*', element: page(null) },
+    ],
+    { initialEntries: ['/datasources', url] },
+  );
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[url]}>
-        <AntdApp>
-          <Routes>
-            <Route path="/datasources/new" element={<DatasourceCreateWizardPage />} />
-            <Route path="*" element={null} />
-          </Routes>
-        </AntdApp>
-        <Location />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return client;
+  return { client, router };
 }
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
@@ -263,6 +272,8 @@ describe('DatasourceCreateWizardPage — duplicate (#1444)', () => {
     click('Save and continue');
 
     expect(await screen.findByText('Two approvers')).toBeInTheDocument();
+    // The copied review policy is not on the new datasource yet.
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     expect(updateDatasource).toHaveBeenLastCalledWith('ds-new', {
       connection_pool_size: 33,
       max_rows_per_query: 777,
@@ -331,11 +342,37 @@ describe('DatasourceCreateWizardPage — duplicate (#1444)', () => {
   });
 
   it('keeps what was typed when the source is read again without its type', async () => {
-    const client = renderWizard();
+    const { client } = renderWizard();
     fireEvent.change(await screen.findByLabelText('Host'), { target: { value: 'staging' } });
     getDatasourceTypes.mockResolvedValue({ types: [] });
     await client.refetchQueries();
     expect(screen.getByLabelText('Host')).toHaveValue('staging');
+  });
+
+  describe('with the source already in the cache', () => {
+    function cached() {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+      });
+      client.setQueryData(['datasources', 'detail', 'ds-src'], SOURCE);
+      client.setQueryData(['datasources', 'types'], { types: [PG] });
+      return client;
+    }
+
+    it('copies what the server has now', async () => {
+      getDatasource.mockResolvedValue({ ...SOURCE, host: 'moved.internal' });
+      renderWizard(undefined, cached());
+      expect(await screen.findByLabelText('Host')).toHaveValue('moved.internal');
+    });
+
+    it('notices that the source was deleted', async () => {
+      getDatasource.mockRejectedValue(httpError(404));
+      renderWizard(undefined, cached());
+      expect(
+        await screen.findByText('The datasource to copy was not found'),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Host')).toBeNull();
+    });
   });
 
   it.each([404, 400])('says a source answered with %d is not there', async (status) => {
@@ -401,19 +438,29 @@ describe('DatasourceCreateWizardPage — duplicate (#1444)', () => {
       expect(getDatasource).toHaveBeenCalledWith('ds-src');
     });
 
+    const discard = () => screen.findByRole('button', { name: 'Discard changes' });
+
     it('asks first when something was typed', async () => {
       renderWizard('/datasources/new');
       fireEvent.click(await screen.findByText('PostgreSQL'));
       fireEvent.change(await screen.findByLabelText('Host'), { target: { value: 'mine' } });
       click(/Back/);
       await pickSource();
-      expect((await screen.findAllByText('Discard unsaved changes?')).length).toBeGreaterThan(0);
+      const confirm = await discard();
       expect(getDatasource).not.toHaveBeenCalled();
-      const discard = document.querySelector<HTMLElement>(
-        '.ant-modal-confirm-btns .ant-btn-dangerous',
-      )!;
-      fireEvent.click(discard);
+      fireEvent.click(confirm);
       expect(await screen.findByLabelText('Host')).toHaveValue('prod.internal');
+    });
+
+    it('asks before the browser goes back from the copy to the empty wizard', async () => {
+      const { router } = renderWizard('/datasources/new');
+      await pickSource();
+      fireEvent.change(await screen.findByLabelText('Host'), { target: { value: 'staging' } });
+      await act(() => router.navigate(-1));
+      const confirm = await discard();
+      expect(screen.getByLabelText('Host')).toHaveValue('staging');
+      fireEvent.click(confirm);
+      expect(await screen.findByLabelText('Copy an existing datasource')).toBeInTheDocument();
     });
   });
 });

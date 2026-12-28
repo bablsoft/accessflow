@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 
@@ -28,7 +28,7 @@ function renderPicker() {
       <StartFromExisting onSelect={onSelect} />
     </QueryClientProvider>,
   );
-  return { onSelect, container };
+  return { onSelect, container, client };
 }
 
 describe('StartFromExisting', () => {
@@ -54,9 +54,13 @@ describe('StartFromExisting', () => {
 
   it('is not there when the organization has no datasource', async () => {
     listDatasources.mockResolvedValue({ content: [], total_elements: 0 });
-    const { container } = renderPicker();
-    await waitFor(() => expect(listDatasources).toHaveBeenCalled());
-    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    const { container, client } = renderPicker();
+    // It is also empty while loading, so wait for the answer first.
+    await waitFor(() =>
+      expect(client.getQueryState(['datasources', 'list', { size: 100 }])?.status).toBe('success'),
+    );
+    await act(async () => undefined);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('says so when the list is longer than one page', async () => {

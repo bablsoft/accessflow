@@ -22,7 +22,7 @@ export function useDirtyState() {
 
 // Every mounted guard with unsaved edits, keyed by instance. React Router allows one blocker at a
 // time, so the guards share this registry and only the first of them mounts the blocker.
-const dirtyGuards = new Map<number, { tabs: boolean }>();
+const dirtyGuards = new Map<number, { param: string | null }>();
 const listeners = new Set<() => void>();
 let nextGuardId = 0;
 let leaderId = -1;
@@ -40,21 +40,24 @@ function subscribe(listener: () => void) {
   };
 }
 
-function tabOf(search: string) {
-  return new URLSearchParams(search).get('tab');
+function paramOf(search: string, name: string) {
+  return new URLSearchParams(search).get(name);
 }
 
 function NavigationBlocker() {
   const { modal } = App.useApp();
   const { t } = useTranslation();
   // The registry is read when the navigation happens, so a form that was just saved (and cleared
-  // with flushSync) no longer blocks. Moving to another page is always a loss; a `?tab=` change
-  // is one only for a guard whose form is unmounted by the switch.
+  // with flushSync) no longer blocks. Moving to another page is always a loss; a query
+  // parameter change is one only for a guard whose form is unmounted by it.
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (dirtyGuards.size === 0) return false;
     if (currentLocation.pathname !== nextLocation.pathname) return true;
-    const guardsTabs = [...dirtyGuards.values()].some((guard) => guard.tabs);
-    return guardsTabs && tabOf(currentLocation.search) !== tabOf(nextLocation.search);
+    return [...dirtyGuards.values()].some(
+      ({ param }) =>
+        param !== null &&
+        paramOf(currentLocation.search, param) !== paramOf(nextLocation.search, param),
+    );
   });
   const blocked = blocker.state === 'blocked';
   useEffect(() => {
@@ -81,6 +84,8 @@ interface UnsavedChangesGuardProps {
    * switch; leave it off where the tab's content stays mounted and keeps its edits.
    */
   tabs?: boolean;
+  /** The same for another query parameter that decides which form is mounted. */
+  param?: string;
 }
 
 /**
@@ -88,7 +93,8 @@ interface UnsavedChangesGuardProps {
  * confirmation before in-app navigation to another page. Any number of guards may be mounted at
  * once.
  */
-export function UnsavedChangesGuard({ when, tabs = false }: UnsavedChangesGuardProps) {
+export function UnsavedChangesGuard({ when, tabs = false, param }: UnsavedChangesGuardProps) {
+  const watched = param ?? (tabs ? 'tab' : null);
   // `useBlocker` only exists under a data router; a plain `<MemoryRouter>` (unit tests) has none.
   const dataRouter = useContext(UNSAFE_DataRouterContext);
   const [id] = useState(() => ++nextGuardId);
@@ -96,13 +102,13 @@ export function UnsavedChangesGuard({ when, tabs = false }: UnsavedChangesGuardP
   // A layout effect, so `flushSync(markClean)` right before `navigate()` has already left.
   useLayoutEffect(() => {
     if (!when) return;
-    dirtyGuards.set(id, { tabs });
+    dirtyGuards.set(id, { param: watched });
     publish();
     return () => {
       dirtyGuards.delete(id);
       publish();
     };
-  }, [when, tabs, id]);
+  }, [when, watched, id]);
   useEffect(() => {
     if (!when) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {

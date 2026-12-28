@@ -1256,7 +1256,7 @@
       "environment_help": "Picks which SQL review ruleset applies to queries on this datasource.",
       "duplicate_name": "{{name}} (copy)",
       "duplicate_notice_title": "Copy of {{name}}",
-      "duplicate_notice_body": "The connection details, limits, AI and review settings are filled in from it. Not copied: credentials, read replicas, access grants, reviewers, masking, row security, classification tags, discovery settings, export policies, row limits and data budgets. Set up the ones you need before you give anyone access.",
+      "duplicate_notice_body": "The connection details, limits, environment, AI, result caching and review settings are filled in from it. Not copied: passwords and keys, read replicas, access grants, reviewers, masking, row security, classification tags, discovery settings, export policies, row limits, data budgets, and any routing policy, decision hook or retention policy that applies only to it. Set up the ones you need before you give anyone access.",
       "duplicate_notice_link": "Open the original’s settings",
       "duplicate_source_missing": "The datasource to copy was not found",
       "duplicate_source_missing_body": "It may have been removed, or the link is wrong.",
@@ -1265,7 +1265,7 @@
       "duplicate_start_empty": "Start with an empty wizard",
       "start_from_existing": "Copy an existing datasource",
       "start_from_existing_placeholder": "Choose a datasource",
-      "start_from_existing_help": "Optional. Fills in its connection and settings. You enter the credentials again.",
+      "start_from_existing_help": "Optional. Fills in its connection and settings. You enter the password or key again.",
       "start_from_existing_truncated": "Only the first {{count}} datasources are listed. To copy another one, open its settings and choose Duplicate."
     },
     "secret_ref": {

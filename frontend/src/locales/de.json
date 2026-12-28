@@ -1256,7 +1256,7 @@
       "environment_help": "Legt fest, welcher SQL-Prüfregelsatz für Abfragen an dieser Datenquelle gilt.",
       "duplicate_name": "{{name}} (Kopie)",
       "duplicate_notice_title": "Kopie von {{name}}",
-      "duplicate_notice_body": "Verbindungsdaten, Limits sowie KI- und Prüfeinstellungen wurden daraus übernommen. Nicht kopiert: Zugangsdaten, Lesereplikate, Zugriffsberechtigungen, Prüfer, Maskierung, Zeilensicherheit, Klassifizierungs-Tags, Discovery-Einstellungen, Exportrichtlinien, Zeilenlimits und Datenbudgets. Richten Sie die benötigten ein, bevor Sie jemandem Zugriff gewähren.",
+      "duplicate_notice_body": "Verbindungsdaten, Limits, Umgebung sowie die Einstellungen für KI, Ergebnis-Cache und Prüfung wurden daraus übernommen. Nicht kopiert: Passwörter und Schlüssel, Lesereplikate, Zugriffsberechtigungen, Prüfer, Maskierung, Zeilensicherheit, Klassifizierungs-Tags, Discovery-Einstellungen, Exportrichtlinien, Zeilenlimits, Datenbudgets sowie Routing-Richtlinien, Entscheidungs-Hooks und Aufbewahrungsrichtlinien, die nur für sie gelten. Richten Sie die benötigten ein, bevor Sie jemandem Zugriff gewähren.",
       "duplicate_notice_link": "Einstellungen des Originals öffnen",
       "duplicate_source_missing": "Die zu kopierende Datenquelle wurde nicht gefunden",
       "duplicate_source_missing_body": "Möglicherweise wurde sie entfernt oder der Link ist falsch.",
@@ -1265,7 +1265,7 @@
       "duplicate_start_empty": "Mit leerem Assistenten beginnen",
       "start_from_existing": "Vorhandene Datenquelle kopieren",
       "start_from_existing_placeholder": "Datenquelle auswählen",
-      "start_from_existing_help": "Optional. Übernimmt Verbindung und Einstellungen. Die Zugangsdaten geben Sie neu ein.",
+      "start_from_existing_help": "Optional. Übernimmt Verbindung und Einstellungen. Das Passwort oder den Schlüssel geben Sie neu ein.",
       "start_from_existing_truncated": "Es werden nur die ersten {{count}} Datenquellen aufgeführt. Um eine andere zu kopieren, öffnen Sie deren Einstellungen und wählen Sie „Duplizieren“."
     },
     "secret_ref": {

@@ -201,7 +201,7 @@ string picks PostgreSQL and fills every field but the name, the input is emptied
    "(copy)" name and an empty password. Saving without a password sends nothing. With one, the
    connection test passes and the copy ends up with the source's limits and environment.
 2. **From the type step** — picking a datasource under *Copy an existing datasource* fills in the
-   connection step.
+   connection step, and the browser's Back asks before it drops the copy.
 3. **An unknown source** — a message, and a button that leads to the empty wizard.
 
 `tests/datasource-list.spec.ts` (AF-271) locks down the three regression-prone

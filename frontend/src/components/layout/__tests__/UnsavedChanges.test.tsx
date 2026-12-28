@@ -112,6 +112,7 @@ describe('UnsavedChangesGuard with tabs and several forms', () => {
               <Where />
               <Link to="/other">leave</Link>
               <Link to="/form?tab=two">tab</Link>
+              <Link to="/form?from=1">source</Link>
             </App>
           ),
         },
@@ -129,6 +130,17 @@ describe('UnsavedChangesGuard with tabs and several forms', () => {
     await act(async () => {
       fireEvent.click(screen.getByText('Discard changes'));
     });
+    expect(screen.getByTestId('where')).toHaveTextContent('/form?tab=two');
+  });
+
+  it('asks before a change of the parameter it is given, and of no other', async () => {
+    renderGuards(<UnsavedChangesGuard when param="from" />);
+    await act(async () => {
+      fireEvent.click(screen.getByText('tab'));
+    });
+    expect(screen.getByTestId('where')).toHaveTextContent('/form?tab=two');
+    fireEvent.click(screen.getByText('source'));
+    expect((await screen.findAllByText('Discard unsaved changes?')).length).toBeGreaterThan(0);
     expect(screen.getByTestId('where')).toHaveTextContent('/form?tab=two');
   });
 
