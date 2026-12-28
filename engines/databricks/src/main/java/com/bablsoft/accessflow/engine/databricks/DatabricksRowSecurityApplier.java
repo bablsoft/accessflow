@@ -183,10 +183,31 @@ class DatabricksRowSecurityApplier {
         if (statement.kind() == DatabricksStatementKind.MERGE
                 || statement.hasCte()
                 || statement.tables().size() > 1
-                || statement.sql().contains(PARAMETER_PREFIX)
+                || namesReservedParameter(statement)
                 || hasUnrewritableShape(statement.tokens())) {
             throw unrewritable(table);
         }
+    }
+
+    /**
+     * Whether the statement could name one of the parameters the rewrite binds: the prefix
+     * anywhere in its text, in any case, or a colon followed — across white space, a comment or
+     * backticks — by a name that starts like one.
+     */
+    private static boolean namesReservedParameter(DatabricksStatement statement) {
+        if (statement.sql().toLowerCase(Locale.ROOT).contains(PARAMETER_PREFIX)) {
+            return true;
+        }
+        var tokens = statement.tokens();
+        var name = PARAMETER_PREFIX.substring(1);
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            var next = tokens.get(i + 1);
+            if (tokens.get(i).isSymbol(":") && isIdentifier(next)
+                    && next.identifier().toLowerCase(Locale.ROOT).startsWith(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private UnrewritableRowSecurityException unrewritable(String table) {

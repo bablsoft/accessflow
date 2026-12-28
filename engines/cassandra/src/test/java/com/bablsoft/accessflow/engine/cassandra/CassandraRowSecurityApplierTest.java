@@ -232,7 +232,8 @@ class CassandraRowSecurityApplierTest {
             "SELECT * FROM users WHERE tenant_id = 7 | float | 10",
             "SELECT * FROM users WHERE tenant_id = 7 | decimal | 10",
             "SELECT * FROM users WHERE tenant_id = 7 | timestamp | 10",
-            "SELECT * FROM users WHERE tenant_id = 7 | inet | 10",
+            "SELECT * FROM users WHERE tenant_id = '10.0.0.7' | inet | 10.0.0.9",
+            "SELECT * FROM users WHERE tenant_id = 0x07 | blob | 0x09",
             "SELECT * FROM users WHERE tenant_id = 7 | frozen<list<int>> | 10",
             "SELECT * FROM users WHERE tenant_id = 7.0 | int | 10",
             "SELECT * FROM users WHERE tenant_id = 1e1 | int | 100",
@@ -250,6 +251,96 @@ class CassandraRowSecurityApplierTest {
 
         assertThat(applied.cql()).contains("AND \"tenant_id\" < :af_rls_0");
         assertThat(applied.parameters()).containsOnlyKeys("af_rls_0");
+        assertThat(applied.splicedColumns()).containsExactly("tenant_id");
+    }
+
+    /** A policy value that is no value of the column holds nothing, whatever the statement names. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "DELETE FROM users WHERE tenant_id = 0xcafe AND id = 1 | blob | cafe",
+            "DELETE FROM users WHERE tenant_id = 0x12 AND id = 1 | blob | 12",
+            "DELETE FROM users WHERE tenant_id = 'example.com' AND id = 1 | inet | example.com",
+            "DELETE FROM users WHERE tenant_id = '10.0.0.1' AND id = 1 | inet | ::ffff:10.0.0.1"
+    })
+    void anAddressOrBytesPolicyValueThatIsNotOneIsRefusedEvenWhenTheStatementNamesIt(
+            String cql, String cqlType, String value) {
+        assertThatThrownBy(() -> applyTyped(cql, cqlType, RowSecurityOperator.EQUALS, value))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_value_type [users, tenant_id, "
+                        + cqlType + "]");
+    }
+
+    // ---- a range of the statement under a range policy ------------------------------------------
+
+    /**
+     * CQL takes one relation per bound, so the policy's bound cannot be added beside the
+     * statement's own. A bound at least as tight is the policy already.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "SELECT * FROM users WHERE tenant_id < 3 | int | LESS_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id < 10 | int | LESS_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id <= 9 | bigint | LESS_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id <= 10 | int | LESS_THAN_OR_EQUAL | 10",
+            "SELECT * FROM users WHERE tenant_id < 10 | int | LESS_THAN_OR_EQUAL | 10",
+            "SELECT * FROM users WHERE tenant_id > 10 | int | GREATER_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id >= 11 | int | GREATER_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id >= 10 | int | GREATER_THAN_OR_EQUAL | 10",
+            "SELECT * FROM users WHERE tenant_id > 10 | int | GREATER_THAN_OR_EQUAL | 10",
+            "SELECT * FROM users WHERE tenant_id > 2 AND tenant_id < 5 | int | LESS_THAN | 10",
+            "SELECT * FROM users WHERE id = 1 AND tenant_id <= 'c' | text | LESS_THAN | m",
+            "SELECT * FROM users WHERE tenant_id >= 'n' | varchar | GREATER_THAN | m"
+    })
+    void aRangePolicyIsHeldByATighterBoundOfTheStatement(String cql, String cqlType,
+                                                         RowSecurityOperator op, String bound) {
+        var applied = applyTyped(cql, cqlType, op, bound);
+
+        assertThat(applied.cql()).isEqualTo(cql);
+        assertThat(applied.parameters()).isEmpty();
+        assertThat(applied.splicedColumns()).isEmpty();
+        assertThat(applied.appliedPolicyIds()).containsExactly(POLICY);
+    }
+
+    /** A looser bound names rows the policy excludes, and the server would take no second one. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "SELECT * FROM users WHERE tenant_id < 11 | int | LESS_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id <= 10 | int | LESS_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id <= 11 | int | LESS_THAN_OR_EQUAL | 10",
+            "SELECT * FROM users WHERE tenant_id > 9 | int | GREATER_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id >= 10 | int | GREATER_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id >= 9 | int | GREATER_THAN_OR_EQUAL | 10",
+            "SELECT * FROM users WHERE tenant_id > 2 AND tenant_id < 50 | int | LESS_THAN | 10",
+            "SELECT * FROM users WHERE tenant_id < 'z' | text | LESS_THAN | m"
+    })
+    void aLooserBoundOfTheStatementIsRefused(String cql, String cqlType, RowSecurityOperator op,
+                                             String bound) {
+        assertThatThrownBy(() -> applyTyped(cql, cqlType, op, bound))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_relation_refused [users, tenant_id]");
+    }
+
+    /** A bound on the other side, or one that cannot be compared exactly, leaves the splice. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "SELECT * FROM users WHERE tenant_id > 3 | int | 10",
+            "SELECT * FROM users WHERE tenant_id >= 3 | int | 10",
+            "SELECT * FROM users WHERE tenant_id < 3 | double | 10",
+            "SELECT * FROM users WHERE tenant_id < 3 | timestamp | 10",
+            "SELECT * FROM users WHERE tenant_id < 3.5 | int | 10",
+            "SELECT * FROM users WHERE tenant_id < '3' | int | 10",
+            "SELECT * FROM users WHERE tenant_id < 3 | text | 10",
+            "SELECT * FROM users WHERE tenant_id < toInt(3) | int | 10",
+            "SELECT * FROM users WHERE tenant_id < -3 | int | 10",
+            "SELECT * FROM users WHERE tenant_id < 3 AND tenant_id = 2 | int | 10",
+            "SELECT * FROM users WHERE tenant_id < 3 | | 10"
+    })
+    void aBoundThatDecidesNothingLeavesThePolicyToTheSplice(String cql, String cqlType,
+                                                            String bound) {
+        var applied = applyTyped(cql, cqlType == null ? "" : cqlType,
+                RowSecurityOperator.LESS_THAN, bound);
+
+        assertThat(applied.cql()).contains("AND \"tenant_id\" < :af_rls_0");
         assertThat(applied.splicedColumns()).containsExactly("tenant_id");
     }
 
@@ -294,6 +385,65 @@ class CassandraRowSecurityApplierTest {
                 .isEqualTo(java.time.LocalTime.of(3, 4, 5));
     }
 
+    /** The driver takes no text for an address or for bytes either. */
+    @Test
+    void anAddressAndBytesAreBoundAsTheColumnType() throws java.net.UnknownHostException {
+        var eq = RowSecurityOperator.EQUALS;
+        assertThat(boundValue("inet", eq, "10.0.0.1"))
+                .isEqualTo(java.net.InetAddress.getByAddress(new byte[] {10, 0, 0, 1}));
+        assertThat(boundValue("INET", eq, "2001:db8::1"))
+                .isEqualTo(java.net.InetAddress.getByAddress(new byte[] {
+                        0x20, 0x01, 0x0d, (byte) 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}));
+        assertThat(boundValue("blob", eq, "0xCAFE"))
+                .isEqualTo(java.nio.ByteBuffer.wrap(new byte[] {(byte) 0xCA, (byte) 0xFE}));
+        assertThat(boundValue("blob", eq, "0X00ff"))
+                .isEqualTo(java.nio.ByteBuffer.wrap(new byte[] {0, (byte) 0xFF}));
+        assertThat(boundValue("blob", eq, "0x")).isEqualTo(java.nio.ByteBuffer.wrap(new byte[0]));
+        assertThat(boundValue("inet", RowSecurityOperator.IN, "10.0.0.1", "10.0.0.2"))
+                .isEqualTo(List.of(
+                        java.net.InetAddress.getByAddress(new byte[] {10, 0, 0, 1}),
+                        java.net.InetAddress.getByAddress(new byte[] {10, 0, 0, 2})));
+    }
+
+    /**
+     * A literal of the statement that spells the policy's value another way is still that value;
+     * one that spells another value is refused.
+     */
+    @Test
+    void anAddressOrBytesWrittenAnotherWayStillHoldsAnEqualityPolicy() {
+        var eq = RowSecurityOperator.EQUALS;
+        for (var held : List.of(
+                List.of("DELETE FROM users WHERE tenant_id = 0xcafe AND id = 1", "blob", "0xCAFE"),
+                List.of("DELETE FROM users WHERE tenant_id = '0:0:0:0:0:0:0:1' AND id = 1", "inet",
+                        "::1"),
+                List.of("DELETE FROM users WHERE tenant_id = '10.0.0.1' AND id = 1", "inet",
+                        "10.0.0.1"))) {
+            var applied = applyTyped(held.get(0), held.get(1), eq, held.get(2));
+            assertThat(applied.cql()).as(held.get(0)).isEqualTo(held.get(0));
+            assertThat(applied.parameters()).isEmpty();
+        }
+        for (var refused : List.of(
+                List.of("DELETE FROM users WHERE tenant_id = 0xcaff AND id = 1", "blob", "0xCAFE"),
+                List.of("DELETE FROM users WHERE tenant_id = '10.0.0.2' AND id = 1", "inet",
+                        "10.0.0.1"),
+                List.of("DELETE FROM users WHERE tenant_id = '010.0.0.1' AND id = 1", "inet",
+                        "10.0.0.1"),
+                List.of("DELETE FROM users WHERE tenant_id = 'example.com' AND id = 1", "inet",
+                        "10.0.0.1"),
+                // An IPv4 address inside an IPv6 one: servers do not agree it is the same value.
+                List.of("DELETE FROM users WHERE tenant_id = '::ffff:10.0.0.1' AND id = 1", "inet",
+                        "10.0.0.1"),
+                List.of("DELETE FROM users WHERE tenant_id = '::ffff:a00:1' AND id = 1", "inet",
+                        "10.0.0.1"),
+                List.of("DELETE FROM users WHERE tenant_id = 'cafe' AND id = 1", "blob",
+                        "0xCAFE"))) {
+            assertThatThrownBy(() -> applyTyped(refused.get(0), refused.get(1), eq, refused.get(2)))
+                    .as(refused.get(0))
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageStartingWith("error.row_security_cassandra_unrewritable");
+        }
+    }
+
     @Test
     void everyValueOfAnInPolicyIsBoundAsTheColumnType() {
         assertThat(boundValue("int", RowSecurityOperator.IN, "7", "9")).isEqualTo(List.of(7, 9));
@@ -308,7 +458,7 @@ class CassandraRowSecurityApplierTest {
     /** Text stays text, a type the applier does not convert is left to the server, as before. */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
-            "text", "varchar", "ascii", "inet", "blob", "duration", "frozen<list<int>>", ""})
+            "text", "varchar", "ascii", "duration", "frozen<list<int>>", ""})
     void aTextPolicyValueStaysTextForAnyOtherColumnType(String cqlType) {
         assertThat(boundValue(cqlType, RowSecurityOperator.EQUALS, "7")).isEqualTo("7");
     }
@@ -337,6 +487,21 @@ class CassandraRowSecurityApplierTest {
             "uuid | acme",
             "uuid | 1-1-1-1-1",
             "timeuuid | 00000000-0000-0000-0000-0000000000zz",
+            "inet | 7",
+            "inet | example.com",
+            "inet | localhost",
+            "inet | 10.0.0",
+            "inet | 127.1",
+            "inet | 010.0.0.1",
+            "inet | 10.0.0.256",
+            "inet | ::ffff:010.0.0.1",
+            "inet | ::ffff:10.0.0.1",
+            "inet | ::ffff:a00:1",
+            "inet | fe80::1%eth0",
+            "blob | CAFE",
+            "blob | 0xCAF",
+            "blob | 0xZZ",
+            "blob | 7",
             "timestamp | yesterday",
             "timestamp | 2026-01-02",
             "date | 02.01.2026",

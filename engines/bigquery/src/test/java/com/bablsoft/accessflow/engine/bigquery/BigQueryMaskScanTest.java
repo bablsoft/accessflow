@@ -494,4 +494,17 @@ class BigQueryMaskScanTest {
         assertThat(read("SELECT pos AS p FROM users, UNNEST(tags) AS tag WITH OFFSET AS pos",
                 "p")).containsExactly("-");
     }
+
+    @Test
+    void theCommasOfATypeWithQuotedFieldsDoNotSplitTheSelectList() {
+        assertThat(read("SELECT * FROM (SELECT CAST(x AS STRUCT<`p` INT64, `q` INT64>) AS aa, "
+                + "name AS b FROM pub UNION ALL SELECT name, ssn FROM users)", "aa", "b"))
+                .containsExactly("-", "ssn");
+    }
+
+    @Test
+    void aFieldNameOutsideAsciiDoesNotLeaveTheMaskedPath() {
+        assertThat(nested("SELECT upper(profile.`\u017fsn`) AS x, upper(profile.city) AS c "
+                + "FROM orders", "x", "c")).containsExactly("***", "-");
+    }
 }

@@ -65,16 +65,17 @@ class BigQueryRowSecurityValueTypeIntegrationTest {
                 .getService();
         adminQuery("CREATE TABLE " + TABLE + " ("
                 + "id STRING, level INT64, ratio FLOAT64, price NUMERIC, active BOOL, "
-                + "day DATE, seen TIMESTAMP, label STRING, info STRUCT<rank INT64, zone STRING>)");
+                + "day DATE, seen TIMESTAMP, label STRING, info STRUCT<rank INT64, zone STRING>, "
+                + "tag BYTES)");
         adminQuery("INSERT INTO " + TABLE
-                + " (id, level, ratio, price, active, day, seen, label, info) VALUES "
+                + " (id, level, ratio, price, active, day, seen, label, info, tag) VALUES "
                 + "('a', 5, 1.5, NUMERIC '10.10', TRUE, DATE '2024-01-01', "
-                + "TIMESTAMP '2024-01-01 00:00:00+00', '5', STRUCT(1, 'eu')), "
+                + "TIMESTAMP '2024-01-01 00:00:00+00', '5', STRUCT(1, 'eu'), b'acme'), "
                 + "('b', 7, 2.5, NUMERIC '20.20', FALSE, DATE '2024-01-02', "
-                + "TIMESTAMP '2024-01-02 00:00:00+00', '7', STRUCT(2, 'us')), "
+                + "TIMESTAMP '2024-01-02 00:00:00+00', '7', STRUCT(2, 'us'), b'globex'), "
                 + "('c', 10, 3.5, NUMERIC '30.30', TRUE, DATE '2024-01-03', "
-                + "TIMESTAMP '2024-01-03 00:00:00+00', '10', STRUCT(3, 'eu')), "
-                + "('d', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)");
+                + "TIMESTAMP '2024-01-03 00:00:00+00', '10', STRUCT(3, 'eu'), b'acme'), "
+                + "('d', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)");
 
         engine = new BigQueryQueryEngine();
         engine.initialize(new QueryEngineContext(
@@ -145,6 +146,23 @@ class BigQueryRowSecurityValueTypeIntegrationTest {
                 .containsExactly("b", "c");
         assertThat(ids("seen", RowSecurityOperator.LESS_THAN, "2024-01-02 00:00:00+00"))
                 .containsExactly("a");
+    }
+
+    /**
+     * What the BYTES conversion works around: text is not compared with bytes. That the engine
+     * then sends bytes is pinned by the unit tests only — the emulator does not decode a bytes
+     * parameter (it compares the base64 text the API carries it in), so a policy on {@code tag}
+     * finds no row here.
+     */
+    @Test
+    void theAnalyzerDoesNotCompareBytesWithText() {
+        var config = QueryJobConfiguration.newBuilder(
+                        "SELECT id FROM " + TABLE + " WHERE tag = 'acme'")
+                .setUseLegacySql(false)
+                .build();
+        assertThatThrownBy(() -> adminClient.query(config))
+                .isInstanceOf(BigQueryException.class)
+                .hasMessageContaining("BYTES, STRING");
     }
 
     @Test

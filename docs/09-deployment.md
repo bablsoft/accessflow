@@ -2133,6 +2133,36 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Cassandra / ScyllaDB, BigQuery, Databricks: four refusals of statements that should run.**
+  None of them changes which rows a policy allows.
+  - *Cassandra / ScyllaDB — a policy on an `inet` or `blob` key column.* The policy value was sent
+    as text and the server refused every statement on the table. It is now sent as an address or
+    as bytes. Write an address in full (`10.0.0.1`, `2001:db8::1`; a host name, `127.1` and
+    `010.0.0.1` and an IPv4 address inside an IPv6 one, `::ffff:10.0.0.1`, are refused) and
+    bytes as `0x` followed by hexadecimal digits (`0xCAFE`). A
+    stored value in any other form is now refused with a message that names the column and its
+    type, where before the server refused it.
+  - *Cassandra / ScyllaDB — a range of your own under a range policy.* With a policy `ts < 5`, a
+    statement with `WHERE … AND ts < 3` was refused, because the database takes one condition per
+    bound. It now runs: a bound at least as tight as the policy's needs nothing added. A looser
+    bound (`ts < 9`) is still refused. Decided for whole-number and text key columns.
+  - *BigQuery — a policy on a `BYTES` column.* The value was sent as text and BigQuery refused the
+    comparison. It is now compared with the UTF-8 bytes of the text, as `CAST(value AS BYTES)`
+    reads it. Bytes that are not text cannot be written as a policy value, and a value written
+    like `0xCAFE` is refused, because it may be meant as those two bytes.
+  - *Databricks — `column:field`.* A field read out of a JSON string or `VARIANT`
+    (`raw:store.owner`) was refused as a parameter marker; only `` raw:`store` `` and
+    `raw:['store']` ran. It now runs. `:name` markers are still refused.
+
+  Needs Cassandra / ScyllaDB engine `1.0.10`, BigQuery engine `1.0.14` and Databricks engine
+  `1.0.15`.
+- **Databricks, BigQuery: a masked value could come back under the wrong column.** A statement
+  that cast to a `STRUCT` type with quoted field names (``STRUCT<`p` INT, `q` INT>``) in one
+  branch of a `UNION` had its columns counted wrongly, and a masked column selected in a later
+  branch was returned unmasked. Such types are now read whole. On all three warehouses a nested
+  field whose name has a character outside ASCII is also masked whenever its column holds a
+  masked field. Needs Databricks engine `1.0.15`, BigQuery engine `1.0.14` and Snowflake engine
+  `1.0.17`.
 - **Retention: a policy that was switched off could still run once — check soft-delete policies
   switched off through the API.** A retention run is staged while its policy is enabled and
   executed at the next execution tick (`ACCESSFLOW_LIFECYCLE_POLICY_EXECUTION_INTERVAL`, 5 minutes

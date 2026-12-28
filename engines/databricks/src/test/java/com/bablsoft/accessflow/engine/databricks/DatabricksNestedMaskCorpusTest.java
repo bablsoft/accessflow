@@ -133,6 +133,18 @@ class DatabricksNestedMaskCorpusTest {
                     "x,y", "--"),
             shape("SELECT \"profile\" AS x FROM users", "x", "*"),
             shape("SELECT \"profile\"['ssn'] AS x FROM users", "x", "*"),
+            // A field read with a colon is followed like one read with a dot.
+            shape("SELECT profile:ssn AS x FROM users", "x", "*"),
+            shape("SELECT profile:SSN AS x, u.id FROM users u", "x,id", "*-"),
+            shape("SELECT profile:`ssn` AS x FROM users", "x", "*"),
+            shape("SELECT profile:ssn::string AS x FROM users", "x", "*"),
+            shape("SELECT profile:name AS x FROM users", "x", "-"),
+            shape("SELECT u.profile:address.city AS x FROM users u", "x", "-"),
+            shape("SELECT profile:['name'] AS x FROM users", "x", "*"),
+            shape("SELECT settings:token AS x, settings:theme AS y FROM users", "x,y", "*-"),
+            // A name outside ASCII may be the masked one to the warehouse: it leaves no path.
+            shape("SELECT profile:`\u017fsn` AS x FROM users", "x", "*"),
+            shape("SELECT profile.`\u017fsn` AS x FROM users", "x", "*"),
             // FROM inside a call is no FROM list.
             shape("SELECT trim(BOTH FROM profile) AS x FROM users", "x", "*"),
             shape("SELECT count(*) AS c FROM users", "c", "-"));
