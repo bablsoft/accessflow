@@ -2729,26 +2729,28 @@ request with that key has.
 The same two things, a `500` and an `ERROR` line quoting the client, were what a request got that
 the framework could not take as it came, with no account needed: `GlobalExceptionHandler` had a
 catch-all and no case for these. Each is now answered as the client's error
-([04-api-spec.md → General](04-api-spec.md#general) lists the answers), and at the default log
-level nothing of the request is logged:
+([04-api-spec.md → General](04-api-spec.md#general) lists the answers), and none of them lets the
+request write a line of its own into the log at the default level:
 
 - **A body that is no JSON, or holds a value of the wrong kind.** The JSON parser's message quotes
   the value it could not convert, and an escaped line break in the body arrives in it as a line
   break: in the default console format, a line of the client's own in the log. `400`.
 - **A multipart body that cannot be parsed.** Spring parses one before it looks for a controller,
   on any path. A part whose `filename*` names a charset is asked for that charset, and the JDK's
-  exception is the name, line feed included. `400`; which exceptions were in the chain is logged
-  at `DEBUG`, never their messages, because a fault of the server's own (an upload directory that
-  is gone) ends up in the same exception.
+  exception is the name, line feed included. `400`. A fault of the server's own (an upload
+  directory that is gone, a request record whose constructor throws) ends up in the same
+  exceptions, so the handler logs which exceptions were in the chain, never their messages: at
+  `DEBUG` when each is a parser's verdict on the input or the client going away, at `WARN`
+  otherwise.
 - **A query string or form body Tomcat cannot read as parameters** (`?a=%zz`, more than 1,000
   parameters). Tomcat's exception quotes the request. It is thrown when the parameters are first
   read, which the actuator does for every request, so `ApplicationFirewall` turns it into the
   refusal above (`400 REQUEST_REJECTED`). A body Tomcat found too large is not a refusal and is
   answered `413`.
 - **A method, a content type or an answer format the endpoint does not have, a missing
-  parameter.** Whatever Spring itself classes as the client's error, by its `ErrorResponse`
-  status or a `@ResponseStatus` on the exception, keeps that status (`405`, `415`, `406`, `400`,
-  `413`) and the headers it prescribes.
+  parameter.** Whatever Spring itself classes as the client's error (an `ErrorResponse` with a
+  4xx status) keeps that status (`405`, `415`, `406`, `400`, `413`) and the headers it
+  prescribes; which exception it was is logged at `DEBUG`.
 - **A form body sent with `PUT`, `PATCH` or `DELETE`.** Spring's form-content filter read it into
   parameters ahead of the security filters, on any path, and a body it could not decode was thrown
   from there: an `ERROR` line of the container's quoting the character, and a `401` through the
@@ -2759,17 +2761,39 @@ level nothing of the request is logged:
   is answered like one with a bad signature (`401`).
 - **A failed single sign-on.** The failure handlers log the provider's message, which on OAuth2 is
   the `error` and `error_description` of the callback's query and on SAML quotes the posted
-  response. It is logged on one line: control characters and line separators become `?`, and it is
-  cut at 200 characters (`LoggedText`).
+  response. The handlers' own line is logged on one line: control characters and line separators
+  become `?`, and it is cut at 1,000 characters (`LoggedText`). That is the handlers' line only;
+  see OpenSAML below.
+
+Those are fixes at the place each line is written. One is wider: a stack trace in the log goes
+through `OneLineThrowableProxyConverter`, which writes a line break or other control character
+inside any exception message as an escape, so the stack trace of an exception that quotes a
+client, however deep in the cause chain, cannot start a line of its own
+([05-backend.md → Observability and tracing](05-backend.md#observability-and-tracing)). It is the
+default of Spring Boot's `logging.exception-conversion-word`, which an operator can set back to
+`%wEx`.
 
 What is left as it is:
+
+- **The message part of a log line.** The converter covers the stack trace, not the text a
+  logger puts into its own message, and several loggers put request text there. With SAML
+  active, OpenSAML logs attributes of a posted response at `ERROR` before any signature is
+  trusted and before the failure handler runs, and an XML attribute can carry a line feed
+  (`&#10;`): an anonymous `POST` to the assertion consumer URL can still write a line of its own.
+  With no configuration at all, Spring Security's OAuth2 authorize filter logs the provider id
+  from the path at `WARN`; the firewall keeps CR and LF out of a URL but not the other control
+  characters (ESC, vertical tab, form feed, U+0085). Tomcat logs a servlet exception's text in
+  its own message, Hibernate logs a database error's message, which quotes the offending value,
+  and the application has some fifty statements of the form `log.warn("…: {}", ex.getMessage())`.
+  Closing these in one place means making the message part line-safe where every line is
+  written, as the stack trace now is.
 
 - **`DEBUG`.** With `org.springframework.web` at `DEBUG`, Spring prints the parser's message for an
   unreadable body, line break included. Nothing here changes what the framework logs at that
   level.
 - **A read in a Spring Security filter.** The OAuth2 authorize filter reads a parameter itself and
-  catches whatever that throws: an undecodable query there is logged by that filter at `ERROR`,
-  now without the request's text, and answered through the error page (`401`), as an unknown
+  catches whatever that throws: an undecodable query there is logged by that filter, with the
+  firewall's wording and not Tomcat's, and answered through the error page (`401`), as an unknown
   provider id is. A form body too large on a single sign-on callback goes to the error page the
   same way.
 - **The `406`.** Spring MVC learns that it cannot write an answer in a form the client accepts
