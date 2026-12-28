@@ -333,4 +333,12 @@ class ApiRequestControllerTest {
         assertThatThrownBy(() -> controller.diff(requestId, "latest", authentication))
                 .isInstanceOf(InvalidDiffAgainstException.class);
     }
+
+    @Test
+    void nudgePassesTheCallerContextToTheService() {
+        controller.nudge(requestId, auth(UserRoleType.ANALYST), auditContext);
+
+        verify(requestService).nudge(new ApiRequestService.NudgeCommand(requestId, orgId, userId,
+                SystemRolePermissions.of(UserRoleType.ANALYST), "1.2.3.4", "ua"));
+    }
 }

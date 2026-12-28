@@ -77,7 +77,40 @@ public record ApiRequestView(
         UUID recurringParentId,
         /** Upstream pages merged into the response (#980); null when the request ran as a single call. */
         Integer pagesFetched,
-        ApiPaginationStopReason paginationStopReason) {
+        ApiPaginationStopReason paginationStopReason,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else and outside review. */
+        Instant nudgeAvailableAt) {
+
+    /** Backward-compatible constructor without the #1455 manual nudge. */
+    public ApiRequestView(UUID id, UUID connectorId, String connectorName, UUID submittedBy,
+                          String submittedByEmail, String operationId, String verb,
+                          String requestPath, boolean write, QueryStatus status,
+                          SubmissionReason submissionReason, String justification,
+                          UUID aiAnalysisId, RiskLevel aiRiskLevel, Integer aiRiskScore,
+                          String aiSummary, ApiBodyType bodyType,
+                          Map<String, String> variableOverrides, Instant scheduledFor,
+                          String traceId, String spanId, Integer responseStatusCode,
+                          Integer responseDurationMs, Long responseBytes,
+                          boolean responseTruncated, String responseSnapshot,
+                          boolean responseSnapshotPreviewTruncated, String responseContentType,
+                          String errorMessage, Instant createdAt,
+                          List<ApiReviewDecisionView> decisions, UUID onBehalfOfUserId,
+                          String onBehalfOfEmail, Instant throttledUntil, int throttleCount,
+                          Long costMicros, ApiReviewProgressView reviewProgress,
+                          String recurrenceRule, Instant recurrenceUntil,
+                          Instant recurrenceNextRunAt, String recurrenceHaltedReason,
+                          UUID recurringParentId, Integer pagesFetched,
+                          ApiPaginationStopReason paginationStopReason) {
+        this(id, connectorId, connectorName, submittedBy, submittedByEmail, operationId,
+                verb, requestPath, write, status, submissionReason, justification, aiAnalysisId,
+                aiRiskLevel, aiRiskScore, aiSummary, bodyType, variableOverrides, scheduledFor,
+                traceId, spanId, responseStatusCode, responseDurationMs, responseBytes,
+                responseTruncated, responseSnapshot, responseSnapshotPreviewTruncated,
+                responseContentType, errorMessage, createdAt, decisions, onBehalfOfUserId,
+                onBehalfOfEmail, throttledUntil, throttleCount, costMicros, reviewProgress,
+                recurrenceRule, recurrenceUntil, recurrenceNextRunAt, recurrenceHaltedReason,
+                recurringParentId, pagesFetched, paginationStopReason, null);
+    }
 
     /** Backward-compatible constructor without the #980 paginated fetch. */
     public ApiRequestView(UUID id, UUID connectorId, String connectorName, UUID submittedBy,

@@ -1,6 +1,14 @@
 package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
+import java.util.Set;
+import org.springframework.transaction.PlatformTransactionManager;
+import com.bablsoft.accessflow.apigov.api.ApiRequestService;
+import com.bablsoft.accessflow.ConcurrentNudge;
 import com.bablsoft.accessflow.EscalationFixtures;
+import com.bablsoft.accessflow.NudgeEndpointContract;
+import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.security.internal.jwt.JwtService;
+import org.springframework.web.context.WebApplicationContext;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +32,11 @@ class ApiRequestEscalationQueriesIntegrationTest {
 
     @Autowired ApiRequestRepository repository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ApiRequestService service;
+    @Autowired PlatformTransactionManager transactionManager;
+    @Autowired WebApplicationContext context;
+    @Autowired JwtService jwtService;
+    @Autowired UserQueryService userQueryService;
 
     private UUID organizationId;
     private UUID submitter;
@@ -76,6 +89,39 @@ class ApiRequestEscalationQueriesIntegrationTest {
         var due = pending(connector, NOW.minusSeconds(90 * 3600), NOW.minusSeconds(3 * 3600));
 
         assertThat(repository.findNudgeDueIds(NOW)).containsExactly(due);
+    }
+
+    /** #1455: a manual nudge moves the cursor the scan reads, and two at once move it only once. */
+    @Test
+    void ofTwoSimultaneousManualNudgesOneIsSentAndTheScanThenSkipsTheRequest() {
+        var request = pending(connectorWithPlan(null, 2), Instant.now().minusSeconds(90 * 3600), null);
+        assertThat(repository.findNudgeDueIds(Instant.now())).contains(request);
+
+        var outcomes = ConcurrentNudge.race(jdbc, transactionManager, "api_requests", request,
+                () -> service.nudge(new ApiRequestService.NudgeCommand(
+                        request, organizationId, submitter, Set.of(), null, null)));
+
+        assertThat(outcomes).containsExactlyInAnyOrder("sent", "too_soon");
+        assertThat(repository.findById(request).orElseThrow().getLastNudgedAt()).isNotNull();
+        assertThat(repository.findNudgeDueIds(Instant.now())).doesNotContain(request);
+    }
+
+    /** #1455 over HTTP: the route, the shared 409 / 429 mapping and who is told the next instant. */
+    @Test
+    void theNudgeEndpointAnswers204Then429AndThen409OnceDecided() {
+        var reviewer = EscalationFixtures.user(jdbc, organizationId);
+        var request = pending(connectorWithPlan(null, 2), Instant.now().minusSeconds(90 * 3600), null);
+
+        NudgeEndpointContract.verify(context, "/api/v1/api-requests/" + request, token(submitter),
+                token(reviewer), () -> jdbc.update(
+                        "UPDATE api_requests SET status = 'APPROVED'::query_status WHERE id = ?", request));
+        assertThat(jdbc.queryForList("SELECT metadata->>'trigger' FROM audit_log "
+                        + "WHERE action = 'API_REQUEST_REVIEW_NUDGED' AND resource_id = ? AND actor_id = ?",
+                String.class, request, submitter)).containsExactly("manual");
+    }
+
+    private String token(UUID userId) {
+        return jwtService.generateAccessToken(userQueryService.findById(userId).orElseThrow());
     }
 
     @Test

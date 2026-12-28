@@ -61,6 +61,8 @@ import com.bablsoft.accessflow.core.api.RoleInUseException;
 import com.bablsoft.accessflow.core.api.RoleNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.RoleNotFoundException;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
 import com.bablsoft.accessflow.core.api.ReviewPlanInUseException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.IllegalReviewDelegationException;
@@ -110,6 +112,7 @@ import org.apache.coyote.BadRequestException;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -835,6 +838,28 @@ class GlobalExceptionHandler {
         pd.setProperty("error", "QUERY_REQUEST_NOT_FOUND");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
+    }
+
+    // One mapping for the manual nudge of queries, API requests and deployments (#1455).
+    @ExceptionHandler(ReviewNudgeNotPendingException.class)
+    ProblemDetail handleReviewNudgeNotPending(ReviewNudgeNotPendingException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                msg("error.review_nudge_not_pending"));
+        pd.setProperty("error", "REVIEW_NUDGE_NOT_PENDING");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(ReviewNudgeTooSoonException.class)
+    ResponseEntity<ProblemDetail> handleReviewNudgeTooSoon(ReviewNudgeTooSoonException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
+                msg("error.review_nudge_too_soon"));
+        pd.setProperty("error", "REVIEW_NUDGE_TOO_SOON");
+        pd.setProperty("nudge_available_at", ex.availableAt().toString());
+        pd.setProperty("timestamp", Instant.now().toString());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfterSeconds()))
+                .body(pd);
     }
 
     @ExceptionHandler(IllegalQueryStatusTransitionException.class)

@@ -481,4 +481,13 @@ class DeploymentRequestControllerTest {
         when(authentication.getPrincipal()).thenReturn(claims);
         return authentication;
     }
+
+    @Test
+    void nudgePassesTheCallerContextAndLeavesTheAuditRowToTheService() {
+        controller.nudge(requestId, auth(false), new RequestAuditContext("10.0.0.9", "cli/1.0"));
+
+        verify(requestService).nudge(new DeploymentRequestService.NudgeCommand(requestId, orgId, userId,
+                Set.of(), "10.0.0.9", "cli/1.0"));
+        org.mockito.Mockito.verifyNoInteractions(auditWriter);
+    }
 }

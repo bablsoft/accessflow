@@ -1,7 +1,9 @@
 package com.bablsoft.accessflow.workflow.api;
 
+import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -25,6 +27,21 @@ public interface QueryLifecycleService {
      * @throws QueryNotCancellableException if the query is in a non-cancellable status.
      */
     void cancel(CancelQueryCommand command);
+
+    /**
+     * Sends the reviewers of a query in {@code PENDING_REVIEW} the usual reminder, at the
+     * submitter's request and at most once per cooldown (#1455). Submitter only: unlike
+     * {@link #cancel}, no reviewer exception applies. A caller who may not read the query gets
+     * not-found; one who may, but did not submit it, is denied the way {@link #cancel} denies them.
+     *
+     * @throws com.bablsoft.accessflow.core.api.QueryRequestNotFoundException if no such query is
+     *         readable by the caller.
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException if the query is not
+     *         in review.
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException if the cooldown since
+     *         the submission or the last reminder has not passed.
+     */
+    void nudge(NudgeQueryCommand command);
 
     /**
      * Executes an {@code APPROVED} query through the proxy and persists the outcome.
@@ -106,6 +123,10 @@ public interface QueryLifecycleService {
                                   UUID callerOrganizationId) {
             this(queryRequestId, callerUserId, callerOrganizationId, false);
         }
+    }
+
+    record NudgeQueryCommand(UUID queryRequestId, UUID callerUserId, UUID callerOrganizationId,
+                             Set<Permission> callerPermissions) {
     }
 
     record ExecuteQueryCommand(UUID queryRequestId, UUID callerUserId, UUID callerOrganizationId,

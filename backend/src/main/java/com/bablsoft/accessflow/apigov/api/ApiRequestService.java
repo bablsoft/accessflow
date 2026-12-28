@@ -50,6 +50,20 @@ public interface ApiRequestService {
     }
 
     /**
+     * Sends the reviewers of a request in review the usual reminder, at the submitter's request and
+     * at most once per cooldown (#1455). A caller who may not {@link #get} the request gets
+     * {@code ApiRequestNotFoundException}; any other non-submitter is refused as in {@link #cancel}.
+     *
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException not in review
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException    cooldown not over
+     */
+    void nudge(NudgeCommand command);
+
+    record NudgeCommand(UUID id, UUID organizationId, UUID userId, Set<Permission> callerPermissions,
+                        String ipAddress, String userAgent) {
+    }
+
+    /**
      * Submitter triggers execution of an APPROVED request (synchronous; deferred runs use the job).
      * A recurring series and its occurrences are run by the job only.
      */

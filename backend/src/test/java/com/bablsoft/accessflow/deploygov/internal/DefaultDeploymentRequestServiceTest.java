@@ -1,5 +1,10 @@
 package com.bablsoft.accessflow.deploygov.internal;
 
+import com.bablsoft.accessflow.deploygov.api.DeploymentRequestService;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
@@ -116,6 +121,7 @@ class DefaultDeploymentRequestServiceTest {
     private QueryRequestLookupService queryRequestLookupService;
     private DatasourceLookupService datasourceLookupService;
     private DefaultDeploymentRequestService service;
+    private final ManualNudgePolicy manualNudgePolicy = mock(ManualNudgePolicy.class);
 
     private DeploymentPipelineEntity pipeline;
     private DeploymentEnvironmentEntity environment;
@@ -148,7 +154,7 @@ class DefaultDeploymentRequestServiceTest {
                 verificationRepository,
                 new DeploymentVerificationConfigCodec(JsonMapper.builder().build()),
                 reviewProgressService, linkedQueryRepository, queryRequestLookupService,
-                datasourceLookupService);
+                datasourceLookupService, manualNudgePolicy);
 
         pipeline = pipeline();
         environment = environment();
@@ -995,6 +1001,76 @@ class DefaultDeploymentRequestServiceTest {
                 .isInstanceOf(IllegalDeploymentRequestStateException.class);
         assertThatThrownBy(() -> service.cancel(approvedNow.getId(), ORG, SUBMITTER))
                 .isInstanceOf(IllegalDeploymentRequestStateException.class);
+    }
+
+    // ---- nudge (#1455) ------------------------------------------------------------------------
+
+    @Test
+    void nudgeHandsTheCallerContextToTheStateService() {
+        var entity = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        when(stateService.markNudgedBySubmitter(entity.getId(), NOW, "10.0.0.9", "cli/1.0"))
+                .thenReturn(ManualNudgeResult.nudged());
+
+        service.nudge(nudge(entity, SUBMITTER, Set.of()));
+
+        verify(stateService).markNudgedBySubmitter(entity.getId(), NOW, "10.0.0.9", "cli/1.0");
+        // The state service writes the one audit row, with the stamp.
+        verifyNoInteractions(auditWriter);
+    }
+
+    @Test
+    void nudgePassesOnWhatTheStateServiceRefused() {
+        var entity = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        when(stateService.markNudgedBySubmitter(any(), any(), any(), any()))
+                .thenReturn(ManualNudgeResult.tooSoon(NOW.plusSeconds(60), NOW))
+                .thenReturn(ManualNudgeResult.notPending());
+
+        assertThatThrownBy(() -> service.nudge(nudge(entity, SUBMITTER, Set.of())))
+                .isInstanceOf(ReviewNudgeTooSoonException.class);
+        assertThatThrownBy(() -> service.nudge(nudge(entity, SUBMITTER, Set.of())))
+                .isInstanceOf(ReviewNudgeNotPendingException.class);
+    }
+
+    @Test
+    void nudgeHidesARequestTheCallerCannotReadAndIsDeniedToAReviewer() {
+        var entity = existing(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        var other = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.nudge(nudge(entity, other, Set.of())))
+                .isInstanceOf(DeploymentRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.nudge(nudge(entity, other, Set.of(Permission.DEPLOYMENT_REVIEW))))
+                .isInstanceOf(DeploymentRequestPermissionException.class);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.nudge(nudge(entity, SUBMITTER, Set.of())))
+                .isInstanceOf(DeploymentRequestNotFoundException.class);
+        verify(stateService, never()).markNudgedBySubmitter(any(), any(), any(), any());
+    }
+
+    @Test
+    void getCarriesWhatThePolicySaysForThisCaller() {
+        var entity = existing(QueryStatus.PENDING_REVIEW);
+        entity.setCreatedAt(NOW);
+        when(requestRepository.findByIdAndOrganizationId(entity.getId(), ORG))
+                .thenReturn(Optional.of(entity));
+        when(manualNudgePolicy.availableAtFor(SUBMITTER, SUBMITTER, QueryStatus.PENDING_REVIEW, NOW, null))
+                .thenReturn(NOW.plusSeconds(60));
+
+        assertThat(service.get(entity.getId(), ORG, SUBMITTER, Set.of()).nudgeAvailableAt())
+                .isEqualTo(NOW.plusSeconds(60));
+        // The gate and the trigger answer read the same view without a caller to nudge.
+        assertThat(service.detailView(entity).nudgeAvailableAt()).isNull();
+    }
+
+    private static DeploymentRequestService.NudgeCommand nudge(DeploymentRequestEntity entity, UUID caller,
+                                                               Set<Permission> permissions) {
+        return new DeploymentRequestService.NudgeCommand(entity.getId(), ORG, caller, permissions,
+                "10.0.0.9", "cli/1.0");
     }
 
     // ---- fixtures -----------------------------------------------------------------------------

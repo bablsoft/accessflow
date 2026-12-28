@@ -472,6 +472,9 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    `/api/v1/admin/api-routing-policies` (#1330, below).
    `ApiReviewService` records per-stage decisions;
    **the submitter can never self-approve**; decisions are idempotent.
+   The submitter can remind the reviewers of a waiting request with
+   `POST /api-requests/{id}/nudge`, once per cooldown (#1455 —
+   [details](05-backend.md#review-escalation-and-nudges-622)).
    The request detail names each decision's reviewer (name, email, the role held when deciding —
    stored with the decision since #1368, the current role for an older one — and the delegator
    for a delegated decision) and, while `PENDING_REVIEW`, carries `review_progress` (#1360):
@@ -1697,7 +1700,7 @@ metadata `trigger=health`, `consecutive_failures` and the probe `message`) (reso
 `API_CONNECTOR`; a refresh-policy change is recorded as `API_SCHEMA_UPLOADED` with
 `action=refresh_policy_updated`, and a refresh itself — scheduled or *Refresh now* — writes no audit
 row), and
-`API_REQUEST_SUBMITTED`/`_APPROVED`/`_REJECTED`/`_EXECUTED`/`_FAILED`/`_CANCELLED`/`_BREAK_GLASS_EXECUTED`
+`API_REQUEST_SUBMITTED`/`_APPROVED`/`_REJECTED`/`_EXECUTED`/`_FAILED`/`_CANCELLED`/`_REVIEW_NUDGED`/`_BREAK_GLASS_EXECUTED`
 and `API_QUOTA_EXCEEDED` (#972; first deferral only, metadata includes `connector_id`/`limit_kind`/`retry_at`/`trigger`; no actor when the job ran the request — §10)
 and `RECURRING_API_SERIES_HALTED` (#979; on the series, no actor, metadata `reason`, `connector_id`,
 `recurrence_rule`, `recurrence_until`)

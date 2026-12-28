@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -67,6 +68,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -125,6 +127,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     private final DeploymentRequestQueryRepository linkedQueryRepository;
     private final QueryRequestLookupService queryRequestLookupService;
     private final DatasourceLookupService datasourceLookupService;
+    private final ManualNudgePolicy manualNudgePolicy;
 
     @Override
     @Transactional
@@ -422,7 +425,9 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
             // 404 rather than 403 — the endpoint must not confirm that an id exists.
             throw new DeploymentRequestNotFoundException(id);
         }
-        return toDetailView(entity, true);
+        return toDetailView(entity, true, manualNudgePolicy.availableAtFor(userId,
+                entity.getSubmittedBy(), entity.getStatus(), entity.getCreatedAt(),
+                entity.getLastNudgedAt()));
     }
 
     @Override
@@ -458,6 +463,23 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
         stateService.apply(entity, QueryStatus.CANCELLED);
     }
 
+    // Not transactional: in one persistence context the state service's locked re-read would conflict
+    // with the entity read here, and the later of two simultaneous nudges would get a 500, not a 429.
+    @Override
+    public void nudge(NudgeCommand command) {
+        var entity = require(command.id(), command.organizationId());
+        boolean submitter = entity.getSubmittedBy().equals(command.userId());
+        if (!submitter && !canViewAll(command.callerPermissions())) {
+            throw new DeploymentRequestNotFoundException(command.id());
+        }
+        if (!submitter) {
+            throw new DeploymentRequestPermissionException(
+                    "Only the submitter can nudge the reviewers of a deployment request");
+        }
+        stateService.markNudgedBySubmitter(command.id(), clock.instant(), command.ipAddress(),
+                command.userAgent()).orThrow();
+    }
+
     private DeploymentRequestEntity require(UUID id, UUID organizationId) {
         return requestRepository.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new DeploymentRequestNotFoundException(id));
@@ -471,7 +493,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                         .collect(Collectors.groupingBy(DeploymentTicketEntity::getDeploymentRequestId));
         var content = page.getContent().stream()
                 .map(e -> toView(e, List.of(), DefaultDeploymentTicketService.representative(
-                        ticketsByRequest.getOrDefault(e.getId(), List.of())), null, List.of()))
+                        ticketsByRequest.getOrDefault(e.getId(), List.of())), null, List.of(), null))
                 .toList();
         return new PageResponse<>(content, page.getNumber(), page.getSize() <= 0 ? 1 : page.getSize(),
                 page.getTotalElements(), page.getTotalPages());
@@ -486,11 +508,12 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
     }
 
     private DeploymentRequestView toDetailView(DeploymentRequestEntity entity) {
-        return toDetailView(entity, false);
+        return toDetailView(entity, false, null);
     }
 
     /** Approval progress (#1361) is a detail-read concern: the trigger, gate and outcome omit it. */
-    private DeploymentRequestView toDetailView(DeploymentRequestEntity entity, boolean withProgress) {
+    private DeploymentRequestView toDetailView(DeploymentRequestEntity entity, boolean withProgress,
+                                               Instant nudgeAvailableAt) {
         var rows = decisionRepository
                 .findByDeploymentRequestIdOrderByStageAscDecidedAtAsc(entity.getId());
         var progress = withProgress
@@ -499,7 +522,7 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
         var changeTicket = DefaultDeploymentTicketService.representative(
                 ticketRepository.findAllByDeploymentRequestId(entity.getId()));
         return toView(entity, decisionViews(rows), changeTicket, progress,
-                linkedQueryViews(entity.getId()));
+                linkedQueryViews(entity.getId()), nudgeAvailableAt);
     }
 
     /**
@@ -567,7 +590,8 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                                          List<DeploymentReviewDecisionView> decisions,
                                          DeploymentTicketView changeTicket,
                                          DeploymentReviewProgressView reviewProgress,
-                                         List<DeploymentLinkedQueryView> linkedQueries) {
+                                         List<DeploymentLinkedQueryView> linkedQueries,
+                                         Instant nudgeAvailableAt) {
         var pipeline = pipelineRepository.findById(entity.getPipelineId()).orElse(null);
         var environment = environmentRepository.findById(entity.getEnvironmentId()).orElse(null);
         var analysis = entity.getAiAnalysisId() == null ? null
@@ -614,7 +638,8 @@ public class DefaultDeploymentRequestService implements DeploymentRequestService
                 entity.getVerificationDetail(),
                 readVerificationSnapshot(entity),
                 reviewProgress,
-                linkedQueries);
+                linkedQueries,
+                nudgeAvailableAt);
     }
 
     /** Fail-soft on read: an unreadable snapshot hides the card; the job already failed it closed. */

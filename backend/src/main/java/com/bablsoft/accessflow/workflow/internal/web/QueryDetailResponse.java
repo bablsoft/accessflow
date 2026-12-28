@@ -76,7 +76,9 @@ public record QueryDetailResponse(
         /** The bytes-scanned cap (#941) that applied to this query; null when none did. */
         BytesScannedCapDetail bytesScannedCap,
         /** What the external decision hook answered (#945); null when none was consulted. */
-        DecisionHookDetail decisionHook) {
+        DecisionHookDetail decisionHook,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else. */
+        Instant nudgeAvailableAt) {
 
     public static QueryDetailResponse from(QueryDetailView view) {
         return from(view, null, null);
@@ -155,6 +157,19 @@ public record QueryDetailResponse(
                                            String effectiveSql,
                                            DecisionHookResultView decisionHook,
                                            ReviewProgress reviewProgress) {
+        return from(view, matched, grant, tickets, includeApprovalPrediction, sqlReviewFindings,
+                effectiveSql, decisionHook, reviewProgress, null);
+    }
+
+    /** @param nudgeAvailableAt when this caller may next nudge the reviewers (#1455), or null */
+    public static QueryDetailResponse from(QueryDetailView view, MatchedRoutingPolicyView matched,
+                                           AccessGrantView grant, List<QueryTicketView> tickets,
+                                           boolean includeApprovalPrediction,
+                                           List<SqlReviewFindingDetail> sqlReviewFindings,
+                                           String effectiveSql,
+                                           DecisionHookResultView decisionHook,
+                                           ReviewProgress reviewProgress,
+                                           Instant nudgeAvailableAt) {
         return new QueryDetailResponse(
                 view.id(),
                 new QueryListItem.DatasourceRef(view.datasourceId(), view.datasourceName()),
@@ -200,7 +215,8 @@ public record QueryDetailResponse(
                 view.applicationName(),
                 view.applicationNameSource(),
                 BytesScannedCapDetail.from(view.bytesScannedCap()),
-                DecisionHookDetail.from(decisionHook));
+                DecisionHookDetail.from(decisionHook),
+                nudgeAvailableAt);
     }
 
     /** The external decision hook's answer for this query (#945), failures included. */

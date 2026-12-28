@@ -419,6 +419,11 @@ decides anything. Both stamps re-check the status under a row lock, so a decisio
 never produces a stray notification; the escalation also re-checks its own stamp, so it fires once
 even across replicas, while a duplicate nudge is kept out by the job's ShedLock.
 
+**The submitter can also nudge by hand (#1455)** with `POST /deployment-requests/{id}/nudge`, whether or
+not the plan has a cadence. It sends the same `REVIEW_NUDGE` to the same undecided reviewers, stamps
+the same `last_nudged_at`, and is refused with 429 until `ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN`
+(default `PT4H`) has passed since the submission or the last reminder of either kind.
+
 **The state machine is enforced**, not merely documented. `DeploymentRequestStateService` is the
 single transition chokepoint and rejects anything not on this list:
 
@@ -1151,7 +1156,7 @@ used (`SUBMITTED_AT`, `COMMIT_TIMESTAMP` or `MIXED`) — most installs start on 
 state service stamps `deployment_requests.review_started_at` on entry to `PENDING_REVIEW` (V203,
 #984) — off the same chokepoint and `Clock` that stamps `executed_at`. Older rows are not
 backfilled and are left out of approval latency. The approval-SLA half — `escalated_at` and
-`last_nudged_at` (V204, #985), stamped by `DeploymentReviewEscalationJob` — is described in
+`last_nudged_at` (V204, #985), stamped by `DeploymentReviewEscalationJob` (and, for a nudge, by the submitter) — is described in
 section 4 ("Escalation and nudges"); escalation is notify-only and never moves a metric.
 
 **UI (#987).** The `/deployment-metrics` page (sidebar: *Deployment Metrics*, for
@@ -1259,7 +1264,7 @@ ships [linked query requests](#8b-linked-database-changes-epic-1029) records `li
 verdict, before quorum**, so the record shows who decided what and when, not merely the outcome.
 System-attributed rows carry a **null actor** plus a `trigger` key naming the mechanism —
 `routing` (with `policy_id`), `environment_policy`, `freeze` (with `freeze_window_id`), `timeout`,
-`escalation` / `nudge` (#985), `linked_query` (a linked query that did not execute at
+`escalation` / `nudge` (#985; a nudge sent by hand names the submitter as actor, with `trigger=manual` — #1455), `linked_query` (a linked query that did not execute at
 confirmation, with `query_request_id`, `sequence_order` and `query_status` — #1032), `verification` (a breached post-deployment verification, with
 `pipeline_id`, `version`, `check` — absent when the config snapshot was unreadable — and `detail`;
 #1026; a breach caused by a pipeline-pushed sample is the one `DEPLOYMENT_VERIFICATION_FAILED` row

@@ -1,5 +1,11 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import java.util.Set;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.NudgeQueryCommand;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -156,7 +162,8 @@ class DefaultQueryLifecycleServiceTest {
                 distributedLockService,
                 workflowProperties,
                 breakGlassEventRepository,
-                new DefaultRecurrenceRuleService());
+                new DefaultRecurrenceRuleService(),
+                new DefaultQueryReadAccessService(queryRequestLookupService));
         // The claim is free by default: run the critical section on the calling thread.
         when(distributedLockService.runLocked(anyString(), any(), any())).thenAnswer(inv -> {
             inv.<Runnable>getArgument(2).run();
@@ -405,6 +412,61 @@ class DefaultQueryLifecycleServiceTest {
         assertThatThrownBy(() -> service.cancel(
                 new CancelQueryCommand(queryId, submitterId, UUID.randomUUID())))
                 .isInstanceOf(QueryRequestNotFoundException.class);
+    }
+
+    // ── nudge (#1455) ─────────────────────────────────────────────────────────
+
+    @Test
+    void nudgeAsksTheStateServiceAtTheCurrentInstant() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+        when(queryRequestStateService.markNudgedBySubmitter(queryId, now))
+                .thenReturn(ManualNudgeResult.nudged());
+
+        service.nudge(new NudgeQueryCommand(queryId, submitterId, organizationId, Set.of()));
+
+        verify(queryRequestStateService).markNudgedBySubmitter(queryId, now);
+    }
+
+    @Test
+    void nudgePassesOnWhatTheStateServiceRefused() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+        when(queryRequestStateService.markNudgedBySubmitter(queryId, now))
+                .thenReturn(ManualNudgeResult.tooSoon(now.plusSeconds(60), now))
+                .thenReturn(ManualNudgeResult.notPending());
+        var command = new NudgeQueryCommand(queryId, submitterId, organizationId, Set.of());
+
+        assertThatThrownBy(() -> service.nudge(command)).isInstanceOf(ReviewNudgeTooSoonException.class);
+        assertThatThrownBy(() -> service.nudge(command)).isInstanceOf(ReviewNudgeNotPendingException.class);
+    }
+
+    @Test
+    void nudgeHidesAQueryTheCallerCannotRead() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+
+        assertThatThrownBy(() -> service.nudge(new NudgeQueryCommand(queryId, otherUserId,
+                organizationId, Set.of(Permission.QUERY_SUBMIT_SELECT))))
+                .isInstanceOf(QueryRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.nudge(new NudgeQueryCommand(queryId, submitterId,
+                UUID.randomUUID(), Set.of())))
+                .isInstanceOf(QueryRequestNotFoundException.class);
+        verify(queryRequestStateService, never()).markNudgedBySubmitter(any(), any());
+    }
+
+    @Test
+    void nudgeIsDeniedToAReviewerWhoDidNotSubmitTheQuery() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+        when(messageSource.getMessage(eq("error.query_not_owned_by_caller"), any(), any(Locale.class)))
+                .thenReturn("not yours");
+
+        assertThatThrownBy(() -> service.nudge(new NudgeQueryCommand(queryId, otherUserId,
+                organizationId, Set.of(Permission.QUERY_REVIEW, Permission.QUERY_VIEW_ALL))))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("not yours");
+        verify(queryRequestStateService, never()).markNudgedBySubmitter(any(), any());
     }
 
     // ── execute (success) ─────────────────────────────────────────────────────
