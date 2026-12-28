@@ -1256,7 +1256,7 @@
       "environment_help": "Determina qué conjunto de reglas de revisión SQL se aplica a las consultas de esta fuente de datos.",
       "duplicate_name": "{{name}} (copia)",
       "duplicate_notice_title": "Copia de {{name}}",
-      "duplicate_notice_body": "Los datos de conexión, los límites, el entorno y los ajustes de IA, de caché de resultados y de revisión se han rellenado a partir de ella. No se copian: contraseñas y claves, réplicas de lectura, permisos de acceso, revisores, enmascaramiento, seguridad de filas, etiquetas de clasificación, ajustes de descubrimiento, políticas de exportación, límites de filas, presupuestos de datos ni las políticas de enrutamiento, los hooks de decisión y las políticas de retención que solo se aplican a ella. Configura los que necesites antes de dar acceso a nadie.",
+      "duplicate_notice_body": "Los datos de conexión, los límites, el entorno, el plan de revisión y los ajustes de IA y de caché de resultados se han rellenado a partir de ella. No se copian: contraseñas y claves, réplicas de lectura, permisos de acceso, revisores, enmascaramiento, seguridad de filas, etiquetas de clasificación, ajustes de descubrimiento, políticas de exportación, límites de filas, presupuestos de datos ni las políticas de enrutamiento, los hooks de decisión y las políticas de retención que solo se aplican a ella. Configura los que necesites antes de dar acceso a nadie.",
       "duplicate_notice_link": "Abrir los ajustes del original",
       "duplicate_source_missing": "No se encontró la fuente de datos que se quiere copiar",
       "duplicate_source_missing_body": "Puede que se haya eliminado o que el enlace sea incorrecto.",

@@ -1256,7 +1256,7 @@
       "environment_help": "Détermine quel jeu de règles de revue SQL s’applique aux requêtes sur cette source de données.",
       "duplicate_name": "{{name}} (copie)",
       "duplicate_notice_title": "Copie de {{name}}",
-      "duplicate_notice_body": "Les informations de connexion, les limites, l’environnement et les paramètres d’IA, de cache des résultats et de revue en sont repris. Non copiés : mots de passe et clés, réplicas de lecture, accès accordés, réviseurs, masquage, sécurité des lignes, étiquettes de classification, paramètres de découverte, politiques d’export, limites de lignes, budgets de données, ainsi que les politiques de routage, hooks de décision et politiques de rétention qui ne s’appliquent qu’à elle. Configurez ceux dont vous avez besoin avant d’accorder un accès.",
+      "duplicate_notice_body": "Les informations de connexion, les limites, l’environnement, le plan de revue et les paramètres d’IA et de cache des résultats en sont repris. Non copiés : mots de passe et clés, réplicas de lecture, accès accordés, réviseurs, masquage, sécurité des lignes, étiquettes de classification, paramètres de découverte, politiques d’export, limites de lignes, budgets de données, ainsi que les politiques de routage, hooks de décision et politiques de rétention qui ne s’appliquent qu’à elle. Configurez ceux dont vous avez besoin avant d’accorder un accès.",
       "duplicate_notice_link": "Ouvrir les paramètres de l’original",
       "duplicate_source_missing": "La source de données à copier est introuvable",
       "duplicate_source_missing_body": "Elle a peut-être été supprimée, ou le lien est incorrect.",

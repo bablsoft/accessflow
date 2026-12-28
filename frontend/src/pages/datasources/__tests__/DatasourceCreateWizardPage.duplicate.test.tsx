@@ -92,8 +92,6 @@ const SOURCE: Datasource = {
   ssl_mode: 'REQUIRE',
   connection_pool_size: 33,
   max_rows_per_query: 777,
-  require_review_reads: true,
-  require_review_writes: false,
   review_plan_id: 'plan-1',
   ai_analysis_enabled: true,
   ai_config_id: 'ai-1',
@@ -117,8 +115,6 @@ const CREATED: Datasource = {
   name: 'Prod (copy)',
   connection_pool_size: 10,
   max_rows_per_query: 1000,
-  require_review_reads: false,
-  require_review_writes: true,
   review_plan_id: null,
   ai_analysis_enabled: false,
   ai_config_id: null,
@@ -290,8 +286,6 @@ describe('DatasourceCreateWizardPage — duplicate (#1444)', () => {
     await waitFor(() =>
       expect(updateDatasource).toHaveBeenLastCalledWith('ds-new', {
         review_plan_id: 'plan-1',
-        require_review_reads: true,
-        require_review_writes: false,
       }),
     );
     await waitFor(() =>
