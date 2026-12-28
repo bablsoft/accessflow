@@ -678,6 +678,7 @@ carries the same contract for the pre-flight cost estimate — `null`/empty subs
 
 - All notification delivery is **async and non-blocking** — failures must not affect query workflow state.
 - `NotificationDispatcher` listens to Spring `ApplicationEvent` objects; never called synchronously from the workflow engine.
+- A handler that calls `NotificationDispatcher` opens no transaction — so it is never an `@ApplicationModuleListener` — and is `@Async` whenever it waits for a commit. The dispatcher writes the in-app rows first: inside a handler-wide transaction an exception that crosses a `@Transactional` method rolls them back even when it is caught, and in an after-commit callback without `@Async` they are never committed (`NotificationHandlerTransactionTest`; [docs/08-notifications.md](docs/08-notifications.md) → "In-app Inbox").
 - Email bodies use Thymeleaf templates in `resources/templates/email/` — one template per event type.
 - Slack messages use Block Kit format (see `docs/08-notifications.md`).
 - Webhooks must include `X-AccessFlow-Signature: sha256=<HMAC-SHA256>` on every delivery.

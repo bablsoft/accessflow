@@ -6,7 +6,7 @@ Notifications are dispatched **asynchronously** by the `NotificationDispatcher` 
 
 Delivery is non-blocking — notification failures do not affect the query workflow state.
 
-The dispatcher runs on virtual-thread executors and consumes most events using Spring Modulith's `@ApplicationModuleListener`. That annotation runs a handler only after a commit, so it never runs for an event that is published with no transaction open; the handlers for those events are declared differently. `ANOMALY_DETECTED` and `SCHEMA_DRIFT_DETECTED` are published by a detection pass and a drift scan that hold no transaction, and their handlers add `fallbackExecution = true` while staying asynchronous. So do the handlers of `QUERY_APPROVED` and `QUERY_REJECTED` for a reviewer's decision — a bulk decision (`POST /reviews/bulk`) decides each row with no transaction of its own — and of `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, whose event is published while an API call is being sent, which never happens inside a transaction (only a connection test fetches a token inside one). `QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a plain synchronous `@EventListener`. A new event published outside a transaction needs one of the two, or its notification is silently never sent; a publish site inside a `@Transactional` method does not settle it when that method is called from inside its own class. The base URL of the AccessFlow UI is configured via `accessflow.notifications.public-base-url` (env: `ACCESSFLOW_PUBLIC_BASE_URL`); review-link buttons use this base.
+The dispatcher runs on virtual-thread executors. Most of the handlers that call it are `@Async @TransactionalEventListener` methods: each runs on its own thread once the publisher's transaction has committed, and opens no transaction of its own. A handler declared that way runs only after a commit, so it never runs for an event that is published with no transaction open; the handlers for those events are declared differently. `ANOMALY_DETECTED` and `SCHEMA_DRIFT_DETECTED` are published by a detection pass and a drift scan that hold no transaction, and their handlers add `fallbackExecution = true` while staying asynchronous. So do the handlers of `QUERY_APPROVED` and `QUERY_REJECTED` for a reviewer's decision — a bulk decision (`POST /reviews/bulk`) decides each row with no transaction of its own — and of `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, whose event is published while an API call is being sent, which never happens inside a transaction (only a connection test fetches a token inside one). `QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a plain synchronous `@EventListener`. A new event published outside a transaction needs one of the two, or its notification is silently never sent; a publish site inside a `@Transactional` method does not settle it when that method is called from inside its own class. None of these handlers is a Spring Modulith `@ApplicationModuleListener`, which would wrap the whole delivery in one transaction; [In-app Inbox](#in-app-inbox) says why that matters. The base URL of the AccessFlow UI is configured via `accessflow.notifications.public-base-url` (env: `ACCESSFLOW_PUBLIC_BASE_URL`); review-link buttons use this base.
 
 ---
 
@@ -132,6 +132,8 @@ Precedence at dispatch time (per event):
 1. Per-channel email rows (`notification_channels.channel_type = 'EMAIL'`) tied to the triggering review plan (or org-wide for `AI_HIGH_RISK`) are tried first, exactly as before. Each is independent — failures are logged and do not affect siblings.
 2. If the resolved channel set contains **zero** EMAIL rows, the event has an email template, and `ctx.recipients()` is non-empty, the dispatcher converts the org's `system_smtp_config` into an `EmailChannelConfig` and routes through the same `EmailNotificationStrategy.deliverInternal(...)` code path.
 3. If no system SMTP row exists either, no email is sent for that event (Slack/Webhook channels still fire normally).
+
+A system SMTP row that cannot be used is logged at `ERROR` and skipped: a send that fails, or a stored password that no longer decrypts because the encryption key changed. It affects neither the other channels nor the in-app rows.
 
 Operators see a **System SMTP** card at the top of `/admin/notifications`; admins can edit it, send a test message, or remove it. Removing it leaves invitations disabled (the invitation endpoint returns `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE`) and the fallback path inert.
 
@@ -618,11 +620,44 @@ in `NotificationContextBuilder`:
 
 **Persistence flow.** `NotificationDispatcher` first calls `userNotificationService.recordForUsers(...)`
 with the recipients pulled from `NotificationContext.recipients()`, then continues with
-the existing channel fan-out. Each persisted row publishes a `UserNotificationCreatedEvent`,
-which `realtime/internal/RealtimeEventDispatcher` translates into a `notification.created`
-WebSocket envelope sent to the recipient's open sessions. Persistence failures are
-logged and swallowed so they cannot affect the workflow state machine or external channel
-delivery.
+the channel fan-out. `recordForUsers` opens the only transaction around the rows, so they are
+committed before the first channel is called, and nothing that fails afterwards — a channel, the
+review-plan channel lookup, the system SMTP fallback — can take them back. Each persisted row
+publishes a `UserNotificationCreatedEvent` inside that transaction;
+`realtime/internal/RealtimeEventDispatcher` consumes it after the commit and translates it into a
+`notification.created` WebSocket envelope sent to the recipient's open sessions, so the push does
+not wait for the channels either. Persistence failures are logged and swallowed so they cannot
+affect the workflow state machine or external channel delivery.
+
+**No dispatching handler holds a transaction.** The rows commit by themselves only while the handler
+that calls the dispatcher has no transaction of its own. An `@ApplicationModuleListener` would give
+it one, and the rows would join it. An exception that crosses a `@Transactional` method anywhere in
+that handler, before the write or after it, would then mark the transaction rollback-only *even when
+it is caught*: the handler would return normally, the commit would end in
+`UnexpectedRollbackException`, and the inbox rows would be rolled back. So would a ticketing
+channel's `query_tickets` / `deployment_tickets` link for a ticket already opened in the other
+system, while its `TICKET_CREATED` audit row, written through the audit log's own transaction, would
+stay. A system SMTP password that no longer decrypts would do that to every event that has an email
+template and no EMAIL channel on its route. The transaction would also hold a pooled connection
+until the last channel has answered.
+
+So a listener that hands an event to the dispatcher opens none, and a failed lookup or write can
+undo nothing but itself. All but two of them are `@Async @TransactionalEventListener`, with
+`fallbackExecution = true` where a publisher holds no transaction. `@Async` is part of the rule: run
+inside the publisher's after-commit callback, a handler's writes would join the transaction that has
+just committed and never be committed themselves. The other two, for `QUERY_EXECUTED` and
+`SENSITIVE_RESULT_EXPORTED`, run synchronously on the publisher's thread and stay outside a
+transaction because their events are published without one. `NotificationHandlerTransactionTest`
+(ArchUnit) fails the build for a dispatching handler that opens a transaction, or that waits for a
+commit without `@Async`. `NotificationListenerIntegrationTest` drives the real listeners: its
+webhook endpoint counts the inbox row while the handler is still waiting for the answer, and it
+sends events past a system SMTP password that cannot be decrypted and reads the inbox row and the
+ticket link back.
+
+Two listeners in the module do not call the dispatcher and are still `@ApplicationModuleListener`s.
+`AccessNotificationListener` writes its rows itself as the last step of its handler, so nothing runs
+after the write that could fail. `WebPushNotificationListener` writes no row; its transaction is
+held while the push services answer.
 
 **REST contract** (full details in [`docs/04-api-spec.md`](04-api-spec.md#notification-endpoints)):
 

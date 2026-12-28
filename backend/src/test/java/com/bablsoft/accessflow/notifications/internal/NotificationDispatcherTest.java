@@ -346,8 +346,7 @@ class NotificationDispatcherTest {
 
     /**
      * An event with no rule in {@code resolveChannels} and no datasource has no review plan to
-     * read channels from. The lookup is never asked for a null id: it would throw, and inside the
-     * listener's transaction that costs the inbox row written just before.
+     * read channels from. The lookup is never asked for a null id: it would throw.
      */
     @Test
     void aContextWithNoDatasourceAndNoChannelRuleKeepsItsInboxRowAndReachesNoChannel() {

@@ -5,7 +5,6 @@ import com.bablsoft.accessflow.schemachange.api.SchemaChangePromotionStatus;
 import com.bablsoft.accessflow.schemachange.events.SchemaChangePromotionStatusChangedEvent;
 import com.bablsoft.accessflow.schemachange.events.SchemaDriftDetectedEvent;
 import lombok.RequiredArgsConstructor;
-import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -18,6 +17,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * reached {@code PENDING_REVIEW} — rather than on submission, so a promotion that needs no review
  * never pings reviewers. {@code PARTIALLY_APPLIED} folds into {@code SCHEMA_CHANGE_PROMOTION_FAILED}:
  * the run stops on the first failed statement. Delivery is best-effort and never blocks the flow.
+ * No handler opens a transaction; see {@link NotificationListener}.
  */
 @Component
 @RequiredArgsConstructor
@@ -25,7 +25,8 @@ class SchemaChangeNotificationListener {
 
     private final NotificationDispatcher dispatcher;
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onPromotionStatusChanged(SchemaChangePromotionStatusChangedEvent event) {
         var type = mapStatus(event.newStatus());
         if (type != null) {
@@ -34,8 +35,8 @@ class SchemaChangeNotificationListener {
     }
 
     /**
-     * The drift scan publishes without a transaction, where a plain after-commit listener (and so
-     * {@code @ApplicationModuleListener}) would never run — hence {@code fallbackExecution}.
+     * The drift scan publishes without a transaction, where a plain after-commit listener would
+     * never run — hence {@code fallbackExecution}.
      */
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
