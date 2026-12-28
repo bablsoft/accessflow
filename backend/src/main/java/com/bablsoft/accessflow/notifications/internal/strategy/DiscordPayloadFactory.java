@@ -168,8 +168,22 @@ class DiscordPayloadFactory {
             embed.put("fields", fields);
             return embed;
         }
+        // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+        // anything, and the resource may be an API connector, so the generic lines would mislabel
+        // both.
+        if (GrantStaleText.applies(ctx)) {
+            for (var field : GrantStaleText.fields(ctx)) {
+                addField(fields, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
+                embed.put("url", ctx.reviewUrl().toString());
+            }
+            embed.put("fields", fields);
+            return embed;
+        }
         addField(fields, "Datasource", nullToDash(ctx.datasourceName()));
-        addField(fields, "Submitted by", nullToDash(ctx.submitterEmail()));
+        addField(fields, SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {
             addField(fields, "Query Type", ctx.queryType().name());
         }
@@ -183,7 +197,8 @@ class DiscordPayloadFactory {
                 && ctx.approvalTimeoutHours() != null) {
             addField(fields, "Auto-rejected after", ctx.approvalTimeoutHours() + " hours");
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             addField(fields, "Classifications", ctx.exportClassifications());
         }
@@ -191,6 +206,9 @@ class DiscordPayloadFactory {
             addField(fields, "Export", ctx.executionRowsAffected() != null
                     ? ctx.exportFormat() + " · " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat());
+        }
+        if (ExportDeliveryText.applies(ctx)) {
+            addField(fields, ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT);
         }
         if (ctx.reviewUrl() != null) {
             addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
