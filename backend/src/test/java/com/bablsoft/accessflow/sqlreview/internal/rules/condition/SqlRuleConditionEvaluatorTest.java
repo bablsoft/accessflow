@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.sqlreview.internal.rules.condition;
 
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.sqlreview.api.SqlRuleCondition;
 import com.bablsoft.accessflow.sqlreview.internal.rules.SqlRuleContext;
 import net.sf.jsqlparser.JSQLParserException;
@@ -27,6 +28,19 @@ class SqlRuleConditionEvaluatorTest {
             throw new IllegalArgumentException(sql, ex);
         }
     }
+
+    /** The statement as the proxy reports it when it calls a function that runs SQL text. */
+    private static boolean matchesUnnamed(SqlRuleCondition condition, String sql) {
+        try {
+            var context = new SqlRuleContext(0, CCJSqlParserUtil.parse(sql), false, true,
+                    Set.of(SqlParseResult.UNNAMED_TABLE));
+            return new SqlRuleConditionEvaluator(condition).matches(context.facts());
+        } catch (JSQLParserException ex) {
+            throw new IllegalArgumentException(sql, ex);
+        }
+    }
+
+    private static final String RUNS_SQL_TEXT = "SELECT query_to_xml('select * from billing.invoices', true, true, '')";
 
     private static final SqlRuleCondition SELECT = new SqlRuleCondition.QueryTypeIn(Set.of(QueryType.SELECT));
     private static final SqlRuleCondition BILLING = new SqlRuleCondition.ReferencedTableMatches(List.of("billing.*"));
@@ -56,6 +70,58 @@ class SqlRuleConditionEvaluatorTest {
         var bare = new SqlRuleCondition.ReferencedTableMatches(List.of("audit_log"));
         assertThat(matches(bare, "DELETE FROM public.audit_log")).isTrue();
         assertThat(matches(bare, "DELETE FROM public.audit_logs")).isFalse();
+    }
+
+    @Test
+    void aStatementThatNamesNoTableMayTouchAnyTable() {
+        assertThat(matches(BILLING, RUNS_SQL_TEXT)).isFalse();
+        assertThat(matchesUnnamed(BILLING, RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.ReferencedTableMatches(List.of()), RUNS_SQL_TEXT)).isFalse();
+        assertThat(matchesUnnamed(new SqlRuleCondition.ReferencedTableMatches(List.of(" ")), RUNS_SQL_TEXT))
+                .isFalse();
+    }
+
+    @Test
+    void aStatementThatNamesNoTableMayReadAnyColumn() {
+        var ssn = new SqlRuleCondition.ReferencedColumnMatches(List.of("ssn"));
+        assertThat(matches(ssn, RUNS_SQL_TEXT)).isFalse();
+        assertThat(matchesUnnamed(ssn, RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.ReferencedColumnMatches(List.of()), RUNS_SQL_TEXT))
+                .isFalse();
+    }
+
+    @Test
+    void anUnnamedTableStaysPossibleUnderNot() {
+        // "anything outside billing": the statement may be just that, so the rule still fires.
+        assertThat(matchesUnnamed(new SqlRuleCondition.Not(BILLING), RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.Not(new SqlRuleCondition.Not(BILLING)), RUNS_SQL_TEXT))
+                .isTrue();
+    }
+
+    @Test
+    void aCertainAnswerDecidesACombinationWithAnUnnamedTable() {
+        var delete = new SqlRuleCondition.QueryTypeIn(Set.of(QueryType.DELETE));
+        assertThat(matchesUnnamed(new SqlRuleCondition.And(List.of(delete, BILLING)), RUNS_SQL_TEXT)).isFalse();
+        assertThat(matchesUnnamed(new SqlRuleCondition.And(List.of(SELECT, BILLING)), RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.Or(List.of(delete, BILLING)), RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.Or(List.of(SELECT, BILLING)), RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.Not(new SqlRuleCondition.Or(List.of(SELECT, BILLING))),
+                RUNS_SQL_TEXT)).isFalse();
+        assertThat(matchesUnnamed(new SqlRuleCondition.And(List.of()), RUNS_SQL_TEXT)).isTrue();
+        assertThat(matchesUnnamed(new SqlRuleCondition.Or(List.of()), RUNS_SQL_TEXT)).isFalse();
+    }
+
+    @Test
+    void aNamedTableBesideAnUnnamedOneStillMatchesByName() {
+        var sql = "SELECT i.id, query_to_xml('select 1', true, true, '') FROM billing.invoices i";
+        try {
+            var context = new SqlRuleContext(0, CCJSqlParserUtil.parse(sql), false, true,
+                    Set.of("billing.invoices", SqlParseResult.UNNAMED_TABLE));
+            assertThat(new SqlRuleConditionEvaluator(BILLING).matches(context.facts())).isTrue();
+            assertThat(context.facts().reachesUnnamedData()).isTrue();
+        } catch (JSQLParserException ex) {
+            throw new IllegalArgumentException(sql, ex);
+        }
     }
 
     @Test

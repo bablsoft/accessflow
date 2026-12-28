@@ -2133,6 +2133,14 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Custom SQL review rules now fire for a statement that names no table.** A statement that calls
+  a function which runs SQL text (`query_to_xml`, `dblink`, `OPENQUERY`, …) writes no table or
+  column name, so a custom rule with a *referenced table* or *referenced column* condition never
+  matched it, whatever the function read. Such a condition is now treated as possibly true for
+  these statements, and the rule produces its finding unless another part of its condition rules
+  the statement out (a rule that also requires `UPDATE` still ignores a `SELECT`). The built-in
+  `protected_table` rule already behaved this way. Expect new findings from custom rules on these
+  statements; at `BLOCK` they go to review, as any `BLOCK` finding does. Nothing is rejected.
 - **Queries that reach a table without naming it now count against every tag, cap and protected
   table.** A statement that calls a function which runs SQL text (`query_to_xml`, `dblink`, …), or
   an engine query with no table name (a Neo4j pattern with no label), names no table. Four things

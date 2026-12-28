@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.sqlreview.internal.rules.condition;
 
 import com.bablsoft.accessflow.core.api.GlobMatcher;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.sqlreview.api.SqlRuleCondition;
 import com.bablsoft.accessflow.sqlreview.internal.rules.StatementFacts;
 
@@ -17,7 +18,8 @@ import java.util.regex.Pattern;
  * is exhaustive with no {@code default}, so a new {@link SqlRuleCondition} variant is a compile
  * error here rather than a silently non-matching leaf. Globs are tried against the full and the
  * bare (after the last dot) name, like {@code protected_table}; function names compare on the
- * unqualified, lower-cased name, like {@code disallowed_function}.
+ * unqualified, lower-cased name, like {@code disallowed_function}. Evaluation is three-valued, so
+ * that a statement which reaches a table it does not name is neither matched nor cleared by name.
  */
 public final class SqlRuleConditionEvaluator {
 
@@ -29,30 +31,94 @@ public final class SqlRuleConditionEvaluator {
         compile(condition);
     }
 
+    /**
+     * Whether the rule fires. A statement that reaches data it does not name (a function that
+     * runs SQL text) may touch any table and column, so a table or column leaf that no name
+     * matched is then unknown rather than false, and a rule fires unless its condition is
+     * certainly false: a rule on {@code payroll.*} must not miss the statement that reads
+     * {@code payroll.salaries} through {@code query_to_xml}.
+     */
     public boolean matches(StatementFacts facts) {
-        return matches(condition, facts);
+        return evaluate(condition, facts) != Verdict.FALSE;
     }
 
-    private boolean matches(SqlRuleCondition node, StatementFacts facts) {
+    private enum Verdict {
+        TRUE, FALSE, UNKNOWN;
+
+        static Verdict of(boolean value) {
+            return value ? TRUE : FALSE;
+        }
+
+        Verdict negate() {
+            return switch (this) {
+                case TRUE -> FALSE;
+                case FALSE -> TRUE;
+                case UNKNOWN -> UNKNOWN;
+            };
+        }
+    }
+
+    private Verdict evaluate(SqlRuleCondition node, StatementFacts facts) {
         return switch (node) {
-            case SqlRuleCondition.And and -> and.children().stream().allMatch(child -> matches(child, facts));
-            case SqlRuleCondition.Or or -> or.children().stream().anyMatch(child -> matches(child, facts));
-            case SqlRuleCondition.Not not -> !matches(not.child(), facts);
-            case SqlRuleCondition.QueryTypeIn leaf -> leaf.anyOf().contains(facts.queryType());
-            case SqlRuleCondition.ReferencedTableMatches leaf -> anyGlobMatches(leaf.globs(), facts.tables());
-            case SqlRuleCondition.ReferencedColumnMatches leaf -> anyGlobMatches(leaf.globs(), facts.columns());
-            case SqlRuleCondition.FunctionCalled leaf -> leaf.names().stream()
+            case SqlRuleCondition.And and -> all(and.children(), facts);
+            case SqlRuleCondition.Or or -> any(or.children(), facts);
+            case SqlRuleCondition.Not not -> evaluate(not.child(), facts).negate();
+            case SqlRuleCondition.QueryTypeIn leaf -> Verdict.of(leaf.anyOf().contains(facts.queryType()));
+            case SqlRuleCondition.ReferencedTableMatches leaf -> named(leaf.globs(), facts.tables(), facts);
+            case SqlRuleCondition.ReferencedColumnMatches leaf -> named(leaf.globs(), facts.columns(), facts);
+            case SqlRuleCondition.FunctionCalled leaf -> Verdict.of(leaf.names().stream()
                     .map(SqlRuleConditionEvaluator::functionName)
-                    .anyMatch(facts.functions()::contains);
-            case SqlRuleCondition.HasWhereClause leaf -> facts.hasWhere() == leaf.expected();
-            case SqlRuleCondition.HasLimitClause leaf -> facts.hasLimit() == leaf.expected();
-            case SqlRuleCondition.HasOrderBy leaf -> facts.hasOrderBy() == leaf.expected();
-            case SqlRuleCondition.WhereAlwaysTrue leaf -> facts.whereAlwaysTrue() == leaf.expected();
-            case SqlRuleCondition.JoinWithoutCondition leaf -> facts.joinWithoutCondition() == leaf.expected();
-            case SqlRuleCondition.LikeLeadingWildcard leaf -> facts.leadingWildcardLike() == leaf.expected();
-            case SqlRuleCondition.Transactional leaf -> facts.transactional() == leaf.expected();
-            case SqlRuleCondition.SqlMatches leaf -> SafeRegex.find(patterns.get(leaf), facts.normalizedText());
+                    .anyMatch(facts.functions()::contains));
+            case SqlRuleCondition.HasWhereClause leaf -> Verdict.of(facts.hasWhere() == leaf.expected());
+            case SqlRuleCondition.HasLimitClause leaf -> Verdict.of(facts.hasLimit() == leaf.expected());
+            case SqlRuleCondition.HasOrderBy leaf -> Verdict.of(facts.hasOrderBy() == leaf.expected());
+            case SqlRuleCondition.WhereAlwaysTrue leaf -> Verdict.of(facts.whereAlwaysTrue() == leaf.expected());
+            case SqlRuleCondition.JoinWithoutCondition leaf ->
+                    Verdict.of(facts.joinWithoutCondition() == leaf.expected());
+            case SqlRuleCondition.LikeLeadingWildcard leaf ->
+                    Verdict.of(facts.leadingWildcardLike() == leaf.expected());
+            case SqlRuleCondition.Transactional leaf -> Verdict.of(facts.transactional() == leaf.expected());
+            case SqlRuleCondition.SqlMatches leaf ->
+                    Verdict.of(SafeRegex.find(patterns.get(leaf), facts.normalizedText()));
         };
+    }
+
+    private Verdict all(List<SqlRuleCondition> children, StatementFacts facts) {
+        var verdict = Verdict.TRUE;
+        for (SqlRuleCondition child : children) {
+            var next = evaluate(child, facts);
+            if (next == Verdict.FALSE) {
+                return Verdict.FALSE;
+            }
+            if (next == Verdict.UNKNOWN) {
+                verdict = Verdict.UNKNOWN;
+            }
+        }
+        return verdict;
+    }
+
+    private Verdict any(List<SqlRuleCondition> children, StatementFacts facts) {
+        var verdict = Verdict.FALSE;
+        for (SqlRuleCondition child : children) {
+            var next = evaluate(child, facts);
+            if (next == Verdict.TRUE) {
+                return Verdict.TRUE;
+            }
+            if (next == Verdict.UNKNOWN) {
+                verdict = Verdict.UNKNOWN;
+            }
+        }
+        return verdict;
+    }
+
+    /** A name leaf: true on a named match, unknown when the statement also reaches unnamed data. */
+    private static Verdict named(List<String> globs, Collection<String> names, StatementFacts facts) {
+        if (anyGlobMatches(globs, names)) {
+            return Verdict.TRUE;
+        }
+        return facts.reachesUnnamedData() && globs.stream().anyMatch(glob -> glob != null && !glob.isBlank())
+                ? Verdict.UNKNOWN
+                : Verdict.FALSE;
     }
 
     private void compile(SqlRuleCondition node) {
@@ -68,6 +134,9 @@ public final class SqlRuleConditionEvaluator {
 
     private static boolean anyGlobMatches(List<String> globs, Collection<String> names) {
         for (String name : names) {
+            if (SqlParseResult.UNNAMED_TABLE.equals(name)) {
+                continue;
+            }
             var bare = bareName(name);
             for (String glob : globs) {
                 if (glob != null && !glob.isBlank()
