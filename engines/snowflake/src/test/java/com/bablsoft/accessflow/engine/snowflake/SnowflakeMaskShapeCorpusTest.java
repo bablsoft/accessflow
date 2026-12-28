@@ -213,6 +213,13 @@ class SnowflakeMaskShapeCorpusTest {
             shape("SELECT id, OBJECT_CONSTRUCT(*) FROM users", "ID,OBJECT_CONSTRUCT(*)", "-*"),
             shape("SELECT TO_JSON(OBJECT_CONSTRUCT(u.*)) AS j FROM users u", "J", "*"),
             shape("SELECT TO_JSON(u) AS j FROM users u", "J", "*"),
+            // An alias spelled like a word of the FROM clause is still the row.
+            shape("SELECT OBJECT_CONSTRUCT(seed.*) AS o FROM users AS seed", "O", "*"),
+            shape("SELECT OBJECT_CONSTRUCT(seed.*) AS o FROM users seed", "O", "*"),
+            shape("SELECT TO_JSON(block) AS j FROM users block", "J", "*"),
+            shape("SELECT TO_JSON(version) AS j, version.id FROM users AS version", "J,ID", "*-"),
+            shape("SELECT OBJECT_CONSTRUCT(percent.*) AS o FROM users SAMPLE (10) percent",
+                    "O", "*"),
             shape("SELECT u FROM users u", "U", "*"),
             shape("SELECT users FROM users", "USERS", "*"),
             shape("SELECT HASH(*) AS h FROM users", "H", "*"),

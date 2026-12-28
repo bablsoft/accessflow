@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.engine.databricks;
 
 import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
+import com.bablsoft.accessflow.core.api.ColumnMasker;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
 import com.bablsoft.accessflow.engine.databricks.DatabricksStatementClient.Column;
@@ -248,6 +249,110 @@ class DatabricksResultMapperTest {
         assertThat(mapper.affectedRows(result(
                 List.of(new Column("num_affected_rows", "BIGINT")), List.of(row("x")), false)))
                 .isZero();
+    }
+
+    // ---- a field inside the column's value --------------------------------------------------------
+
+    private SelectExecutionResult profile(String typeName, String value, List<String> restricted,
+                                          List<ColumnMaskDirective> masks) {
+        return mapper.materialize(result(List.of(new Column("profile", typeName)),
+                List.of(row(value)), false), 10, DURATION, restricted, masks);
+    }
+
+    @Test
+    void aReferenceThatGoesOnPastTheColumnMasksTheFieldInsideItsValue() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("main.default.users.`Profile`.ssn",
+                MaskingStrategy.FULL, Map.of(), policyId));
+        var result = profile("STRUCT<name: STRING, ssn: STRING>",
+                "{\"name\":\"Ann\",\"ssn\":\"123-45-6789\"}", List.of(), masks);
+
+        assertThat(result.rows().get(0)).containsExactly("{\"name\":\"Ann\",\"ssn\":\"***\"}");
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aRestrictedEntryMayNameAFieldToo() {
+        assertThat(profile("VARIANT", "{\"ssn\":\"1\",\"n\":2}", List.of("users.profile.ssn"),
+                List.of()).rows().get(0)).containsExactly("{\"ssn\":\"***\",\"n\":2}");
+    }
+
+    @Test
+    void aMaskOnTheColumnItselfWinsOverOneOnAFieldOfIt() {
+        var masks = List.of(
+                new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.PARTIAL, Map.of(),
+                        UUID.randomUUID()),
+                new ColumnMaskDirective("users.profile", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()));
+        assertThat(profile("STRING", "{\"ssn\":\"1\"}", List.of(), masks).rows().get(0))
+                .containsExactly(ColumnMasker.FULL_MASK);
+    }
+
+    @Test
+    void everyFieldMaskOnAColumnIsApplied() {
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var masks = List.of(
+                new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.FULL, Map.of(), first),
+                new ColumnMaskDirective("profile.card.number", MaskingStrategy.FULL, Map.of(),
+                        second),
+                new ColumnMaskDirective("users.profile.absent", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()));
+        var result = profile("STRUCT<ssn: STRING, card: STRUCT<number: STRING, kind: STRING>>",
+                "{\"ssn\":\"1\",\"card\":{\"number\":\"4\",\"kind\":\"v\"}}", List.of(), masks);
+
+        assertThat(result.rows().get(0)).containsExactly(
+                "{\"ssn\":\"***\",\"card\":{\"number\":\"***\",\"kind\":\"v\"}}");
+        // The policy whose field is not in the value masked nothing and is not reported.
+        assertThat(result.appliedMaskingPolicyIds()).containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void aValueWithoutTheFieldIsConvertedAsUsualAndTheColumnIsNotFlagged() {
+        var masks = List.of(new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.FULL,
+                Map.of(), UUID.randomUUID()));
+        var document = profile("VARIANT", "{\"name\":\"Ann\"}", List.of(), masks);
+        assertThat(document.rows().get(0)).containsExactly("{\"name\":\"Ann\"}");
+        assertThat(document.columns().get(0).restricted()).isFalse();
+        assertThat(document.appliedMaskingPolicyIds()).isEmpty();
+
+        assertThat(profile("STRING", "plain text", List.of(), masks).rows().get(0))
+                .containsExactly("plain text");
+        assertThat(profile("BIGINT", "42", List.of(), masks).rows().get(0)).containsExactly(42L);
+        assertThat(profile("VARIANT", null, List.of(), masks).rows().get(0))
+                .containsExactly((Object) null);
+    }
+
+    @Test
+    void aValueThePathCannotBeFollowedThroughIsMaskedWhole() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.PARTIAL,
+                Map.of(), policyId));
+        // Not strict JSON, and a structured column whose text opens no document.
+        var broken = profile("STRUCT<ssn: STRING>", "{1, 2}", List.of(), masks);
+        assertThat(broken.rows().get(0)).containsExactly(ColumnMasker.FULL_MASK);
+        assertThat(broken.columns().get(0).restricted()).isTrue();
+        assertThat(broken.appliedMaskingPolicyIds()).containsExactly(policyId);
+        for (var type : List.of("STRUCT<ssn: STRING>", "MAP<STRING, STRING>", "ARRAY<STRING>")) {
+            assertThat(profile(type, "ssn -> 1", List.of(), masks).rows().get(0))
+                    .containsExactly(ColumnMasker.FULL_MASK);
+        }
+    }
+
+    @Test
+    void aColumnTheStatementRenamesKeepsTheMaskOnItsField() {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.details.ssn", MaskingStrategy.FULL,
+                Map.of(), policyId));
+        var statement = new DatabricksQueryParser(TestMessages.keyEcho())
+                .parseStatement("SELECT details AS profile FROM users");
+        var result = mapper.materialize(result(List.of(new Column("profile", "STRING")),
+                        List.of(row("{\"ssn\":\"1\"}")), false), 10, DURATION, List.of(), masks,
+                DatabricksMaskScan.plan(statement, List.of(), masks));
+
+        assertThat(result.rows().get(0)).containsExactly("{\"ssn\":\"***\"}");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
     }
 
     private static StatementResult result(List<Column> columns, List<List<String>> rows,

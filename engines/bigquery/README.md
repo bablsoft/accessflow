@@ -144,6 +144,11 @@ BigQuery specifics:
   A `JSON` column, or a `STRING` one storing a document, arrives as text: the path is followed
   into it by `BigQueryJsonPathMasker` and the document written back with only the addressed
   values replaced. Text that opens an object or array but is not strict JSON becomes `***`.
+  Where a reference names more than one table the statement reads, the first one counts, so a
+  column called like another table of the statement keeps its nested mask (`1.0.13`). A table
+  alias spelled like a word of the `FROM` clause (`seed`, `percent`, `offset`, …) is the row it
+  names, so `TO_JSON_STRING(seed)` over a masked table is `***` (`1.0.13`; earlier versions
+  returned that row unmasked).
 - **Dry-run (AF-445 / AF-634)** — `dryRun` submits the governed statement (row security spliced,
   same as execution) as a **native BigQuery dry-run job** (`JobConfiguration.dryRun=true`):
   validated and estimated server-side, never executed, returning synchronously with no polling.

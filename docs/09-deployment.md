@@ -2173,6 +2173,34 @@ single `version` input as build-arg, version-bump target, and tag name.
   `policy_missing`, `policy_disabled` or `execution_failed`, and audit sinks receive it like any
   other row. If you alert on retention from a SIEM, this is the action to watch: until now the
   only sign was that no `RETENTION_POLICY_EXECUTED` row came. No migration.
+- **Snowflake, Databricks: a mask on a field inside a semi-structured column is now applied.** A
+  masking policy or restricted column written as `users.profile.ssn`, where `profile` is a
+  `VARIANT`, `OBJECT`, `STRUCT` or `MAP` column, was read as schema `users`, table `profile`,
+  column `ssn`. It saved without complaint and masked only a result column called `ssn`, so
+  `SELECT profile`, `SELECT *`, `GET(profile, 'ssn')` and `OBJECT_CONSTRUCT(*)` returned the field
+  as stored. The engines now also read such a reference as a path into the column: the field is
+  masked inside the returned document and the rest of the document is left as it was, a value
+  computed from the column is returned as `***`, and a whole row of the table is `***`. A
+  document that cannot be read as JSON is returned as `***`. Three things to know. Existing
+  references need no change, but **write the table in a field reference** (`users.profile.ssn`,
+  not `profile.ssn`): only then is the field masked where a statement reaches the column without
+  writing its name — in a whole row of that table, by position (`$3`) or through a column list.
+  Only JSON is followed. A result column whose name
+  equals an earlier part of any reference is now looked into as well; it changes only when it
+  holds a JSON document with the named field. And a masked document comes back in compact JSON,
+  without the line breaks Snowflake adds. Needs Snowflake engine `1.0.16` and Databricks engine
+  `1.0.14`.
+- **BigQuery: two nested-mask references that were not applied.** With a mask on
+  `orders.profile.ssn`, a statement that also read a table called `profile` returned a value
+  computed from the column (`TO_JSON_STRING(o.profile)`) unmasked, and so did a quoted field name
+  with a dot in it under a deeper mask. Both are now `***`. Needs BigQuery engine `1.0.13`.
+- **Snowflake, Databricks, BigQuery: a whole row is masked under any table alias.** A table alias
+  spelled like a word of the `FROM` clause — `seed`, `version`, `percent`, `block`, `system`,
+  `timestamp`, `offset` and a few more — was not recognised as an alias. A statement that used it
+  as a value (`SELECT OBJECT_CONSTRUCT(seed.*) FROM users AS seed`,
+  `SELECT to_json(struct(version.*)) FROM users version`) returned the whole row with its masked
+  columns as stored. Such an alias is now read as the row it names and the value is `***`. Needs
+  Snowflake engine `1.0.16`, Databricks engine `1.0.14` and BigQuery engine `1.0.13`.
 - **Erasure: a request with no table in scope now fails — check past requests.** An approved
   erasure request deletes from the tables in its scope: the table it names (`target_table`) or,
   when it names none, the tables named by the retention policies that were enabled on its
