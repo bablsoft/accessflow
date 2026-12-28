@@ -2133,6 +2133,39 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Erasure: a request with no table in scope ended `EXECUTED` — check past requests.** An
+  approved erasure request deletes from the tables in its scope: the table it names
+  (`target_table`) or, when it names none, the tables named by the retention policies that were
+  enabled on its datasource when it was submitted. A request with no table in scope — it named
+  none and no enabled policy did, or scope detection failed — was still run. It sent no statement
+  and erased nothing, yet it ended `EXECUTED` with zero rows, and its run and its audit row
+  (`DATA_ERASURE_COMPLETED`) said completed. Such a request now ends `FAILED` with the
+  `failure_reason` `No table in scope`; its run, which the retention-adherence report lists, is
+  `FAILED`, and its audit row is `DATA_ERASURE_FAILED` with `reason` `no_table_in_scope`. It can
+  still be approved: it fails when it is run. To find the past ones, list the
+  `DATA_ERASURE_COMPLETED` audit rows
+  (`GET /api/v1/admin/audit-log?action=DATA_ERASURE_COMPLETED`; the audit page's action filter
+  does not offer it) and keep those whose metadata has an empty `tables`: `resource_id` is the
+  request and `subject_identifier` the subject. The audit row is written best-effort, so its
+  absence proves nothing; in the database, the `lifecycle_runs` row of such a request is
+  `COMPLETED` with an empty `matched_tables`. Nothing was deleted for these requests. They are
+  not run again, and neither the request nor the audit row is rewritten, so erase that subject's
+  data with a new request that has a table in scope. No migration. See
+  [05-backend.md → A request with no table in scope fails](05-backend.md#erasure-no-table-in-scope).
+- **Erasure: a run with a failed delete is no longer audited as completed.** Every run of an
+  approved erasure request wrote the audit row `DATA_ERASURE_COMPLETED`. When a delete failed, the
+  request and its run ended `FAILED`, but the audit row still said completed and listed every
+  table in scope, the failed ones included, so nothing in the log showed the failure. Such a run
+  now writes `DATA_ERASURE_FAILED` with `reason` `delete_failed`; `tables` lists only the tables
+  whose delete ran and `failed_tables` the ones whose delete failed. `DATA_ERASURE_COMPLETED` is
+  written only for a run that had a table in scope and no failed delete. If you watch erasure
+  from a SIEM, add the new action. Rows already in the log are not rewritten, so a
+  `DATA_ERASURE_COMPLETED` row from before the upgrade may belong to a failed run. The
+  retention-adherence report (`GET /api/v1/admin/compliance/reports/retention-adherence`) lists
+  the runs of a period with their `status`: an erasure run has `kind` `ERASURE_REQUEST`, and a
+  `FAILED` one names its request in `deletion_request_id` — the `resource_id` of that request's
+  audit row. No migration. See
+  [05-backend.md → The audit row of an erasure run](05-backend.md#erasure-run-audit-row).
 - **BigQuery: a row-security policy on a nested field can no longer be sidestepped with a table
   alias.** A policy on a field of a `STRUCT` column (`profile.tenant`) was added to the statement
   without the table's name. BigQuery reads the first name of such a path as a table alias before

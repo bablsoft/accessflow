@@ -3714,14 +3714,14 @@ request: the other tables in scope are still attempted, and a delete that ran is
 subject-linking column is currently derived from `subject_type`
 (`EMAIL`→`email`, `USER_ID`→`user_id`); AI-assisted per-table column detection is a follow-up.
 
-**A request with no table in scope fails.** A request's scope is empty when it names no table itself
+<a id="erasure-no-table-in-scope"></a>**A request with no table in scope fails.** A request's scope is empty when it names no table itself
 and no enabled retention policy of the datasource names one, or when scope detection failed and left
 no snapshot. Nothing stops such a request from being approved, but its run has no statement to send
 and so erases nothing: the request ends `FAILED` with the `failure_reason` `No table in scope`, the
 run row is `FAILED`, and the audit row is `DATA_ERASURE_FAILED`. It used to end `EXECUTED` and was
 audited as a completed erasure.
 
-**The audit row of an erasure run.** The row's action is the outcome of the run.
+<a id="erasure-run-audit-row"></a>**The audit row of an erasure run.** The row's action is the outcome of the run.
 `DATA_ERASURE_COMPLETED` — the row presented as the proof of deletion — is written only when at
 least one table was in scope and no delete failed; `tables` names the tables whose delete ran, and
 the rest of its metadata is `affected_rows`, `method` and `subject_identifier`. Every other run is
@@ -3759,6 +3759,8 @@ erasures:
   or its `lifecycle_runs` row with `status = FAILED` — was a failed run, and the request's
   `failure_reason` names the tables whose delete failed. Those two tables hold ordinary rows that
   can be changed, so this is a pointer for an operator and not evidence of the log's strength.
+  Over the API the run is in the retention-adherence report, with its `status` and the request as
+  `deletion_request_id`; a request itself is read by id only by the user who submitted it.
 
 No correcting row is appended for a past run.
 
