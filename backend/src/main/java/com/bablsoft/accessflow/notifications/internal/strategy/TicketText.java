@@ -53,9 +53,6 @@ enum TicketText {
     private static final int MAX_GAP_COLUMNS = 16;
     private static final int TAB_COLUMNS = 8;
 
-    /** The flag of England is a black flag and six characters with no width: no text needs more. */
-    private static final int MAX_NO_WIDTH_RUN = 8;
-
     private final int summaryLimit;
     private final int descriptionLimit;
 
@@ -90,43 +87,11 @@ enum TicketText {
     }
 
     /**
-     * The value on one line ({@link ChatValue#singleLine}), with no gap in it wider than one
-     * space. A character that is drawn blank without being a space counts as one, and a character
-     * with no width does not keep two spaces apart or come in a long run. Either would be padding
-     * nobody can see: in a text box what follows enough of it starts at the margin, like a line
-     * of the ticket's, and in a summary it pushes the ticket's own words out of the field.
+     * The value on one line ({@link ChatValue#singleLine}), cut to {@code maxLength} characters
+     * with an ellipsis when longer.
      */
-    static String oneLine(String value) {
-        if (value == null) {
-            return ChatValue.BLANK;
-        }
-        var text = new StringBuilder(value.length());
-        var inGap = false;
-        var noWidthRun = 0;
-        var i = 0;
-        while (i < value.length()) {
-            var codePoint = value.codePointAt(i);
-            i += Character.charCount(codePoint);
-            if (isBlank(codePoint)) {
-                text.append(' ');
-                inGap = true;
-                noWidthRun = 0;
-            } else if (hasNoWidth(codePoint)) {
-                if (!inGap && noWidthRun++ < MAX_NO_WIDTH_RUN) {
-                    text.appendCodePoint(codePoint);
-                }
-            } else {
-                text.appendCodePoint(codePoint);
-                inGap = false;
-                noWidthRun = 0;
-            }
-        }
-        return ChatValue.singleLine(text.toString());
-    }
-
-    /** The value on one line, cut to {@code maxLength} characters with an ellipsis when longer. */
     static String oneLine(String value, int maxLength) {
-        return cut(oneLine(value), maxLength);
+        return cut(ChatValue.singleLine(value), maxLength);
     }
 
     /**
@@ -160,38 +125,16 @@ enum TicketText {
         while (i < line.length()) {
             var codePoint = line.codePointAt(i);
             i += Character.charCount(codePoint);
-            if (isBlank(codePoint)) {
+            if (ChatValue.isBlank(codePoint)) {
                 columns += codePoint == '\t' ? TAB_COLUMNS : 1;
                 if (columns <= MAX_GAP_COLUMNS) {
                     text.append(codePoint == '\t' ? '\t' : ' ');
                 }
-            } else if (columns == 0 || !hasNoWidth(codePoint)) {
+            } else if (columns == 0 || !ChatValue.hasNoWidth(codePoint)) {
                 text.appendCodePoint(codePoint);
                 columns = 0;
             }
         }
         return text.toString();
-    }
-
-    /** A space of any kind, a control character, or a character that is drawn as a blank. */
-    private static boolean isBlank(int codePoint) {
-        return ChatValue.isSpace(codePoint) || switch (codePoint) {
-            // Braille blank, the Hangul fillers and the notehead with nothing to show: letters and
-            // symbols to Unicode, blanks on screen.
-            case 0x2800, 0x3164, 0x115F, 0x1160, 0xFFA0, 0x1D159 -> true;
-            default -> false;
-        };
-    }
-
-    /**
-     * A format character, a combining mark, or a code point Unicode keeps invisible until it
-     * gives it a meaning: it takes no room, so it fills no gap either.
-     */
-    private static boolean hasNoWidth(int codePoint) {
-        var type = Character.getType(codePoint);
-        return type == Character.FORMAT || type == Character.NON_SPACING_MARK
-                || type == Character.ENCLOSING_MARK
-                || codePoint == 0x2065 || (codePoint >= 0xFFF0 && codePoint <= 0xFFF8)
-                || (codePoint >= 0xE0000 && codePoint <= 0xE0FFF);
     }
 }

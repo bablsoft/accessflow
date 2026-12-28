@@ -196,6 +196,22 @@ class TelegramMessageFactoryTest {
                 && !line.startsWith("*Verification:*"));
     }
 
+    /**
+     * Enough padding nobody can see wraps the message, and what follows would start a line. The
+     * detail is also cut to a length: padding that counted toward it would hide the rest.
+     */
+    @Test
+    void invisiblePaddingInAValueBecomesOneSpace() {
+        var body = factory.buildEventBody(
+                deploymentCtx(NotificationEventType.DEPLOYMENT_VERIFICATION_FAILED, null,
+                        "health: 3/3 failed" + "\u2800".repeat(200) + "*Outcome:*" + " \u200B".repeat(200)
+                                + "SUCCEEDED" + "\u200B".repeat(5000) + "!"), "42");
+
+        var text = JsonMapper.builder().build().readTree(body).get("text").asString();
+        assertThat(text).contains("*Verification:* health: 3/3 failed \\*Outcome:\\* SUCCEEDED"
+                + "\u200B".repeat(8) + "\\!\n*Next step:* ");
+    }
+
     /** A DEPLOYMENT_* context (#695) — pipeline in datasourceName, no SQL, no review URL. */
     private static NotificationContext deploymentCtx(NotificationEventType eventType,
                                                      DeploymentOutcome outcome) {

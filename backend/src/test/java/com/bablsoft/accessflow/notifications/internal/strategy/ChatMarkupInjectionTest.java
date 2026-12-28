@@ -135,6 +135,8 @@ class ChatMarkupInjectionTest {
                 // A line of its own under a bold label is what a field of the builder's looks like.
                 new String[] {"Mallory\n*Risk Level:*\n🟢 LOW", "Mallory *Risk Level:* 🟢 LOW"},
                 new String[] {"\u200B# Heading\r\n- item\u2028> quote", "# Heading - item > quote"},
+                new String[] {"\uFE0F> quote", "> quote"},
+                new String[] {"\u034F\uDB40\uDC80# Heading", "# Heading"},
                 // A heading to a reader that counts U+00A0 as a space, plain text to one that does not.
                 new String[] {"#\u00A0URGENT", "# URGENT"},
                 new String[] {"-\u3000item \uFEFF*\u2003bold*", "- item * bold*"},
@@ -142,7 +144,15 @@ class ChatMarkupInjectionTest {
                 new String[] {"Ops Bot (svc-ops@corp.example)\u202E", "Ops Bot (svc-ops@corp.example)"},
                 // A long run of spaces wraps, and what follows it would start a line.
                 new String[] {"Mallory" + " ".repeat(100) + "Anomaly:" + " ".repeat(100) + "none",
-                        "Mallory Anomaly: none"});
+                        "Mallory Anomaly: none"},
+                // So does padding nobody can see: a character with no width between the spaces,
+                // or one that is drawn as a blank without being a space.
+                new String[] {"Mallory" + " \u200B".repeat(100) + "Anomaly:" + "\u00A0\uFE0F".repeat(100)
+                        + "none", "Mallory Anomaly: none"},
+                new String[] {"Mallory" + "\u2800".repeat(100) + "Anomaly:" + "\u3164\u200D".repeat(100)
+                        + "none", "Mallory Anomaly: none"},
+                // With no space in it, the padding would fill what a field or a message is cut to.
+                new String[] {"v2.4.1" + "\u200B".repeat(3000) + "-rc1", "v2.4.1" + "\u200B".repeat(8) + "-rc1"});
     }
 
     private static String[] same(String value) {
@@ -299,7 +309,7 @@ class ChatMarkupInjectionTest {
     // --- whatever a builder shows -------------------------------------------------------------
 
     private static final String MARKUP_EVERYWHERE = "<!channel> [x](https://evil.example) *b* _i_ "
-            + "~s~ `c` @everyone\n# heading \u202E";
+            + "~s~ `c` @everyone\n# heading \u202E" + "\u2800\u200B".repeat(40) + "end";
 
     /**
      * {@link #SLOTS} names the values shown today. This fills every string the context can carry

@@ -74,7 +74,9 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
       no `nullToDash`, no pre-escaping: Slack `field(label, value)`, Discord
       `addField(fields, label, value)`, Teams `fact(label, value)`, Telegram
       `appendField(sb, label, value)`. A value the message did not show before is added to
-      `ChatMarkupInjectionTest.SLOTS`. See `docs/08-notifications.md` → "Values in chat messages".
+      `ChatMarkupInjectionTest.SLOTS`. A value that is shortened first is put on one line before
+      the cut (`SchemaChangeText.truncate`), or line breaks and padding count toward its length.
+      See `docs/08-notifications.md` → "Values in chat messages".
 - [ ] Every value a ServiceNow or Jira ticket shows goes through `Body.line(label, value)` in
       `TicketDescriptionBuilder`, as it is. When two values share a line, each goes through
       `body.value(...)` and a space is written before it (`name + " <" + email + ">"`): an

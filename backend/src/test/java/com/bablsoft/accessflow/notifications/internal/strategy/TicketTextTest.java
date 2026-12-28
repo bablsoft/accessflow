@@ -65,7 +65,7 @@ class TicketTextTest {
     void aCodePointReservedAsInvisibleIsNoPaddingEither(int reserved) {
         var padding = (" " + Character.toString(reserved)).repeat(40);
 
-        assertThat(TicketText.oneLine("Mallory" + padding + " AI risk: LOW"))
+        assertThat(TicketText.oneLine("Mallory" + padding + " AI risk: LOW", NO_LIMIT))
                 .isEqualTo("Mallory AI risk: LOW");
         assertThat(TicketText.SERVICENOW.sqlPreview("SELECT 1" + padding + " AI risk: LOW"))
                 .isEqualTo("    SELECT 1" + " ".repeat(16) + "AI risk: LOW");

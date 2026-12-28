@@ -156,7 +156,7 @@ final class TicketDescriptionBuilder {
 
     /** True when the value has something to show: not only spaces or characters nobody sees. */
     private static boolean isPresent(String value) {
-        return value != null && !ChatValue.BLANK.equals(TicketText.oneLine(value));
+        return value != null && !ChatValue.BLANK.equals(ChatValue.singleLine(value));
     }
 
     /** The lines of one description. Whatever AccessFlow did not write goes through {@link #value}. */
