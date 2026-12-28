@@ -171,7 +171,7 @@ Tests 3 and 4 share the captured token via a module-scoped `let`, which is
 safe because `fullyParallel` is off — a file's tests always run in order on
 one worker (only distinct files run concurrently).
 
-`tests/datasource-create-wizard.spec.ts` drives the four-step datasource
+`tests/datasource-create-wizard.spec.ts` drives the five-step datasource
 creation wizard:
 
 1. Logs in as the seeded admin and opens `/datasources/new` via the
@@ -184,8 +184,13 @@ creation wizard:
    network's own Postgres (`postgres:5432/accessflow`).
 5. Clicks **Save and test**, then **Test connection**, and asserts the success
    Alert shows a real `Connected · {ms} ms` latency.
-6. Clicks **Next**, **Save and finish**, and asserts the wizard lands on
-   `/datasources/{id}/settings` with the *Datasource created* toast.
+6. Clicks **Next**, then **Save and continue** on the Configuration step.
+7. On the Access step, picks a review plan and grants an analyst (both created
+   through the API first), checking that the *no plan* and *nobody has access*
+   warnings go away.
+8. Clicks **Save and finish** and asserts the wizard lands on
+   `/datasources/{id}/settings` with the *Datasource created* toast and
+   *Permissions · 1*, and that the analyst's datasource list contains it.
 
 The second test in the file fills the same form from a `postgres://` connection string (#1442): the
 string picks PostgreSQL and fills every field but the name, the input is emptied, and the connection test passes.

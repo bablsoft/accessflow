@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "2d322a0b9966",
-  "generatedAt": "2026-12-28T10:26:03.255Z",
-  "sourceCommit": "5a33952d91162ef3bb3f8e1a3a792b148bc7ae62",
+  "corpusVersion": "da0be74582ee",
+  "generatedAt": "2026-12-28T11:28:55.238Z",
+  "sourceCommit": "e8d5d43e0c569b29b5c2d0159a56203468860d67",
   "chunkCount": 686,
-  "sha256": "2d322a0b99668f0c0de382a1a21d3a4fbea1b6929d3562c4e43de611ef27adb1",
+  "sha256": "da0be74582eee28fdf40074b2c39d605a4251e5c3db4fc0752f787df506d2862",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 21,
-      "sha256": "6dd49f51fef0dd81b2e973c369d7b02620761aaae806da06b45836a3eabd672d"
+      "sha256": "06122273f6950bd673687a69e900fc597962135227860951dc0a6f505068b9d3"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -253,7 +253,7 @@
       "url": "https://accessflow.io/docs/guides/datasource/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "1d0a562d3ca38064bba2898040c48802a850aa7828ff83f2ed9aa40211dfb212"
+      "sha256": "d92cdc8f16a86bdd50102b0aea630833913f4684bb1d9f3e204e80c91458ac35"
     },
     {
       "path": "website/docs/guides/deployment-approval/index.html",
@@ -269,7 +269,7 @@
       "url": "https://accessflow.io/docs/guides/first-query/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "3e20835b8826fad028d2631c23edd0c0343d7b4a331e4043c00767e70d28c151"
+      "sha256": "99fa7c93c4c4c94c45af256c8f51eb2becadf375beee669fb3b44b2d4a6584cb"
     },
     {
       "path": "website/docs/guides/help-assistant/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "49373c7314a34c50043f220d27f6029d1a328281c21fc43770288067d873aa05"
+      "sha256": "ba0d9be8740a8e872db8f025a778ad6a23d88dfd9a892152cd5ae0117358b0da"
     }
   ]
 }
