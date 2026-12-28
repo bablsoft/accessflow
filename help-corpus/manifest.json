@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "87626ca9a685",
-  "generatedAt": "2026-12-28T08:47:48.326Z",
-  "sourceCommit": "d48d91a33ab43c758426918e6d545ccce241dfca",
-  "chunkCount": 682,
-  "sha256": "87626ca9a68561e94c7d0b2966d0102fef7f006a9803a88e4ece2fa8db47dd7b",
+  "corpusVersion": "e3f61d04b533",
+  "generatedAt": "2026-12-28T09:13:19.361Z",
+  "sourceCommit": "90545ed02ec6ac07a760d57cca2bc21a0af2dc52",
+  "chunkCount": 684,
+  "sha256": "e3f61d04b533cbb2bb7bfd1b714f646d60736cd41f85bfa3421aadeed6c0f191",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -53,7 +53,7 @@
       "url": "https://accessflow.io/connectors/databricks/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "838fbb0d799c1b786ddcecf2d18bcb9001ebeb17d0e71de41d4e692d8851f677"
+      "sha256": "6bc610097f0522f05eb959f69c1f6835532922668e7f13b480f6e06e2a63e0a0"
     },
     {
       "path": "website/connectors/dynamodb/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 125,
-      "sha256": "5ec35aaa283e74d72056d07a7488a1387d4878592d7071d017306e817b2f5287"
+      "chunks": 127,
+      "sha256": "e58c02e8f96cbf4d530faf742aa95f1fd90961e45feda2a11d83f6f134c8489f"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

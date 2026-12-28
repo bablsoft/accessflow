@@ -10,6 +10,9 @@ import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Token;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -17,6 +20,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Applies resolved row-security predicates to a parsed {@link CqlStatement}. CQL is SQL-shaped, so
@@ -65,6 +70,11 @@ class CassandraRowSecurityApplier {
             Set.of("tinyint", "smallint", "int", "bigint", "varint");
     /** CQL types whose order is that of the UTF-8 bytes of the string a literal spells. */
     private static final Set<String> TEXT_TYPES = Set.of("text", "varchar", "ascii");
+
+    /** Four decimal parts of 0 to 255, none padded with zeros. */
+    private static final Pattern DOTTED_QUAD = Pattern.compile(
+            "(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}"
+                    + "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])");
 
     private final EngineMessages messages;
 
@@ -152,9 +162,11 @@ class CassandraRowSecurityApplier {
      * numbers, and a text type, compared by UTF-8 bytes as the server does. Literals outside the
      * policy name rows it excludes, and the statement is refused.
      *
-     * <p>Anything else is left to the splice, as before: another relation on the column (a range, a
-     * function, a tuple), or a range policy on a column of any other type. The server refuses the
-     * second relation there, and the executor reports that refusal as a row-security one.
+     * <p>A range relation of the statement under a range policy is read by
+     * {@link #heldBySubmittedBound}. Anything else is left to the splice, as before: another
+     * relation on the column (a function, a tuple), or a range policy on a column of any other
+     * type. The server refuses the second relation there, and the executor reports that refusal as
+     * a row-security one.
      */
     private boolean heldBySubmittedRelation(CqlStatement statement, RowSecurityDirective directive,
                                             Map<String, String> keyByLower,
@@ -170,13 +182,22 @@ class CassandraRowSecurityApplier {
         }
         var literals = submittedLiterals(statement, canonical);
         if (literals == null) {
-            return false;
+            return !equality && heldBySubmittedBound(statement, operator,
+                    String.valueOf(directive.values().get(0)), canonical,
+                    keyColumnTypes.get(canonical));
+        }
+        var cqlType = keyColumnTypes.get(canonical);
+        if (equality && isAddressOrBytes(cqlType)) {
+            // A policy value that is no value of the column holds nothing, here as in the splice.
+            directive.values().forEach(value -> typed(value, cqlType, statement, canonical));
         }
         Boolean inside = equality
-                ? Boolean.valueOf(allowedValues(directive).containsAll(
-                        literals.stream().map(Literal::value).toList()))
+                ? Boolean.valueOf(allowedValues(directive).stream()
+                        .map(value -> spelling(value, cqlType)).toList()
+                        .containsAll(literals.stream()
+                                .map(literal -> spelling(literal.value(), cqlType)).toList()))
                 : insideRange(literals, operator, String.valueOf(directive.values().get(0)),
-                        keyColumnTypes.get(canonical));
+                        cqlType);
         if (inside == null) {
             return false;
         }
@@ -184,6 +205,80 @@ class CassandraRowSecurityApplier {
             throw unrewritable(statement);
         }
         return true;
+    }
+
+    /**
+     * One value as an {@code inet} or {@code blob} column reads it, so that two spellings of it
+     * compare equal ({@code 0xCAFE} and {@code 0xcafe}, {@code ::1} and {@code 0:0:0:0:0:0:0:1});
+     * the text itself for any other type, and for text that is no value of the type.
+     */
+    private static boolean isAddressOrBytes(String cqlType) {
+        return cqlType != null
+                && (cqlType.equalsIgnoreCase("inet") || cqlType.equalsIgnoreCase("blob"));
+    }
+
+    private static String spelling(String text, String cqlType) {
+        var type = cqlType == null ? "" : cqlType.toLowerCase(Locale.ROOT);
+        try {
+            return switch (type) {
+                case "inet" -> toAddress(text).getHostAddress();
+                case "blob" -> "0x" + HexFormat.of().formatHex(toBytes(text));
+                default -> text;
+            };
+        } catch (IllegalArgumentException ex) {
+            return text;
+        }
+    }
+
+    /**
+     * Whether a range relation of the statement on the policy column already holds a range policy.
+     * CQL takes one relation per bound, so beside {@code ts < 3} the policy's {@code ts < 5} could
+     * not be added and the server refused the statement — though every row it names is one the
+     * policy allows. The policy is held when the statement's own bound on the same side is at
+     * least as tight, decided for the column types {@link #insideRange} compares. A looser bound
+     * names rows the policy excludes and cannot be tightened here: the statement is refused. A
+     * bound on the other side, or none, leaves the policy to the splice.
+     */
+    private boolean heldBySubmittedBound(CqlStatement statement, RowSecurityOperator operator,
+                                         String policyBound, String column, String cqlType) {
+        var bounds = submittedBounds(statement, column);
+        if (bounds == null) {
+            return false;
+        }
+        var type = cqlType == null ? "" : cqlType.toLowerCase(Locale.ROOT);
+        boolean integral = INTEGRAL_TYPES.contains(type);
+        if (!integral && !TEXT_TYPES.contains(type)) {
+            return false;
+        }
+        boolean held = false;
+        for (var bound : bounds) {
+            if (isUpper(bound.operator()) != isUpper(operator)) {
+                continue;
+            }
+            Integer order = integral
+                    ? compareIntegers(bound.literal(), policyBound)
+                    : compareText(bound.literal(), policyBound);
+            if (order == null) {
+                return false;
+            }
+            boolean strictPolicy = operator == RowSecurityOperator.LESS_THAN
+                    || operator == RowSecurityOperator.GREATER_THAN;
+            boolean strictBound = bound.operator() == RowSecurityOperator.LESS_THAN
+                    || bound.operator() == RowSecurityOperator.GREATER_THAN;
+            // Towards the policy's side of its bound; on the bound itself only when the policy
+            // includes it or the statement leaves it out.
+            int towards = isUpper(operator) ? -order : order;
+            if (towards < 0 || (towards == 0 && strictPolicy && !strictBound)) {
+                throw relationRefused(statement, column);
+            }
+            held = true;
+        }
+        return held;
+    }
+
+    private static boolean isUpper(RowSecurityOperator operator) {
+        return operator == RowSecurityOperator.LESS_THAN
+                || operator == RowSecurityOperator.LESS_THAN_OR_EQUAL;
     }
 
     private static boolean isRange(RowSecurityOperator operator) {
@@ -293,6 +388,74 @@ class CassandraRowSecurityApplier {
             }
         }
         return found;
+    }
+
+    /** A range relation of the statement: {@code column <operator> literal}. */
+    private record Bound(RowSecurityOperator operator, Literal literal) {
+    }
+
+    /**
+     * The range relations the statement's WHERE puts on {@code column}, each over one literal, or
+     * {@code null} when there is none or the column is restricted in any other way as well.
+     */
+    private List<Bound> submittedBounds(CqlStatement statement, String column) {
+        var tokens = statement.tokens();
+        int where = whereIndex(statement);
+        if (where < 0) {
+            return null;
+        }
+        int end = clauseStart(statement, where + 1, true);
+        if (end == where + 1 || hasTopLevelOr(tokens, where + 1, end)) {
+            return null;
+        }
+        var found = new ArrayList<Bound>();
+        int start = where + 1;
+        for (int i = where + 1; i <= end; i++) {
+            if (i < end && !(tokens.get(i).depth() == 0 && tokens.get(i).isWord("AND"))) {
+                continue;
+            }
+            if (namesColumn(tokens.get(start), column)) {
+                var bound = boundOf(tokens, start + 1, i);
+                if (bound == null) {
+                    return null;
+                }
+                found.add(bound);
+            }
+            start = i + 1;
+            if (start >= end) {
+                break;
+            }
+        }
+        return found.isEmpty() ? null : found;
+    }
+
+    /** {@code < literal}, {@code <= literal}, {@code > literal} or {@code >= literal}, else {@code null}. */
+    private static Bound boundOf(List<Token> tokens, int from, int to) {
+        if (to - from < 2 || to - from > 3) {
+            return null;
+        }
+        boolean upper = tokens.get(from).isSymbol("<");
+        if (!upper && !tokens.get(from).isSymbol(">")) {
+            return null;
+        }
+        boolean inclusive = to - from == 3;
+        if (inclusive && !(tokens.get(from + 1).isSymbol("=")
+                && tokens.get(from + 1).start() == tokens.get(from).end())) {
+            return null;
+        }
+        var literal = literal(tokens.get(to - 1));
+        if (literal == null) {
+            return null;
+        }
+        RowSecurityOperator operator;
+        if (upper) {
+            operator = inclusive ? RowSecurityOperator.LESS_THAN_OR_EQUAL
+                    : RowSecurityOperator.LESS_THAN;
+        } else {
+            operator = inclusive ? RowSecurityOperator.GREATER_THAN_OR_EQUAL
+                    : RowSecurityOperator.GREATER_THAN;
+        }
+        return new Bound(operator, literal);
     }
 
     private static boolean namesColumn(Token token, String column) {
@@ -485,6 +648,8 @@ class CassandraRowSecurityApplier {
                 case "timestamp" -> toInstant(text);
                 case "date" -> LocalDate.parse(text);
                 case "time" -> LocalTime.parse(text);
+                case "inet" -> toAddress(text);
+                case "blob" -> ByteBuffer.wrap(toBytes(text));
                 default -> value;
             };
         } catch (IllegalArgumentException | DateTimeException ex) {
@@ -507,6 +672,36 @@ class CassandraRowSecurityApplier {
             throw new IllegalArgumentException(text);
         }
         return UUID.fromString(text);
+    }
+
+    /**
+     * An IPv4 or IPv6 address written out in full. A host name is no value of the column, and is
+     * never looked up; an address with a zone ({@code fe80::1%eth0}) names an interface of this
+     * machine. The JDK also reads shortened and zero-padded IPv4 ({@code 127.1},
+     * {@code 010.0.0.1}), which parsers do not agree on, so only four plain decimal parts are
+     * taken, and an IPv4 address written inside an IPv6 one is refused for the same reason.
+     */
+    private static InetAddress toAddress(String text) {
+        int colon = text.lastIndexOf(':');
+        var dotted = colon < 0 || text.indexOf('.') >= 0 ? text.substring(colon + 1) : null;
+        if (text.indexOf('%') >= 0 || (dotted != null && !DOTTED_QUAD.matcher(dotted).matches())) {
+            throw new IllegalArgumentException(text);
+        }
+        var address = InetAddress.ofLiteral(text);
+        if (colon >= 0 && address instanceof Inet4Address) {
+            // ::ffff:10.0.0.1 — the JDK reads it as the IPv4 address, another server may keep the
+            // sixteen bytes. Which address the text means is not for the applier to settle.
+            throw new IllegalArgumentException(text);
+        }
+        return address;
+    }
+
+    /** The bytes of a CQL blob constant: {@code 0x} and an even number of hexadecimal digits. */
+    private static byte[] toBytes(String text) {
+        if (!text.startsWith("0x") && !text.startsWith("0X")) {
+            throw new IllegalArgumentException(text);
+        }
+        return HexFormat.of().parseHex(text.substring(2));
     }
 
     /** An ISO-8601 instant, or a whole number of milliseconds since the epoch. */

@@ -152,7 +152,9 @@ Databricks specifics:
   anything off-list fails closed the same way. User SQL containing a `?` positional or `:name`
   named parameter marker is rejected (`error.databricks.parameter_marker_forbidden`) — the `::`
   cast shorthand and `:` inside strings/backticks are fine — because named parameters are reserved
-  for row security.
+  for row security. A colon written straight after a value is the JSON path operator, not a
+  marker (`1.0.15`): `raw:store.owner` runs, the field's name is lexed as an identifier whatever
+  word it is, and the mask scan follows the path like a dotted one.
 - **Tables and grants** — `referencedTables` carries every table after
   FROM / JOIN / INTO / OVERWRITE / UPDATE / MERGE USING / TRUNCATE / the DDL object name,
   normalized (backticks stripped, lowercased, dot-joined; `catalog.schema.table` keeps its

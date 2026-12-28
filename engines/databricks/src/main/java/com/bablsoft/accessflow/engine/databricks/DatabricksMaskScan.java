@@ -71,7 +71,7 @@ final class DatabricksMaskScan {
     /** {@code FROM t, t.items}: an array held by a row is a source of its own. */
     private static final boolean ROW_ARRAY_SOURCES = false;
     /** {@code column:field} reads a field of the column, as {@code column.field} does. */
-    private static final boolean COLON_PATHS = false;
+    private static final boolean COLON_PATHS = true;
     /** A second result column of the same name comes back as {@code name_1}. */
     private static final boolean RENAMES_DUPLICATES = false;
     /** {@code ARRAY<…>} and {@code STRUCT<…>} type syntax, whose commas separate nothing. */
@@ -531,8 +531,10 @@ final class DatabricksMaskScan {
                         end = j;
                         break;
                     }
-                } else if (!(tok.type() == Type.WORD || tok.type() == Type.NUMBER || tok.sym(",")
+                } else if (!(tok.type() == Type.WORD || tok.type() == Type.QUOTED
+                        || tok.type() == Type.STRING || tok.type() == Type.NUMBER || tok.sym(",")
                         || tok.sym("(") || tok.sym(")") || tok.sym(":"))) {
+                    // A field may be a quoted name, and may carry a COMMENT 'text'.
                     break;
                 }
             }
@@ -1278,13 +1280,23 @@ final class DatabricksMaskScan {
             if (paths == null) {
                 return false;
             }
+            // Names are compared in lower case here. Outside ASCII a server may fold two letters
+            // into one where that does not, so such a name is not read as leaving the masked path.
+            int known = 0;
+            while (known < fields.size() && isAscii(fields.get(known))) {
+                known++;
+            }
             for (var path : paths) {
-                int shared = Math.min(fields.size(), path.size());
+                int shared = Math.min(known, path.size());
                 if (fields.subList(0, shared).equals(path.subList(0, shared))) {
                     return true;
                 }
             }
             return false;
+        }
+
+        private static boolean isAscii(String name) {
+            return name.chars().allMatch(c -> c < 0x80);
         }
 
         /** Whether the token at {@code j} steps from a column, or a field, into a field of it. */
