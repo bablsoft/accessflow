@@ -11,7 +11,8 @@ import java.util.UUID;
  * {@code referencedTables} — the normalized {@link SqlParseResult#referencedTables()} set. Matching
  * is deliberately lenient because a match can only lower the cap: an unqualified reference matches
  * a policy on that table in any schema, and a policy without a schema matches the table in any
- * schema. An empty {@code referencedTables} matches nothing, leaving the datasource cap in force.
+ * schema. An empty {@code referencedTables} matches nothing, leaving the datasource cap in force;
+ * one that holds {@link SqlParseResult#UNNAMED_TABLE} matches every policy on the datasource.
  */
 public interface RowLimitPolicyResolutionService {
 

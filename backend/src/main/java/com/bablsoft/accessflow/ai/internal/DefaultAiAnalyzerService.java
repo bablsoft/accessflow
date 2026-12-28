@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.LocalizationConfigService;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.PersistAiAnalysisCommand;
@@ -31,13 +32,14 @@ import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.ResolvedColumnMask;
 import com.bablsoft.accessflow.core.api.RiskLevel;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.SupportedLanguage;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisFailedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisSkippedEvent;
 import com.bablsoft.accessflow.core.api.QueryEstimateSnapshot;
 import com.bablsoft.accessflow.proxy.api.QueryCostEstimateService;
-import com.bablsoft.accessflow.proxy.api.SqlParserService;
+import com.bablsoft.accessflow.proxy.api.QueryParser;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -71,6 +73,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
 
     private final AiAnalyzerStrategy strategy;
     private final AiConfigRepository aiConfigRepository;
+    private final AiConfigOrganizationGuard aiConfigGuard;
     private final SystemPromptRenderer promptRenderer;
     private final AiResponseParser responseParser;
     private final DatasourceLookupService datasourceLookupService;
@@ -81,7 +84,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     private final AiAnalysisLookupService aiAnalysisLookupService;
     private final LocalizationConfigService localizationConfigService;
     private final DataClassificationQueryService dataClassificationQueryService;
-    private final SqlParserService sqlParserService;
+    private final QueryParser queryParser;
     private final ApplicationEventPublisher eventPublisher;
     private final AiRateLimiter aiRateLimiter;
     private final ObservationRegistry observationRegistry;
@@ -97,7 +100,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
                 .orElseThrow(() -> new AiAnalysisException("Datasource not found: " + datasourceId));
         requireAnalysisEnabled(descriptor);
         var aiConfigId = requireBoundAiConfig(descriptor);
-        verifySameOrg(aiConfigId, descriptor.organizationId());
+        aiConfigGuard.requireOwnedBy(aiConfigId, descriptor.organizationId());
         var schemaView = datasourceAdminService.introspectSchema(datasourceId, organizationId, userId, isAdmin);
         var restrictedColumns = permissionLookupService.findFor(userId, datasourceId)
                 .map(p -> p.restrictedColumns())
@@ -116,16 +119,8 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         var result = strategy.analyze(sql, descriptor.dbType(), schemaContext,
                 costEstimateContext, resolveLanguage(organizationId), aiConfigId);
         return ClassificationRiskBooster.boost(result,
-                ClassificationRiskBooster.bumpFor(referencedClassifications(sql, classificationTags)));
-    }
-
-    private void verifySameOrg(UUID aiConfigId, UUID datasourceOrgId) {
-        var config = aiConfigRepository.findById(aiConfigId)
-                .orElseThrow(() -> new AiNotConfiguredException(
-                        "The AI configuration bound to this datasource no longer exists"));
-        if (!config.getOrganizationId().equals(datasourceOrgId)) {
-            throw new AiAnalysisException("AI configuration does not belong to this organization");
-        }
+                ClassificationRiskBooster.bumpFor(referencedClassifications(sql,
+                        descriptor.dbType(), classificationTags)));
     }
 
     @Override
@@ -156,6 +151,15 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
                     "No AI configuration bound to datasource " + datasourceId);
             return;
         }
+        try {
+            // Before the schema is read or anything is sent: the strategy resolves a configuration
+            // by id alone, and a binding saved before the write-time check may name a foreign one.
+            aiConfigGuard.requireOwnedBy(descriptor.aiConfigId(), descriptor.organizationId());
+        } catch (AiNotConfiguredException e) {
+            log.warn("AI analysis failed for query {}: {}", queryRequestId, e.getMessage());
+            persistFailureAndPublish(queryRequestId, descriptor, e.getMessage());
+            return;
+        }
         var restrictedColumns = permissionLookupService
                 .findFor(snapshot.submittedByUserId(), datasourceId)
                 .map(p -> p.restrictedColumns())
@@ -180,7 +184,8 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
             var analysis = analyzeWithObservation(snapshot, descriptor, schemaContext,
                     costEstimateContext);
             var result = ClassificationRiskBooster.boost(analysis, ClassificationRiskBooster.bumpFor(
-                    referencedClassifications(snapshot.sqlText(), classificationTags)));
+                    referencedClassifications(snapshot.sqlText(), descriptor.dbType(),
+                            classificationTags)));
             var issuesJson = responseParser.issuesAsJson(result.issues());
             var optimizationsJson = responseParser.optimizationsAsJson(result.optimizations());
             var command = new PersistAiAnalysisCommand(
@@ -194,19 +199,19 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         } catch (AiBudgetExceededException e) {
             log.warn("AI analysis blocked for query {}: monthly token budget exhausted ({})",
                     queryRequestId, e.getMessage());
-            persistSentinel(queryRequestId, descriptor.aiConfigId(), "AI budget exhausted", e.getMessage());
+            persistSentinel(queryRequestId, descriptor, "AI budget exhausted", e.getMessage());
         } catch (AiRateLimitExceededException e) {
             log.warn("AI analysis blocked for query {}: rate limit exceeded ({})",
                     queryRequestId, e.getMessage());
-            persistSentinel(queryRequestId, descriptor.aiConfigId(), "AI rate limit exceeded", e.getMessage());
+            persistSentinel(queryRequestId, descriptor, "AI rate limit exceeded", e.getMessage());
         } catch (AiRateLimiterUnavailableException e) {
             log.warn("AI analysis failed for query {}: rate limiter unavailable ({})", queryRequestId,
                     e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
-            persistSentinel(queryRequestId, descriptor.aiConfigId(), "AI rate limiter unavailable",
+            persistSentinel(queryRequestId, descriptor, "AI rate limiter unavailable",
                     e.getMessage());
         } catch (AiAnalysisException | AiAnalysisParseException e) {
             log.warn("AI analysis failed for query {}: {}", queryRequestId, e.getMessage());
-            persistFailureAndPublish(queryRequestId, descriptor.aiConfigId(), e.getMessage());
+            persistFailureAndPublish(queryRequestId, descriptor, e.getMessage());
         }
     }
 
@@ -238,8 +243,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
             // The analysis was saved and only its event was lost: keep that row for the reviewer.
             eventPublisher.publishEvent(new AiAnalysisFailedEvent(queryRequestId, STRANDED_REASON));
         } else {
-            persistFailureAndPublish(queryRequestId,
-                    descriptor == null ? null : descriptor.aiConfigId(), STRANDED_REASON);
+            persistFailureAndPublish(queryRequestId, descriptor, STRANDED_REASON);
         }
         return true;
     }
@@ -434,23 +438,31 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     }
 
     /**
-     * Resolves the set of classifications carried by tables the query references. Parsing failures
-     * (unparseable SQL) yield an empty set — the bump is best-effort and never blocks analysis.
+     * Resolves the set of classifications carried by tables the query references, read with the
+     * datasource's own parser so an engine's query language is understood too. A statement that
+     * reaches a table it does not name may read any tagged one, so it carries every classification
+     * on the datasource. Parsing failures (unparseable SQL) yield an empty set — the bump is
+     * best-effort and never blocks analysis.
      */
-    private Set<DataClassification> referencedClassifications(String sql,
+    private Set<DataClassification> referencedClassifications(String sql, DbType dbType,
                                                               List<DataClassificationTagView> tags) {
         if (tags.isEmpty()) {
             return Set.of();
         }
         Set<String> referenced;
         try {
-            referenced = sqlParserService.parse(sql).referencedTables();
+            referenced = queryParser.parse(sql, dbType).referencedTables();
         } catch (RuntimeException e) {
             log.debug("Classification risk: could not resolve referenced tables: {}", e.getMessage());
             return Set.of();
         }
         if (referenced == null || referenced.isEmpty()) {
             return Set.of();
+        }
+        if (SqlParseResult.reachesUnnamedData(referenced)) {
+            var all = EnumSet.noneOf(DataClassification.class);
+            tags.forEach(tag -> all.add(tag.classification()));
+            return all;
         }
         var referencedTables = referenced.stream().map(this::lastSegment).collect(Collectors.toSet());
         var result = EnumSet.noneOf(DataClassification.class);
@@ -471,8 +483,9 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         return dot >= 0 ? normalized.substring(dot + 1) : normalized;
     }
 
-    private void persistFailureAndPublish(UUID queryRequestId, UUID aiConfigId, String reason) {
-        persistSentinel(queryRequestId, aiConfigId, "AI analysis failed: " + reason, reason);
+    private void persistFailureAndPublish(UUID queryRequestId,
+                                          DatasourceConnectionDescriptor descriptor, String reason) {
+        persistSentinel(queryRequestId, descriptor, "AI analysis failed: " + reason, reason);
     }
 
     /**
@@ -482,8 +495,9 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
      * ({@code "AI budget exhausted"} / {@code "AI rate limit exceeded"} /
      * {@code "AI rate limiter unavailable"}).
      */
-    private void persistSentinel(UUID queryRequestId, UUID aiConfigId, String summary, String reason) {
-        var fallback = resolveSentinelConfig(aiConfigId);
+    private void persistSentinel(UUID queryRequestId, DatasourceConnectionDescriptor descriptor,
+                                 String summary, String reason) {
+        var fallback = resolveSentinelConfig(descriptor);
         var command = new PersistAiAnalysisCommand(
                 fallback.provider(), fallback.model(), 100, RiskLevel.CRITICAL,
                 summary, "[]", "[]", false, null, 0, 0,
@@ -497,12 +511,17 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         eventPublisher.publishEvent(new AiAnalysisFailedEvent(queryRequestId, reason));
     }
 
-    private SentinelConfig resolveSentinelConfig(UUID aiConfigId) {
-        if (aiConfigId == null) {
+    /**
+     * The provider and model a failure row names. Looked up within the datasource's organization:
+     * the row is shown to its reviewers, and must not name what another organization runs.
+     */
+    private SentinelConfig resolveSentinelConfig(DatasourceConnectionDescriptor descriptor) {
+        if (descriptor == null || descriptor.aiConfigId() == null) {
             return new SentinelConfig(AiProviderType.ANTHROPIC, UNKNOWN_MODEL);
         }
+        var aiConfigId = descriptor.aiConfigId();
         try {
-            return aiConfigRepository.findById(aiConfigId)
+            return aiConfigRepository.findByIdAndOrganizationId(aiConfigId, descriptor.organizationId())
                     .map(e -> {
                         var model = (e.getModel() == null || e.getModel().isBlank())
                                 ? UNKNOWN_MODEL : e.getModel();

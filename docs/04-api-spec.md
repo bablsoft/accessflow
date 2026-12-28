@@ -7,6 +7,7 @@
 - **Rate limits (#873):** every **API-key-authenticated** request — `/api/v1/**` and `/mcp/**` alike — is counted against the calling identity in a Redis fixed window: a `service_accounts` row's `rate_limit_per_minute` / `rate_limit_per_day` when set, otherwise the deployment defaults (`ACCESSFLOW_SERVICEACCOUNTS_RATE_LIMIT_REQUESTS_PER_MINUTE`, default `120`; `…_PER_DAY`, default `0` = unlimited). A human's personal key gets the defaults. Over the cap the response is `429 SERVICE_ACCOUNT_RATE_LIMIT_EXCEEDED` — an RFC 9457 `ProblemDetail` with `limit` and `retryAfterSeconds` properties **and** a real `Retry-After` header (seconds until the window resets). JWT browser sessions are never rate-limited. The limiter is a resource guardrail, not an authorization check, so it **fails open**: when Redis is unreachable the request is served unmetered and a throttled `WARN` is logged.
 - **On-behalf-of attribution (#874):** an **API-key** request may carry `X-AccessFlow-On-Behalf-Of: <user uuid | email>` to record that the agent / CI job acted **for** a specific human. The named human must be an active `HUMAN` member of the caller's organization holding a live delegated-principal grant for that service account (see [`/admin/service-accounts/{id}/delegated-principals`](#service-accounts-adminservice-accounts-service_account_manage-871) and [`/me/service-account-delegations`](#me-service-account-delegations-874)). It is **attribution only**: the effective permission set is always and only the key owner's — the principal never touches `JwtClaims`. The submission it accompanies is stamped with `on_behalf_of_user_id`, every audit row written during the request carries `metadata.on_behalf_of_user_id` (plus `api_key_id` and `service_account`, which every API-key request contributes), and the named human joins the submitter under the self-approval ban. Failure is loud, never silent: `403 ON_BEHALF_OF_NOT_PERMITTED` with a deliberately opaque `reason` — `not_api_key` (a JWT session sent it) or `not_permitted` (unknown, another organization, inactive, not a human, or no live grant — one code, so the header cannot probe which emails exist). On any review / decision surface the header is refused outright with `403 ON_BEHALF_OF_REVIEW_FORBIDDEN`: an agent may act *for* a human when it submits; it may never cast a vote *as* one.
 - **Content-Type:** `application/json`
+- **CSV responses:** every CSV export AccessFlow writes — all the `text/csv` responses in this document except `GET /api-requests/{id}/response`, which passes on a stored upstream body — is RFC 4180 with CRLF record ends, and a cell that holds a `;` or a tab is quoted as well. In a text cell — a name, an email address, a comment, statement text, a result cell or column name — a **single quote** is put in front of the cell, and of whatever follows a `;`, a tab or a line end inside it, when that begins with `=`, `+`, `-` or `@`, so that a spreadsheet does not read it as a formula. A text cell that is only a plain decimal number (`-12.50`) is left alone, and numbers, timestamps, ids and enum names are never changed. A client that parses these files should expect those quotes. The full rule and its limits are in [docs/07-security.md](07-security.md#csv-exports-opened-in-a-spreadsheet).
 - **Unconvertible path / query values (#875):** a value Spring cannot bind — an unknown enum literal such as `?principal_type=ROBOT`, a malformed UUID in a path or query — is a client error and answers `400 VALIDATION_ERROR` from the global handler, the same shape as a Bean Validation failure, on every endpoint. (Before #875 only endpoints with a local handler did; the rest fell into the `500` catch-all.)
 - **A request the HTTP firewall refuses:** Spring Security's firewall refuses a method or URL it does not allow when the request arrives, and, when something reads it, a header's value holding a control character other than a tab, or a header's name or a parameter's name holding any control character; a code point Unicode has not assigned is refused in all three. Tomcat reads headers as ISO-8859-1, so every byte from 0x80 to 0x9F counts, which includes some UTF-8 text (an en dash). The answer is `400 REQUEST_REJECTED` (`error.request_rejected`) with nothing of what the request asked for done, because whatever is read is read before a controller acts: `Accept`, `Range`, `If-Range`, `If-Match`, `If-None-Match`, `If-Modified-Since` and `If-Unmodified-Since` when the request arrives, `Authorization`, `X-API-Key`, `Origin` and `X-AccessFlow-On-Behalf-Of` in a filter, and the `User-Agent` and `X-Forwarded-For` of the audit row, like any header a controller binds itself, before the controller runs. (A request that presented an API key has by then used it: the key's `last_used_at` is stamped and a slot of its rate limit taken.) A header nothing reads is not checked and does not refuse the request. On `/scim/v2/**` the `400` is in the SCIM error envelope when a SCIM controller did the reading, and this ProblemDetail when the firewall or a filter refused the request first. The refusal never quotes a header's value or a parameter, and names at most the header: not in the answer, which names nothing, not where it is logged at `DEBUG`, not in the error marked on the request's trace span (see [07-security.md → Requests the HTTP firewall refuses](07-security.md#requests-the-http-firewall-refuses)). Two headers are read leniently instead: a refused `User-Agent` does not fail an OAuth2 or SAML sign-in (see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)), and a refused `X-AccessFlow-Application` is dropped like any other unusable value of that header — except on `/mcp` and on the `/ws` handshake, which read every header of a request, so that any header the firewall refuses there refuses the request.
 - **A request the framework cannot take as it came:** a body that is no JSON or holds a value of the wrong kind, and a multipart body that cannot be parsed, answer `400 VALIDATION_ERROR` (`error.request_body_unreadable`) on every endpoint; the controllers with a handler of their own keep their wording. A missing required parameter or header answers `400 VALIDATION_ERROR`, a method the endpoint does not have `405 METHOD_NOT_ALLOWED` with an `Allow` header, a `Content-Type` it does not take `415 UNSUPPORTED_MEDIA_TYPE`, an upload or form body over the size limit `413 CONTENT_TOO_LARGE`, and an `Accept` it cannot answer in `406 NOT_ACCEPTABLE`. A query string or form body that cannot be read as parameters (`?a=%zz`, more than 1,000 parameters) answers `400 REQUEST_REJECTED`, like a request the HTTP firewall refuses (above), where something reads the parameters; where nothing does, the request is served. Neither the answer nor, at the default log level, the log quotes what was sent; the parsers' own messages do, line breaks included, and `DEBUG` on `org.springframework.web` prints them. Two limits: on the OAuth2 and SAML paths a Spring Security filter reads the parameters before Spring MVC does, so an oversized form body there, or an undecodable query on the OAuth2 authorize endpoint, is answered through the error page (`401`), not as above. And **the `406` is the one answer here that comes after the request was carried out:** Spring MVC learns that it cannot write the answer in an accepted form only once the controller has returned, so a `POST` sent with `Accept: text/plain` has happened by the time it is refused. Send `Accept: application/json`, `*/*`, or no `Accept` at all.
@@ -360,6 +361,7 @@ missing.
       "require_review_writes": true,
       "review_plan_id": "uuid",
       "ai_analysis_enabled": true,
+      "ai_config_id": "uuid",
       "environment": "PRODUCTION",
       "active": true,
       "created_at": "2026-05-04T10:15:00Z"
@@ -397,6 +399,7 @@ Results are scoped to the caller's organization. ADMINs see all datasources in t
   "require_review_writes": true,
   "review_plan_id": "uuid",
   "ai_analysis_enabled": true,
+  "ai_config_id": "uuid",
   "custom_driver_id": null,
   "jdbc_url_override": null,
   "read_replicas": [],
@@ -417,6 +420,24 @@ cap does with a query that has no bytes estimate: hold every automatic approval 
 refuse the query. It is stored on every datasource but only matters while a cap applies — see
 [05-backend.md → Bytes-scanned cost caps](05-backend.md#bytes-scanned-cost-caps-941). Both are
 returned on the datasource object; an unset cap is omitted.
+
+`ai_config_id` binds the AI configuration that analyses this datasource's queries and generates
+its text-to-SQL drafts. It is required while `ai_analysis_enabled` or `text_to_sql_enabled` is
+true — otherwise **422** `AI_CONFIG_REQUIRED` — and it must name a configuration of the caller's
+organization: anything else is **422** `ILLEGAL_AI_CONFIG_BINDING`. That answer is the same for an
+id that does not exist and for a configuration of another organization, so it never confirms that
+an id exists elsewhere. On `PUT`, omitted or `null` leaves the binding unchanged (and is not
+checked), `"clear_ai_config": true` removes it, and a non-null `ai_config_id` wins when both are
+sent. A `PUT` that names the configuration already bound is checked like any other. See
+[05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
+
+`review_plan_id` names the review plan that governs this datasource's queries. It must be a review
+plan of the caller's organization: any other id is **404** `REVIEW_PLAN_NOT_FOUND`, on `POST` and
+on `PUT` — the answer an API connector and a deployment pipeline give for theirs. It is the same
+for an id that does not exist and for a plan of another organization, so it never confirms that an
+id exists elsewhere. On `PUT`, omitted or `null` leaves the plan unchanged (and is not checked),
+and a `PUT` that names the plan already bound is checked like any other. This endpoint can replace
+a datasource's plan but has no field that removes it.
 
 `environment` (#861, epic #860) is optional: one of `DEVELOPMENT` / `TEST` / `STAGING` /
 `PRODUCTION`, or omitted. It selects which SQL review ruleset the datasource's queries are
@@ -463,8 +484,12 @@ The password is AES-256-GCM encrypted server-side using the `ENCRYPTION_KEY` env
 
 **Response 400:** Validation error (missing required field, port out of range, malformed JDBC URL, etc.). `error: VALIDATION_ERROR`.
 **Response 403:** Caller is not an ADMIN. `error: FORBIDDEN`.
+**Response 404:** `custom_driver_id` is not a custom driver of the caller's organization. `error: CUSTOM_DRIVER_NOT_FOUND`.
+**Response 404:** `review_plan_id` is not a review plan of the caller's organization — unknown, or another organization's; the response does not say which. `error: REVIEW_PLAN_NOT_FOUND`. `PUT /datasources/{id}` answers the same.
 **Response 409:** A datasource with this name already exists in the caller's organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** JDBC driver for `db_type` could not be resolved (download failure, checksum mismatch, or offline-mode cache miss). The `detail` field contains the resolver error. `error: DATASOURCE_DRIVER_UNAVAILABLE`.
+**Response 422:** `ai_analysis_enabled` or `text_to_sql_enabled` is true and no `ai_config_id` is bound. `error: AI_CONFIG_REQUIRED`.
+**Response 422:** `ai_config_id` is not an AI configuration of the caller's organization — unknown, or another organization's; the response does not say which. `error: ILLEGAL_AI_CONFIG_BINDING`. `PUT /datasources/{id}` answers the same two.
 **Response 422:** `jdbc_url_override` or a `read_replicas[].jdbc_url` carries a credential (#1520). `error: DATASOURCE_URL_CONTAINS_CREDENTIALS`, with `field` naming the offending field (`jdbc_url_override`, `read_replicas[1].jdbc_url`) — the value is never echoed. Put the password in `password` (or the replica's `password`) instead. `PUT /datasources/{id}` answers the same, except that sending back the masked value a read returned (`…password=<redacted>`, matched to the stored URL — for a replica, by its `id`) keeps the stored URL unchanged, so a settings form or API client that echoes a read does not fail on a row written before the release that added this check.
 
 ### GET /datasources/{id} — Response 200
@@ -509,8 +534,10 @@ sent. Setting a cap on an engine without a bytes estimate is **422** `BYTES_SCAN
 
 **Response 200:** Updated datasource object.
 **Response 404:** Datasource does not exist in the caller's organization. `error: DATASOURCE_NOT_FOUND`.
+**Response 404:** `review_plan_id` names a review plan the caller's organization does not have. `error: REVIEW_PLAN_NOT_FOUND`.
 **Response 409:** Renaming would conflict with another datasource in the same organization. `error: DATASOURCE_NAME_ALREADY_EXISTS`.
 **Response 422:** A bytes-scanned cap on an engine without a bytes estimate. `error: BYTES_SCANNED_CAP_NOT_SUPPORTED`, with `dbType`.
+**Response 422:** The update would leave AI analysis or text-to-SQL on without a bound `ai_config_id` (`error: AI_CONFIG_REQUIRED`), or names an `ai_config_id` the caller's organization does not have (`error: ILLEGAL_AI_CONFIG_BINDING`).
 **Response 422:** The update would send a stored secret somewhere it has not been sent before, without that secret in the same request. `error: DATASOURCE_SECRET_REQUIRED`, with `field` naming what to supply — never a value:
 - `password` — `host`, `port`, `database_name` or `jdbc_url_override` changed. Send `password` again.
 - `api_key` — the same change on a datasource that stores an API key. Send `api_key` again, or an empty string to clear it.
@@ -2036,6 +2063,8 @@ id,created_at,query_type,status,ai_risk_level,ai_risk_score,datasource_id,dataso
 Each subsequent row contains the same fields as `QueryListItemView`. `ai_risk_level` and
 `ai_risk_score` are empty when no AI analysis has been recorded for the query. The SQL text is
 **not** included — fetch `GET /queries/{id}` for the full SQL on a per-query basis.
+`datasource_name`, `submitter_email` and `submitter_display_name` are text cells: see
+**CSV responses** under [General](#general).
 
 ### GET /queries/{id} — Response
 
@@ -2269,7 +2298,7 @@ Re-runs AI analysis on a query whose previous AI analysis failed. The request bo
 
 Authorization: only `REVIEWER` or `ADMIN` may call this endpoint.
 
-Behavior: the existing sentinel `ai_analyses` row (with `failed=true`) is removed, an `AiReanalysisRequestedEvent` is published, and the `ai` module's `@ApplicationModuleListener` runs the analysis asynchronously. The endpoint returns immediately with `202 Accepted`. The fresh analysis row is broadcast via the existing `ai.analysis_complete` WebSocket event when it succeeds (or `ai.analysis_failed` if it fails again). The controller writes a `QUERY_AI_REANALYZE_REQUESTED` audit row synchronously (capturing the caller's IP and User-Agent).
+Behavior: the existing sentinel `ai_analyses` row (with `failed=true`) is removed, an `AiReanalysisRequestedEvent` is published, and the `ai` module's listener (`AiAnalysisListener.onReanalysisRequested`) runs the analysis asynchronously. The endpoint returns immediately with `202 Accepted`. The fresh analysis row is broadcast via the existing `ai.analysis_complete` WebSocket event when it succeeds; a re-run that fails again is recorded as a new failed analysis (and a `QUERY_AI_FAILED` audit row) with no WebSocket event of its own. The controller writes a `QUERY_AI_REANALYZE_REQUESTED` audit row synchronously (capturing the caller's IP and User-Agent).
 
 Re-analysis is only valid when:
 - the query is in `PENDING_REVIEW`, **and**
@@ -2344,6 +2373,11 @@ Like the compliance report export, the payload is signed — the response carrie
 `X-AccessFlow-Export-Truncated: true` when the export hit the configured row cap
 (`ACCESSFLOW_COMPLIANCE_RESULT_EXPORT_MAX_ROWS`, default 50 000 for CSV;
 `ACCESSFLOW_COMPLIANCE_RESULT_EXPORT_MAX_PDF_ROWS`, default 5 000 for PDF) or a policy `row_cap`.
+
+In the CSV, result cells and column names are text cells (see **CSV responses** under
+[General](#general)): one that a spreadsheet could read as a formula carries a single quote in
+front, so the file is not always an exact copy of the stored rows. The signature is over the file
+as delivered.
 
 When the effective policy mode is `WATERMARK` or `ROW_CAP`, the export is watermarked with the
 exporter's email, the UTC timestamp, and the query request id — as a header and footer record in CSV,
@@ -2456,7 +2490,7 @@ Each delta is `current - previous`. A positive value means the new run returned 
 
 `optimizations` (AF-451) carries concrete, dialect-aware suggestions — `type` is `INDEX` (an index-definition statement) or `REWRITE` (an equivalent, more efficient query). Each `sql` is a ready-to-run statement the editor can load via the **"Apply as draft"** button; applying it pre-fills the editor and the user submits it through `POST /queries` with `submission_reason=AI_SUGGESTION`. The array is empty when the model finds no worthwhile optimization (and on older / custom analyzer prompts that omit the field). The same `optimizations` array appears on the persisted analysis in `GET /queries/{id}`.
 
-**Errors:** AI is optional, so a target without it is an ordinary answer, not a failure (#580): `409 AI_ANALYSIS_DISABLED` when the datasource has `ai_analysis_enabled = false`, `409 AI_NOT_CONFIGURED` when it is on but no usable AI configuration is bound (none, a deleted one, or one without the API key its provider needs). In addition to `503 AI_PROVIDER_UNAVAILABLE` (provider call failed) and `422 AI_RESPONSE_INVALID` (unparseable response), this endpoint enforces the per-organization AI guardrails (AF-55) — `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; the `ProblemDetail` carries `limit` and `retryAfterSeconds`) and `429 AI_BUDGET_EXCEEDED` (monthly token budget exhausted). The same two 429s apply to `POST /queries/generate-sql`, and the async submitted-query analysis records a sentinel `CRITICAL` analysis row instead. When the per-minute limit cannot be checked because Redis is unreachable, both endpoints answer `503 AI_PROVIDER_UNAVAILABLE` with the localized detail `error.ai_rate_limiter_unavailable` (en: "AI analysis is temporarily unavailable. Try again in a moment.") and the AI call is not made; a submitted query records a sentinel row summarised `AI rate limiter unavailable` and goes to human review.
+**Errors:** AI is optional, so a target without it is an ordinary answer, not a failure (#580): `409 AI_ANALYSIS_DISABLED` when the datasource has `ai_analysis_enabled = false`, `409 AI_NOT_CONFIGURED` when it is on but no usable AI configuration is bound (none, a deleted one, one of another organization, or one without the API key its provider needs). In addition to `503 AI_PROVIDER_UNAVAILABLE` (provider call failed) and `422 AI_RESPONSE_INVALID` (unparseable response), this endpoint enforces the per-organization AI guardrails (AF-55) — `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; the `ProblemDetail` carries `limit` and `retryAfterSeconds`) and `429 AI_BUDGET_EXCEEDED` (monthly token budget exhausted). The same two 429s apply to `POST /queries/generate-sql`, and the async submitted-query analysis records a sentinel `CRITICAL` analysis row instead. When the per-minute limit cannot be checked because Redis is unreachable, both endpoints answer `503 AI_PROVIDER_UNAVAILABLE` with the localized detail `error.ai_rate_limiter_unavailable` (en: "AI analysis is temporarily unavailable. Try again in a moment.") and the AI call is not made; a submitted query records a sentinel row summarised `AI rate limiter unavailable` and goes to human review.
 
 **Same inputs as the submitted analysis.** The preview is given what the analysis after submission
 gets, including a pre-flight cost estimate from a governed dry-run of the statement as the caller.
@@ -2672,7 +2706,7 @@ for a `db.coll.find({…})` draft or `json` for a JSON command document.
 **Errors:**
 - `400 VALIDATION_ERROR` — blank/oversized prompt or missing `datasource_id`.
 - `400 TEXT_TO_SQL_NOT_CONFIGURED` — no `ai_config` is bound to the datasource.
-- `409 AI_NOT_CONFIGURED` — one is bound, but it was deleted or lacks the API key its provider needs (#580).
+- `409 AI_NOT_CONFIGURED` — one is bound, but it was deleted, belongs to another organization, or lacks the API key its provider needs (#580). The response does not say which.
 - `409 TEXT_TO_SQL_DISABLED` — the datasource has `text_to_sql_enabled = false`.
 - `422 AI_RESPONSE_INVALID` — the provider returned no usable query, or the draft did not parse for the engine. The `ProblemDetail` carries a `reason` property with the specific cause (e.g. `Generated query did not parse for MONGODB: …`, `AI response was not valid JSON: …`) so the editor can tell the user what went wrong; the backend also logs it at `WARN`.
 - `429 AI_RATE_LIMIT_EXCEEDED` — the organization exceeded its per-minute AI request limit (`accessflow.ai.rate-limit.requests-per-minute`, AF-55). The `ProblemDetail` carries `limit` and `retryAfterSeconds` properties.
@@ -4987,7 +5021,7 @@ them rather than imply a precision the data does not have:
 |---|---|
 | `MEMBERSHIP_STATE_CURRENT` | The submitter's role and group memberships are read as they are **now**, not as of submission. |
 | `ANOMALY_STATE_CURRENT` | The UBA anomaly signal (AF-383) is read as it is **now**. Routing only. |
-| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name only (no schema/table), so masking matches on the bare column name and may over-report where two tables share a column name. Masking only. |
+| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name only (no schema/table), so a column the statement does not name (one a `*` expands to) is matched on its bare name and may be over-reported where two tables share a column name. Masking only. |
 | `ENGINE_CLASSIFICATION_UNAVAILABLE` | At least one row could not be classified offline — the datasource's engine needs live schema knowledge (Cassandra / ScyllaDB). Those rows are counted in `unclassifiable_count` and are **never** reported as safe. Row security only. |
 
 #### POST /admin/routing-policies/simulate — Request Body
@@ -5222,6 +5256,11 @@ Only executed SELECTs with a persisted result set (`query_request_results`) cont
 no stored result has no columns to compare, and is skipped rather than counted as unchanged, so
 `evaluated_count` reports how many rows actually carried column metadata. `changed_count` is the
 number of those where at least one column's masked-ness flips.
+
+A column is masked in the replay by what the stored statement read, as at execution: a masked column
+returned under an alias or inside an expression is reported under the name it was returned as
+(`SELECT ssn AS x` reports `x`), and a computed value counts as fully masked whatever the strategy.
+On an engine datasource (MongoDB, Redis, …) columns are matched by name alone.
 
 The response carries **no SQL text**. A per-user impact list is inherent to the feature ("these four
 users would lose access"), but the statements themselves are not: `MASKING_POLICY_MANAGE` and
@@ -6693,7 +6732,8 @@ timestamp,organization_id,actor_email,action,resource_type,resource_id,ip_addres
 - `timestamp` — `created_at` as ISO-8601 UTC.
 - `actor_email` — denormalised email from a per-page lookup in the caller's organization. Empty for system rows (`actor_id` is null) and for actors that have been hard-deleted.
 - `current_hash` / `previous_hash` — lowercase hex of the HMAC-SHA256 chain bytes. Empty for pre-V26 rows that have NULL hashes.
-- `metadata_json` — the row's JSONB metadata as a single string, RFC 4180 quoted when it contains a comma, quote, CR, or LF.
+- `metadata_json` — the row's JSONB metadata as a single string, quoted as RFC 4180 requires.
+- `actor_email`, `ip_address`, `user_agent` and `metadata_json` are text cells: see **CSV responses** under [General](#general). `user_agent` is whatever the caller sent, on a failed sign-in for a known email address too.
 
 **Audit of the export action** — every successful call writes a new `AUDIT_LOG_EXPORTED` row whose `metadata` captures the filter (`action`, `resource_type`, `actor_id`, `resource_id`, `from`, `to`, and `filter_on_behalf_of_user_id` for `onBehalfOfUserId` — deliberately *not* the `on_behalf_of_user_id` attribution key, which would make the export row read as done on that person's behalf; likewise `filter_application_name` for `applicationName`, never `application_name`, which names the application that made the export request) and the row counts (`matched_rows`, `truncated`). The export is therefore part of the same tamper-evident chain it is exporting.
 
@@ -6751,7 +6791,7 @@ The period is validated: `from`/`to` are required, `from` must be on or before `
 }
 ```
 
-`GET /admin/compliance/reports/regulatory-audit-trail` has the same envelope but populates `audit_trail` (rows carry `sql_text`, `effective_sql` — the redacted statement as executed, #937, omitted when no rewrite occurred — and an `approvers` array of `{email, display_name, decision, decided_at}`) and leaves `classified_access` empty. `truncated` is `true` when the snapshot scan hit `accessflow.compliance.max-rows` (default 50,000).
+`GET /admin/compliance/reports/regulatory-audit-trail` has the same envelope but populates `audit_trail` (rows carry `sql_text`, `effective_sql` — the redacted statement as executed, #937, omitted when no rewrite occurred — and an `approvers` array of `{email, display_name, decision, decided_at}`) and leaves `classified_access` empty. A row is an executed query whose type is `DDL` or `DELETE`, or that made a statement of one of those kinds beside its own: a `BEGIN … COMMIT` batch that inserts and then deletes is listed with `query_type: "INSERT"`, a `MERGE` with a `DELETE` branch with `"OTHER"` (`"UPDATE"` on a warehouse). Queries executed before this was recorded are listed by `query_type` alone. `truncated` is `true` when the snapshot scan hit `accessflow.compliance.max-rows` (default 50,000).
 
 #### GET /admin/compliance/reports/export — Signed export
 
@@ -7025,7 +7065,7 @@ Per-organization AI provider configurations. An org can have many; each datasour
 
 #### GET /admin/ai-configs
 
-Returns all AI configurations for the caller's organization, sorted by name. `in_use_count` is the number of datasources that currently reference each row.
+Returns all AI configurations for the caller's organization, sorted by name. `in_use_count` is the number of datasources of the caller's organization that currently reference each row, here and on every other response that carries it. A datasource of another organization is never counted — see `DELETE` below.
 
 **Response 200:**
 ```json
@@ -7128,11 +7168,11 @@ A successful PUT triggers a runtime refresh of the cached `AiAnalyzerStrategy` d
 
 #### DELETE /admin/ai-configs/{id}
 
-Deletes the configuration if no datasource references it.
+Deletes the configuration if no datasource of the caller's organization references it.
 
 **Response 204:** Deleted (writes an `AI_CONFIG_DELETED` audit row).
 **Response 404:** Not found.
-**Response 409:** Configuration is still bound to one or more datasources (`error: AI_CONFIG_IN_USE`). The body's `boundDatasources` field lists the references:
+**Response 409:** Configuration is still bound to one or more datasources of the caller's organization (`error: AI_CONFIG_IN_USE`). The body's `boundDatasources` field lists the references:
 ```json
 {
   "error": "AI_CONFIG_IN_USE",
@@ -7143,6 +7183,8 @@ Deletes the configuration if no datasource references it.
 }
 ```
 Unbind first (switch the datasource to a different config or disable `ai_analysis_enabled`) before retrying.
+
+Only datasources of the caller's organization count, in this check and in `in_use_count`. A datasource of another organization can carry the id only if it was saved before such a binding was refused (`422 ILLEGAL_AI_CONFIG_BINDING`). It is not counted, never appears in `boundDatasources`, and does not block the delete; the delete clears the id on it (`datasources.ai_config_id` is `ON DELETE SET NULL`). What that leaves the other datasource with is described in [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 
 #### POST /admin/ai-configs/{id}/test
 
@@ -8863,10 +8905,10 @@ email still returns `409 uniqueness`.
 | `GET` | `/scim/v2/ResourceTypes` | Resource-type discovery (User, Group) |
 | `GET` | `/scim/v2/Schemas` | Schema discovery |
 | `GET` | `/scim/v2/Users` | List/filter users — `filter=userName eq "…"`, `externalId eq "…"`, `emails eq "…"`; `startIndex` (1-based), `count` (max 200) |
-| `POST` | `/scim/v2/Users` | Provision a user (201; 409 `uniqueness` when the email exists; 403 when the org user quota is exceeded) |
+| `POST` | `/scim/v2/Users` | Provision a user (201; 409 `uniqueness` when the email exists; 403 when the org user quota is exceeded). `active: false` creates the user deactivated |
 | `GET` | `/scim/v2/Users/{id}` | Fetch a user (404 when unknown in this org) |
 | `PUT` | `/scim/v2/Users/{id}` | Replace SCIM-owned attributes (mapped email, display name, `externalId`, `active`) |
-| `PATCH` | `/scim/v2/Users/{id}` | PatchOp — `replace`/`add` on `active`, `displayName`, `externalId`, the mapped email attribute |
+| `PATCH` | `/scim/v2/Users/{id}` | PatchOp — `replace`/`add` on `active`, `displayName`, `name.formatted`, `externalId`, the mapped email attribute (`userName`, or the `emails` forms below). Other paths are ignored; an email value that is not a non-empty string is 400 `invalidValue` |
 | `DELETE` | `/scim/v2/Users/{id}` | Deactivates the user (AccessFlow never hard-deletes users) — 204 |
 | `GET` | `/scim/v2/Groups` | List/filter groups — `filter=displayName eq "…"`, `externalId eq "…"` |
 | `POST` | `/scim/v2/Groups` | Create a group (409 `uniqueness` on duplicate name/externalId) |
@@ -8888,6 +8930,23 @@ Semantics worth knowing (full detail in [docs/07-security.md → SCIM 2.0 provis
 - **`active: false`** (via PUT, PATCH, or DELETE) deactivates the user: login is disabled, refresh
   tokens are revoked, and active JIT access grants are revoked. Deactivating an already-inactive
   user is an idempotent no-op.
+- **A user created with `active: false` is created deactivated.** Some identity providers
+  provision an account that is disabled at the source (Entra ID with `accountEnabled` mapped to
+  `active`). It is stored inactive, the response says `"active": false`, and it takes no seat of
+  the user quota until it is activated.
+- **Attribute names are read as SCIM writes them.** A PatchOp path, and a key of a path-less
+  value object, may carry the resource's core schema URN
+  (`urn:ietf:params:scim:schemas:core:2.0:User:active`) and is compared without regard to case.
+  A name under any other schema URN is another schema's attribute and is not read: an extension
+  attribute called `active` never changes the user's `active`.
+- **Which `emails` path sets the email** (only with the `emails.primary` mapping). AccessFlow keeps
+  one address per user and returns it as the primary `work` entry, so a PatchOp writes it only
+  through a path that names that entry: `emails[type eq "work"].value`,
+  `emails[primary eq true].value`, `emails[value eq "<the current address>"].value`,
+  `emails.value`, or `emails` with a list (its primary entry, else its first — the rule a `POST` /
+  `PUT` uses) — also as an `emails` key of a path-less value. A path into another entry
+  (`emails[type eq "home"].value`) or another sub-attribute (`.primary`, `.type`, `.display`) is
+  ignored and leaves the email as it was.
 - **Group memberships written by SCIM are tracked with `source=SCIM`** — they coexist with
   memberships an admin created manually (`MANUAL`) and with SSO-login group mapping (`IDP`); SCIM
   member ops never touch the other two sources, and vice versa.
@@ -9181,7 +9240,12 @@ drift row adds `new_finding_count` — again with the pipeline name in `datasour
 rows add `datasource_id`, `budget` and `used_percent`, with the budget's user in `submitter` /
 `submitter_name`. The four `API_CONNECTOR_*` rows (#895, #973) add `connector_id` and, when there is one,
 `detail` (the drift finding count, the last health-probe error, or `<spend> / <budget>`), with the connector name in
-`datasource`; they set no target id.
+`datasource`; they set no target id. An `ATTESTATION_CAMPAIGN_OPENED` row adds `campaign` (the
+campaign's name) and `due_at` (its due instant, ISO-8601), and a `WEEKLY_DIGEST` row adds the
+digest's counts: `total_queries`, `pending_approvals`, `open_anomalies` and `open_suggestions`.
+Neither sets a target id, and a row written before these keys existed has none of them. An
+`ERASURE_APPROVED` row sets no target id either; it carries the name of the datasource the request
+was filed on in `datasource`, or no key at all when that name cannot be resolved.
 
 ### GET /notifications/unread-count — Response 200
 
@@ -9244,8 +9308,8 @@ frame. Its query watches are kept but receive nothing while out of zone.
 | `collab.comment` | An inline comment thread on a query changed (created/replied/resolved/reopened) — clients refetch | `query_id`, `comment_id`, `change_type`, `actor_id` |
 | `anomaly.detected` | A behavioural anomaly was flagged (UBA, AF-383) — pushed to org admins and the subject user | `anomaly_id`, `user_id`, `datasource_id`, `feature`, `score` |
 | `attestation.campaign_opened` | An access-recertification campaign opened (AF-384) — pushed to its eligible reviewers and org admins | `campaign_id`, `name`, `due_at` |
-| `request_group.status_changed` | A grouped request (AF-501) changed status — pushed to the submitter, and to eligible reviewers when it becomes ready for review | `group_id`, `old_status`, `new_status` |
-| `request_group.item_executed` | A member of a grouped request finished executing (AF-501) — drives the live ordered-progress view | `group_id`, `item_id`, `sequence_order`, `item_status` |
+| `request_group.status_changed` | A grouped request (AF-501) changed status — pushed to the submitter | `request_group_id`, `old_status`, `new_status` |
+| `request_group.item_executed` | A member of a grouped request finished executing (AF-501) — drives the live ordered-progress view | `request_group_id`, `item_id`, `sequence_order`, `status` |
 | `schema_change_promotion.status_changed` | A schema change promotion (#882, epic #870) changed status — pushed to the promoter on every transition, including submission (`old_status` is `null` then). Reviewers learn of it through `notification.created` (`SCHEMA_CHANGE_PROMOTION_SUBMITTED`). | `promotion_id`, `change_set_id`, `environment_id`, `old_status`, `new_status` |
 | `deployment.status_changed` | A deployment request (epic AF-682) changed status — pushed to the submitter on every transition, including `EXECUTED` and the `EXECUTED → FAILED` outcome flip. Reviewer queues refresh via `notification.created` (`DEPLOYMENT_SUBMITTED`). | `deployment_request_id`, `old_status`, `new_status` |
 
@@ -9391,6 +9455,15 @@ routed to review on this connector; without a plan the default is a single appro
 `review_plan_id = null` (or omitted) leaves the assignment unchanged; pass `clear_review_plan: true` to
 unassign the plan (persists `review_plan_id = NULL`) — the flag wins over any `review_plan_id` sent in
 the same request.
+
+**AI configuration binding.** `ai_config_id` must name an AI configuration of the caller's
+organization. Any other id is refused on create and update with `422 ILLEGAL_AI_CONFIG_BINDING` —
+the same answer for an id that does not exist and for a configuration of another organization. On
+update, `ai_config_id = null` (or omitted) leaves the binding unchanged and is not checked, and
+neither is the id already stored. The column has no foreign key, so a configuration deleted later
+leaves its id behind: the connector's analyses then fail and its requests go to human review (see
+`POST /api-requests/analyze` below), and sending that id back — as the settings form does with
+every save — does not fail the update.
 
 **Outbound OAuth2 token sourcing (#506).** When `auth_method = OAUTH2_CLIENT_CREDENTIALS`, the
 create/update requests also accept (no new endpoints): `oauth2_token_uri` (≤2048), `oauth2_client_id`
@@ -9897,7 +9970,7 @@ covers exactly what will execute.
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
 | `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. `409 API_REQUEST_EXECUTION_IN_PROGRESS` once a run has started sending the request. |
 | `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. When the connector has been deactivated since approval, or the submitter's account has (an admin running it for them), nothing is sent: the answer is `200` with the request `FAILED` and an `error_message` saying which. `409 API_REQUEST_EXECUTION_IN_PROGRESS` when another run (a second call, or a job) already sent it or is sending it: nothing is sent and no rate-limit slot is used. A request whose run died answers the same until it moves to `FAILED` on its own. A recurring series and its occurrences are run by the job only and answer `409` (#979). **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. The final URL — after dynamic-variable substitution — is re-checked against the connector's base URL origin: a call that would leave it is never sent, and the request ends `FAILED` with the reason in `error_message` (#1523). |
-| `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `409 AI_ANALYSIS_DISABLED` (the connector has AI analysis off) and `409 AI_NOT_CONFIGURED` (no usable AI configuration is bound); neither takes a rate-limit slot, unless the bound configuration was deleted or lacks its API key (#580), `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
+| `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `409 AI_ANALYSIS_DISABLED` (the connector has AI analysis off) and `409 AI_NOT_CONFIGURED` (no usable AI configuration is bound — none, a deleted one, or one of another organization); neither takes a rate-limit slot, unless the bound configuration lacks its API key (#580), `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same codes as `/api-requests/analyze`, except `409 AI_ANALYSIS_DISABLED`: text-to-API has its own switch. |
 | `POST` | `/api-requests/{id}/replay` | **Submitter only.** Clone a **terminal** request into a new governed submission (`202`, #886); the response adds `dropped_variable_override_count` — see below. |
 | `GET` | `/api-requests/{id}/diff` | Structural JSON / XML diff of this request's stored (masked) response snapshot against the previous run of the same connector + operation, or against `?against=<id>` (#887). Same visibility guard as the detail endpoint — see below. |
@@ -10216,6 +10289,13 @@ id is rejected with `404 REVIEW_PLAN_NOT_FOUND` (create and update). On update, 
 null` (or omitted) leaves the assignment unchanged; pass `clearReviewPlan: true` to unassign
 (persists `review_plan_id = NULL`) — the flag wins over any `reviewPlanId` sent in the same
 request. `clearAiConfig: true` unassigns `aiConfigId` the same way.
+
+**AI configuration binding.** `aiConfigId` must name an AI configuration of the caller's
+organization. Any other id is refused on create and update with `422 ILLEGAL_AI_CONFIG_BINDING` —
+the same answer for an id that does not exist and for a configuration of another organization. On
+update, an omitted or `null` `aiConfigId` leaves the binding unchanged and is not checked, and
+neither is the id already stored: the column has no foreign key, so a deleted configuration leaves
+its id behind, and sending it back does not fail the update.
 
 ### Environments
 
@@ -11610,8 +11690,13 @@ Self-service (any authenticated user):
 |--------|------|-------------|
 | `POST` | `/lifecycle/erasure-requests` | Submit an erasure request. `202` (AI scope detection runs async → `PENDING_REVIEW`). Body: `{datasource_id, subject_type?, subject_identifier?, target_table?, target_columns?, conditions?, raw_where?, reason?}` (AF-519: subject is optional; provide a subject and/or a target table + conditions/`raw_where`). `422 INVALID_ERASURE_CONFIG` (`reason` incl. `EMPTY_REQUEST`/`TARGET_TABLE_REQUIRED`).; `404 DATASOURCE_NOT_FOUND` when `datasource_id` does not exist or belongs to another organization. |
 | `GET` | `/lifecycle/erasure-requests` | List the caller's own requests. Paginated. Without a `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
-| `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's requests. `404 DELETION_REQUEST_NOT_FOUND`. |
+| `GET` | `/lifecycle/erasure-requests/{id}` | Get one of the caller's own requests. `404 DELETION_REQUEST_NOT_FOUND`. |
 | `POST` | `/lifecycle/erasure-requests/{id}/cancel` | Cancel while `PENDING_SCOPE_AI`/`PENDING_REVIEW`. `204`. `409 DELETION_REQUEST_INVALID_STATE`. |
+
+A request is read or cancelled by id only by the user who submitted it. Anyone else — another member
+of the organization, a reviewer, an admin — gets `404 DELETION_REQUEST_NOT_FOUND` from both calls, the
+same answer as for an id that does not exist, so neither confirms that the id is real. A reviewer
+reads a request that awaits their decision in the review queue below.
 
 Review queue — **review-plan based, REVIEWER or ADMIN** (AF-519; replaces the former admin-only
 `/admin/lifecycle/erasure-requests` review endpoints). Eligibility follows the datasource review plan
@@ -11625,7 +11710,11 @@ Review queue — **review-plan based, REVIEWER or ADMIN** (AF-519; replaces the 
 
 Requests stuck in `PENDING_REVIEW` past `accessflow.lifecycle.review-timeout` are auto-rejected by
 `ErasureReviewTimeoutJob`. State machine: `PENDING_SCOPE_AI → PENDING_REVIEW → APPROVED → EXECUTED`
-(+ `REJECTED`, `FAILED`, `CANCELLED`).
+(+ `REJECTED`, `FAILED`, `CANCELLED`). An approved request ends `FAILED`, not `EXECUTED`, when a
+table's delete failed (`failure_reason`: `Failed tables: …`) or when it had no table in scope
+(`failure_reason`: `No table in scope`). A request that names only a subject takes its tables from
+the datasource's enabled retention policies, so where none names a table it has nothing to delete
+from.
 
 ### Retention-adherence compliance report
 

@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.sqlreview.internal.rules;
 
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import org.junit.jupiter.api.Test;
 
 import static com.bablsoft.accessflow.sqlreview.internal.rules.RuleTestSupport.context;
@@ -43,6 +44,17 @@ class StatementFactsTest {
 
         assertThat(facts.tables()).containsExactly("salaries");
         assertThat(facts.functions()).containsExactly("pg_sleep", "string_agg");
+    }
+
+    @Test
+    void knowsWhenTheStatementReachesDataItDoesNotName() {
+        var sql = "SELECT query_to_xml('select * from salaries', true, true, '')";
+        var unnamed = new SqlRuleContext(0, RuleTestSupport.parse(sql), false, true,
+                java.util.Set.of(SqlParseResult.UNNAMED_TABLE)).facts();
+
+        assertThat(unnamed.reachesUnnamedData()).isTrue();
+        assertThat(facts(sql).reachesUnnamedData()).isFalse();
+        assertThat(facts("SELECT * FROM salaries").reachesUnnamedData()).isFalse();
     }
 
     @Test

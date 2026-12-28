@@ -154,7 +154,7 @@ class DataBudgetNotificationTest {
     @ParameterizedTest
     @EnumSource(value = NotificationEventType.class, mode = EnumSource.Mode.MATCH_ANY, names = ALL)
     void ticketHeadlineIsSpecificAndNothingTickets(NotificationEventType type) {
-        assertThat(TicketDescriptionBuilder.summary(dataBudgetCtx(type)))
+        assertThat(TicketDescriptionBuilder.summary(dataBudgetCtx(type), TicketText.JIRA))
                 .contains("Data budget").contains("on warehouse")
                 .doesNotContain(type.name());
         assertThat(TicketingTrigger.forEvent(type)).isEmpty();

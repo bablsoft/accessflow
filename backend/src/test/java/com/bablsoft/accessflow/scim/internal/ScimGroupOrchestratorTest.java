@@ -11,6 +11,7 @@ import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.scim.api.ScimPrincipal;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimGroupResource;
+import com.bablsoft.accessflow.scim.internal.protocol.ScimInvalidPathException;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimInvalidValueException;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimMemberRef;
 import com.bablsoft.accessflow.scim.internal.protocol.ScimPatchRequest;
@@ -239,6 +240,55 @@ class ScimGroupOrchestratorTest {
         orchestrator.patch(principal, groupId, patch, BASE);
 
         verify(userGroupService).updateGroup(eq(groupId), eq(orgId), any());
+    }
+
+    @Test
+    void patchReadsValueObjectKeysWhateverTheirCaseOrSchemaPrefix() {
+        var memberId = UUID.randomUUID();
+        var patch = patchRequest("""
+                {"Operations":[
+                  {"op":"replace","value":{"Members":[{"value":"%s"}]}},
+                  {"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:Group:members":[]}},
+                  {"op":"replace","value":{"urn:example:other:2.0:Group:members":[],"unknown":1}}]}
+                """.formatted(memberId));
+
+        orchestrator.patch(principal, groupId, patch, BASE);
+
+        var order = org.mockito.Mockito.inOrder(userGroupService);
+        order.verify(userGroupService).replaceMembersBySource(groupId, orgId, List.of(memberId),
+                UserGroupMembershipSourceType.SCIM);
+        order.verify(userGroupService).replaceMembersBySource(groupId, orgId, List.of(),
+                UserGroupMembershipSourceType.SCIM);
+        verify(userGroupService, org.mockito.Mockito.times(2))
+                .replaceMembersBySource(any(), any(), any(), any());
+    }
+
+    @Test
+    void patchPathMayCarryTheGroupSchemaUrn() {
+        var memberId = UUID.randomUUID();
+        var patch = patchRequest("""
+                {"Operations":[
+                  {"op":"remove","path":"urn:ietf:params:scim:schemas:core:2.0:Group:members[value eq \\"%s\\"]"},
+                  {"op":"replace","path":"urn:ietf:params:scim:schemas:core:2.0:Group:members","value":[]}]}
+                """.formatted(memberId));
+
+        orchestrator.patch(principal, groupId, patch, BASE);
+
+        verify(userGroupService).removeMemberBySource(groupId, memberId, orgId,
+                UserGroupMembershipSourceType.SCIM);
+        verify(userGroupService).replaceMembersBySource(groupId, orgId, List.of(),
+                UserGroupMembershipSourceType.SCIM);
+    }
+
+    @Test
+    void patchPathUnderAnotherSchemaIsInvalidPath() {
+        var patch = patchRequest("""
+                {"Operations":[{"op":"replace","path":"urn:example:other:2.0:Group:members","value":[]}]}
+                """);
+
+        assertThatThrownBy(() -> orchestrator.patch(principal, groupId, patch, BASE))
+                .isInstanceOf(ScimInvalidPathException.class);
+        verify(userGroupService, never()).replaceMembersBySource(any(), any(), any(), any());
     }
 
     @Test

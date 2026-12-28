@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.attestation.internal.persistence.entity.Attestati
 import com.bablsoft.accessflow.attestation.internal.persistence.entity.AttestationItemEntity;
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationCampaignRepository;
 import com.bablsoft.accessflow.attestation.internal.persistence.repo.AttestationItemRepository;
+import com.bablsoft.accessflow.core.api.CsvCell;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,39 +53,40 @@ class DefaultAttestationEvidenceExportService implements AttestationEvidenceExpo
         var rows = truncated ? items.subList(0, cap) : items;
 
         var sb = new StringBuilder();
-        AttestationCsvWriter.appendRow(sb, HEADER);
+        sb.append(CsvCell.verbatimRow(HEADER));
         for (AttestationItemEntity item : rows) {
-            AttestationCsvWriter.appendRow(sb,
-                    item.getId().toString(),
-                    item.getCampaignId().toString(),
-                    campaign.getName(),
-                    item.getDatasourceName(),
-                    item.getSubjectUserEmail(),
-                    item.getSubjectUserDisplayName(),
-                    Boolean.toString(item.isCanRead()),
-                    Boolean.toString(item.isCanWrite()),
-                    Boolean.toString(item.isCanDdl()),
-                    Boolean.toString(item.isCanBreakGlass()),
-                    item.getPermissionExpiresAt() != null
-                            ? item.getPermissionExpiresAt().toString() : "",
-                    text(item.getRowLimitOverride()),
-                    text(item.getEffectiveRowLimit()),
-                    text(item.getRowLimitSource()),
-                    text(item.getUsageLastUsedAt()),
-                    text(item.getUsageCount()),
-                    text(item.getUsageGrantedTargetCount()),
-                    text(item.getUsageUsedTargetCount()),
-                    item.getUsageRecommendation() != null
-                            ? item.getUsageRecommendation().name() : "",
-                    item.getDecision().name(),
-                    item.getCloseReason() != null ? item.getCloseReason().name() : "",
-                    item.getDecidedBy() != null ? item.getDecidedBy().toString() : "",
-                    item.getDecidedAt() != null ? item.getDecidedAt().toString() : "",
-                    item.getDecisionComment(),
-                    item.getConnectorName(),
-                    item.getConnectorId() != null ? Boolean.toString(item.isCanOverrideVariables()) : "",
-                    joined(item.getAllowedOperations()),
-                    joined(item.getRemovedOperations()));
+            // An absent usage figure means "not measured" and is an empty cell, never zero.
+            sb.append(CsvCell.row(
+                    CsvCell.of(item.getId()),
+                    CsvCell.of(item.getCampaignId()),
+                    CsvCell.text(campaign.getName()),
+                    CsvCell.text(item.getDatasourceName()),
+                    CsvCell.text(item.getSubjectUserEmail()),
+                    CsvCell.text(item.getSubjectUserDisplayName()),
+                    CsvCell.of(item.isCanRead()),
+                    CsvCell.of(item.isCanWrite()),
+                    CsvCell.of(item.isCanDdl()),
+                    CsvCell.of(item.isCanBreakGlass()),
+                    CsvCell.of(item.getPermissionExpiresAt()),
+                    CsvCell.of(item.getRowLimitOverride()),
+                    CsvCell.of(item.getEffectiveRowLimit()),
+                    // Text, not a fixed label: one form is "group:" followed by the group's name.
+                    CsvCell.text(item.getRowLimitSource()),
+                    CsvCell.of(item.getUsageLastUsedAt()),
+                    CsvCell.of(item.getUsageCount()),
+                    CsvCell.of(item.getUsageGrantedTargetCount()),
+                    CsvCell.of(item.getUsageUsedTargetCount()),
+                    CsvCell.of(item.getUsageRecommendation()),
+                    CsvCell.of(item.getDecision()),
+                    CsvCell.of(item.getCloseReason()),
+                    CsvCell.of(item.getDecidedBy()),
+                    CsvCell.of(item.getDecidedAt()),
+                    CsvCell.text(item.getDecisionComment()),
+                    CsvCell.text(item.getConnectorName()),
+                    CsvCell.of(item.getConnectorId() != null
+                            ? item.isCanOverrideVariables() : null),
+                    CsvCell.text(joined(item.getAllowedOperations())),
+                    CsvCell.text(joined(item.getRemovedOperations()))));
         }
         byte[] body = sb.toString().getBytes(StandardCharsets.UTF_8);
         var filename = "attestation-campaign-" + campaignId + "-evidence.csv";
@@ -93,10 +95,5 @@ class DefaultAttestationEvidenceExportService implements AttestationEvidenceExpo
 
     private static String joined(String[] values) {
         return values == null ? "" : String.join(";", values);
-    }
-
-    /** Empty rather than "null" — an absent usage figure means "not measured", not zero. */
-    private static String text(Object value) {
-        return value == null ? "" : value.toString();
     }
 }

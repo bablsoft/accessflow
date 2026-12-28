@@ -380,6 +380,21 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void illegalAiConfigBindingReturns422WithoutNamingTheConfiguration() {
+        var aiConfigId = java.util.UUID.randomUUID();
+
+        var pd = handler.handleIllegalAiConfigBinding(
+                new com.bablsoft.accessflow.core.api.IllegalAiConfigBindingException(aiConfigId));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("error.ai_config.illegal_binding");
+        // Nothing but the code and the time: an unknown id and another organization's read alike.
+        assertThat(pd.getProperties()).containsOnlyKeys("error", "timestamp")
+                .containsEntry("error", "ILLEGAL_AI_CONFIG_BINDING");
+        assertThat(pd.toString()).doesNotContain(aiConfigId.toString());
+    }
+
+    @Test
     void illegalDatasourcePermissionReturns422() {
         var pd = handler.handleIllegalDatasourcePermission(
                 new IllegalDatasourcePermissionException("bad"));

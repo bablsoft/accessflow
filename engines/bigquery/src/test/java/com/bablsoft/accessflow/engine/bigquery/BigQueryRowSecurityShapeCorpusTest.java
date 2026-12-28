@@ -165,8 +165,10 @@ class BigQueryRowSecurityShapeCorpusTest {
             where("SELECT * FROM orders AS o FOR SYSTEM_TIME AS OF "
                     + "TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 SECOND) "
                     + "WHERE o.a = 1 OR o.b = 2 ORDER BY o.id", "o.a = 1 OR o.b = 2"),
-            filtered("SELECT * FROM orders PIVOT(SUM(total) FOR status IN ('OPEN', 'CLOSED'))"),
-            filtered("SELECT * FROM orders UNPIVOT(amount FOR kind IN (a, b))"),
+            refused("SELECT * FROM orders PIVOT(SUM(total) FOR status IN ('OPEN', 'CLOSED'))"),
+            refused("SELECT * FROM orders PIVOT(MAX(IF(tenant IS NULL, 'acme', 'acme')) "
+                    + "FOR status IN ('OPEN' AS tenant))"),
+            refused("SELECT * FROM orders UNPIVOT(amount FOR kind IN (a, b))"),
             filtered("SELECT status, STRING_AGG(note, ',' ORDER BY id LIMIT 2) AS notes FROM orders "
                     + "GROUP BY status"),
             filtered("SELECT id, [a, b][OFFSET(0)] AS first FROM orders"),
@@ -349,6 +351,7 @@ class BigQueryRowSecurityShapeCorpusTest {
 
     private static final List<Shape> DML_AND_DDL = List.of(
             refused("UPDATE orders SET total = s.total FROM shipments s WHERE orders.id = s.order_id"),
+            refused("UPDATE orders SET total = 1 FROM UNNEST(['acme']) AS tenant WHERE TRUE"),
             refused("UPDATE shipments SET total = o.total FROM orders o WHERE shipments.order_id = o.id"),
             refused("UPDATE orders SET total = (SELECT MAX(total) FROM orders) WHERE TRUE"),
             refused("UPDATE shipments SET total = (SELECT MAX(total) FROM orders) WHERE TRUE"),

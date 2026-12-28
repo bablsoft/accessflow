@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Builds {@link Payload} objects (Slack incoming-webhook envelope) for each event type per
@@ -105,37 +106,41 @@ class SlackBlockKitFactory {
         if (ctx.isApiConnectorEvent()) {
             return apiConnectorSection(ctx);
         }
+        if (AnomalyText.applies(ctx)) {
+            return anomalySection(ctx);
+        }
+        if (GrantStaleText.applies(ctx)) {
+            return grantStaleSection(ctx);
+        }
         var fields = new ArrayList<TextObject>();
-        fields.add(mrkdwn("*Datasource:*\n" + nullToDash(ctx.datasourceName())));
-        fields.add(mrkdwn("*Submitted by:*\n" + nullToDash(ctx.submitterEmail())));
+        fields.add(field("Datasource", nullToDash(ctx.datasourceName())));
+        fields.add(field(SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail())));
         if (ctx.queryType() != null) {
-            fields.add(mrkdwn("*Query Type:*\n" + ctx.queryType()));
+            fields.add(field("Query Type", ctx.queryType()));
         }
         if (ctx.riskLevel() != null) {
-            fields.add(mrkdwn("*Risk Level:*\n" + riskBadge(ctx.riskLevel(), ctx.riskScore())));
+            fields.add(field("Risk Level", riskBadge(ctx.riskLevel(), ctx.riskScore())));
         }
         if (ctx.reviewerDisplayName() != null) {
-            fields.add(mrkdwn("*Reviewer:*\n" + ctx.reviewerDisplayName()));
+            fields.add(field("Reviewer", ctx.reviewerDisplayName()));
         }
         if (ctx.eventType() == NotificationEventType.REVIEW_TIMEOUT
                 && ctx.approvalTimeoutHours() != null) {
-            fields.add(mrkdwn("*Auto-rejected after:*\n" + ctx.approvalTimeoutHours() + " hours"));
+            fields.add(field("Auto-rejected after", ctx.approvalTimeoutHours() + " hours"));
         }
-        if (ctx.anomalyFeature() != null) {
-            var anomaly = ctx.anomalyScore() != null
-                    ? ctx.anomalyFeature() + " (score " + ctx.anomalyScore() + ")"
-                    : ctx.anomalyFeature();
-            fields.add(mrkdwn("*Anomaly:*\n" + anomaly));
-        }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
-            fields.add(mrkdwn("*Classifications:*\n" + ctx.exportClassifications()));
+            fields.add(field("Classifications", ctx.exportClassifications()));
         }
         if (ctx.exportFormat() != null) {
             var export = ctx.executionRowsAffected() != null
                     ? ctx.exportFormat() + " · " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat();
-            fields.add(mrkdwn("*Export:*\n" + export));
+            fields.add(field("Export", export));
+        }
+        if (ExportDeliveryText.applies(ctx)) {
+            fields.add(field(ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT));
         }
         return SectionBlock.builder().fields(fields).build();
     }
@@ -144,19 +149,19 @@ class SlackBlockKitFactory {
     // DEPLOYMENT_* events render their own field set instead of the generic query fields.
     private static SectionBlock deploymentSection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
-        fields.add(mrkdwn("*Pipeline:*\n" + nullToDash(ctx.datasourceName())));
-        fields.add(mrkdwn("*Environment:*\n" + nullToDash(ctx.environmentName())));
-        fields.add(mrkdwn("*Version:*\n" + nullToDash(ctx.deploymentVersion())));
-        fields.add(mrkdwn("*Submitted by:*\n" + nullToDash(ctx.submitterEmail())));
+        fields.add(field("Pipeline", nullToDash(ctx.datasourceName())));
+        fields.add(field("Environment", nullToDash(ctx.environmentName())));
+        fields.add(field("Version", nullToDash(ctx.deploymentVersion())));
+        fields.add(field("Submitted by", nullToDash(ctx.submitterEmail())));
         if (ctx.riskLevel() != null) {
-            fields.add(mrkdwn("*Risk Level:*\n" + riskBadge(ctx.riskLevel(), ctx.riskScore())));
+            fields.add(field("Risk Level", riskBadge(ctx.riskLevel(), ctx.riskScore())));
         }
         if (ctx.deploymentOutcome() != null) {
-            fields.add(mrkdwn("*Outcome:*\n" + ctx.deploymentOutcome().name()));
+            fields.add(field("Outcome", ctx.deploymentOutcome().name()));
         }
         if (DeploymentVerificationText.applies(ctx)) {
-            fields.add(mrkdwn("*Verification:*\n" + DeploymentVerificationText.detail(ctx)));
-            fields.add(mrkdwn("*Next step:*\n" + DeploymentVerificationText.RECOMMENDATION));
+            fields.add(field("Verification", DeploymentVerificationText.detail(ctx)));
+            fields.add(field("Next step", DeploymentVerificationText.RECOMMENDATION));
         }
         return SectionBlock.builder().fields(fields).build();
     }
@@ -165,22 +170,22 @@ class SlackBlockKitFactory {
     private static SectionBlock schemaChangeSection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
         if (ctx.schemaChangeSetName() != null) {
-            fields.add(mrkdwn("*Change set:*\n" + ctx.schemaChangeSetName()));
+            fields.add(field("Change set", ctx.schemaChangeSetName()));
         }
-        fields.add(mrkdwn("*Pipeline:*\n" + nullToDash(ctx.datasourceName())));
-        fields.add(mrkdwn("*Environment:*\n" + nullToDash(ctx.environmentName())));
+        fields.add(field("Pipeline", nullToDash(ctx.datasourceName())));
+        fields.add(field("Environment", nullToDash(ctx.environmentName())));
         if (ctx.submitterEmail() != null) {
-            fields.add(mrkdwn("*Promoted by:*\n" + ctx.submitterEmail()));
+            fields.add(field("Promoted by", ctx.submitterEmail()));
         }
         if (ctx.eventType() == NotificationEventType.SCHEMA_CHANGE_PROMOTION_FAILED
                 && ctx.schemaChangeStatus() != null) {
-            fields.add(mrkdwn("*Status:*\n" + ctx.schemaChangeStatus()));
+            fields.add(field("Status", ctx.schemaChangeStatus()));
         }
         if (ctx.schemaChangeErrorMessage() != null) {
-            fields.add(mrkdwn("*Error:*\n" + SchemaChangeText.truncate(ctx.schemaChangeErrorMessage())));
+            fields.add(field("Error", SchemaChangeText.truncate(ctx.schemaChangeErrorMessage())));
         }
         if (ctx.driftNewFindingCount() != null) {
-            fields.add(mrkdwn("*New findings:*\n" + ctx.driftNewFindingCount()));
+            fields.add(field("New findings", ctx.driftNewFindingCount()));
         }
         return SectionBlock.builder().fields(fields).build();
     }
@@ -188,8 +193,8 @@ class SlackBlockKitFactory {
     // #895: connector-scoped API-governance events — shared field set with the other chat channels.
     private static SectionBlock apiConnectorSection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
-        for (var field : ApiConnectorText.fields(ctx)) {
-            fields.add(mrkdwn("*" + field.getKey() + ":*\n" + field.getValue()));
+        for (var entry : ApiConnectorText.fields(ctx)) {
+            fields.add(field(entry.getKey(), entry.getValue()));
         }
         return SectionBlock.builder().fields(fields).build();
     }
@@ -197,35 +202,61 @@ class SlackBlockKitFactory {
     // #942: data budgets — shared field set with the other chat channels.
     private static SectionBlock dataBudgetSection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
-        for (var field : DataBudgetText.fields(ctx)) {
-            fields.add(mrkdwn("*" + field.getKey() + ":*\n" + field.getValue()));
+        for (var entry : DataBudgetText.fields(ctx)) {
+            fields.add(field(entry.getKey(), entry.getValue()));
+        }
+        return SectionBlock.builder().fields(fields).build();
+    }
+
+    // AF-383: behavioural anomalies — shared field set with the other chat channels. The flagged
+    // user submitted nothing, so the generic "Submitted by" would mislabel them.
+    private static SectionBlock anomalySection(NotificationContext ctx) {
+        var fields = new ArrayList<TextObject>();
+        for (var entry : AnomalyText.fields(ctx)) {
+            fields.add(field(entry.getKey(), entry.getValue()));
+        }
+        return SectionBlock.builder().fields(fields).build();
+    }
+
+    // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+    // anything, and the resource may be an API connector, so the generic lines would mislabel both.
+    private static SectionBlock grantStaleSection(NotificationContext ctx) {
+        var fields = new ArrayList<TextObject>();
+        for (var entry : GrantStaleText.fields(ctx)) {
+            fields.add(field(entry.getKey(), entry.getValue()));
         }
         return SectionBlock.builder().fields(fields).build();
     }
 
     private static SectionBlock attestationSection(NotificationContext ctx) {
         var fields = new ArrayList<TextObject>();
-        fields.add(mrkdwn("*Campaign:*\n" + nullToDash(ctx.attestationCampaignName())));
+        fields.add(field("Campaign", nullToDash(ctx.attestationCampaignName())));
         if (ctx.attestationDueAt() != null) {
-            fields.add(mrkdwn("*Due:*\n" + ctx.attestationDueAt()));
+            fields.add(field("Due", ctx.attestationDueAt()));
         }
         return SectionBlock.builder().fields(fields).build();
     }
 
     private static SectionBlock digestSection(com.bablsoft.accessflow.notifications.internal.WeeklyDigestData d) {
         var fields = new ArrayList<TextObject>();
-        fields.add(mrkdwn("*Week:*\n" + d.weekStart() + " – " + d.weekEnd()));
-        fields.add(mrkdwn("*Queries this week:*\n" + d.totalQueries()));
-        fields.add(mrkdwn("*Pending approvals:*\n" + d.pendingApprovals()));
-        fields.add(mrkdwn("*Open anomalies:*\n" + d.openAnomalies()));
-        fields.add(mrkdwn("*Open suggestions:*\n" + d.openSuggestions()));
+        fields.add(field("Week", d.weekStart() + " – " + d.weekEnd()));
+        fields.add(field("Queries this week", d.totalQueries()));
+        fields.add(field("Pending approvals", d.pendingApprovals()));
+        fields.add(field("Open anomalies", d.openAnomalies()));
+        fields.add(field("Open suggestions", d.openSuggestions()));
         return SectionBlock.builder().fields(fields).build();
     }
 
+    /**
+     * The SQL stays inside its code block whatever it holds: there it cannot be read as mrkdwn, and
+     * a line of it cannot pass for a field of the message.
+     */
     private static SectionBlock sqlPreviewSection(String preview) {
-        return SectionBlock.builder()
-                .text(mrkdwn("*SQL Preview:*\n```" + preview + "```"))
-                .build();
+        var label = "*SQL Preview:*\n";
+        // The two fences and a space on either side of the SQL.
+        var room = SlackMrkdwn.TEXT_LIMIT - label.length() - 8;
+        var sql = SlackMrkdwn.escape(ChatValue.fenceSafe(ChatValue.code(preview)), room);
+        return SectionBlock.builder().text(mrkdwn(label + SlackMrkdwn.fence(sql))).build();
     }
 
     private static ActionsBlock actionsBlock(String url) {
@@ -265,8 +296,29 @@ class SlackBlockKitFactory {
         return SectionBlock.builder().text(mrkdwn(text)).build();
     }
 
+    /**
+     * One summary field. The label is the builder's own markup; the value is not, and is shown on
+     * one line with Slack's control characters escaped. Slack has no escape for its styling
+     * characters, so a value that holds one is sent as {@code plain_text}, which shows it as typed.
+     */
+    private static TextObject field(String label, Object value) {
+        var text = ChatValue.singleLine(Objects.toString(value, null));
+        if (SlackMrkdwn.styles(text)) {
+            var plainLabel = label + ":\n";
+            return plain(plainLabel
+                    + SlackMrkdwn.escape(text, SlackMrkdwn.FIELD_LIMIT - plainLabel.length()));
+        }
+        var boldLabel = "*" + label + ":*\n";
+        return mrkdwn(boldLabel + SlackMrkdwn.escape(text, SlackMrkdwn.FIELD_LIMIT - boldLabel.length()));
+    }
+
+    /** {@code verbatim}: Slack links no bare URL or #channel and reads no @here in the text. */
     private static MarkdownTextObject mrkdwn(String text) {
-        return MarkdownTextObject.builder().text(text).build();
+        return MarkdownTextObject.builder().text(text).verbatim(true).build();
+    }
+
+    private static PlainTextObject plain(String text) {
+        return PlainTextObject.builder().text(text).emoji(false).build();
     }
 
     private static String headerLabel(NotificationContext ctx) {

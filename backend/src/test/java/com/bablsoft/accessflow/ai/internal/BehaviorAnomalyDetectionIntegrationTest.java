@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.ai.internal;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
-import com.bablsoft.accessflow.TestSystemRoleSeeder;
 import com.bablsoft.accessflow.ai.api.BehaviorAnomalyDetectionService;
 import com.bablsoft.accessflow.ai.api.BehaviorAnomalyStatus;
 import com.bablsoft.accessflow.ai.internal.persistence.repo.BehaviorAnomalyRepository;
@@ -17,7 +16,6 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,9 +69,11 @@ class BehaviorAnomalyDetectionIntegrationTest {
     private UserEntity user;
     private DatasourceEntity datasource;
 
+    // No per-test TRUNCATE: the anomaly event reaches real asynchronous consumers, and a TRUNCATE
+    // taken while one of them is reading can deadlock with it. Every row below hangs off a fresh
+    // random organization, and DatabaseResetTestExecutionListener clears the class's rows.
     @BeforeEach
     void setUp() {
-        cleanup();
         events.received.clear();
 
         org = new OrganizationEntity();
@@ -111,13 +111,6 @@ class BehaviorAnomalyDetectionIntegrationTest {
         datasource.setAiAnalysisEnabled(false);
         datasource.setActive(true);
         datasourceRepository.save(datasource);
-    }
-
-    @AfterEach
-    void cleanup() {
-        jdbcTemplate.execute("TRUNCATE TABLE organizations CASCADE");
-        TestSystemRoleSeeder.reseedSystemRoles(jdbcTemplate);
-        jdbcTemplate.execute("TRUNCATE TABLE audit_log CASCADE");
     }
 
     @Test

@@ -163,6 +163,35 @@ class JiraNotificationStrategyTest {
         assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.TICKET_CREATED);
     }
 
+    /** Jira reads the description as wiki markup; the summary is a plain one-line field. */
+    @Test
+    void valuesAreSentAsTextJiraWillNotReadAsMarkup() {
+        stubConfig(EnumSet.of(TicketingTrigger.REVIEW_TIMEOUT));
+        strategy.deliver(ctx(NotificationEventType.REVIEW_TIMEOUT, "Prod\n[db]",
+                "[~admin]\n*approved*"), channel);
+
+        var fields = JsonMapper.builder().build().readTree(requests.peek().body).path("fields");
+        var description = fields.path("description").asString();
+        assertThat(fields.path("summary").asString())
+                .isEqualTo("[AccessFlow] Query review timed out on Prod [db]");
+        assertThat(description)
+                .contains("\nDatasource: Prod \\[db\\]\n")
+                .contains("\nSubmitted by: \\[\\~admin\\] \\*approved* <bob@example.com>\n")
+                .contains("\nQuery preview:\n{noformat}\n    DELETE FROM x\n{noformat}\n");
+        assertThat(JiraWikiReader.read(description).markup()).isEmpty();
+    }
+
+    /** Jira's summary holds 255 characters: a longer headline has its value cut, not its end. */
+    @Test
+    void aSummaryIsCutToWhatJiraHolds() {
+        stubConfig(EnumSet.of(TicketingTrigger.REVIEW_TIMEOUT));
+        strategy.deliver(ctx(NotificationEventType.REVIEW_TIMEOUT, "X".repeat(300), "Bob"), channel);
+
+        var fields = JsonMapper.builder().build().readTree(requests.peek().body).path("fields");
+        assertThat(fields.path("summary").asString())
+                .isEqualTo("[AccessFlow] Query review timed out on " + "X".repeat(128) + "…");
+    }
+
     @Test
     void flaggedDeploymentOpensALabelledChangeIssue() {
         stubConfig(EnumSet.of(TicketingTrigger.DEPLOYMENT_SUBMITTED));
@@ -289,13 +318,18 @@ class JiraNotificationStrategyTest {
     }
 
     private NotificationContext ctx(NotificationEventType eventType) {
+        return ctx(eventType, "Production", "Bob");
+    }
+
+    private NotificationContext ctx(NotificationEventType eventType, String datasourceName,
+                                    String displayName) {
         return new NotificationContext(
                 eventType,
                 UUID.randomUUID(), UUID.randomUUID(), QueryType.DELETE,
                 "DELETE FROM x", "DELETE FROM x", "DELETE FROM x",
                 RiskLevel.CRITICAL, 90, "very risky",
-                UUID.randomUUID(), "Production",
-                UUID.randomUUID(), "bob@example.com", "Bob",
+                UUID.randomUUID(), datasourceName,
+                UUID.randomUUID(), "bob@example.com", displayName,
                 "cleanup", null, null, null,
                 URI.create("https://app.example.test/queries/xyz"),
                 List.of(), Instant.now(), "en", 24);

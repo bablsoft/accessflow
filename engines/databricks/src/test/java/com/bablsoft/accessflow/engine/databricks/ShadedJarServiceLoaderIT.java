@@ -45,6 +45,9 @@ class ShadedJarServiceLoaderIT {
             // No un-relocated Jackson, no Netty, no Spring, and no host (core.api) classes —
             // those resolve from the parent loader at runtime.
             assertThat(entries).noneMatch(e -> e.startsWith("com/fasterxml/"));
+            assertThat(entries).anyMatch(e -> e.startsWith(
+                    "com/bablsoft/accessflow/engine/databricks/shaded/com/google/gson/"));
+            assertThat(entries).noneMatch(e -> e.startsWith("com/google/gson/"));
             assertThat(entries).noneMatch(e -> e.startsWith("io/netty/"));
             assertThat(entries).noneMatch(e -> e.startsWith("org/springframework/"));
             assertThat(entries).noneMatch(e -> e.startsWith("com/bablsoft/accessflow/core/"));

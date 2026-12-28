@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.PolicySimulationLimits;
 import com.bablsoft.accessflow.core.api.QueryCorpusRow;
+import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryResultPersistenceService;
@@ -49,6 +50,7 @@ class DefaultMaskingPolicySimulationServiceTest {
     @Mock QueryRequestLookupService queryRequestLookupService;
     @Mock MaskingPolicyResolutionService maskingPolicyResolutionService;
     @Mock QueryResultPersistenceService queryResultPersistenceService;
+    @Mock QueryEngineCatalog engineCatalog;
 
     private DefaultMaskingPolicySimulationService service;
 
@@ -69,7 +71,7 @@ class DefaultMaskingPolicySimulationServiceTest {
     void setUp() {
         service = new DefaultMaskingPolicySimulationService(queryRequestLookupService,
                 maskingPolicyResolutionService, queryResultPersistenceService,
-                new Limits(10, 2, 10, Duration.ofDays(90)), new ObjectMapper());
+                new Limits(10, 2, 10, Duration.ofDays(90)), new ObjectMapper(), engineCatalog);
         when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
                 .thenReturn(List.of());
         stubColumns("email", "name");
@@ -103,9 +105,17 @@ class DefaultMaskingPolicySimulationServiceTest {
     }
 
     private QueryCorpusRow row(UUID submitter, String email) {
-        return new QueryCorpusRow(UUID.randomUUID(), orgId, datasourceId, "prod", DbType.POSTGRESQL,
-                submitter, email, "Name", "SELECT email, name FROM customers", QueryType.SELECT,
+        return row(submitter, email, DbType.POSTGRESQL, "SELECT email, name FROM customers");
+    }
+
+    private QueryCorpusRow row(UUID submitter, String email, DbType dbType, String sql) {
+        return new QueryCorpusRow(UUID.randomUUID(), orgId, datasourceId, "prod", dbType,
+                submitter, email, "Name", sql, QueryType.SELECT,
                 QueryStatus.EXECUTED, false, RiskLevel.LOW, 10, false, null, null, false, FROM);
+    }
+
+    private ResolvedColumnMask mask(String columnRef, MaskingStrategy strategy) {
+        return new ResolvedColumnMask(UUID.randomUUID(), columnRef, strategy, Map.of());
     }
 
     private ResolvedColumnMask mask(String columnRef) {
@@ -206,6 +216,122 @@ class DefaultMaskingPolicySimulationServiceTest {
 
         assertThat(result.newlyMaskedCount()).isEqualTo(1);
         assertThat(result.caveats()).contains(SimulationCaveat.COLUMN_MATCH_BARE_NAME);
+    }
+
+    // ---- what the statement says about its own result ----------------------------------------------
+
+    /** Execution masks a column by what it was read from, so the replay has to as well. */
+    @Test
+    void aMaskedColumnReturnedUnderAnotherNameIsReportedAsNewlyMasked() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL,
+                "SELECT email AS contact, name FROM customers"));
+        stubColumns("contact", "name");
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email")));
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.newlyMaskedCount()).isEqualTo(1);
+        assertThat(result.userImpacts().get(0).newlyMaskedColumns()).containsExactly("contact");
+    }
+
+    @Test
+    void aValueComputedFromAMaskedColumnIsReportedAsNewlyMasked() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL,
+                "SELECT upper(email) AS shout, name FROM customers"));
+        stubColumns("shout", "name");
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email")));
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.userImpacts().get(0).newlyMaskedColumns()).containsExactly("shout");
+    }
+
+    @Test
+    void removingAMaskRevealsTheColumnUnderTheNameItWasReturnedAs() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL,
+                "SELECT c.email AS contact FROM customers c"));
+        stubColumns("contact");
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email")));
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of());
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.newlyRevealedCount()).isEqualTo(1);
+        assertThat(result.userImpacts().get(0).newlyRevealedColumns()).containsExactly("contact");
+    }
+
+    /** A computed value is always shown as {@code ***}, so a milder strategy changes nothing. */
+    @Test
+    void aComputedColumnIsMaskedTheSameWhateverTheStrategy() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL,
+                "SELECT upper(email) AS shout FROM customers"));
+        stubColumns("shout");
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email", MaskingStrategy.FULL)));
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email", MaskingStrategy.PARTIAL)));
+
+        assertThat(service.simulate(orgId, datasourceId, window(), draft()).changedCount()).isZero();
+    }
+
+    /** A label is the submitter's choice: it must not bring in the strategy of the column it names. */
+    @Test
+    void anAliasedColumnKeepsTheStrategyOfTheColumnItWasReadFrom() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL,
+                "SELECT email AS phone FROM customers"));
+        stubColumns("phone");
+        when(maskingPolicyResolutionService.resolveApplicable(any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email", MaskingStrategy.FULL)));
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email", MaskingStrategy.FULL),
+                        mask("customers.phone", MaskingStrategy.PARTIAL)));
+
+        assertThat(service.simulate(orgId, datasourceId, window(), draft()).changedCount()).isZero();
+    }
+
+    /** An engine's query text is not SQL, and each engine masks by field name. */
+    @Test
+    void anEngineDatasourceIsMatchedByNameAlone() {
+        when(engineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        corpus.add(row(alice, "a@x.io", DbType.MONGODB, "db.customers.find({})"));
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email")));
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.userImpacts().get(0).newlyMaskedColumns()).containsExactly("email");
+    }
+
+    @Test
+    void aRowWithNoStoredTextIsMatchedByNameAlone() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL, null));
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email")));
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.userImpacts().get(0).newlyMaskedColumns()).containsExactly("email");
+    }
+
+    /** The statement is matched by position, so a nameless column must keep its place. */
+    @Test
+    void aColumnWithNoNameKeepsItsPlaceInTheResult() {
+        corpus.add(row(alice, "a@x.io", DbType.POSTGRESQL,
+                "SELECT name, email AS contact FROM customers"));
+        when(queryResultPersistenceService.find(any()))
+                .thenReturn(Optional.of(new QueryResultPersistenceService.QueryResultSnapshot(
+                        UUID.randomUUID(), "[{\"jdbcType\":12},{\"name\":\"contact\"}]", "[]", 1,
+                        false, null, 5)));
+        when(maskingPolicyResolutionService.resolveWithDraft(any(), any(), any(), any()))
+                .thenReturn(List.of(mask("customers.email")));
+
+        var result = service.simulate(orgId, datasourceId, window(), draft());
+
+        assertThat(result.userImpacts().get(0).newlyMaskedColumns()).containsExactly("contact");
     }
 
     // ---- rows with no stored result ---------------------------------------------------------------

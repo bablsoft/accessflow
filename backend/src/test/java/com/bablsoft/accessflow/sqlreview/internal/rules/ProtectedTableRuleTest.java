@@ -73,4 +73,20 @@ class ProtectedTableRuleTest {
         assertThat(rule.apply(context("SELECT 1 FROM t"), params)).isEmpty();
         assertThat(rule.apply(context("SELECT 1 FROM t"), Map.of("globs", java.util.Arrays.asList(" ", null, "t")))).hasSize(1);
     }
+
+    /** {@code query_to_xml('select * from payroll.salaries', …)} names no table at all. */
+    @Test
+    void aStatementThatReachesATableItDoesNotNameIsReportedAgainstTheFirstGlob() {
+        var sql = "SELECT query_to_xml('select * from payroll.salaries', true, false, '')";
+        var params = Map.of("globs", java.util.Arrays.asList(" ", "payroll.*", "audit_log"));
+        assertThat(rule.apply(context(sql), params)).isEmpty();
+
+        var findings = rule.apply(new SqlRuleContext(0, RuleTestSupport.parse(sql), false, true,
+                Set.of("*")), params);
+
+        assertThat(findings).singleElement().satisfies(finding ->
+                assertThat(finding.args()).isEqualTo(Map.of("table", "*", "glob", "payroll.*")));
+        assertThat(rule.apply(new SqlRuleContext(0, RuleTestSupport.parse(sql), false, true,
+                Set.of("*")), Map.of("globs", java.util.Arrays.asList(" ", null)))).isEmpty();
+    }
 }

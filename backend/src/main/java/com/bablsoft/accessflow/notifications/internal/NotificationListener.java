@@ -23,8 +23,10 @@ import com.bablsoft.accessflow.workflow.events.QueryRejectedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.UUID;
 
@@ -32,6 +34,15 @@ import java.util.UUID;
  * Bridges workflow / AI events to {@link NotificationDispatcher}. Each handler swallows runtime
  * failures so notification problems can never affect query workflow state — the workflow module
  * already committed before these listeners fire.
+ *
+ * <p>No handler opens a transaction, so none is an {@code @ApplicationModuleListener}. The
+ * dispatcher writes the recipients' inbox rows and then calls the channels; inside a handler-wide
+ * transaction, an exception that crosses a transactional method on the way marks it rollback-only
+ * even when it is caught, and the rows are rolled back with it. The transaction would also hold a
+ * pooled connection while the channels answer. A handler that waits for a commit stays
+ * {@code @Async}: run inside the after-commit callback, its writes would join the transaction that
+ * has just committed and never be committed themselves.
+ * {@code NotificationHandlerTransactionTest} fails for either mistake.
  */
 @Component
 @RequiredArgsConstructor
@@ -40,7 +51,8 @@ class NotificationListener {
 
     private final NotificationDispatcher dispatcher;
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onQueryReadyForReview(QueryReadyForReviewEvent event) {
         safeDispatch(NotificationEventType.QUERY_SUBMITTED, event.queryRequestId(),
                 null, null, null);
@@ -54,19 +66,22 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewEscalated(QueryReviewEscalatedEvent event) {
         safeDispatch(NotificationEventType.REVIEW_ESCALATED, event.queryRequestId(),
                 null, null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewNudged(QueryReviewNudgedEvent event) {
         safeDispatch(NotificationEventType.REVIEW_NUDGE, event.queryRequestId(),
                 null, null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewStageAdvanced(QueryReviewStageAdvancedEvent event) {
         try {
             dispatcher.dispatchStageAdvanced(event.queryRequestId(), event.completedStage());
@@ -76,37 +91,49 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
-    void onQueryApproved(QueryApprovedEvent event) {
+    /**
+     * A bulk decision ({@code DefaultReviewService.bulkDecide}) decides each row with no
+     * transaction of its own, where an after-commit listener never runs — {@code fallbackExecution}
+     * runs the handler anyway.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryApproved(QueryApprovedEvent event) {
         safeDispatch(NotificationEventType.QUERY_APPROVED, event.queryRequestId(),
                 event.reviewerId(), null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onQueryAutoApproved(QueryAutoApprovedEvent event) {
         safeDispatch(NotificationEventType.QUERY_APPROVED, event.queryRequestId(),
                 null, null, null);
     }
 
-    @ApplicationModuleListener
-    void onQueryRejected(QueryRejectedEvent event) {
+    /** A bulk decision rejects with no transaction too; see {@link #onQueryApproved}. */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onQueryRejected(QueryRejectedEvent event) {
         safeDispatch(NotificationEventType.QUERY_REJECTED, event.queryRequestId(),
                 event.reviewerId(), null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onQueryAutoRejected(QueryAutoRejectedEvent event) {
         safeDispatch(NotificationEventType.QUERY_REJECTED, event.queryRequestId(),
                 null, null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onQueryTimedOut(QueryTimedOutEvent event) {
         safeDispatch(NotificationEventType.REVIEW_TIMEOUT, event.queryRequestId(),
                 null, null, event.approvalTimeoutHours());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAiCompleted(AiAnalysisCompletedEvent event) {
         if (event.riskLevel() != RiskLevel.CRITICAL) {
             return;
@@ -115,7 +142,8 @@ class NotificationListener {
                 null, null, null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onBreakGlassExecuted(BreakGlassExecutedEvent event) {
         safeDispatch(NotificationEventType.BREAK_GLASS_EXECUTED, event.queryRequestId(),
                 null, null, null);
@@ -159,8 +187,15 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
-    void onAnomalyDetected(AnomalyDetectedEvent event) {
+    /**
+     * Behavioural anomaly (UBA, AF-383). The detection pass publishes {@link AnomalyDetectedEvent}
+     * with no transaction, where an after-commit listener never runs — {@code fallbackExecution}
+     * runs the handler anyway. It stays {@code @Async} so channel delivery never runs on the
+     * detection thread.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onAnomalyDetected(AnomalyDetectedEvent event) {
         try {
             dispatcher.dispatchAnomaly(event.anomalyId(), event.organizationId());
         } catch (RuntimeException ex) {
@@ -168,7 +203,8 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onGrantStale(GrantStaleEvent event) {
         try {
             dispatcher.dispatchGrantStale(event);
@@ -178,7 +214,8 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onWeeklyDigestReady(WeeklyDigestReadyEvent event) {
         try {
             dispatcher.dispatchWeeklyDigest(event);
@@ -187,7 +224,8 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAttestationCampaignOpened(AttestationCampaignOpenedEvent event) {
         try {
             dispatcher.dispatchAttestationCampaignOpened(event.campaignId(),
@@ -198,10 +236,11 @@ class NotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onErasureApproved(ErasureRequestApprovedEvent event) {
         try {
-            dispatcher.dispatchErasureApproved(event.organizationId(), event.requestedBy());
+            dispatcher.dispatchErasureApproved(event);
         } catch (RuntimeException ex) {
             log.error("Notification dispatch failed for approved erasure {}", event.requestId(), ex);
         }

@@ -12,7 +12,7 @@
       (connectors/snowflake/connector.json) pins this version + the SHA-256 of the shaded JAR; bump
       them together whenever the engine (or a core.api type it compiles against) changes.
     -->
-    <version>1.0.14</version>
+    <version>1.0.17</version>
     <packaging>jar</packaging>
 
     <name>AccessFlow Snowflake Query Engine</name>
@@ -70,11 +70,18 @@
 
         <!-- Shaded into the plugin JAR. The Snowflake JDBC driver is a self-contained fat jar that
              already relocates its own third-party dependencies under
-             net.snowflake.client.jdbc.internal.*, so the shade needs no relocations of its own. -->
+             net.snowflake.client.jdbc.internal.*, so it needs no relocation. -->
         <dependency>
             <groupId>net.snowflake</groupId>
             <artifactId>snowflake-jdbc</artifactId>
             <version>${snowflake-jdbc.version}</version>
+        </dependency>
+
+        <!-- Shaded and relocated below. Reads the JSON text a semi-structured value arrives as, so
+             a mask on a field inside it can be applied; the version is the Boot BOM's. -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
         </dependency>
 
         <!-- Tests -->
@@ -142,7 +149,7 @@
                             <!-- Whitelist exactly what the engine needs at runtime: the Snowflake
                                  JDBC driver, which is itself a self-contained fat jar with its
                                  third-party dependencies already relocated under
-                                 net.snowflake.client.jdbc.internal.* — so no relocations here.
+                                 net.snowflake.client.jdbc.internal.* — so it needs no relocation.
                                  The whitelist also prevents the host's provided Spring tree
                                  (dragged transitively through the provided accessflow dep, where a
                                  few leaves resolve to runtime scope) from leaking into the JAR; at
@@ -151,8 +158,17 @@
                             <artifactSet>
                                 <includes>
                                     <include>net.snowflake:snowflake-jdbc</include>
+                                    <include>com.google.code.gson:gson</include>
                                 </includes>
                             </artifactSet>
+                            <!-- Gson is the one dependency that is not already relocated: the
+                                 host ships a Gson of its own. -->
+                            <relocations>
+                                <relocation>
+                                    <pattern>com.google.gson</pattern>
+                                    <shadedPattern>com.bablsoft.accessflow.engine.snowflake.shaded.com.google.gson</shadedPattern>
+                                </relocation>
+                            </relocations>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             </transformers>

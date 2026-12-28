@@ -42,7 +42,7 @@ import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisFailedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisSkippedEvent;
-import com.bablsoft.accessflow.proxy.api.SqlParserService;
+import com.bablsoft.accessflow.proxy.api.QueryParser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -85,7 +85,7 @@ class DefaultAiAnalyzerServiceTest {
     @Mock com.bablsoft.accessflow.core.api.AiAnalysisLookupService aiAnalysisLookupService;
     @Mock LocalizationConfigService localizationConfigService;
     @Mock DataClassificationQueryService dataClassificationQueryService;
-    @Mock SqlParserService sqlParserService;
+    @Mock QueryParser queryParser;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock AiRateLimiter aiRateLimiter;
     @Mock com.bablsoft.accessflow.proxy.api.QueryCostEstimateService queryCostEstimateService;
@@ -108,15 +108,21 @@ class DefaultAiAnalyzerServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultAiAnalyzerService(strategy, aiConfigRepository, promptRenderer, responseParser,
+        // The real guard over the mocked repository, so the tests exercise the actual check.
+        service = new DefaultAiAnalyzerService(strategy, aiConfigRepository,
+                new AiConfigOrganizationGuard(aiConfigRepository), promptRenderer, responseParser,
                 datasourceLookupService, datasourceAdminService, queryRequestLookupService,
                 permissionLookupService, aiAnalysisPersistenceService, aiAnalysisLookupService, localizationConfigService,
-                dataClassificationQueryService, sqlParserService, eventPublisher, aiRateLimiter,
+                dataClassificationQueryService, queryParser, eventPublisher, aiRateLimiter,
                 observationRegistry, queryCostEstimateService, meterRegistry,
                 maskingPolicyResolutionService, Clock.fixed(NOW, ZoneOffset.UTC));
         org.mockito.Mockito.lenient().when(localizationConfigService.getOrDefault(any()))
                 .thenReturn(new LocalizationConfigView(organizationId, List.of("en"), "en", "en"));
-        org.mockito.Mockito.lenient().when(aiConfigRepository.findById(aiConfigId))
+        org.mockito.Mockito.lenient()
+                .when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient()
+                .when(aiConfigRepository.findByIdAndOrganizationId(aiConfigId, organizationId))
                 .thenReturn(Optional.of(aiConfigEntity("model-x")));
     }
 
@@ -204,7 +210,7 @@ class DefaultAiAnalyzerServiceTest {
     @Test
     void analyzePreviewThrowsNotConfiguredWhenTheBoundConfigIsGone() {
         when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
-        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.empty());
+        when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId)).thenReturn(false);
 
         assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
                 .isInstanceOf(com.bablsoft.accessflow.ai.api.AiNotConfiguredException.class);
@@ -212,15 +218,86 @@ class DefaultAiAnalyzerServiceTest {
     }
 
     @Test
-    void analyzePreviewRefusesAConfigOfAnotherOrganization() {
-        var foreign = aiConfigEntity("model-x");
-        foreign.setOrganizationId(UUID.randomUUID());
+    void analyzePreviewRefusesAConfigOfAnotherOrganizationLikeADeletedOne() {
         when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
-        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.of(foreign));
+        when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId)).thenReturn(false);
+        when(aiConfigRepository.existsById(aiConfigId)).thenReturn(true);
 
         assertThatThrownBy(() -> service.analyzePreview(datasourceId, "SELECT 1", userId, organizationId, false))
-                .isExactlyInstanceOf(AiAnalysisException.class)
-                .hasMessageContaining("does not belong");
+                .isInstanceOf(com.bablsoft.accessflow.ai.api.AiNotConfiguredException.class)
+                .hasMessage(AiConfigOrganizationGuard.NOT_IN_ORGANIZATION);
+        verify(aiRateLimiter, never()).enforce(any());
+        verify(datasourceAdminService, never()).introspectSchema(any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean());
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any(), any());
+    }
+
+    // ── a stored binding to another organization's configuration ──────────────
+
+    @Test
+    void analyzeSubmittedQueryNeverReachesTheProviderWithAConfigOfAnotherOrganization() {
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId)).thenReturn(false);
+        when(aiConfigRepository.existsById(aiConfigId)).thenReturn(true);
+        // The foreign row is not visible through the organization-scoped lookup.
+        when(aiConfigRepository.findByIdAndOrganizationId(aiConfigId, organizationId))
+                .thenReturn(Optional.empty());
+
+        service.analyzeSubmittedQuery(queryRequestId);
+
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any(), any());
+        verify(aiRateLimiter, never()).enforce(any());
+        // Nothing of the home organization is read for a prompt that is never sent.
+        verify(datasourceAdminService, never()).introspectSchemaForSystem(any(), any());
+        verify(queryCostEstimateService, never()).estimateSubmittedQuery(any());
+        ArgumentCaptor<PersistAiAnalysisCommand> captor = ArgumentCaptor.forClass(PersistAiAnalysisCommand.class);
+        verify(aiAnalysisPersistenceService).persist(eq(queryRequestId), captor.capture());
+        assertThat(captor.getValue().failed()).isTrue();
+        assertThat(captor.getValue().riskLevel()).isEqualTo(RiskLevel.CRITICAL);
+        assertThat(captor.getValue().summary())
+                .isEqualTo("AI analysis failed: " + AiConfigOrganizationGuard.NOT_IN_ORGANIZATION);
+        // The failure row names no provider or model of the other organization.
+        assertThat(captor.getValue().aiModel()).isEqualTo("unknown");
+        // Failed, never skipped: a failed analysis goes to human review whatever the plan says.
+        verify(eventPublisher).publishEvent(any(AiAnalysisFailedEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(AiAnalysisSkippedEvent.class));
+        verify(aiConfigRepository, never()).findById(any());
+    }
+
+    @Test
+    void analyzeSubmittedQuerySendsNothingWhenTheOwnerOfTheConfigCannotBeChecked() {
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        var down = new org.springframework.dao.DataAccessResourceFailureException("db unreachable");
+        when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId)).thenThrow(down);
+
+        // The failure is not mistaken for "owned"; StrandedQueryAnalysisJob moves the query on later.
+        assertThatThrownBy(() -> service.analyzeSubmittedQuery(queryRequestId)).isSameAs(down);
+        verify(strategy, never()).analyze(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void theSentinelRowNamesTheProviderAndModelOnlyOfAConfigOfTheDatasourcesOrganization() {
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                "SELECT 1", QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId)).thenReturn(schemaView());
+        when(strategy.analyze(any(), any(), any(), any(), any(), eq(aiConfigId)))
+                .thenThrow(new AiAnalysisException("provider down"));
+
+        service.analyzeSubmittedQuery(queryRequestId);
+
+        ArgumentCaptor<PersistAiAnalysisCommand> captor = ArgumentCaptor.forClass(PersistAiAnalysisCommand.class);
+        verify(aiAnalysisPersistenceService).persist(eq(queryRequestId), captor.capture());
+        assertThat(captor.getValue().aiModel()).isEqualTo("model-x");
+        verify(aiConfigRepository).findByIdAndOrganizationId(aiConfigId, organizationId);
+        verify(aiConfigRepository, never()).findById(any());
     }
 
     // ── stranded analysis recovery (#580) ─────────────────────────────────────
@@ -516,7 +593,7 @@ class DefaultAiAnalyzerServiceTest {
         when(dataClassificationQueryService.findByDatasource(datasourceId, organizationId))
                 .thenReturn(List.of(new DataClassificationTagView(UUID.randomUUID(), datasourceId, "users",
                         "id", DataClassification.PCI, null, Instant.now(), Instant.now())));
-        when(sqlParserService.parse("SELECT * FROM users"))
+        when(queryParser.parse("SELECT * FROM users", DbType.POSTGRESQL))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, false, List.of("SELECT * FROM users"),
                         Set.of("users")));
         // LLM verdict is MEDIUM/60; PCI adds +30 → 90 → CRITICAL.
@@ -539,6 +616,58 @@ class DefaultAiAnalyzerServiceTest {
                         ev -> assertThat(ev.riskScore()).isEqualTo(90));
     }
 
+    /** {@code query_to_xml('select * from cards', …)} names no table; it may read a tagged one. */
+    @Test
+    void analyzeSubmittedQueryRaisesRiskWhenTheStatementReachesATableItDoesNotName() {
+        var sql = "SELECT query_to_xml('select * from cards', true, false, '')";
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                sql, QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.POSTGRESQL)));
+        when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId)).thenReturn(schemaView());
+        when(dataClassificationQueryService.findByDatasource(datasourceId, organizationId))
+                .thenReturn(List.of(new DataClassificationTagView(UUID.randomUUID(), datasourceId, "cards",
+                        null, DataClassification.PCI, null, Instant.now(), Instant.now())));
+        when(queryParser.parse(sql, DbType.POSTGRESQL))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, false, List.of(sql), Set.of("*")));
+        when(strategy.analyze(any(), any(), any(), any(), any(), eq(aiConfigId)))
+                .thenReturn(new AiAnalysisResult(60, RiskLevel.MEDIUM, "s", List.of(), false, null,
+                        AiProviderType.ANTHROPIC, "model-x", 1, 1, List.of()));
+        when(aiAnalysisPersistenceService.persist(eq(queryRequestId), any())).thenReturn(UUID.randomUUID());
+
+        service.analyzeSubmittedQuery(queryRequestId);
+
+        ArgumentCaptor<PersistAiAnalysisCommand> cmdCaptor = ArgumentCaptor.forClass(PersistAiAnalysisCommand.class);
+        verify(aiAnalysisPersistenceService).persist(eq(queryRequestId), cmdCaptor.capture());
+        assertThat(cmdCaptor.getValue().riskScore()).isEqualTo(90);
+    }
+
+    /** The tables are read by the datasource's own parser, so an engine's query counts too. */
+    @Test
+    void analyzeSubmittedQueryRaisesRiskForAnEngineQueryOnAClassifiedCollection() {
+        var query = "db.cards.find({})";
+        var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
+                query, QueryType.SELECT, false, QueryStatus.PENDING_AI, null, null, null, false);
+        when(queryRequestLookupService.findById(queryRequestId)).thenReturn(Optional.of(snapshot));
+        when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(DbType.MONGODB)));
+        when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId)).thenReturn(schemaView());
+        when(dataClassificationQueryService.findByDatasource(datasourceId, organizationId))
+                .thenReturn(List.of(new DataClassificationTagView(UUID.randomUUID(), datasourceId, "cards",
+                        null, DataClassification.PCI, null, Instant.now(), Instant.now())));
+        when(queryParser.parse(query, DbType.MONGODB))
+                .thenReturn(new SqlParseResult(QueryType.SELECT, false, List.of(query), Set.of("cards")));
+        when(strategy.analyze(any(), any(), any(), any(), any(), eq(aiConfigId)))
+                .thenReturn(new AiAnalysisResult(60, RiskLevel.MEDIUM, "s", List.of(), false, null,
+                        AiProviderType.ANTHROPIC, "model-x", 1, 1, List.of()));
+        when(aiAnalysisPersistenceService.persist(eq(queryRequestId), any())).thenReturn(UUID.randomUUID());
+
+        service.analyzeSubmittedQuery(queryRequestId);
+
+        ArgumentCaptor<PersistAiAnalysisCommand> cmdCaptor = ArgumentCaptor.forClass(PersistAiAnalysisCommand.class);
+        verify(aiAnalysisPersistenceService).persist(eq(queryRequestId), cmdCaptor.capture());
+        assertThat(cmdCaptor.getValue().riskScore()).isEqualTo(90);
+    }
+
     @Test
     void analyzeSubmittedQueryAnnotatesSchemaContextWithClassifications() {
         var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,
@@ -549,7 +678,7 @@ class DefaultAiAnalyzerServiceTest {
         when(dataClassificationQueryService.findByDatasource(datasourceId, organizationId))
                 .thenReturn(List.of(new DataClassificationTagView(UUID.randomUUID(), datasourceId, "users",
                         "id", DataClassification.PII, null, Instant.now(), Instant.now())));
-        when(sqlParserService.parse("SELECT id FROM users"))
+        when(queryParser.parse("SELECT id FROM users", DbType.POSTGRESQL))
                 .thenReturn(new SqlParseResult(QueryType.SELECT, false, List.of("SELECT id FROM users"),
                         Set.of("users")));
         ArgumentCaptor<String> contextCaptor = ArgumentCaptor.forClass(String.class);
@@ -686,7 +815,8 @@ class DefaultAiAnalyzerServiceTest {
         when(datasourceAdminService.introspectSchemaForSystem(datasourceId, organizationId)).thenReturn(schemaView());
         when(strategy.analyze(any(), any(), any(), any(), any(), eq(aiConfigId)))
                 .thenThrow(new AiAnalysisException("provider down"));
-        when(aiConfigRepository.findById(aiConfigId)).thenThrow(new RuntimeException("db unreachable"));
+        when(aiConfigRepository.findByIdAndOrganizationId(aiConfigId, organizationId))
+                .thenThrow(new RuntimeException("db unreachable"));
 
         service.analyzeSubmittedQuery(queryRequestId);
 
@@ -768,10 +898,11 @@ class DefaultAiAnalyzerServiceTest {
         var realLimiter = new DefaultAiRateLimiter(redisTemplate, new AiRateLimitProperties(30, 0L),
                 org.mockito.Mockito.mock(AiAnalysisStatsLookupService.class),
                 Clock.fixed(Instant.parse("2026-06-15T12:00:00Z"), ZoneOffset.UTC));
-        var withRealLimiter = new DefaultAiAnalyzerService(strategy, aiConfigRepository, promptRenderer,
+        var withRealLimiter = new DefaultAiAnalyzerService(strategy, aiConfigRepository,
+                new AiConfigOrganizationGuard(aiConfigRepository), promptRenderer,
                 responseParser, datasourceLookupService, datasourceAdminService, queryRequestLookupService,
                 permissionLookupService, aiAnalysisPersistenceService, aiAnalysisLookupService, localizationConfigService,
-                dataClassificationQueryService, sqlParserService, eventPublisher, realLimiter,
+                dataClassificationQueryService, queryParser, eventPublisher, realLimiter,
                 observationRegistry, queryCostEstimateService, meterRegistry,
                 maskingPolicyResolutionService, Clock.fixed(NOW, ZoneOffset.UTC));
         var snapshot = new QueryRequestSnapshot(queryRequestId, datasourceId, organizationId, userId,

@@ -148,7 +148,9 @@ the admin records, print as given. A new secret component goes into the override
 secret set its record passes to `assertRedacts` in `ApiConnectorSecretRecordsToStringTest` /
 `ApiConnectorSecretRequestsToStringTest`; the test only checks the components it is told are secret.
 
-Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id`,
+Governance config per connector: `review_plan_id`, `ai_analysis_enabled` + `ai_config_id` (both ids
+must belong to the connector's organization; setting or changing `ai_config_id` to any other is
+`422 ILLEGAL_AI_CONFIG_BINDING`),
 `text_to_api_enabled`, `require_review_reads` / `require_review_writes` (map safe vs mutating methods
 to review), and `max_response_bytes` (per-connector response-size cap, default 10 MiB; the effective
 cap is the min of this and the system-wide `ACCESSFLOW_APIGOV_MAX_RESPONSE_BYTES` ceiling).
@@ -453,7 +455,8 @@ campaigns](05-backend.md#access-recertification-campaigns-af-384) and §9 *Grant
    (rate-limited, async), persisting into `ai_analyses` (keyed `api_request_id`) and publishing
    completed/failed/skipped. Failure escalates to human review — never blocks. The analysis is skipped
    when the connector has AI off **or no `ai_config_id` bound**; a bound configuration that was deleted is
-   a failure. A request whose analysis was lost in a crash is moved on by `StrandedApiAnalysisJob`
+   a failure, and so is one that belongs to another organization, which is never used
+   ([details](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization)). A request whose analysis was lost in a crash is moved on by `StrandedApiAnalysisJob`
    after `ACCESSFLOW_APIGOV_STRANDED_ANALYSIS_AFTER` (default one hour), without calling a model
    ([details](05-backend.md#running-without-ai-580)).
 4. **Routing + review.** `ApiReviewStateMachine` applies the first matching `api_routing_policies`

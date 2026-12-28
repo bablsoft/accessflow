@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.compliance.internal;
 
+import com.bablsoft.accessflow.RsaTestSigner;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -10,6 +11,8 @@ import com.bablsoft.accessflow.compliance.api.ComplianceReportRequest;
 import com.bablsoft.accessflow.compliance.api.ComplianceReportService;
 import com.bablsoft.accessflow.compliance.api.ComplianceReportType;
 import com.bablsoft.accessflow.compliance.api.DeploymentMetricsReportRow;
+import com.bablsoft.accessflow.compliance.api.RegulatoryAuditTrailRow;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.security.api.ExportSignatureService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -156,5 +160,42 @@ class DefaultComplianceExportServiceTest {
                 .containsEntry("signature", "sig")
                 .containsEntry("row_count", 1)
                 .doesNotContainKey("datasource_id");
+    }
+
+    /**
+     * The writer puts a single quote in front of a formula-shaped cell before the bytes are hashed
+     * and signed, so the signature is over the file as delivered.
+     */
+    @Test
+    void theSignatureCoversTheBytesAsWritten() {
+        var signer = new RsaTestSigner();
+        var signing = new DefaultComplianceExportService(reportService, pdfWriter,
+                new ComplianceCsvWriter(), signer, auditLogService,
+                Clock.fixed(Instant.parse("2026-07-02T09:00:00Z"), ZoneOffset.UTC));
+        var request = new ComplianceReportRequest(ComplianceReportType.REGULATORY_AUDIT_TRAIL, from,
+                to, null);
+        var report = new ComplianceReport(ComplianceReportType.REGULATORY_AUDIT_TRAIL, orgId, from,
+                to, Instant.parse("2026-07-02T09:00:00Z"), null, List.of(),
+                List.of(new RegulatoryAuditTrailRow(UUID.randomUUID(), UUID.randomUUID(),
+                        "=cmd|' /C calc'!A0", UUID.randomUUID(), "a@x.com", QueryType.DELETE,
+                        "-- cleanup\nDELETE FROM t", List.of(), to, null)),
+                false);
+        when(reportService.generate(orgId, request)).thenReturn(report);
+
+        var export = signing.export(orgId, request, ComplianceReportFormat.CSV, actorId, null, null);
+
+        var body = new String(export.content(), UTF_8);
+        assertThat(body).contains(",'=cmd|' /C calc'!A0,")
+                .contains(",\"'-- cleanup\nDELETE FROM t\",");
+        assertThat(signer.verify(export.content(), export.signatureBase64())).isTrue();
+        assertThat(export.contentSha256Hex()).isEqualTo(RsaTestSigner.sha256Hex(export.content()));
+        // The same report without the added quote is a different file, and the signature says so.
+        assertThat(signer.verify(body.replace("'=cmd", "=cmd").getBytes(UTF_8),
+                export.signatureBase64())).isFalse();
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().metadata())
+                .containsEntry("content_sha256", export.contentSha256Hex())
+                .containsEntry("signature", export.signatureBase64());
     }
 }

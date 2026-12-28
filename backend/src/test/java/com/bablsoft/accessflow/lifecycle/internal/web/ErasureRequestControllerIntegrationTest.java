@@ -1,8 +1,13 @@
 package com.bablsoft.accessflow.lifecycle.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditLogQuery;
+import com.bablsoft.accessflow.audit.api.AuditLogService;
+import com.bablsoft.accessflow.audit.api.AuditLogView;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -12,6 +17,7 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceReposito
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.lifecycle.api.ErasureStatus;
+import com.bablsoft.accessflow.lifecycle.internal.ErasureExecutionService;
 import com.bablsoft.accessflow.lifecycle.internal.persistence.repo.DeletionRequestRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import org.awaitility.Awaitility;
@@ -26,10 +32,13 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.io.UnsupportedEncodingException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,11 +53,14 @@ class ErasureRequestControllerIntegrationTest {
     @Autowired OrganizationRepository organizationRepository;
     @Autowired DatasourceRepository datasourceRepository;
     @Autowired DeletionRequestRepository deletionRequestRepository;
+    @Autowired ErasureExecutionService executionService;
+    @Autowired AuditLogService auditLogService;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
     @Autowired JdbcTemplate jdbcTemplate;
 
     private MockMvcTester mvc;
+    private OrganizationEntity org;
     private UUID datasourceId;
     private String adminToken;
     private String userToken;
@@ -57,7 +69,7 @@ class ErasureRequestControllerIntegrationTest {
     void setUp() {
         mvc = MockMvcTester.from(context, builder -> builder.apply(springSecurity()).build());
         cleanup();
-        var org = saveOrganization("Primary");
+        org = saveOrganization("Primary");
         datasourceId = saveDatasource(org);
         adminToken = token(saveUser(org, "admin@example.com", UserRoleType.ADMIN), org);
         userToken = token(saveUser(org, "user@example.com", UserRoleType.ANALYST), org);
@@ -126,6 +138,59 @@ class ErasureRequestControllerIntegrationTest {
                 .contains("approve@example.com");
     }
 
+    /**
+     * A request that names only a subject takes its tables from the datasource's retention
+     * policies. This datasource has none, so the approved request has nothing to delete from: it
+     * must not end as an executed erasure.
+     */
+    @Test
+    void anApprovedRequestWithNoTableInScopeEndsFailedAndIsNotAuditedAsCompleted() {
+        var id = submitAndAwaitReview(userToken, "nothing-in-scope@example.com");
+        assertThat(mvc.post().uri("/api/v1/lifecycle/erasure-reviews/{id}/approve", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(200);
+
+        assertThat(executionService.execute(id)).isTrue();
+
+        var request = deletionRequestRepository.findById(id).orElseThrow();
+        assertThat(request.getStatus()).isEqualTo(ErasureStatus.FAILED);
+        assertThat(request.getFailureReason()).isEqualTo("No table in scope");
+        var organizationId = request.getOrganizationId();
+        assertThat(auditRows(organizationId, id, AuditAction.DATA_ERASURE_COMPLETED)).isEmpty();
+        assertThat(auditRows(organizationId, id, AuditAction.DATA_ERASURE_FAILED)).singleElement()
+                .satisfies(row -> assertThat(row.metadata())
+                        .containsEntry("reason", "no_table_in_scope")
+                        .containsEntry("tables", List.of()));
+    }
+
+    private List<AuditLogView> auditRows(UUID organizationId, UUID requestId, AuditAction action) {
+        return auditLogService.query(organizationId,
+                new AuditLogQuery(null, action, null, requestId, null, null),
+                PageRequest.of(0, 20)).content();
+    }
+
+    /**
+     * The notice is written after the approval commits, on another thread, by the notifications
+     * module. It names the datasource the request was filed on.
+     */
+    @Test
+    void approvalReachesTheSubmittersInbox() {
+        var id = submitAndAwaitReview(userToken, "notify@example.com");
+        var datasourceName = datasourceRepository.findById(datasourceId).orElseThrow().getName();
+
+        assertThat(mvc.post().uri("/api/v1/lifecycle/erasure-reviews/{id}/approve", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(200);
+
+        Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(jdbcTemplate.queryForList("""
+                        SELECT n.payload ->> 'datasource'
+                          FROM user_notifications n JOIN users u ON u.id = n.user_id
+                         WHERE u.email = 'user@example.com'
+                           AND n.event_type = 'ERASURE_APPROVED'
+                        """, String.class)).containsExactly(datasourceName));
+    }
+
     @Test
     void adminRejects() {
         var id = submitAndAwaitReview(userToken, "reject@example.com");
@@ -188,9 +253,66 @@ class ErasureRequestControllerIntegrationTest {
 
     @Test
     void getReturns404WhenMissing() {
-        var res = mvc.get().uri("/api/v1/lifecycle/erasure-requests/{id}", UUID.randomUUID())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken).exchange();
+        var res = getRequest(UUID.randomUUID(), userToken);
         assertThat(res).hasStatus(404);
+    }
+
+    @Test
+    void getReturnsTheCallersOwnRequest() {
+        var id = submitAndAwaitReview(userToken, "own@example.com");
+
+        var res = getRequest(id, userToken);
+
+        assertThat(res).hasStatus(200);
+        assertThat(res).bodyJson().extractingPath("$.id").asString().isEqualTo(id.toString());
+        assertThat(res).bodyJson().extractingPath("$.subject_identifier").asString()
+                .isEqualTo("own@example.com");
+    }
+
+    /**
+     * A request names a data subject and the person who asked for the erasure. Another member of the
+     * organization gets the answer of an id that does not exist, so the read does not even confirm
+     * the id.
+     */
+    @Test
+    void getReturns404ForARequestOfAnotherUser() {
+        var id = submitAndAwaitReview(userToken, "subject@example.com");
+        var otherToken = token(saveUser(org, "other@example.com", UserRoleType.ANALYST), org);
+
+        var res = getRequest(id, otherToken);
+
+        assertThat(res).hasStatus(404);
+        assertThat(res).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("DELETION_REQUEST_NOT_FOUND");
+        assertThat(problemOf(res)).isEqualTo(problemOf(getRequest(UUID.randomUUID(), otherToken)));
+    }
+
+    @Test
+    void cancelReturns404ForARequestOfAnotherUser() {
+        var id = submitAndAwaitReview(userToken, "kept@example.com");
+        var otherToken = token(saveUser(org, "other@example.com", UserRoleType.ANALYST), org);
+
+        var res = mvc.post().uri("/api/v1/lifecycle/erasure-requests/{id}/cancel", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + otherToken).exchange();
+
+        assertThat(res).hasStatus(404);
+        assertThat(deletionRequestRepository.findById(id).orElseThrow().getStatus())
+                .isEqualTo(ErasureStatus.PENDING_REVIEW);
+    }
+
+    /** A reviewer reads a pending request in the review queue; the read by id stays the requester's. */
+    @Test
+    void getReturns404ForAReviewerWhoCanDecideTheRequest() {
+        var id = submitAndAwaitReview(userToken, "queued@example.com");
+
+        assertThat(getRequest(id, adminToken)).hasStatus(404);
+
+        var queue = mvc.get().uri("/api/v1/lifecycle/erasure-reviews")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken).exchange();
+        assertThat(queue).bodyJson().extractingPath("$.content[0].id").asString()
+                .isEqualTo(id.toString());
+        assertThat(queue).bodyJson().extractingPath("$.content[0].subject_identifier").asString()
+                .isEqualTo("queued@example.com");
     }
 
     @Test
@@ -200,6 +322,21 @@ class ErasureRequestControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{}").exchange())
                 .hasStatus(403);
+    }
+
+    private MvcTestResult getRequest(UUID id, String token) {
+        return mvc.get().uri("/api/v1/lifecycle/erasure-requests/{id}", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).exchange();
+    }
+
+    /** A problem body without the two members that differ between any two requests. */
+    private static String problemOf(MvcTestResult result) {
+        try {
+            return result.getResponse().getContentAsString()
+                    .replaceAll("\"(timestamp|traceId)\":\"[^\"]*\"", "\"$1\":\"-\"");
+        } catch (UnsupportedEncodingException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private UUID saveDatasource(OrganizationEntity org) {

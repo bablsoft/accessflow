@@ -270,6 +270,14 @@ class DatabricksQueryParserTest {
     }
 
     @Test
+    void aFieldReadOutOfAJsonValueIsNotAMarker() {
+        var parsed = parser.parse("SELECT raw:store.owner, raw:from FROM orders WHERE raw:kind = 'a'");
+
+        assertThat(parsed.type()).isEqualTo(QueryType.SELECT);
+        assertThat(parsed.referencedTables()).containsExactly("orders");
+    }
+
+    @Test
     void doubleColonCastAndColonInStringsAreNotMarkers() {
         assertThat(parser.parse("SELECT a::int FROM t").type()).isEqualTo(QueryType.SELECT);
         assertThat(parser.parse("SELECT ':name' FROM t").type()).isEqualTo(QueryType.SELECT);

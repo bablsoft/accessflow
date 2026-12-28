@@ -152,7 +152,9 @@ Databricks specifics:
   anything off-list fails closed the same way. User SQL containing a `?` positional or `:name`
   named parameter marker is rejected (`error.databricks.parameter_marker_forbidden`) — the `::`
   cast shorthand and `:` inside strings/backticks are fine — because named parameters are reserved
-  for row security.
+  for row security. A colon written straight after a value is the JSON path operator, not a
+  marker (`1.0.15`): `raw:store.owner` runs, the field's name is lexed as an identifier whatever
+  word it is, and the mask scan follows the path like a dotted one.
 - **Tables and grants** — `referencedTables` carries every table after
   FROM / JOIN / INTO / OVERWRITE / UPDATE / MERGE USING / TRUNCATE / the DDL object name,
   normalized (backticks stripped, lowercased, dot-joined; `catalog.schema.table` keeps its
@@ -164,13 +166,33 @@ Databricks specifics:
   (BOOLEAN/BIGINT/DOUBLE/STRING), never concatenated. Directives match by last-segment table name.
   Supported operators: `=, <>, <, <=, >, >=, IN, NOT IN, IS NULL`. The rewrite **fails closed**
   (HTTP 422) on CTEs, subqueries, JOINs, comma-joins, set operations, `MERGE`, `LATERAL VIEW`,
+  `PIVOT` / `UNPIVOT` (the WHERE would filter columns the statement names itself),
   more than one distinct table, or user SQL already containing the literal `:afp_` text; INSERT
   into a policied table is rejected outright; an empty value list is a **fail-closed deny-all** —
   the executor returns an empty result with **zero HTTP calls**. DDL is unaffected (it is governed
   by the DDL permission + approval path).
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, flat case-insensitive
   column-name matching (Databricks result columns are flat; a qualified ref matches by its last
-  segment). Restricted columns without a directive collapse to FULL.
+  segment). Restricted columns without a directive collapse to FULL. `DatabricksMaskScan`
+  follows a masked column through the statement; a string in `IDENTIFIER('…')` is read part by
+  part (`'profile.ssn'` is a field of `profile`), whichever way it is quoted, and one that is
+  not a plain dotted name counts as any column of the row.
+- **Masking a field inside a column** (`1.0.14`) — a reference may go on into a `STRUCT`, `MAP`,
+  `ARRAY` or `VARIANT` column: `users.profile.ssn` masks the `ssn` field of the value in
+  `profile` and leaves the rest of it. The `JSON_ARRAY` format delivers such a value as text;
+  `DatabricksJsonPathMasker` follows the path through it as JSON (key names without case, an
+  array standing for its elements) and writes it back. Text that opens a document but is not
+  strict JSON, and a `STRUCT` / `MAP` / `ARRAY` value in any other form, becomes `***`. Nothing
+  in a reference says whether `profile` is a table or a column, so both readings are masked, and
+  a column reached only through a path is reported as masked when a value was changed. In the
+  statement the column keeps the mask under an alias, `profile.ssn AS x` keeps the policy's
+  strategy and `profile.name` is left alone; `profile['…']`, `to_json(profile)`, `explode` over
+  it and anything else computed from it is `***`. **Write the table in the reference**: a whole
+  row (`to_json(struct(*))`, `SELECT u FROM users u`) and a column renamed by a column list are
+  masked only for a table the reference names. Only JSON is followed.
+- **Table aliases** (`1.0.14`) — an alias spelled like a word of the `FROM` clause (`version`,
+  `timestamp`, `percent`, `seed`, …) is the row it names, so `to_json(struct(version.*))` over a
+  masked table is `***`; earlier versions returned that row unmasked.
 - **Dry-run (AF-445 / AF-634)** — `dryRun` submits the governed statement (row security spliced,
   named `:afp_n` parameters riding along) behind an engine-synthesized `EXPLAIN COST` prefix
   through the same submit/poll path — planned by Catalyst, never executed, no `row_limit`. The

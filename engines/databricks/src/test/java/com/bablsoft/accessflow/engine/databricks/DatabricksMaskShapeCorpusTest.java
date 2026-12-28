@@ -135,7 +135,26 @@ class DatabricksMaskShapeCorpusTest {
             whole("SELECT id FROM accounts UNION ALL SELECT * FROM (SELECT ssn FROM accounts)",
                     "id"));
 
+    /** The commas of a type are no commas of the select list, however its fields are written. */
+    private static final List<Shape> TYPES = List.of(
+            shape("SELECT * FROM (SELECT named_struct('p', 1, 'q', 2)::STRUCT<p:INT,q:INT> AS aa, "
+                    + "named_struct('p', 'z', 'q', 1) AS b FROM pub UNION ALL "
+                    + "SELECT named_struct('p', 1, 'q', 2), "
+                    + "named_struct('p', ssn, 'q', 1)::STRUCT<p:STRING,q:INT> FROM users) d",
+                    "aa,b", "-*"),
+            shape("SELECT * FROM (SELECT named_struct('p', 1, 'q', 2)::STRUCT<`p` INT,`q` INT> AS aa, "
+                    + "name AS b FROM pub UNION ALL SELECT name, ssn FROM users) d", "aa,b", "-S"),
+            shape("SELECT * FROM (SELECT CAST(x AS STRUCT<p:INT COMMENT 'a, b',q:INT>) AS aa, "
+                    + "name AS b FROM pub UNION ALL SELECT name, ssn FROM users) d", "aa,b", "-S"),
+            shape("SELECT CAST(name AS STRUCT<p:INT,q:INT>) AS a, ssn AS b FROM users", "a,b",
+                    "-S"));
+
     private static final List<Shape> COMPUTED = List.of(
+            // A field read out of a masked column, and a field that only has its name.
+            shape("SELECT ssn:area AS a FROM users", "a", "*"),
+            shape("SELECT ssn:area::string AS a, name FROM users", "a,name", "*-"),
+            shape("SELECT name:ssn AS a FROM users", "a", "*"),
+            shape("SELECT name:first AS a FROM users", "a", "-"),
             shape("SELECT id, upper(ssn) AS u, name FROM users", "id,u,name", "-*-"),
             shape("SELECT upper(ssn) FROM users", "upper(ssn)", "*"),
             shape("SELECT ssn || '' AS x FROM users", "x", "*"),
@@ -181,6 +200,18 @@ class DatabricksMaskShapeCorpusTest {
             shape("SELECT IDENTIFIER('ssn') AS x FROM users", "x", "*"),
             shape("SELECT IDENTIFIER('users.ssn') AS x, IDENTIFIER('name') AS y FROM users",
                     "x,y", "*-"),
+            // The masked column may be any part of the name: a field of it follows.
+            shape("SELECT IDENTIFIER('ssn.digits') AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER('u.ssn.digits') AS x, IDENTIFIER('u.name') AS y FROM users u",
+                    "x,y", "*-"),
+            shape("SELECT IDENTIFIER('`ssn`.`digits`') AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER(\"ssn.digits\") AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER(r'ssn') AS x, IDENTIFIER(R\"u.ssn\") AS y, id FROM users u",
+                    "x,y,id", "**-"),
+            shape("SELECT IDENTIFIER('u') AS x, id FROM users u", "x,id", "*-"),
+            // Not a plain dotted name: it is read as any column of the row.
+            shape("SELECT IDENTIFIER('ssn -- c') AS x, id FROM users", "x,id", "*-"),
+            shape("SELECT IDENTIFIER('s' 'sn') AS x, id FROM users", "x,id", "*-"),
             shape("SELECT \"ssn\" AS x, \"name\" AS y FROM users", "x,y", "*-"),
             shape("SELECT transform(tags, t -> concat(t, ssn)) AS x, id FROM users", "x,id", "*-"),
             shape("SELECT CAST(array(struct(ssn, name)) AS ARRAY<STRUCT<a: STRING, b: STRING>>) AS x,"
@@ -191,6 +222,12 @@ class DatabricksMaskShapeCorpusTest {
             shape("SELECT id, struct(*) FROM users", "id,struct(id name ssn phone)", "-*"),
             shape("SELECT to_json(struct(u.*)) AS j FROM users u", "j", "*"),
             shape("SELECT to_json(u) AS j FROM users u", "j", "*"),
+            // An alias spelled like a word of the FROM clause is still the row.
+            shape("SELECT to_json(struct(version.*)) AS j FROM users AS version", "j", "*"),
+            shape("SELECT to_json(struct(version.*)) AS j FROM users version", "j", "*"),
+            shape("SELECT to_json(percent) AS j, percent.id FROM users percent", "j,id", "*-"),
+            shape("SELECT to_json(struct(timestamp.*)) AS j FROM users VERSION AS OF 3 timestamp",
+                    "j", "*"),
             shape("SELECT u FROM users u", "u", "*"),
             shape("SELECT users FROM users", "users", "*"),
             shape("SELECT hash(*) AS h FROM users", "h", "*"),
@@ -381,11 +418,10 @@ class DatabricksMaskShapeCorpusTest {
             rejected("TABLE users"),
             rejected("(SELECT ssn AS x FROM users)"),
             rejected("(SELECT name FROM users) UNION ALL (SELECT ssn FROM users) ORDER BY 1"),
-            rejected("SELECT ssn:area AS a FROM users"),
             rejected("DESCRIBE users"));
 
     static Stream<Shape> corpus() {
-        return Stream.of(PLAIN, OTHER_TABLES, COMPUTED, WHOLE_ROWS, PREDICATES, STARS, DERIVED,
+        return Stream.of(PLAIN, TYPES, OTHER_TABLES, COMPUTED, WHOLE_ROWS, PREDICATES, STARS, DERIVED,
                 SET_OPERATIONS, SOURCES, PIPES, REJECTED).flatMap(List::stream);
     }
 

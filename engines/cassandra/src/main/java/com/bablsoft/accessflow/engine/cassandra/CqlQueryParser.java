@@ -2,12 +2,14 @@ package com.bablsoft.accessflow.engine.cassandra;
 
 import com.bablsoft.accessflow.core.api.EngineMessages;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Kind;
 import com.bablsoft.accessflow.engine.cassandra.CqlTokenizer.Token;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,8 +21,10 @@ import java.util.Set;
  * {@code INSERT} → INSERT; {@code UPDATE} → UPDATE; {@code DELETE} → DELETE;
  * {@code CREATE}/{@code ALTER}/{@code DROP} of a {@code TABLE} / {@code KEYSPACE} / {@code INDEX} /
  * {@code TYPE} / {@code MATERIALIZED VIEW} and {@code TRUNCATE} → DDL. Lightweight transactions
- * ({@code IF NOT EXISTS} / {@code IF …}) ride on their base DML type. Everything else fails closed
- * with {@link InvalidSqlException} (HTTP 422) — including {@code BEGIN … BATCH} (the multi-statement
+ * ({@code IF NOT EXISTS} / {@code IF …}) ride on their base DML type; the second kind of write a
+ * CQL upsert can make is reported beside it, see {@link #statementTypes(CqlStatement)}. Everything
+ * else fails closed with {@link InvalidSqlException} (HTTP 422) — including
+ * {@code BEGIN … BATCH} (the multi-statement
  * counterpart of the SQL engine's batch ban) and {@code CREATE}/{@code DROP FUNCTION}/{@code AGGREGATE}
  * (server-side code, the CQL counterpart of the MongoDB engine's {@code $where} ban).
  * A submitted bind marker ({@code ?}, {@code :name}) is rejected too: bound values are reserved
@@ -64,7 +68,39 @@ class CqlQueryParser {
         var statement = parseStatement(query);
         boolean hasLimit = statement.kind().isRead() && hasTopLevelWord(statement.tokens(), "LIMIT");
         return new SqlParseResult(statement.kind().queryType(), false, List.of(query),
-                statement.tables(), statement.hasWhere(), hasLimit);
+                statement.tables(), statement.hasWhere(), hasLimit, Set.of(), false, Set.of(),
+                false, statementTypes(statement), filteredWriteTypes(statement));
+    }
+
+    /**
+     * Every kind of write the statement can make. CQL writes are upserts: an {@code INSERT}
+     * overwrites the row that already has its primary key, and an {@code UPDATE} creates the row
+     * when there is none. Only {@code IF NOT EXISTS} on the one and {@code IF EXISTS} on the other
+     * rule the second kind out — any other {@code IF} condition can still hold for a missing row.
+     */
+    static Set<QueryType> statementTypes(CqlStatement statement) {
+        var types = EnumSet.of(statement.kind().queryType());
+        if (overwrites(statement)) {
+            types.add(QueryType.UPDATE);
+        }
+        if (statement.kind() == CqlStatementKind.UPDATE
+                && !hasTopLevelWords(statement.tokens(), "IF", "EXISTS")) {
+            types.add(QueryType.INSERT);
+        }
+        return types;
+    }
+
+    /**
+     * The update an {@code INSERT} makes is narrowed although the statement has no WHERE: it names
+     * a whole primary key, so it touches one row.
+     */
+    static Set<QueryType> filteredWriteTypes(CqlStatement statement) {
+        return overwrites(statement) ? EnumSet.of(QueryType.UPDATE) : Set.of();
+    }
+
+    private static boolean overwrites(CqlStatement statement) {
+        return statement.kind() == CqlStatementKind.INSERT
+                && !hasTopLevelWords(statement.tokens(), "IF", "NOT", "EXISTS");
     }
 
     /** Full parse to the executable {@link CqlStatement}; reused by the executor. */
@@ -366,6 +402,21 @@ class CqlQueryParser {
 
     private static boolean hasTopLevelWord(List<Token> tokens, String word) {
         return tokens.stream().anyMatch(t -> t.depth() == 0 && t.isWord(word));
+    }
+
+    /** The words in a row, all at depth 0 — a quoted identifier or a string never counts. */
+    private static boolean hasTopLevelWords(List<Token> tokens, String... words) {
+        for (int i = 0; i + words.length <= tokens.size(); i++) {
+            int matched = 0;
+            while (matched < words.length && tokens.get(i + matched).depth() == 0
+                    && tokens.get(i + matched).isWord(words[matched])) {
+                matched++;
+            }
+            if (matched == words.length) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String wordAt(List<Token> tokens, int i) {

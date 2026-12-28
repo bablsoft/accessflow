@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.access.events.GrantStaleEvent;
 import com.bablsoft.accessflow.compliance.events.SensitiveResultExportedEvent;
 import com.bablsoft.accessflow.core.events.DataBudgetThresholdCrossedEvent;
 import com.bablsoft.accessflow.deploygov.api.DeploymentOutcome;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.schemachange.events.SchemaDriftDetectedEvent;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
@@ -30,6 +31,10 @@ import java.util.UUID;
  * <p>All per-channel exceptions are caught individually so a misconfigured channel cannot
  * affect any other delivery, and listeners can swallow the dispatcher's own exceptions to
  * keep the workflow state machine isolated from notification failures.
+ *
+ * <p>The recipients' inbox rows are written first and commit by themselves, in
+ * {@link UserNotificationService#recordForUsers}'s own transaction, as long as the caller holds
+ * none. {@link NotificationListener} says why no caller does.
  */
 @Component
 @Slf4j
@@ -158,11 +163,13 @@ class NotificationDispatcher {
         deliver(NotificationEventType.SENSITIVE_RESULT_EXPORTED, contextOpt.get());
     }
 
-    /** Dispatch an approved-erasure notification to the submitter (AF-499). */
-    void dispatchErasureApproved(UUID organizationId, UUID requestedBy) {
-        var contextOpt = contextBuilder.buildLifecycleErasure(organizationId, requestedBy);
+    /** Dispatch an approved-erasure notification (AF-499) to the submitter's inbox. It reaches no
+     *  channel — see {@code resolveChannels}. */
+    void dispatchErasureApproved(ErasureRequestApprovedEvent event) {
+        var contextOpt = contextBuilder.buildLifecycleErasure(event);
         if (contextOpt.isEmpty()) {
-            log.debug("Skipping ERASURE_APPROVED for unknown/inactive submitter {}", requestedBy);
+            log.debug("Skipping ERASURE_APPROVED for unknown/inactive submitter {}",
+                    event.requestedBy());
             return;
         }
         deliver(NotificationEventType.ERASURE_APPROVED, contextOpt.get());
@@ -366,6 +373,21 @@ class NotificationDispatcher {
         if (ctx.datasourceName() != null) {
             payload.put("datasource", ctx.datasourceName());
         }
+        // An attestation row has no target id, so the bell can name the campaign only from here.
+        if (ctx.attestationCampaignName() != null) {
+            payload.put("campaign", ctx.attestationCampaignName());
+        }
+        if (ctx.attestationDueAt() != null) {
+            payload.put("due_at", ctx.attestationDueAt().toString());
+        }
+        // The digest's own numbers: without email delivery the inbox row is the only copy sent.
+        if (ctx.digest() != null) {
+            var digest = ctx.digest();
+            payload.put("total_queries", digest.totalQueries());
+            payload.put("pending_approvals", digest.pendingApprovals());
+            payload.put("open_anomalies", digest.openAnomalies());
+            payload.put("open_suggestions", digest.openSuggestions());
+        }
         if (ctx.dataBudget() != null) {
             var budget = ctx.dataBudget();
             // #942: user_notifications has no datasource column — the bell reads it from here.
@@ -425,6 +447,12 @@ class NotificationDispatcher {
                     .filter(c -> c.getChannelType() == NotificationChannelType.EMAIL)
                     .toList();
         }
+        if (eventType == NotificationEventType.ERASURE_APPROVED) {
+            // In-app only, like an approved access request: the notice is the submitter's own.
+            // The context names the request's datasource, so without this rule the datasource's
+            // review-plan channels would receive it, as a message laid out for a query.
+            return List.of();
+        }
         if (eventType == NotificationEventType.AI_HIGH_RISK
                 || eventType == NotificationEventType.ANOMALY_DETECTED
                 || eventType == NotificationEventType.BREAK_GLASS_EXECUTED
@@ -469,6 +497,13 @@ class NotificationDispatcher {
     }
 
     private List<UUID> lookupPlanChannelIds(NotificationContext ctx) {
+        if (ctx.datasourceId() == null) {
+            // The lookup throws for a null id. An event that gets here has no rule of its own in
+            // resolveChannels.
+            log.warn("{} names no datasource and has no channel rule, so it reaches no channel",
+                    ctx.eventType());
+            return List.of();
+        }
         return contextBuilder.lookupPlanChannelIds(ctx.datasourceId());
     }
 }

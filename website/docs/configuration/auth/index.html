@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-09-30",
+      "dateModified": "2026-12-28",
       "url": "https://accessflow.io/docs/configuration/auth/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/auth/",
       "image": "https://accessflow.io/og-image.png",
@@ -273,7 +273,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Authentication & SSO.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-30">30 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-28">28 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -441,7 +441,10 @@
           </p>
           <p>
             <strong>Worth knowing.</strong> SCIM-provisioned users have no password — they sign in
-            through your SSO. SCIM never writes roles, platform-admin flags, or TOTP settings.
+            through your SSO. A user your identity provider creates as disabled starts out
+            deactivated here. With the <code>emails.primary</code> mapping, only the work or
+            primary email your provider sends becomes the user's email; a second address, such as
+            a home email, is ignored. SCIM never writes roles, platform-admin flags, or TOTP settings.
             Group memberships pushed over SCIM are tracked separately from memberships an admin
             added manually and from SSO-login group mapping, so the three sources never overwrite
             each other. Deleting a group at the IdP deletes it in AccessFlow — including any

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "0face3466f65",
-  "generatedAt": "2026-12-28T08:48:19.814Z",
-  "sourceCommit": "6e4fec0d2109ad7c79373853dd1ac7317069f1e1",
-  "chunkCount": 673,
-  "sha256": "0face3466f65c2a689e7cb949704cb1babfc351b389ffa34cbac1c852ef48f76",
+  "corpusVersion": "2d322a0b9966",
+  "generatedAt": "2026-12-28T10:26:03.255Z",
+  "sourceCommit": "5a33952d91162ef3bb3f8e1a3a792b148bc7ae62",
+  "chunkCount": 686,
+  "sha256": "2d322a0b99668f0c0de382a1a21d3a4fbea1b6929d3562c4e43de611ef27adb1",
   "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
   "sources": [
     {
@@ -53,7 +53,7 @@
       "url": "https://accessflow.io/connectors/databricks/",
       "section": "Connectors",
       "chunks": 7,
-      "sha256": "838fbb0d799c1b786ddcecf2d18bcb9001ebeb17d0e71de41d4e692d8851f677"
+      "sha256": "6bc610097f0522f05eb959f69c1f6835532922668e7f13b480f6e06e2a63e0a0"
     },
     {
       "path": "website/connectors/dynamodb/index.html",
@@ -180,8 +180,8 @@
       "title": "Audit & compliance",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "section": "Reference",
-      "chunks": 8,
-      "sha256": "c0950e5f624158aa6b533f0baf2dc6ddcb8c29bca59315bfd2caeae0489ded06"
+      "chunks": 9,
+      "sha256": "a2bd4733923729ca5950a1e20fc5e57683e4ccbb771d91a5849315162acecd64"
     },
     {
       "path": "website/docs/configuration/auth/index.html",
@@ -189,7 +189,7 @@
       "url": "https://accessflow.io/docs/configuration/auth/",
       "section": "Reference",
       "chunks": 6,
-      "sha256": "39728601dd6194dc28951674bf8fd73766319743587edbd60b9d9d172fd7ad4b"
+      "sha256": "7f91c9aa43015a75e3dcd26f7ab16549a0920152d15ea2f17388ee6038d2c0e3"
     },
     {
       "path": "website/docs/configuration/connectors/index.html",
@@ -197,7 +197,7 @@
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "section": "Reference",
       "chunks": 17,
-      "sha256": "c10be63ab75b2a18136990f9a060695852baf47515f122d50b11fcf6611fd961"
+      "sha256": "417b52b217be21bb50588d0b75830c14ad1fae644fdc0d430a2afe7f985a8a94"
     },
     {
       "path": "website/docs/configuration/datasources/index.html",
@@ -205,7 +205,7 @@
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "section": "Reference",
       "chunks": 21,
-      "sha256": "663e683651c7405d9f0e5525b894da560c12119fb4e69e162c0eb1b65e46847e"
+      "sha256": "6dd49f51fef0dd81b2e973c369d7b02620761aaae806da06b45836a3eabd672d"
     },
     {
       "path": "website/docs/configuration/notifications/index.html",
@@ -220,8 +220,8 @@
       "title": "Review workflows",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "section": "Reference",
-      "chunks": 32,
-      "sha256": "ceb9a0094bede6fb5bb8b34550a7ac13cab680670742c98091e75795c2eef86f"
+      "chunks": 33,
+      "sha256": "9cbd7f70214438e5e5fe3c593de4ad3ac2333bfab750086bbb664b93245ba179"
     },
     {
       "path": "website/docs/configuration/users-roles/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 118,
-      "sha256": "1244cad0403404cae2e279f87e939282aa7f36676ee6bfa0fa39d4480654f623"
+      "chunks": 129,
+      "sha256": "17169b41c198366958944f4c14e6b38aeff5c20104d34f5b7cbe01019c6a7511"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 9,
-      "sha256": "4e4f4d339e1d10dacebad61e012a28f801f8f1c089f355cd77613de45f22c7fa"
+      "sha256": "49373c7314a34c50043f220d27f6029d1a328281c21fc43770288067d873aa05"
     }
   ]
 }

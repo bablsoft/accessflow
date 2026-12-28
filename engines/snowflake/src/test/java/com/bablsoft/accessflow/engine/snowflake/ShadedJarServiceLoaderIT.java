@@ -52,6 +52,10 @@ class ShadedJarServiceLoaderIT {
             // Snowflake JDBC bundled un-relocated (the engine compiles against it); its own
             // internally relocated third-party tree lives under net/snowflake/client/jdbc/internal.
             assertThat(entries).anyMatch(e -> e.startsWith("net/snowflake/client/jdbc/"));
+            // Gson, the one dependency the driver does not carry, is relocated: the host has its own.
+            assertThat(entries).anyMatch(e -> e.startsWith(
+                    "com/bablsoft/accessflow/engine/snowflake/shaded/com/google/gson/"));
+            assertThat(entries).noneMatch(e -> e.startsWith("com/google/gson/"));
             // No Netty, no Spring, and no host (core.api) classes — those resolve from the parent
             // loader at runtime.
             assertThat(entries).noneMatch(e -> e.startsWith("io/netty/"));

@@ -130,8 +130,33 @@ class TelegramMessageFactory {
             }
             return sb.toString();
         }
+        // AF-383: behavioural anomalies — shared field set with the other chat channels. The
+        // flagged user submitted nothing, so the generic "Submitted by" would mislabel them.
+        if (AnomalyText.applies(ctx)) {
+            for (var field : AnomalyText.fields(ctx)) {
+                appendField(sb, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                sb.append("\n[").append(escape("View in AccessFlow")).append("](")
+                        .append(escapeUrl(ctx.reviewUrl().toString())).append(")");
+            }
+            return sb.toString();
+        }
+        // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+        // anything, and the resource may be an API connector, so the generic lines would mislabel
+        // both.
+        if (GrantStaleText.applies(ctx)) {
+            for (var field : GrantStaleText.fields(ctx)) {
+                appendField(sb, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                sb.append("\n[").append(escape("View in AccessFlow")).append("](")
+                        .append(escapeUrl(ctx.reviewUrl().toString())).append(")");
+            }
+            return sb.toString();
+        }
         appendField(sb, "Datasource", nullToDash(ctx.datasourceName()));
-        appendField(sb, "Submitted by", nullToDash(ctx.submitterEmail()));
+        appendField(sb, SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {
             appendField(sb, "Query Type", ctx.queryType().name());
         }
@@ -145,7 +170,8 @@ class TelegramMessageFactory {
                 && ctx.approvalTimeoutHours() != null) {
             appendField(sb, "Auto-rejected after", ctx.approvalTimeoutHours() + " hours");
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             appendField(sb, "Classifications", ctx.exportClassifications());
         }
@@ -154,10 +180,14 @@ class TelegramMessageFactory {
                     ? ctx.exportFormat() + " - " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat());
         }
+        if (ExportDeliveryText.applies(ctx)) {
+            appendField(sb, ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT);
+        }
         if (ctx.fullSqlText() != null && !ctx.fullSqlText().isBlank()) {
             var preview = ctx.sqlPreview300() != null ? ctx.sqlPreview300() : "";
             sb.append("\n*").append(escape("SQL Preview")).append("*\n");
-            sb.append("```sql\n").append(escapeForCodeBlock(preview)).append("\n```\n");
+            sb.append("```sql\n").append(escapeForCodeBlock(ChatValue.code(preview)))
+                    .append("\n```\n");
         }
         if (ctx.reviewUrl() != null) {
             sb.append("\n[").append(escape("View in AccessFlow")).append("](")
@@ -166,8 +196,10 @@ class TelegramMessageFactory {
         return sb.toString();
     }
 
+    /** The value on one line: with a line break in it, what follows would read as a field of its own. */
     private static void appendField(StringBuilder sb, String label, String value) {
-        sb.append("*").append(escape(label)).append(":* ").append(escape(value)).append("\n");
+        sb.append("*").append(escape(label)).append(":* ")
+                .append(escape(ChatValue.singleLine(value))).append("\n");
     }
 
     private static String headerLabel(NotificationContext ctx) {

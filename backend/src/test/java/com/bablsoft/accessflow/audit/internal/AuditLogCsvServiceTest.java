@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.audit.internal;
 
+import com.bablsoft.accessflow.CsvTestSupport;
 import com.bablsoft.accessflow.audit.api.AuditLogQuery;
 import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditLogEntity;
 import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditLogRepository;
@@ -9,6 +10,8 @@ import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -110,6 +113,28 @@ class AuditLogCsvServiceTest {
                 + resourceId + ",10.0.0.5,Mozilla/5.0,0102fe,1020,");
         // metadata is RFC 4180 quoted because it contains commas and quotes
         assertThat(data).endsWith(",\"{\"\"reason\"\":\"\"comma, and \\\"\"quote\\\"\"\"\"}\"");
+    }
+
+    /** The user agent is whatever the caller sent, a failed sign-in included. */
+    @ParameterizedTest
+    @MethodSource(CsvTestSupport.FORMULA_LEADS)
+    void streamCsvTextCellsCannotOpenAsAFormula(String lead) {
+        var actorId = UUID.fromString("22222222-2222-2222-2222-222222222222");
+        var resourceId = UUID.fromString("33333333-3333-3333-3333-333333333333");
+        var row = entity(actorId, "USER_LOGIN_FAILED", "user", resourceId, "{\"email\":\"x\"}",
+                "10.0.0.5", lead + "cmd|' /C calc'!A0", new byte[] {0x01}, new byte[] {0x02});
+        when(repository.findAll(any(Specification.class), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(row)));
+        when(userAdminService.findByIds(eq(ORG), anyCollection()))
+                .thenReturn(Map.of(actorId, userView(actorId, lead + "mail@example.com")));
+
+        var out = new ByteArrayOutputStream();
+        service.streamCsv(ORG, AuditLogQuery.empty(), out);
+
+        assertThat(CsvTestSupport.records(out.toByteArray()).get(1)).containsExactly(
+                row.getCreatedAt().toString(), ORG.toString(), "'" + lead + "mail@example.com",
+                "USER_LOGIN_FAILED", "user", resourceId.toString(), "10.0.0.5",
+                "'" + lead + "cmd|' /C calc'!A0", "01", "02", "{\"email\":\"x\"}");
     }
 
     @Test

@@ -42,4 +42,13 @@ class SqlParseResultTest {
         assertThatThrownBy(() -> new SqlParseResult(QueryType.SELECT, false, List.of(), Set.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void aSetHoldingTheMarkerReachesDataTheStatementDoesNotName() {
+        assertThat(SqlParseResult.reachesUnnamedData(Set.of("orders", SqlParseResult.UNNAMED_TABLE)))
+                .isTrue();
+        assertThat(SqlParseResult.reachesUnnamedData(List.of("orders", "public.users"))).isFalse();
+        assertThat(SqlParseResult.reachesUnnamedData(List.of())).isFalse();
+        assertThat(SqlParseResult.reachesUnnamedData(null)).isFalse();
+    }
 }

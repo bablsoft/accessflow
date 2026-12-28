@@ -69,6 +69,7 @@ class DeploymentPipelineController {
     @ApiResponse(responseCode = "201", description = "Pipeline created")
     @ApiResponse(responseCode = "404", description = "Review plan not found in this organization")
     @ApiResponse(responseCode = "409", description = "A pipeline with this name already exists")
+    @ApiResponse(responseCode = "422", description = "The AI configuration is not one of this organization (ILLEGAL_AI_CONFIG_BINDING)")
     DeploymentPipelineResponse create(@Valid @RequestBody CreateDeploymentPipelineRequest body,
                                       Authentication authentication) {
         var caller = claims(authentication);
@@ -82,6 +83,7 @@ class DeploymentPipelineController {
     @ApiResponse(responseCode = "200", description = "Pipeline updated")
     @ApiResponse(responseCode = "404", description = "Pipeline or review plan not found")
     @ApiResponse(responseCode = "409", description = "A pipeline with this name already exists")
+    @ApiResponse(responseCode = "422", description = "A new AI configuration is not one of this organization (ILLEGAL_AI_CONFIG_BINDING)")
     DeploymentPipelineResponse update(@PathVariable UUID id,
                                       @Valid @RequestBody UpdateDeploymentPipelineRequest body,
                                       Authentication authentication) {

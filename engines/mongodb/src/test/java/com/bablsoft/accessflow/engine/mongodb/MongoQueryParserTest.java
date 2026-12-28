@@ -328,6 +328,43 @@ class MongoQueryParserTest {
     }
 
     @Test
+    void anUpsertReportsTheInsertItCanMakeInEverySpelling() {
+        var both = new QueryType[] {QueryType.UPDATE, QueryType.INSERT};
+        for (var query : List.of(
+                "db.users.updateOne({ _id: 1 }, { $set: { admin: true } }, { upsert: true })",
+                "db.users.updateMany({ a: 1 }, { $set: { admin: true } }, { upsert: true })",
+                "db.users.replaceOne({ _id: 1 }, { admin: true }, { upsert: true })",
+                "db.users.findOneAndUpdate({ _id: 1 }, { $set: { admin: true } }, { upsert: true })",
+                "db.users.bulkWrite([{ updateOne: { filter: { _id: 1 },"
+                        + " update: { $set: { admin: true } }, upsert: true } }])",
+                "{ \"update\": \"users\", \"updates\": [{ \"q\": { \"_id\": 1 },"
+                        + " \"u\": { \"$set\": { \"admin\": true } }, \"upsert\": true }] }",
+                "{ \"findAndModify\": \"users\", \"query\": { \"_id\": 1 },"
+                        + " \"update\": { \"$set\": { \"admin\": true } }, \"upsert\": true }")) {
+            var result = parser.parse(query);
+            assertThat(result.type()).as(query).isEqualTo(QueryType.UPDATE);
+            assertThat(result.statementTypes()).as(query).containsExactlyInAnyOrder(both);
+        }
+    }
+
+    @Test
+    void anUpdateWithoutUpsertStaysAnUpdate() {
+        assertThat(parser.parse("db.users.updateOne({ _id: 1 }, { $set: { a: 1 } })")
+                .statementTypes()).containsExactly(QueryType.UPDATE);
+        assertThat(parser.parse(
+                "db.users.updateOne({ _id: 1 }, { $set: { a: 1 } }, { upsert: false })")
+                .statementTypes()).containsExactly(QueryType.UPDATE);
+    }
+
+    @Test
+    void anUpsertInsideABatchAddsTheInsert() {
+        assertThat(parser.parse("db.audit.deleteOne({ a: 1 });"
+                + " db.users.updateOne({ _id: 1 }, { $set: { a: 1 } }, { upsert: true })")
+                .statementTypes()).containsExactlyInAnyOrder(
+                        QueryType.DELETE, QueryType.UPDATE, QueryType.INSERT);
+    }
+
+    @Test
     void aBatchWithAnUnfilteredWriteHasNoWhereClause() {
         assertThat(parser.parse(
                 "db.a.updateMany({ x: 1 }, { $set: { y: 2 } }); db.a.deleteMany({})")

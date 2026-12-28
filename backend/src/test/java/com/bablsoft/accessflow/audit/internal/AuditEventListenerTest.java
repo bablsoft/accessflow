@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.audit.internal;
 
+import com.bablsoft.accessflow.EventListenerDeclarations;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -687,5 +688,15 @@ class AuditEventListenerTest {
                 organizationId, BootstrapResourceType.AI_CONFIG, UUID.randomUUID(),
                 BootstrapChangeKind.CREATE, List.of(), Map.of()));
         // No exception should propagate.
+    }
+
+    /**
+     * A delivery is given up on by the retry scheduler, with no transaction, so the handler must not
+     * be a plain after-commit listener — that kind never runs for such an event.
+     */
+    @Test
+    void theDeliveryExhaustedHandlerFallsBackWhenPublishedWithoutATransaction() {
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                AuditEventListener.class, "onNotificationDeliveryExhausted");
     }
 }

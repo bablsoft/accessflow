@@ -109,9 +109,8 @@ class BreakGlassRequestRecorder {
     }
 
     /**
-     * Published inside a transaction: {@code NotificationListener.onBreakGlassExecuted} is an
-     * {@code @ApplicationModuleListener}, which runs after commit and is silently skipped for an
-     * event published with no transaction.
+     * Published inside a transaction: {@code NotificationListener.onBreakGlassExecuted} runs only
+     * after a commit and is silently skipped for an event published with no transaction.
      */
     @Transactional
     void publishExecuted(UUID eventId, UUID queryRequestId, UUID organizationId) {

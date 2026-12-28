@@ -156,7 +156,8 @@ Snowflake specifics:
   values bound as **positional `?` parameters**, never concatenated. Operators: `=, <>, <, <=, >,
   >=, IN, NOT IN, IS NULL`. Only provably filterable shapes are rewritten — a simple single-table
   SELECT / UPDATE / DELETE; a CTE, any subquery, any JOIN or comma-join, a set operation
-  (`UNION`/`INTERSECT`/`EXCEPT`/`MINUS`), a MERGE, or a multi-table statement over a policied
+  (`UNION`/`INTERSECT`/`EXCEPT`/`MINUS`), a MERGE, a `PIVOT` / `UNPIVOT` (the WHERE would filter
+  columns the statement names itself), or a multi-table statement over a policied
   table **fails closed** with HTTP 422 (plain `QUALIFY` is fine; one with a subquery is caught by
   the subquery check). An empty value list is a **fail-closed deny-all** — the executor returns an
   empty result (0 affected rows for writes) without touching Snowflake. INSERT into a policied
@@ -164,7 +165,25 @@ Snowflake specifics:
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`; a directive's `columnRef`
   matches when its last dot-segment equals the result column label case-insensitively (Snowflake
   folds unquoted identifiers to uppercase), restricted columns without a directive mask FULL, and
-  NULL cells pass through.
+  NULL cells pass through. `SnowflakeMaskScan` follows a masked column through the statement; a
+  string in `IDENTIFIER('…')` is read part by part, whether it is written `'…'` or `$$…$$`, and
+  one that is not a plain dotted name counts as any column of the row.
+- **Masking a field inside a column** (`1.0.16`) — a reference may go on into a `VARIANT`,
+  `OBJECT` or `ARRAY` column: `users.profile.ssn` masks the `ssn` field of the document in
+  `profile` and leaves the rest of it. The driver returns such a value as JSON text;
+  `SnowflakeJsonPathMasker` follows the path through it (key names without case, an array
+  standing for its elements) and writes the document back, compact. Text that opens a document
+  but is not strict JSON becomes `***`. Nothing in a reference says whether `profile` is a table
+  or a column, so both readings are masked, and a column reached only through a path is reported
+  as masked when a value was changed. In the statement the column keeps the mask under an alias;
+  `profile:ssn`, `profile['…']`, `GET(profile, …)`, `TO_JSON(profile)`, `FLATTEN` over it and
+  anything else computed from it is `***`, while a sibling read by a plain path (`profile:name`)
+  is left alone. **Write the table in the reference**: a whole row (`OBJECT_CONSTRUCT(*)`), a
+  column read by position (`$3`) and one renamed by a column list are masked only for a table
+  the reference names. Only JSON is followed; a `VARIANT` that prints as markup is `***`.
+- **Table aliases** (`1.0.16`) — an alias spelled like a word of the `FROM` clause (`seed`,
+  `version`, `percent`, `block`, …) is the row it names, so `OBJECT_CONSTRUCT(seed.*)` over a
+  masked table is `***`; earlier versions returned that row unmasked.
 - **Execution** — one `PreparedStatement` per request with the host-computed statement timeout
   (`setQueryTimeout`, min 1 s); reads cap the driver at `maxRows + 1` for truncation detection.
   Driver `SQLTimeoutException`s, vendor code 604 (statement canceled), and SQLSTATE `57014` map to

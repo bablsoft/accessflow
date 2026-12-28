@@ -24,13 +24,20 @@ import java.util.UUID;
  * UPDATE / DELETE target, so it <strong>fails closed</strong>
  * ({@code error.row_security_bigquery_unrewritable}) on everything else that mentions a policied
  * table: a WITH prologue, a subquery anywhere, JOINs, comma-joins in FROM, set operations
- * (UNION/INTERSECT/EXCEPT), MERGE, pipe syntax ({@code |>}), a wildcard table that could cover the
- * policied one, DDL that reads the table's rows (CTAS, CREATE VIEW … AS, CLONE, COPY), or a clause
+ * (UNION/INTERSECT/EXCEPT), MERGE, pipe syntax ({@code |>}), {@code PIVOT} / {@code UNPIVOT},
+ * {@code UPDATE … FROM}, a wildcard table that could cover the policied one, DDL that reads the table's rows (CTAS, CREATE VIEW … AS, CLONE, COPY), or a clause
  * keyword whose role cannot be told. INSERT into a policied table is rejected outright
  * ({@code error.row_security_bigquery_insert_unsupported} — it has no WHERE clause), mirroring
  * the DynamoDB / Cassandra engines; plain DDL (ALTER, DROP, TRUNCATE) is unaffected. An empty value
  * list on a directive is the fail-closed deny-all signal: the executor returns nothing without
  * touching BigQuery.
+ *
+ * <p>A policy column that names a nested field ({@code profile.tenant}) is written behind the
+ * name the table goes by in the statement — its alias, else its own name. In a path GoogleSQL
+ * reads the first name as a table alias before it reads it as a column, so in
+ * {@code FROM users AS profile} an unqualified {@code profile.tenant} is the row's top-level
+ * {@code tenant}, not the field. See {@link #nestedColumnQualifier} for the one spelling that is
+ * left unqualified and for what is refused.
  *
  * <p>Whether a statement mentions a policied table is decided twice: by the parser's table
  * extraction and, independently, by counting identifier tokens that spell the table's name
@@ -49,6 +56,15 @@ class BigQueryRowSecurityApplier {
             "AND", "OR", "NOT", "SET", "SELECT", "WHERE", "BY", "AS", "WITH");
     /** DDL keywords that make the statement read rows: CTAS, CREATE VIEW … AS, CLONE, COPY. */
     private static final Set<String> ROW_SOURCES = Set.of("SELECT", "FROM", "CLONE", "COPY");
+    /** Reserved words that follow a table which has no alias of its own. */
+    private static final Set<String> AFTER_TABLE = Set.of(
+            "WHERE", "GROUP", "HAVING", "QUALIFY", "WINDOW", "ORDER", "LIMIT", "SET", "FOR",
+            "TABLESAMPLE");
+    /** Reserved words after a table that neither name it nor start a clause this class reads. */
+    private static final Set<String> NOT_AN_ALIAS = Set.of("WITH");
+    /** The clauses that can follow a FROM item, or an UPDATE's table: no alias comes after one. */
+    private static final Set<String> ENDS_FROM_ITEM = Set.of(
+            "WHERE", "GROUP", "HAVING", "QUALIFY", "WINDOW", "ORDER", "LIMIT", "SET");
 
     /**
      * @param statement        the rewritten GoogleSQL (unchanged when no policy matches or on
@@ -57,9 +73,19 @@ class BigQueryRowSecurityApplier {
      * @param appliedPolicyIds the policy ids that matched (for audit)
      * @param denyAll          true when a matching policy resolves to "no permitted rows"; the
      *                         executor returns an empty result without executing the statement
+     * @param targetPath       the filtered table as the statement spells it, case kept
+     *                         ({@code table}, {@code dataset.table} or
+     *                         {@code project.dataset.table}); {@code null} when nothing is bound
+     * @param parameterColumns the policy column each of {@code parameters} is compared with, in
+     *                         the same order
      */
     record Applied(String statement, List<Object> parameters, Set<UUID> appliedPolicyIds,
-                   boolean denyAll) {
+                   boolean denyAll, String targetPath, List<String> parameterColumns) {
+
+        Applied(String statement, List<Object> parameters, Set<UUID> appliedPolicyIds,
+                boolean denyAll) {
+            this(statement, parameters, appliedPolicyIds, denyAll, null, List.of());
+        }
     }
 
     private final EngineMessages messages;
@@ -84,7 +110,7 @@ class BigQueryRowSecurityApplier {
             // After |> a WHERE filters the piped result, which |> SET or an alias can overwrite.
             throw unrewritable(statement, policied);
         }
-        if (hasPatternMatch(tokens)) {
+        if (hasPatternMatch(tokens) || hasPivot(tokens) || hasUpdateFrom(tokens)) {
             throw unrewritable(statement, policied);
         }
         if (statement.kind() == BigQueryStatementKind.DDL) {
@@ -110,7 +136,9 @@ class BigQueryRowSecurityApplier {
             throw unrewritable(statement, matching);
         }
         requireRewritable(statement);
+        var qualifier = nestedColumnQualifier(statement, matching, target);
         var parameters = new ArrayList<Object>();
+        var parameterColumns = new ArrayList<String>();
         var policyIds = new LinkedHashSet<UUID>();
         var fragments = new ArrayList<String>(matching.size());
         boolean denyAll = false;
@@ -118,14 +146,17 @@ class BigQueryRowSecurityApplier {
             policyIds.add(directive.policyId());
             if (directive.operator() == RowSecurityOperator.IS_NULL) {
                 // Soft-delete read filter (AF-499): unary, no parameter bound.
-                fragments.add(escapeIdent(directive.columnName()) + " IS NULL");
+                fragments.add(column(directive, qualifier) + " IS NULL");
                 continue;
             }
             if (directive.values().isEmpty()) {
                 denyAll = true;
                 continue;
             }
-            fragments.add(toFragment(directive, parameters));
+            fragments.add(toFragment(directive, column(directive, qualifier), parameters));
+            while (parameterColumns.size() < parameters.size()) {
+                parameterColumns.add(directive.columnName());
+            }
         }
         if (denyAll) {
             // Fail closed: a deny-all predicate makes the AND unsatisfiable; the executor short
@@ -134,7 +165,8 @@ class BigQueryRowSecurityApplier {
         }
         var predicate = "(" + String.join(" AND ", fragments) + ")";
         return new Applied(splice(statement, matching, predicate, target), List.copyOf(parameters),
-                Set.copyOf(policyIds), false);
+                Set.copyOf(policyIds), false, targetPath(tokens, target),
+                List.copyOf(parameterColumns));
     }
 
     /**
@@ -188,6 +220,43 @@ class BigQueryRowSecurityApplier {
      */
     private static boolean hasPatternMatch(List<Token> tokens) {
         return tokens.stream().anyMatch(token -> token.isWord("MATCH_RECOGNIZE"));
+    }
+
+    /**
+     * {@code PIVOT (…)} / {@code UNPIVOT (…)} on a table: the WHERE that follows filters the
+     * operator's output, whose columns the statement names itself — {@code FOR kind IN ('a' AS
+     * tenant)} makes a {@code tenant} column of its own, and the table's real one is gone once an
+     * aggregate has read it. Either word is also a legal name, so it only counts in front of the
+     * operator's body.
+     */
+    private static boolean hasPivot(List<Token> tokens) {
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            var token = tokens.get(i);
+            var next = tokens.get(i + 1);
+            if (token.depth() == 0 && (token.isWord("PIVOT") || token.isWord("UNPIVOT"))
+                    && (next.isSymbol("(") || next.isWord("INCLUDE") || next.isWord("EXCLUDE"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code UPDATE t SET … FROM …}: the FROM clause brings in further names — an
+     * {@code UNNEST(…) AS tenant} needs no table — and one spelled like a policy column is read
+     * in its place. {@code IS [NOT] DISTINCT FROM} is the one other top-level FROM an UPDATE has.
+     */
+    private static boolean hasUpdateFrom(List<Token> tokens) {
+        if (!tokens.get(0).isWord("UPDATE")) {
+            return false;
+        }
+        for (int i = 1; i < tokens.size(); i++) {
+            if (tokens.get(i).depth() == 0 && tokens.get(i).isWord("FROM")
+                    && !tokens.get(i - 1).isWord("DISTINCT")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** {@code |>}, the pipe operator, anywhere in the statement. */
@@ -271,6 +340,16 @@ class BigQueryRowSecurityApplier {
         return i;
     }
 
+    /** The dotted path that ends at token {@code last}, in the case the statement spells it. */
+    private static String targetPath(List<Token> tokens, int last) {
+        var path = new StringBuilder(tokens.get(last).identifier());
+        for (int i = last; i >= 2 && tokens.get(i - 1).isSymbol(".")
+                && isIdentifier(tokens.get(i - 2)); i -= 2) {
+            path.insert(0, tokens.get(i - 2).identifier() + ".");
+        }
+        return path.toString();
+    }
+
     private static boolean isIdentifier(Token token) {
         return token.kind() == Kind.WORD || token.kind() == Kind.QUOTED_IDENT;
     }
@@ -298,8 +377,8 @@ class BigQueryRowSecurityApplier {
 
     // ---- predicate building -------------------------------------------------------------------
 
-    private static String toFragment(RowSecurityDirective directive, List<Object> parameters) {
-        var column = escapeIdent(directive.columnName());
+    private static String toFragment(RowSecurityDirective directive, String column,
+                                     List<Object> parameters) {
         return switch (directive.operator()) {
             case IS_NULL -> column + " IS NULL"; // unreachable (handled in apply loop)
             case EQUALS -> bind(column, "=", directive.values().get(0), parameters);
@@ -327,6 +406,101 @@ class BigQueryRowSecurityApplier {
         }
         var in = column + " IN (" + String.join(", ", placeholders) + ")";
         return negate ? "NOT (" + in + ")" : in;
+    }
+
+    /**
+     * The policy column as the predicate spells it: a nested field behind {@code qualifier}, a
+     * top-level column bare.
+     */
+    private static String column(RowSecurityDirective directive, String qualifier) {
+        var path = escapeIdent(directive.columnName());
+        return isNested(directive) ? qualifier + path : path;
+    }
+
+    private static boolean isNested(RowSecurityDirective directive) {
+        return directive.columnName().indexOf('.') >= 0;
+    }
+
+    /**
+     * What the nested policy columns are written behind: the quoted name the statement's table
+     * goes by, with its dot, or nothing.
+     *
+     * <p>An alias is that name. Without one it is the table's own name, which is certain when
+     * the path is written segment by segment. A whole path in one pair of backticks is not:
+     * BigQuery lets it go by its last segment, the GoogleSQL analyzer by the path as a whole. No
+     * qualifier is written there, which is sound as long as neither name is the column's first
+     * segment — otherwise, and wherever the name cannot be read, the statement is refused.
+     */
+    private String nestedColumnQualifier(BigQueryStatement statement,
+                                         List<RowSecurityDirective> matching, int target) {
+        var nested = matching.stream().filter(BigQueryRowSecurityApplier::isNested).toList();
+        if (nested.isEmpty()) {
+            return "";
+        }
+        var tokens = statement.tokens();
+        var name = alias(tokens, target);
+        if (name == null) {
+            throw unrewritable(statement, matching);
+        }
+        if (name.isEmpty()) {
+            var table = tokens.get(target);
+            var path = table.identifier();
+            if (table.kind() == Kind.QUOTED_IDENT && path.indexOf('.') >= 0) {
+                var last = path.substring(path.lastIndexOf('.') + 1);
+                for (var directive : nested) {
+                    var first = directive.columnName().replace("`", "").split("\\.")[0];
+                    if (first.equalsIgnoreCase(last) || namedAfterTable(tokens, target, first)) {
+                        throw unrewritable(statement, matching);
+                    }
+                }
+                return "";
+            }
+            name = path;
+        }
+        if (name.isEmpty() || name.indexOf('`') >= 0 || name.indexOf('\\') >= 0) {
+            throw unrewritable(statement, matching);
+        }
+        return "`" + name + "`.";
+    }
+
+    /**
+     * The alias written after the table at {@code target}; empty when it has none, {@code null}
+     * when what follows the table is neither an alias nor a clause.
+     */
+    private static String alias(List<Token> tokens, int target) {
+        if (target + 1 >= tokens.size()) {
+            return "";
+        }
+        var next = tokens.get(target + 1);
+        if (next.isWord("AS")) {
+            return target + 2 < tokens.size() && isIdentifier(tokens.get(target + 2))
+                    ? tokens.get(target + 2).identifier() : null;
+        }
+        if (next.kind() == Kind.QUOTED_IDENT) {
+            return next.identifier();
+        }
+        if (next.kind() != Kind.WORD || NOT_AN_ALIAS.contains(next.value())) {
+            return null;
+        }
+        return AFTER_TABLE.contains(next.value()) ? "" : next.identifier();
+    }
+
+    /**
+     * Whether {@code name} is written between the table and the clause that ends its FROM item —
+     * where an alias this class does not know how to read would be.
+     */
+    private static boolean namedAfterTable(List<Token> tokens, int target, String name) {
+        for (int i = target + 1; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.depth() == 0 && token.kind() == Kind.WORD
+                    && ENDS_FROM_ITEM.contains(token.value())) {
+                return false;
+            }
+            if (isIdentifier(token) && token.identifier().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Backtick-quote each dot segment of the column path; embedded backticks are stripped. */

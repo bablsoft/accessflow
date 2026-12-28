@@ -691,11 +691,11 @@ feed and duplicating it on the dashboard would add a second interaction surface 
 
 ### AnomaliesPage *(AUDITOR or ADMIN)* — AF-383
 
-The behavioural-anomaly-detection (UBA) dashboard at `/admin/anomalies` (lazy-loaded; nav entry in the **System** group, ADMIN). The header carries summary charts (via `@ant-design/charts` — anomalies over time and by feature) above a filterable `Table` of `behavior_anomaly` rows. Filters mirror the backend query params (status, user, datasource, feature, date range); data is fetched with TanStack Query (`api/anomalies.ts`, key `anomalyKeys.list(params)`) and renders a `Skeleton` while loading / an `EmptyState` when nothing matches. Each row shows the flagged user, datasource, feature, score, observed-vs-baseline values, and the optional `ai_summary`. Per-row **Acknowledge** / **Dismiss** actions (ADMIN only — hidden for AUDITOR) call `POST /admin/anomalies/{id}/{acknowledge,dismiss}` with optimistic cache invalidation. The page subscribes to the `anomaly.detected` WebSocket event and invalidates `anomalyKeys` so a freshly-flagged anomaly appears without a manual refresh.
+The behavioural-anomaly-detection (UBA) dashboard at `/admin/anomalies` (lazy-loaded; nav entry in the **System** group, ADMIN). The header carries summary charts (via `@ant-design/charts` — anomalies over time and by feature) above a filterable `Table` of `behavior_anomaly` rows. Filters mirror the backend query params (status, user, datasource, feature, date range); data is fetched with TanStack Query (`api/anomalies.ts`, key `anomalyKeys.list(params)`) and renders a `Skeleton` while loading / an `EmptyState` when nothing matches. Each row shows the flagged user, datasource, feature, score, observed-vs-baseline values, and the optional `ai_summary`. Per-row **Acknowledge** / **Dismiss** actions (ADMIN only — hidden for AUDITOR) call `POST /admin/anomalies/{id}/{acknowledge,dismiss}` with optimistic cache invalidation. The page subscribes to the `anomaly.detected` WebSocket event and invalidates `anomalyKeys` so a freshly-flagged anomaly appears without a manual refresh. An `ANOMALY_DETECTED` entry in the `NotificationBell` names the flagged user (display name, else email) and the datasource and opens this page; its payload carries no anomaly id, so it cannot open a single anomaly.
 
 ### BreakGlassLogPage *(AUDITOR or ADMIN)* — AF-385
 
-The break-glass / emergency-access log at `/admin/break-glass` (lazy-loaded; nav entry in Security → **Access control**, AUDITOR/ADMIN). A filterable `Table` of `break_glass_events` (default filter `PENDING_REVIEW` — unreconciled), fetched with TanStack Query (`api/breakGlass.ts`, key `breakGlassKeys.list(params)`); filters mirror the backend params (status, datasource, user, date range). Each row shows the executing user, datasource, justification, and a `BreakGlassStatusPill`; a row click opens a `Drawer` with the executed query link, full justification, SQL, and review fields. The per-row **Acknowledge** action (ADMIN only) opens a modal with an optional reconciliation comment and calls `POST /admin/break-glass/{id}/acknowledge`, invalidating `breakGlassKeys`. The **Emergency access** flow itself lives on the editor: `QueryEditorPage` queries `GET /me/break-glass` (`meKeys.breakGlass`) and renders a danger **"Emergency access"** button — only when the selected datasource is eligible — that opens a justification-forcing confirmation modal (`breakGlassSubmit`, `POST /queries/break-glass`) and navigates to the executed query on success. A new `BreakGlassStatusPill` (`components/common/`) and `breakGlassStatusColor` / `breakGlassStatusLabel` helpers back the status rendering.
+The break-glass / emergency-access log at `/admin/break-glass` (lazy-loaded; nav entry in Security → **Access control**, AUDITOR/ADMIN). A filterable `Table` of `break_glass_events` (default filter `PENDING_REVIEW` — unreconciled), fetched with TanStack Query (`api/breakGlass.ts`, key `breakGlassKeys.list(params)`); filters mirror the backend params (status, datasource, user, date range). Each row shows the executing user, datasource, justification, and a `BreakGlassStatusPill`; a row click opens a `Drawer` with the executed query link, full justification, SQL, and review fields. The per-row **Acknowledge** action (ADMIN only) opens a modal with an optional reconciliation comment and calls `POST /admin/break-glass/{id}/acknowledge`, invalidating `breakGlassKeys`. The **Emergency access** flow itself lives on the editor: `QueryEditorPage` queries `GET /me/break-glass` (`meKeys.breakGlass`) and renders a danger **"Emergency access"** button — only when the selected datasource is eligible — that opens a justification-forcing confirmation modal (`breakGlassSubmit`, `POST /queries/break-glass`) and navigates to the executed query on success. A new `BreakGlassStatusPill` (`components/common/`) and `breakGlassStatusColor` / `breakGlassStatusLabel` helpers back the status rendering. A `BREAK_GLASS_EXECUTED` entry in the `NotificationBell` names the user who took the emergency path and the datasource, and opens this page rather than the query: the retro-review is acknowledged here, and the drawer links on to the query.
 
 ### DetailCard (`components/common/DetailCard.tsx`) — AF-531
 
@@ -951,11 +951,67 @@ around the bell icon. It uses TanStack Query for the unread count
 mark-all-read, delete, and delete-all invalidate both keys on success. The dropdown header
 carries the two bulk actions: **Mark all read** (shown while the unread count is non-zero)
 and **Delete all** (shown while the list is non-empty), the latter guarded by an Ant Design
-`<Popconfirm>` because clearing the inbox is destructive and irreversible. Clicking a row navigates to
-`/queries/{query_id}` when the payload has one and marks the row read in the same handler.
+`<Popconfirm>` because clearing the inbox is destructive and irreversible. Clicking a row marks it
+read and navigates to the page `routeForNotification` (exported from the same file) returns for
+it; that function is the source of truth. Most of its branches go by the event type alone — a
+review queue for an event that asks the recipient for a decision, the request's own page or the
+recipient's own list for an outcome, an admin page for most admin-targeted events — and a few also
+read the row's target id or a payload field (which queue an escalation belongs to, a `ROLLED_BACK`
+outcome, a connector id). A query-backed event with no branch of its own opens
+`/queries/{query_request_id}`, and a row with neither opens nothing. The text comes from the
+`renderMessage` switch, which has one `case` per `UserNotificationEventType`. An event type with no
+case renders the contentless `notifications.events.fallback` ("New notification"), so a new
+backend `NotificationEventType` needs a case and a route here
+(`.claude/patterns/notification-fanout.md`). A `BREAK_GLASS_EXECUTED` row names who used the
+emergency path and the datasource, and opens the break-glass log instead of the query it is on. A
+`WEEKLY_DIGEST` row prints the digest's four counts and opens `/dashboard`. An
+`ATTESTATION_CAMPAIGN_OPENED` row names the campaign and when it is due and opens
+`/reviews/attestations`. A digest or campaign row recorded before the backend sent those fields
+gets a shorter sentence without them. An `ERASURE_APPROVED` row names the datasource the request was
+filed on and opens `/lifecycle/erasure`, the submitter's own list of erasure requests; the same
+notification's WebSocket push invalidates `['lifecycle','erasures']`, so a copy of that page already
+on screen shows the new status too.
 The `notification.created` WebSocket event triggers default invalidations (see the WS
 default-invalidations table) so the badge and list update in near-real-time without
 polling.
+
+The panel is a disclosure, not a menu: the bell button carries `aria-expanded` and
+`aria-controls`, and the panel has no `menu` role. The inbox is a `<ul>` in which every row holds
+two sibling buttons, the row's main area (message and relative time) and its delete button. The
+main button's hit area is stretched over the row, so a click anywhere on the row but the delete
+button opens it. Activating a row marks it read if it was unread, closes the panel and navigates
+to the page `routeForNotification` returns. A row whose event has no page to open (the function
+returns `null`) is still a button: activating it marks it read and closes the panel, and nothing
+else. An unread row carries a visually hidden, translated "Unread" (`notifications.unread`)
+beside its dot, so the state is part of the button's accessible name and not only a dot and a
+background.
+
+Keyboard: Enter or Space on the bell opens the panel and leaves the focus on the bell. Tab and
+Shift+Tab then walk the header actions and, row by row, the main button and the delete button;
+Enter or Space activates the focused one, and Escape closes the panel. The panel also closes when
+the focus moves to a control outside the bell and the panel, and the **Delete all** confirmation
+closes with it. A control that goes away under the focus hands it on instead of letting it fall
+to the page:
+
+- an opened row, **Mark all read**, a confirmed **Delete all**, and whatever holds the focus when
+  Escape closes the panel hand it to the bell;
+- a deleted row hands it to the row that takes its place, or to the bell after the last one;
+- **Cancel** in the confirmation hands it back to **Delete all**.
+
+Because the focus moves on the first keydown, a held Enter would repeat onto the control that
+just received it; repeated Enter keydowns are ignored inside the bell and the panel. The panel
+and the confirmation are each hidden at once when they close (`styles.root`), so neither offers a
+Tab stop while Ant Design fades it out.
+
+Two things make this work on top of Ant Design's `Dropdown`, which is built for menus: its
+window-level key handler reads Tab as leaving the menu, moves the focus onto the popup once, and
+on the next Tab closes it and refocuses the trigger. The panel is mounted right after the bell
+(`getPopupContainer`), so the document order is the Tab order; the **Delete all** `Popconfirm` is
+mounted right after its trigger for the same reason. And the wrapper around both keeps Tab key
+events from reaching that handler. A new control in the panel must be a real `<button>`; one that
+disappears or is disabled when used must hand its focus on as above, and one that opens a popup
+must mount it beside itself. Do not let the panel render into `document.body` again: that puts
+every control in it out of reach of Tab.
 
 ---
 

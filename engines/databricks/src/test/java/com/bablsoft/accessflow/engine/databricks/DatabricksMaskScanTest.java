@@ -324,4 +324,65 @@ class DatabricksMaskScanTest {
         }
         assertThat(read(sql.toString(), "X40")).containsExactly("ssn");
     }
+
+    // ---- nested fields -------------------------------------------------------------------------
+
+    private static List<String> nested(String sql, String... labels) {
+        var plan = DatabricksMaskScan.plan(PARSER.parseStatement(sql),
+                List.of("main.orders.profile.ssn"), List.of());
+        return read(plan, labels);
+    }
+
+    @Test
+    void aColumnHoldingAMaskedFieldCarriesItsNestedMaskUnderAnAlias() {
+        assertThat(nested("SELECT profile AS p, id FROM orders", "p", "id"))
+                .containsExactly("profile", "-");
+        assertThat(nested("SELECT o.profile AS p FROM orders o", "p")).containsExactly("profile");
+        // The mapper masks a result column called profile whatever table it comes from.
+        assertThat(nested("SELECT profile AS p FROM customers", "p")).containsExactly("profile");
+    }
+
+    @Test
+    void aFieldReadOutOfTheColumnIsMaskedUnlessItsPathLeavesTheMaskedOne() {
+        assertThat(nested("SELECT o.profile.ssn AS x, o.profile.city AS c FROM orders o", "x", "c"))
+                .containsExactly("ssn", "-");
+        assertThat(nested("SELECT upper(profile.ssn) AS x, upper(profile.city) AS c FROM orders",
+                "x", "c")).containsExactly("***", "-");
+        assertThat(nested("SELECT profile['city'] AS x, to_json(profile) AS y FROM orders",
+                "x", "y")).containsExactly("***", "***");
+    }
+
+    @Test
+    void aWholeRowIsMaskedOnlyForATableTheReferenceNames() {
+        assertThat(nested("SELECT to_json(struct(*)) AS j FROM orders", "j"))
+                .containsExactly("***");
+        assertThat(nested("SELECT to_json(struct(*)) AS j FROM customers", "j"))
+                .containsExactly("-");
+    }
+
+    @Test
+    void aColumnCalledLikeAnotherTableTheStatementReadsStillHoldsItsMaskedField() {
+        // orders.profile.ssn beside a table called profile: both readings are masked.
+        assertThat(nested("SELECT to_json(o.profile) AS j, o.id FROM orders o "
+                + "JOIN profile p ON p.id = o.id", "j", "id")).containsExactly("***", "-");
+        assertThat(nested("SELECT o.profile AS x, p.ssn AS y FROM orders o "
+                + "JOIN profile p ON p.id = o.id", "x", "y")).containsExactly("profile", "ssn");
+    }
+
+    @Test
+    void aQuotedFieldNameHoldingADotIsReadAsAPath() {
+        var plan = DatabricksMaskScan.plan(PARSER.parseStatement(
+                        "SELECT upper(doc.`a.b`) AS x, upper(doc.`a.x`) AS y FROM orders"),
+                List.of("orders.doc.a.b.c"), List.of());
+        assertThat(read(plan, "x", "y")).containsExactly("***", "-");
+    }
+
+    @Test
+    void aStatementThatOnlyNamesAColumnHoldingAMaskedFieldIsScanned() {
+        // Nothing in it is called ssn, and customers is no table of the reference.
+        var statement = PARSER.parseStatement("SELECT profile AS p FROM customers");
+        var plan = DatabricksMaskScan.plan(statement, List.of("main.orders.profile.ssn"),
+                List.of());
+        assertThat(plan).isNotSameAs(Plan.NONE);
+    }
 }

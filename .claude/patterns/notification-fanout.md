@@ -23,11 +23,11 @@ frontend. **Verified 2026-08-12** (#625) — re-derive rather than trust these l
 | **Email — template** | `notifications/internal/strategy/EmailNotificationStrategy.java` | 207 | ⚠️ **silent** — has a `default` |
 | **Email — subject args** | `notifications/internal/strategy/EmailNotificationStrategy.java` | 235 | ⚠️ **silent** — has a `default` |
 | **Ticket body** | `notifications/internal/strategy/TicketDescriptionBuilder.java` | 21 | ⚠️ **silent** — has a `default` |
-| Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly |
+| Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly, and so must an in-app-only one (`ERASURE_APPROVED`) |
 | PagerDuty / ticketing triggers | `internal/codec/{PagerDutyTrigger,TicketingTrigger}.java` | | absent ⇒ never pages / never opens a ticket (usually right). A `TicketingTrigger` may map **several** event types — `DEPLOYMENT_SUBMITTED` (#991) opens on `DEPLOYMENT_SUBMITTED` *or* `DEPLOYMENT_APPROVED` — so check every trigger's event set, not just its name. The ticket headline in `strategy/TicketDescriptionBuilder.java` has explicit deployment cases and a `default` that drops the "on <datasource>" suffix when the context has none (deployment-aware) — a new event that can open a ticket still wants its own case |
 | Thymeleaf template | `backend/src/main/resources/templates/email/<event>.html` | | silent |
 | i18n subject/body | `i18n/messages.properties` + 7 locales | | `MessagesParityTest` |
-| **Frontend — in-app label** | `frontend/src/components/common/NotificationBell.tsx` (`labelFor` switch + `routeForNotification`) | | ⚠️ **silent** — has a `default` returning `notifications.events.fallback` |
+| **Frontend — in-app label** | `frontend/src/components/common/NotificationBell.tsx` (`renderMessage` switch + `routeForNotification`) | | ⚠️ **silent** — has a `default` returning `notifications.events.fallback` |
 | Frontend — union + locales | `frontend/src/types/api.ts` (`UserNotificationEventType`) + `locales/*.json` | | silent |
 
 **Six of the ten Java switches are exhaustive**, so the compiler finds those. **PagerDuty, both
@@ -45,21 +45,44 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
       `TicketDescriptionBuilder` by hand**, the compiler will not flag them.
 - [ ] `EmailNotificationStrategy` covered at **all three** sites: the template selector, the
       subject-args switch, and the subject-key switch (only the last is exhaustive).
-- [ ] `NotificationBell.labelFor` has a `case` — otherwise the in-app entry silently renders
+- [ ] `NotificationBell`'s `renderMessage` has a `case` — otherwise the in-app entry silently renders
       "New notification" — and `routeForNotification` sends it somewhere useful.
 - [ ] `NotificationDispatcher.resolveChannels` lists the event if it fans out org-wide rather than
-      to a review plan's channels.
+      to a review plan's channels, or if it must reach no channel at all.
+- [ ] A test that drives the real listener and reads `user_notifications` afterwards
+      (`NotificationListenerIntegrationTest`) — a dispatcher test on mocks cannot see the row being
+      rolled back.
 - [ ] A Thymeleaf template at `templates/email/<event>.html` if the email strategy routes the
       event to one.
 - [ ] Subject and body keys in `messages.properties` **and all seven** locale files
       (see [backend-i18n.md](backend-i18n.md)).
-- [ ] Frontend `UserNotificationEventType` union + the `enums.*` label in all eight locale JSONs,
-      if the event surfaces in the in-app notification feed.
+- [ ] Frontend `UserNotificationEventType` union + the `notifications.events.*` strings in all
+      eight locale JSONs, if the event surfaces in the in-app notification feed.
 - [ ] A `PagerDutyTrigger` mapping and a listener entry if the event should page.
+- [ ] The listener method that hands the event to `NotificationDispatcher` opens no transaction,
+      so it is never an `@ApplicationModuleListener`: `@Async @TransactionalEventListener`, with
+      `fallbackExecution = true` when a publisher of the event holds no transaction.
+      (`QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a synchronous `@EventListener`, which
+      is safe only because their events are never published inside a transaction.)
+      `NotificationHandlerTransactionTest` fails the build for a handler with a transaction and for
+      one that waits for a commit without `@Async`; it cannot see a missing `fallbackExecution`.
 - [ ] Row added to `docs/08-notifications.md`.
 - [ ] Webhook payload shape unchanged — the `X-AccessFlow-Signature` HMAC covers the body, so a
       shape change is a breaking contract change for every subscriber.
 - [ ] Per-factory tests extended under `notifications/internal/strategy/`.
+- [ ] Every value a chat message shows goes through the builder's one escaping point, as it is —
+      no `nullToDash`, no pre-escaping: Slack `field(label, value)`, Discord
+      `addField(fields, label, value)`, Teams `fact(label, value)`, Telegram
+      `appendField(sb, label, value)`. A value the message did not show before is added to
+      `ChatMarkupInjectionTest.SLOTS`. A value that is shortened first is put on one line before
+      the cut (`SchemaChangeText.truncate`), or line breaks and padding count toward its length.
+      See `docs/08-notifications.md` → "Values in chat messages".
+- [ ] Every value a ServiceNow or Jira ticket shows goes through `Body.line(label, value)` in
+      `TicketDescriptionBuilder`, as it is. When two values share a line, each goes through
+      `body.value(...)` and a space is written before it (`name + " <" + email + ">"`): an
+      escape that opens one value must not touch an address that ends the other. Jira reads the
+      description as wiki markup and both systems keep its line breaks. See
+      `docs/08-notifications.md` → "Values in ticket text".
 
 ## Anti-patterns
 
@@ -74,8 +97,37 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
   times over, once per locale.
 - **Changing an existing webhook payload's field names** → subscribers verify the HMAC over the
   body; renaming a field breaks them silently at the far end.
+- **Declaring a handler that calls the dispatcher as `@ApplicationModuleListener`** (the default
+  everywhere else) → it wraps the whole delivery in one transaction, and the inbox rows the
+  dispatcher writes join it. An exception that crosses a `@Transactional` method anywhere in the
+  handler, before the write or after it, marks that transaction rollback-only *even when it is
+  caught*: the commit ends in `UnexpectedRollbackException` and the rows are rolled back — as is
+  the link a ticketing channel stored for a ticket it had already opened in Jira or ServiceNow. A
+  system SMTP password that no longer decrypts is enough, and `ERASURE_APPROVED` reached nobody
+  that way. The transaction also holds a pooled connection until the last channel has answered.
+  `REQUIRES_NEW` on the inbox write is not the way out: under a handler-wide transaction it is a
+  second connection per handler, on unbounded virtual threads.
+- **Dropping `@Async` from such a handler** → it runs inline in the publisher's after-commit
+  callback, where the transaction that has just committed is still bound to the thread. Every
+  `@Transactional` write below it joins that transaction and is never committed: no inbox row, no
+  ticket link, and nothing in the log.
+- **Reading a name for the context with a lookup that throws on a miss** → uncaught, the exception
+  skips the whole notice; caught, it is noise. Use a lookup that answers a miss with an empty
+  `Optional` (`DatasourceLookupService.findRef`, not `DatasourceAdminService.getForAdmin`).
+  `findRef` checks no organization, so give it only an id the owning module has already checked.
 - **Putting the secret in the channel config unencrypted** → `smtp_password` and `webhook_secret`
   are AES-256-GCM encrypted before persistence and never returned in GET responses.
+- **Concatenating a value into chat markup** → `mrkdwn("*Label:*\n" + value)` in
+  `SlackBlockKitFactory`, a hand-built embed field or a raw `TextBlock` compiles and renders, and
+  lets a display name, an error text or SQL add a link, a mention or a forged field to the alert.
+  `mrkdwn(...)`, `addLinkField(...)` and `textBlock(...)` are for text the builder wrote itself.
+  `ChatMarkupInjectionTest.everyStringAnEventCarriesIsShownAsTextOnEveryChannel` fails on it.
+- **Concatenating a value into ticket text** → `body.written("Label", ctx.someValue())` in
+  `TicketDescriptionBuilder` compiles and reads fine in a test with an ordinary value. In Jira
+  the value can then add a link with its own label, a mention that emails someone or an image,
+  and on both systems a line break in it starts a line that reads as the ticket's own.
+  `written(...)` is for text the builder wrote itself.
+  `TicketDescriptionBuilderTest.everyStringAContextCarriesIsTextInATicket` fails on it.
 
 ## Extending
 

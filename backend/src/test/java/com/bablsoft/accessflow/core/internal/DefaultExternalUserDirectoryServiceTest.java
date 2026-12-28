@@ -84,6 +84,21 @@ class DefaultExternalUserDirectoryServiceTest {
     }
 
     @Test
+    void createExternalStoresAUserProvisionedAsDisabledInactiveAndTakesNoSeat() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(userRepository.existsByEmail("leaver@example.com")).thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var view = service.createExternal(new CreateExternalUserCommand(
+                orgId, "leaver@example.com", "Leaver", null, UserRoleType.ANALYST, false));
+
+        assertThat(view.active()).isFalse();
+        verify(quotaService, never()).checkUserQuota(any());
+    }
+
+    @Test
     void createExternalRejectsDuplicateEmail() {
         when(userRepository.existsByEmail("dup@example.com")).thenReturn(true);
 

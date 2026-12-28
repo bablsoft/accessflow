@@ -6,7 +6,7 @@ import java.util.Set;
 
 /**
  * Typed view of a {@code JIRA} channel config with decrypted secrets (AF-453). Issues are created
- * through the REST v2 API ({@code POST /rest/api/2/issue} — v2 deliberately, its plain-text
+ * through the REST v2 API ({@code POST /rest/api/2/issue} — v2 deliberately, its string
  * {@code description} avoids the Atlassian Document Format that v3 requires) with Basic auth
  * {@code userEmail:apiToken}.
  */

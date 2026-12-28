@@ -33,6 +33,8 @@ class DiscordPayloadFactory {
         applyIdentityOverrides(envelope, config);
         envelope.put("content", headerLabel(ctx));
         envelope.put("embeds", List.of(buildEventEmbed(ctx)));
+        // An incoming webhook parses every mention by default; an alert never means to ping.
+        envelope.put("allowed_mentions", Map.of("parse", List.of()));
         return objectMapper.writeValueAsString(envelope);
     }
 
@@ -69,7 +71,7 @@ class DiscordPayloadFactory {
             addField(fields, "Open anomalies", Long.toString(d.openAnomalies()));
             addField(fields, "Open suggestions", Long.toString(d.openSuggestions()));
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Dashboard", ctx.reviewUrl().toString());
+                addLinkField(fields, "Dashboard", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -81,7 +83,7 @@ class DiscordPayloadFactory {
                 addField(fields, "Due", ctx.attestationDueAt().toString());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Review URL", ctx.reviewUrl().toString());
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -93,7 +95,7 @@ class DiscordPayloadFactory {
                 addField(fields, field.getKey(), field.getValue());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Open", ctx.reviewUrl().toString());
+                addLinkField(fields, "Open", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -105,7 +107,7 @@ class DiscordPayloadFactory {
                 addField(fields, field.getKey(), field.getValue());
             }
             if (ctx.reviewUrl() != null) {
-                addField(fields, "Open", ctx.reviewUrl().toString());
+                addLinkField(fields, "Open", ctx.reviewUrl().toString());
                 embed.put("url", ctx.reviewUrl().toString());
             }
             embed.put("fields", fields);
@@ -153,8 +155,35 @@ class DiscordPayloadFactory {
             embed.put("fields", fields);
             return embed;
         }
+        // AF-383: behavioural anomalies — shared field set with the other chat channels. The
+        // flagged user submitted nothing, so the generic "Submitted by" would mislabel them.
+        if (AnomalyText.applies(ctx)) {
+            for (var field : AnomalyText.fields(ctx)) {
+                addField(fields, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
+                embed.put("url", ctx.reviewUrl().toString());
+            }
+            embed.put("fields", fields);
+            return embed;
+        }
+        // #625: unused grants — shared field set with the other chat channels. Nobody submitted
+        // anything, and the resource may be an API connector, so the generic lines would mislabel
+        // both.
+        if (GrantStaleText.applies(ctx)) {
+            for (var field : GrantStaleText.fields(ctx)) {
+                addField(fields, field.getKey(), field.getValue());
+            }
+            if (ctx.reviewUrl() != null) {
+                addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
+                embed.put("url", ctx.reviewUrl().toString());
+            }
+            embed.put("fields", fields);
+            return embed;
+        }
         addField(fields, "Datasource", nullToDash(ctx.datasourceName()));
-        addField(fields, "Submitted by", nullToDash(ctx.submitterEmail()));
+        addField(fields, SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail()));
         if (ctx.queryType() != null) {
             addField(fields, "Query Type", ctx.queryType().name());
         }
@@ -168,7 +197,8 @@ class DiscordPayloadFactory {
                 && ctx.approvalTimeoutHours() != null) {
             addField(fields, "Auto-rejected after", ctx.approvalTimeoutHours() + " hours");
         }
-        // #626: sensitive result export — classification list and format/row-count summary.
+        // #626: sensitive result export — classification list, format/row-count summary, and how
+        // the result left when it was mailed rather than downloaded.
         if (ctx.exportClassifications() != null && !ctx.exportClassifications().isBlank()) {
             addField(fields, "Classifications", ctx.exportClassifications());
         }
@@ -177,8 +207,11 @@ class DiscordPayloadFactory {
                     ? ctx.exportFormat() + " · " + ctx.executionRowsAffected() + " rows"
                     : ctx.exportFormat());
         }
+        if (ExportDeliveryText.applies(ctx)) {
+            addField(fields, ExportDeliveryText.LABEL, ExportDeliveryText.EMAIL_ATTACHMENT);
+        }
         if (ctx.reviewUrl() != null) {
-            addField(fields, "Review URL", ctx.reviewUrl().toString());
+            addLinkField(fields, "Review URL", ctx.reviewUrl().toString());
             embed.put("url", ctx.reviewUrl().toString());
         }
         embed.put("fields", fields);
@@ -186,18 +219,29 @@ class DiscordPayloadFactory {
     }
 
     private static String buildDescription(NotificationContext ctx) {
-        var preview = ctx.sqlPreview300() != null ? ctx.sqlPreview300() : "";
-        var fenced = "```sql\n" + preview + "\n```";
+        var sql = ChatValue.fenceSafe(ChatValue.code(ctx.sqlPreview300()));
+        var fenced = "```sql\n" + sql + "\n```";
         if (fenced.length() > DISCORD_EMBED_DESCRIPTION_LIMIT) {
             return fenced.substring(0, DISCORD_EMBED_DESCRIPTION_LIMIT);
         }
         return fenced;
     }
 
+    /** A value: one line, with the Markdown and the mention syntax of an embed escaped. */
     private static void addField(List<Map<String, Object>> fields, String name, String value) {
+        add(fields, name, ChatMarkdown.discord(ChatValue.singleLine(value),
+                ChatMarkdown.DISCORD_FIELD_LIMIT));
+    }
+
+    /** A link the builder wrote itself, sent as is so Discord still makes it clickable. */
+    private static void addLinkField(List<Map<String, Object>> fields, String name, String url) {
+        add(fields, name, url);
+    }
+
+    private static void add(List<Map<String, Object>> fields, String name, String text) {
         var field = new LinkedHashMap<String, Object>();
         field.put("name", name);
-        field.put("value", value);
+        field.put("value", text);
         field.put("inline", true);
         fields.add(field);
     }

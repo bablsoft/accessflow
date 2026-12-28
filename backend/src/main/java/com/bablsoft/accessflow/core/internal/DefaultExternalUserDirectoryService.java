@@ -56,7 +56,10 @@ class DefaultExternalUserDirectoryService implements ExternalUserDirectoryServic
                         throw new ExternalIdAlreadyExistsException(command.scimExternalId());
                     });
         }
-        quotaService.checkUserQuota(command.organizationId());
+        if (command.active()) {
+            // The quota counts active users; an inactive one takes a seat when it is activated.
+            quotaService.checkUserQuota(command.organizationId());
+        }
 
         var entity = new UserEntity();
         entity.setId(UUID.randomUUID());
@@ -65,7 +68,7 @@ class DefaultExternalUserDirectoryService implements ExternalUserDirectoryServic
         entity.setDisplayName(command.displayName());
         entity.setAuthProvider(AuthProviderType.SCIM);
         entity.setScimExternalId(command.scimExternalId());
-        entity.setActive(true);
+        entity.setActive(command.active());
         applySystemRole(entity, command.defaultRole());
         return UserViews.toView(userRepository.save(entity));
     }

@@ -9,6 +9,9 @@ import java.util.UUID;
  * {@code AI_HIGH_RISK}). Carries only ids + headline signal; consumers re-read full detail via
  * {@code ai.api.BehaviorAnomalyLookupService} so this event stays free of {@code ai.api} types and
  * {@code core} keeps no dependency on the {@code ai} module.
+ *
+ * <p>Published with no transaction open, after the row is committed. A consumer must therefore not
+ * be an after-commit-only listener ({@code @ApplicationModuleListener}): that kind never runs for it.
  */
 public record AnomalyDetectedEvent(UUID anomalyId, UUID organizationId, UUID userId,
                                    UUID datasourceId, String feature, double score) {

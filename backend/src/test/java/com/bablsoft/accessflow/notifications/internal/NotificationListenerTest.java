@@ -1,21 +1,30 @@
 package com.bablsoft.accessflow.notifications.internal;
 
+import com.bablsoft.accessflow.EventListenerDeclarations;
 import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
+import com.bablsoft.accessflow.core.events.AnomalyDetectedEvent;
 import com.bablsoft.accessflow.core.events.QueryAutoApprovedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
 import com.bablsoft.accessflow.core.events.QueryTimedOutEvent;
+import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.workflow.events.QueryApprovedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryExecutedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryRejectedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -203,6 +212,45 @@ class NotificationListenerTest {
     }
 
     @Test
+    void anomalyDetectedIsHandedToTheDispatcher() {
+        var anomalyId = UUID.randomUUID();
+        var organizationId = UUID.randomUUID();
+        listener.onAnomalyDetected(anomalyEvent(anomalyId, organizationId));
+        verify(dispatcher).dispatchAnomaly(anomalyId, organizationId);
+    }
+
+    @Test
+    void anomalyDispatchExceptionIsSwallowed() {
+        doThrow(new RuntimeException("boom")).when(dispatcher).dispatchAnomaly(any(), any());
+
+        assertThatCode(() -> listener.onAnomalyDetected(
+                anomalyEvent(UUID.randomUUID(), UUID.randomUUID()))).doesNotThrowAnyException();
+    }
+
+    /**
+     * The detection pass publishes with no transaction, so the handler must not be a plain
+     * after-commit listener — that kind never runs for such an event. It opens no transaction of
+     * its own either: one would hold a pooled connection across the channel fan-out, for every
+     * anomaly of a pass at once.
+     */
+    @Test
+    void anomalyHandlerRunsAsynchronouslyFallsBackOffTransactionAndOpensNone() throws Exception {
+        var method = NotificationListener.class
+                .getDeclaredMethod("onAnomalyDetected", AnomalyDetectedEvent.class);
+
+        assertThat(method.getAnnotation(Async.class)).isNotNull();
+        assertThat(method.getAnnotation(Transactional.class)).isNull();
+        var listenerAnnotation = method.getAnnotation(TransactionalEventListener.class);
+        assertThat(listenerAnnotation.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+        assertThat(listenerAnnotation.fallbackExecution()).isTrue();
+    }
+
+    private static AnomalyDetectedEvent anomalyEvent(UUID anomalyId, UUID organizationId) {
+        return new AnomalyDetectedEvent(anomalyId, organizationId, UUID.randomUUID(),
+                UUID.randomUUID(), "query_count", 4.2);
+    }
+
+    @Test
     void stageAdvanceDispatchesToTheNextStage() {
         var id = UUID.randomUUID();
         listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(id, 1));
@@ -218,5 +266,37 @@ class NotificationListenerTest {
         org.assertj.core.api.Assertions.assertThatCode(() ->
                 listener.onReviewStageAdvanced(new QueryReviewStageAdvancedEvent(id, 1)))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void approvedErasureIsHandedToTheDispatcher() {
+        var event = erasureApproved();
+        listener.onErasureApproved(event);
+        verify(dispatcher).dispatchErasureApproved(event);
+    }
+
+    @Test
+    void approvedErasureDispatchExceptionIsSwallowed() {
+        doThrow(new RuntimeException("boom")).when(dispatcher).dispatchErasureApproved(any());
+
+        assertThatCode(() -> listener.onErasureApproved(erasureApproved()))
+                .doesNotThrowAnyException();
+    }
+
+    private static ErasureRequestApprovedEvent erasureApproved() {
+        return new ErasureRequestApprovedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    }
+
+    /**
+     * A bulk decision publishes these with no transaction, so the handlers must not be plain
+     * after-commit listeners — that kind never runs for such an event.
+     */
+    @Test
+    void theDecisionHandlersFallBackWhenPublishedWithoutATransaction() {
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                NotificationListener.class, "onQueryApproved");
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                NotificationListener.class, "onQueryRejected");
     }
 }

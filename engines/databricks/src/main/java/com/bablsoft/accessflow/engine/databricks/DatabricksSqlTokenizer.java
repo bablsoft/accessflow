@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.engine.databricks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Single-pass lexer for Databricks SQL (the Spark SQL family). Produces a flat token stream with
@@ -17,7 +18,10 @@ import java.util.Locale;
  * statement is refused ({@code error.databricks.unsupported_statement}). A {@code :name}
  * named-parameter marker is lexed as one {@link Kind#NAMED_PARAM} token (the classifier rejects
  * it), while the {@code ::} cast shorthand is a single {@code ::} symbol and a bare {@code :} is a
- * plain symbol — neither counts as a parameter marker. Unterminated literals/comments or
+ * plain symbol — neither counts as a parameter marker. Nor does the {@code :} of a field read
+ * out of a JSON or {@code VARIANT} value ({@code raw:store.owner}): it is written straight after
+ * the value it reads, where a marker cannot stand, and is lexed as the symbol followed by the
+ * field's name as an identifier, never as a keyword. Unterminated literals/comments or
  * unbalanced brackets raise {@link DatabricksParseException} ({@code error.databricks.unbalanced}).
  */
 final class DatabricksSqlTokenizer {
@@ -49,7 +53,40 @@ final class DatabricksSqlTokenizer {
         }
     }
 
+    /**
+     * Words an expression can follow. A colon written straight after one of them starts a
+     * parameter marker ({@code THEN:p}), not a field read. The list need not be complete: a marker
+     * that is taken for a field reaches the warehouse as the marker it is, where it has no value
+     * bound and the statement fails, and the engine's own marker prefix is refused separately.
+     */
+    private static final Set<String> NOT_A_VALUE = Set.of(
+            "SELECT", "DISTINCT", "ALL", "FROM", "WHERE", "AND", "OR", "NOT", "CASE", "WHEN", "THEN",
+            "ELSE", "IN", "LIKE", "ILIKE", "RLIKE", "REGEXP", "BETWEEN", "IS", "ON", "BY", "HAVING",
+            "QUALIFY", "LIMIT", "OFFSET", "VALUES", "SET", "AS", "USING", "WITH", "OVER", "FILTER",
+            "DIV", "ESCAPE", "ANY", "SOME", "EXISTS", "INTERVAL", "RETURN", "UNION", "EXCEPT",
+            "INTERSECT", "MINUS", "JOIN", "LATERAL");
+
     private DatabricksSqlTokenizer() {
+    }
+
+    /**
+     * Whether the colon at {@code at} follows a value with nothing between them: a name, a quoted
+     * name, or a closing bracket.
+     */
+    private static boolean endsValue(List<Token> tokens, int at) {
+        if (tokens.isEmpty()) {
+            return false;
+        }
+        var previous = tokens.get(tokens.size() - 1);
+        if (previous.end() != at) {
+            return false;
+        }
+        return switch (previous.kind()) {
+            case BACKTICK_IDENT -> true;
+            case WORD -> !NOT_A_VALUE.contains(previous.value());
+            case SYMBOL -> previous.text().equals(")") || previous.text().equals("]");
+            default -> false;
+        };
     }
 
     /** Tokenize a full submission (possibly several {@code ;}-separated statements). */
@@ -132,6 +169,18 @@ final class DatabricksSqlTokenizer {
                     while (end < n && (Character.isLetterOrDigit(sql.charAt(end))
                             || sql.charAt(end) == '_')) {
                         end++;
+                    }
+                    boolean rawString = end == i + 2 && Character.toLowerCase(sql.charAt(i + 1)) == 'r'
+                            && end < n && (sql.charAt(end) == '\'' || sql.charAt(end) == '"');
+                    // value:r'…' would be read here as a field r and an ordinary string, and by
+                    // Spark as a raw one, which ends elsewhere: left a marker, it is refused.
+                    if (!rawString && endsValue(tokens, i)) {
+                        // value:field — the name is a field of the value, whatever word it is.
+                        var name = sql.substring(i + 1, end);
+                        tokens.add(new Token(Kind.SYMBOL, ":", ":", depth, i, i + 1));
+                        tokens.add(new Token(Kind.BACKTICK_IDENT, name, name, depth, i + 1, end));
+                        i = end;
+                        continue;
                     }
                     var text = sql.substring(i, end);
                     tokens.add(new Token(Kind.NAMED_PARAM, text, text, depth, i, end));

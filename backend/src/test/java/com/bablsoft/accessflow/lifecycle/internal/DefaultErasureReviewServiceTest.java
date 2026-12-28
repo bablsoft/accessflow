@@ -170,7 +170,8 @@ class DefaultErasureReviewServiceTest {
 
         service.approve(requestId, reviewer(UserRoleType.REVIEWER), "ok");
 
-        verify(eventPublisher).publishEvent(any(ErasureRequestApprovedEvent.class));
+        verify(eventPublisher).publishEvent(new ErasureRequestApprovedEvent(requestId,
+                organizationId, reviewerId, requesterId, datasourceId));
     }
 
     @Test
@@ -277,7 +278,8 @@ class DefaultErasureReviewServiceTest {
 
         assertThat(command.getValue().minApprovalsRequired()).isEqualTo(1);
         assertThat(command.getValue().isLastStage()).isTrue();
-        verify(eventPublisher).publishEvent(any(ErasureRequestApprovedEvent.class));
+        verify(eventPublisher).publishEvent(new ErasureRequestApprovedEvent(requestId,
+                organizationId, reviewerId, requesterId, datasourceId));
     }
 
     @Test

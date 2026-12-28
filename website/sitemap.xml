@@ -98,7 +98,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/connectors/databricks/</loc>
-    <lastmod>2026-09-15</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -290,13 +290,13 @@
   </url>
   <url>
     <loc>https://accessflow.io/docs/configuration/datasources/</loc>
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://accessflow.io/docs/configuration/connectors/</loc>
-    <lastmod>2026-12-23</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -314,7 +314,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/docs/configuration/auth/</loc>
-    <lastmod>2026-09-30</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -326,7 +326,7 @@
   </url>
   <url>
     <loc>https://accessflow.io/docs/configuration/audit-compliance/</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>

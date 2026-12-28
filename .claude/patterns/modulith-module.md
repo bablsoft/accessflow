@@ -90,7 +90,20 @@ Two modules that need each other is a cycle, and `ApplicationModulesTest` will s
 one of three ways, in order of preference:
 
 1. **Event** — the upstream module publishes; the downstream one consumes with
-   `@ApplicationModuleListener`. Default choice for "when X happens, also do Y".
+   `@ApplicationModuleListener`. Default choice for "when X happens, also do Y". That listener,
+   like any `@TransactionalEventListener` without `fallbackExecution`, runs only after a commit:
+   check that the publisher holds a transaction, because for an event published without one it is
+   silently never called (see
+   [scheduled-job.md](scheduled-job.md) → Anti-patterns). A publish site inside a
+   `@Transactional` method does not settle it. Called from inside its own class the annotation
+   does not apply (`DefaultReviewService.bulkDecide` calls `approve` that way); a handler that is
+   deliberately `@Async @TransactionalEventListener` with no transaction
+   (`QueryCostEstimateListener`, every listener that calls the notification dispatcher — see
+   [notification-fanout.md](notification-fanout.md)) publishes everything below it without one;
+   and so does anything run on a retry scheduler or after an outbound call. When any publisher of
+   the event has no transaction, declare the consumer with `fallbackExecution = true` instead, and
+   add `@Transactional(propagation = REQUIRES_NEW)` only if the handler needs a transaction of
+   its own (`AiAnalysisListener.onReanalysisRequested`).
 2. **Extract the shared contract into `core.api`** — when both modules need the same *type*.
 3. **Invert the dependency** — define the interface in the module that's being called *into*, and
    have the caller depend on it.

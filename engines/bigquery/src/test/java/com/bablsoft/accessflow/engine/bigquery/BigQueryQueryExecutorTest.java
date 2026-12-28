@@ -8,11 +8,19 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.SslMode;
+import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.google.cloud.bigquery.BigQuery;
 import com.google.cloud.bigquery.BigQueryException;
+import com.google.cloud.bigquery.Field;
 import com.google.cloud.bigquery.JobInfo;
 import com.google.cloud.bigquery.JobStatistics;
 import com.google.cloud.bigquery.QueryJobConfiguration;
+import com.google.cloud.bigquery.QueryParameterValue;
+import com.google.cloud.bigquery.Schema;
+import com.google.cloud.bigquery.StandardSQLTypeName;
+import com.google.cloud.bigquery.StandardTableDefinition;
+import com.google.cloud.bigquery.Table;
+import com.google.cloud.bigquery.TableId;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -28,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -98,6 +107,47 @@ class BigQueryQueryExecutorTest {
         assertThat(configuration.getPositionalParameters()).hasSize(1);
         assertThat(configuration.getPositionalParameters().getFirst().getValue())
                 .isEqualTo("acme");
+    }
+
+    @Test
+    void aPolicyValueIsSentAsTheTypeOfItsColumn() {
+        var table = mock(Table.class);
+        when(table.getDefinition()).thenReturn(StandardTableDefinition.of(
+                Schema.of(Field.of("level", StandardSQLTypeName.INT64))));
+        when(client.getTable(TableId.of("test", "dataset1", "Users")))
+                .thenReturn(table);
+        var job = stubJob(1L);
+        when(clientManager.client(descriptor)).thenReturn(client);
+        when(client.create(any(JobInfo.class))).thenReturn(job);
+
+        executor.dryRun(request("SELECT * FROM dataset1.Users", QueryType.SELECT,
+                new RowSecurityDirective(UUID.randomUUID(), "users", "level",
+                        RowSecurityOperator.GREATER_THAN, List.of("5"))),
+                descriptor, TIMEOUT);
+
+        var captor = ArgumentCaptor.forClass(JobInfo.class);
+        verify(client).create(captor.capture());
+        QueryJobConfiguration configuration = captor.getValue().getConfiguration();
+        assertThat(configuration.getPositionalParameters())
+                .containsExactly(QueryParameterValue.int64(5L));
+    }
+
+    @Test
+    void aPolicyValueThatIsNotOfTheColumnsTypeStopsBeforeAnyJob() {
+        var table = mock(Table.class);
+        when(table.getDefinition()).thenReturn(StandardTableDefinition.of(
+                Schema.of(Field.of("level", StandardSQLTypeName.INT64))));
+        when(client.getTable(any(TableId.class))).thenReturn(table);
+        when(clientManager.client(descriptor)).thenReturn(client);
+        var policy = new RowSecurityDirective(UUID.randomUUID(), "users", "level",
+                RowSecurityOperator.EQUALS, List.of("acme"));
+
+        assertThatThrownBy(() -> executor.execute(
+                request("SELECT * FROM dataset1.users", QueryType.SELECT, policy), descriptor, 10,
+                TIMEOUT))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessageContaining("error.row_security_bigquery_value_type");
+        verify(client, never()).create(any(JobInfo.class));
     }
 
     @Test

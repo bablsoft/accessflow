@@ -6,7 +6,7 @@ Notifications are dispatched **asynchronously** by the `NotificationDispatcher` 
 
 Delivery is non-blocking — notification failures do not affect the query workflow state.
 
-The dispatcher runs on virtual-thread executors and consumes events using Spring Modulith's `@ApplicationModuleListener`. The base URL of the AccessFlow UI is configured via `accessflow.notifications.public-base-url` (env: `ACCESSFLOW_PUBLIC_BASE_URL`); review-link buttons use this base.
+The dispatcher runs on virtual-thread executors. Most of the handlers that call it are `@Async @TransactionalEventListener` methods: each runs on its own thread once the publisher's transaction has committed, and opens no transaction of its own. A handler declared that way runs only after a commit, so it never runs for an event that is published with no transaction open; the handlers for those events are declared differently. `ANOMALY_DETECTED` and `SCHEMA_DRIFT_DETECTED` are published by a detection pass and a drift scan that hold no transaction, and their handlers add `fallbackExecution = true` while staying asynchronous. So do the handlers of `QUERY_APPROVED` and `QUERY_REJECTED` for a reviewer's decision — a bulk decision (`POST /reviews/bulk`) decides each row with no transaction of its own — and of `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, whose event is published while an API call is being sent, which never happens inside a transaction (only a connection test fetches a token inside one). `QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a plain synchronous `@EventListener`. A new event published outside a transaction needs one of the two, or its notification is silently never sent; a publish site inside a `@Transactional` method does not settle it when that method is called from inside its own class. None of these handlers is a Spring Modulith `@ApplicationModuleListener`, which would wrap the whole delivery in one transaction; [In-app Inbox](#in-app-inbox) says why that matters. The base URL of the AccessFlow UI is configured via `accessflow.notifications.public-base-url` (env: `ACCESSFLOW_PUBLIC_BASE_URL`); review-link buttons use this base.
 
 ---
 
@@ -19,13 +19,13 @@ The dispatcher runs on virtual-thread executors and consumes events using Spring
 | `QUERY_REJECTED` | Reviewer rejects query | Query submitter | implemented |
 | `QUERY_ESCALATED` | A routing policy — or, when no policy matched, the external decision hook (#945) — escalated the query (`ESCALATE` / `REQUIRE_APPROVALS` raised the approval bar, AF-446) as it entered `PENDING_REVIEW` — fired **in addition to** `QUERY_SUBMITTED` (AF-453) | Reviewers eligible at the lowest stage of the review plan (same set as `QUERY_SUBMITTED`, including the `REVIEW_OVERRIDE` fallback for a datasource with no plan) | implemented |
 | `AI_HIGH_RISK` | AI analysis returns `risk_level = CRITICAL` | All ADMIN users in the org. Fanned out to **all** active org channels (Email/Slack/Webhook), since per-channel routing rules are not yet modeled. | implemented |
-| `ANOMALY_DETECTED` | `BehaviorAnomalyDetectionJob` flags a behavioural anomaly (UBA, AF-383) | All ADMIN users in the org plus the flagged user. Fanned out to **all** active org channels (Email/Slack/Webhook/PagerDuty) mirroring the `AI_HIGH_RISK` fanout. | implemented |
+| `ANOMALY_DETECTED` | `BehaviorAnomalyDetectionJob` flags a behavioural anomaly (UBA, AF-383) | All active ADMIN users in the org — not the flagged user, who is told through the `anomaly.detected` WebSocket push and the in-app anomaly badge instead. Fanned out to **all** active org channels (email, Slack, Discord, Microsoft Teams, Telegram and webhooks, plus PagerDuty channels whose triggers include `ANOMALY`; it never opens a ServiceNow or Jira ticket), mirroring the `AI_HIGH_RISK` fanout. | implemented |
 | `GRANT_STALE` | `GrantUsageAggregationJob` finds a standing grant whose recommendation is `NEVER_USED` or `STALE` and which is outside `accessflow.access.usage.nudge-cooldown` (#625) | All active ADMIN users in the org — **not** the grant holder: admins are the party who can act on it, and telling one user about another's inactivity would leak activity data across the tenant. Fanned out to **all** active org channels (Email/Slack/Discord/Teams/Telegram) mirroring the `ANOMALY_DETECTED` fanout. Advisory: it never pages (no `PagerDutyTrigger` maps to it) and never opens a ticket (no `TicketingTrigger` does). | implemented |
 | `SENSITIVE_RESULT_EXPORTED` | A query result containing classified columns left AccessFlow (#626) — via `GET /queries/{id}/results/export` or as the results-CSV attachment on a recurring-execution email. Fired only when the export actually produced data AND ≥1 classified column was present (a policy deny is audited + 403'd, not notified) | All active ADMIN users in the org — the export was already permitted by policy, so this is oversight, not an approval loop. Fanned out to **all** active org channels mirroring `GRANT_STALE`. Advisory: it never pages (no `PagerDutyTrigger` maps to it) and never opens a ticket (no `TicketingTrigger` does). | implemented |
 | `BREAK_GLASS_EXECUTED` | A break-glass / emergency-access query executes, bypassing review (AF-385) — sent for every break-glass request that opens a retro-review, including one that ended `FAILED` or was refused at execution with a `422` (#1397) | All active ADMIN users in the org. Fanned out to **all** active org channels (Email/Slack/Webhook/PagerDuty) mirroring the `AI_HIGH_RISK` fanout. | implemented |
 | `WEEKLY_DIGEST` | `WeeklyDigestJob` fires for a user opted into the weekly dashboard digest (AF-498) | The single opted-in user (digest owner) only. Delivered by email — the org's active Email channels, which address only the owner, or the system SMTP fallback when the org has none — plus the in-app inbox. **Never** posted to shared chat channels (Slack/Discord/Teams/Telegram), webhooks, PagerDuty or ticketing: it is one person's own numbers (#1519). | implemented |
 | `ATTESTATION_CAMPAIGN_OPENED` | An access-recertification campaign opens (AF-384) | The campaign's eligible reviewers (datasource reviewers; for API connector items the connector review plan's approvers, role rules expanded to active role holders — #1328) plus active org admins. Fanned out to **all** active org channels (Email/Slack/Discord/Teams/Telegram) mirroring the `ANOMALY_DETECTED` fanout; PagerDuty treats it as not-applicable (never pages). | implemented |
-| `ERASURE_APPROVED` | A right-to-erasure request is approved (AF-499) | The request's **submitter** (so they learn it was approved). Delivered to the submitter's active chat channels (Slack/Discord/Teams/Telegram) + in-app; no email template (uses the fallback subject); PagerDuty not-applicable. | implemented |
+| `ERASURE_APPROVED` | A right-to-erasure request is approved (AF-499) | The request's **submitter** (so they learn it was approved), in the in-app inbox only; the row names the datasource the request was filed on. It reaches **no channel** — neither the datasource's review-plan channels nor the organization's — has no email template, and never pages or opens a ticket. | implemented |
 | `API_CONNECTOR_OAUTH2_TOKEN_FAILED` | An API connector's outbound OAuth2 token fetch has failed repeatedly (consecutive-failure counter crossed `accessflow.apigov.oauth2-token-failure-alert-threshold`); the connector is effectively down (AF-500 / #506) | All active org admins. Fanned out to **all** active org channels (Email/Slack/Discord/Teams/Telegram) mirroring the `ANOMALY_DETECTED` fanout. **Never pages** — no PagerDuty trigger maps it. Never includes the token/secret. | implemented |
 | `API_CONNECTOR_DRIFT` | A scheduled or manual schema refresh stored (or re-reported) a schema revision with at least one drift finding (`ApiSchemaDriftDetectedEvent`, #893 → #895) | All active org admins, on **all** active org channels. The in-app payload carries `connector_id` and the finding count as `detail`; the email and the bell link to the connector settings page with `?tab=drift`, which opens its **Drift** tab (#896). When the schema's auto-accept opt-in already accepted the revision (#1329), the in-app payload and the webhook `api_connector` block carry `auto_accepted: true`, the chat channels add an *Auto-accepted* row, the email swaps its "review the new revision" line for one saying the added read operations are already callable, and the bell reads "New read operations … were auto-accepted". **Never pages** (no PagerDuty trigger) and opens no ticket — a changed spec is a review item, not an incident | implemented |
 | `API_CONNECTOR_UNHEALTHY` | A connector's scheduled health probes crossed `accessflow.apigov.health-failure-threshold` and it flipped to `UNHEALTHY` (`ApiConnectorUnhealthyEvent`, #894 → #895). Fired once per outage; recovery is audited, not notified | All active org admins, on **all** active org channels. The in-app payload carries `connector_id` and the last probe error as `detail`. Pages PagerDuty only on the opt-in `CONNECTOR_DOWN` trigger; opens no ticket | implemented |
@@ -133,6 +133,8 @@ Precedence at dispatch time (per event):
 2. If the resolved channel set contains **zero** EMAIL rows, the event has an email template, and `ctx.recipients()` is non-empty, the dispatcher converts the org's `system_smtp_config` into an `EmailChannelConfig` and routes through the same `EmailNotificationStrategy.deliverInternal(...)` code path.
 3. If no system SMTP row exists either, no email is sent for that event (Slack/Webhook channels still fire normally).
 
+A system SMTP row that cannot be used is logged at `ERROR` and skipped: a send that fails, or a stored password that no longer decrypts because the encryption key changed. It affects neither the other channels nor the in-app rows.
+
 Operators see a **System SMTP** card at the top of `/admin/notifications`; admins can edit it, send a test message, or remove it. Removing it leaves invitations disabled (the invitation endpoint returns `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE`) and the fallback path inert.
 
 ---
@@ -158,6 +160,10 @@ Messages use **Block Kit** formatting:
 - Action buttons: **View in AccessFlow** (link to UI query detail page)
 - For `QUERY_SUBMITTED` events without a Slack app configured (incoming-webhook only): a single **View in AccessFlow** deep link (reviewers approve in the UI).
 - For `REVIEW_TIMEOUT` events: the header uses `⌛ Query Auto-Rejected (review timeout)` and the summary section adds an `*Auto-rejected after:*` field showing the configured `approval_timeout_hours` so the submitter can tell the message apart from a reviewer rejection. Slack header text and field labels remain English in this release; localising the Slack channel is tracked as a follow-up.
+- For `ANOMALY_DETECTED` events: the summary section is `*Datasource:*`, `*User:*` and `*Anomaly:*`. *User* is the flagged user — never `*Submitted by:*`, since nobody submitted anything — named as `Display Name (email)`, or by the email alone when they have no display name. The data-budget alerts name their user the same way, so *User* means one thing in every chat message. *Anomaly* is the feature with its score to one decimal, e.g. `query_count (score 4.2)`. Discord, Microsoft Teams and Telegram show the same three lines in the same order (`AnomalyText`). A display name is free text its owner can edit; like every other value in a chat message it is escaped — see [Values in chat messages](#values-in-chat-messages).
+- For `GRANT_STALE` events: the summary section is the granted resource, `*Grant holder:*`, `*Last used:*` and `*Recommendation:*`. The resource is labelled by its kind, `*Datasource:*` or `*API connector:*`. The holder is not `*Submitted by:*`, since nobody submitted anything, and is named by email: the event carries no display name. *Last used* reads `94 days ago`, or `Never used` for a grant with no use on record: it has no day count, and a number there would read as an idle time. *Recommendation* is `Stale` or `Never used`. The wording is that of the over-provisioned access report, which the button opens. Discord, Microsoft Teams and Telegram show the same four lines in the same order (`GrantStaleText`).
+- For `SENSITIVE_RESULT_EXPORTED` events: the summary section is `*Datasource:*`, `*Exported by:*`, `*Classifications:*` (the classification list, e.g. `PCI, PHI`) and `*Export:*` (the format and the row count, e.g. `CSV · 128 rows`). *Exported by* is the person the export is attributed to, named by email: whoever called the export endpoint, who may not be the query's submitter — hence not `*Submitted by:*` — or the recipient of a recurring-execution email that carried the results as an attachment. Nobody downloaded anything in the second case, so the section then adds a fifth field, `*Delivered as:*` with `Results attachment on a recurring-execution email` — what the email says in a sentence of its own (`ExportDeliveryText`). Discord, Microsoft Teams and Telegram show the same lines in the same order.
+- Every `mrkdwn` text object is sent with `verbatim: true`, and a value Slack would otherwise style is sent as `plain_text` — see [Values in chat messages](#values-in-chat-messages).
 
 #### Slack app (interactive Approve / Reject) — AF-362
 
@@ -169,7 +175,7 @@ Beyond the one-way incoming-webhook channel above, an organization can configure
 1. Parses `api_app_id` → loads that org's `slack_app_config` (and its signing secret).
 2. Verifies the `X-Slack-Signature` HMAC over the raw body and rejects stale/replayed requests (see [docs/07-security.md → Slack request verification](07-security.md#slack-request-verification-af-362)).
 3. Resolves the Slack user → AccessFlow user via `user_slack_mapping`; an unlinked user gets an ephemeral "not linked" reply.
-4. Routes `approve` / `reject` through **the same `ReviewService.approve()` / `reject()`** path as the REST API — so the self-approval block (submitter ≠ reviewer) and RBAC/stage checks apply identically. A blocked decision returns an ephemeral error; a successful one mutates the original message in place via the Slack `response_url` to show the decision and reviewer.
+4. Routes `approve` / `reject` through **the same `ReviewService.approve()` / `reject()`** path as the REST API — so the self-approval block (submitter ≠ reviewer) and RBAC/stage checks apply identically. A blocked decision returns an ephemeral error; a successful one mutates the original message in place via the Slack `response_url` to show the decision and reviewer. That reply names the reviewer by display name, which is theirs to edit, in a message the whole channel sees: it is sent as a `plain_text` section with `mrkdwn: false`, the name on one line with Slack's control characters escaped (see [Values in chat messages](#values-in-chat-messages)).
 
 The `/accessflow link <code>` slash command is delivered to `POST /api/v1/integrations/slack/commands` (same signature verification). Outbound interactive messages keep English Block Kit text (consistent with the existing webhook path); inbound ephemeral replies are localized to the org's default language.
 
@@ -184,17 +190,18 @@ The `/accessflow link <code>` slash command is delivered to `POST /api/v1/integr
     {
       "type": "section",
       "fields": [
-        { "type": "mrkdwn", "text": "*Datasource:*\nProduction PostgreSQL" },
-        { "type": "mrkdwn", "text": "*Submitted by:*\nalice@company.com" },
-        { "type": "mrkdwn", "text": "*Query Type:*\nUPDATE" },
-        { "type": "mrkdwn", "text": "*Risk Level:*\n🟡 MEDIUM (score: 42)" }
+        { "type": "mrkdwn", "text": "*Datasource:*\nProduction PostgreSQL", "verbatim": true },
+        { "type": "mrkdwn", "text": "*Submitted by:*\nalice@company.com", "verbatim": true },
+        { "type": "mrkdwn", "text": "*Query Type:*\nUPDATE", "verbatim": true },
+        { "type": "mrkdwn", "text": "*Risk Level:*\n🟡 MEDIUM (score: 42)", "verbatim": true }
       ]
     },
     {
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*SQL Preview:*\n```UPDATE orders SET status = 'shipped' WHERE id = 123```"
+        "text": "*SQL Preview:*\n```UPDATE orders SET status = 'shipped' WHERE id = 123```",
+        "verbatim": true
       }
     },
     {
@@ -202,7 +209,7 @@ The `/accessflow link <code>` slash command is delivered to `POST /api/v1/integr
       "elements": [
         {
           "type": "button",
-          "text": { "type": "plain_text", "text": "View & Review" },
+          "text": { "type": "plain_text", "text": "View in AccessFlow" },
           "url": "https://accessflow.company.com/queries/uuid",
           "style": "primary"
         }
@@ -292,7 +299,7 @@ expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 assert hmac.compare_digest(f"sha256={expected}", received_signature)
 ```
 
-**Retry policy:** One initial attempt followed by up to three scheduled retries at +30 s, +2 min, +10 min — four total attempts. Retries are scheduled on a virtual-thread `TaskScheduler`; each attempt re-fetches the channel and generates a fresh `X-AccessFlow-Delivery` UUID. Per-attempt delays are configurable via `accessflow.notifications.retry.{first,second,third}` (default `PT30S`, `PT2M`, `PT10M`). After exhaustion the dispatcher logs an `ERROR` line and publishes a `NotificationDeliveryExhaustedEvent`; the audit module's `AuditEventListener` consumes it and writes a `NOTIFICATION_DELIVERY_EXHAUSTED` audit row (resource `notification_channel`, `actor_id = NULL`) carrying `source: "DISPATCHER"`, `channel_id`, `channel_type`, `event_type`, `attempt_count`, optional `last_http_status`, optional `last_error` (truncated to 500 chars). Other channels (Slack/Discord/Teams/Telegram/Email) have different retry semantics and are not yet audited on exhaustion.
+**Retry policy:** One initial attempt followed by up to three scheduled retries at +30 s, +2 min, +10 min — four total attempts. Retries are scheduled on a virtual-thread `TaskScheduler`; each attempt re-fetches the channel and generates a fresh `X-AccessFlow-Delivery` UUID. Per-attempt delays are configurable via `accessflow.notifications.retry.{first,second,third}` (default `PT30S`, `PT2M`, `PT10M`). After exhaustion the dispatcher logs an `ERROR` line and publishes a `NotificationDeliveryExhaustedEvent` — from the retry scheduler thread, with no transaction open, which is why the consuming handler is declared with `fallbackExecution = true` rather than as an `@ApplicationModuleListener`; the audit module's `AuditEventListener` consumes it and writes a `NOTIFICATION_DELIVERY_EXHAUSTED` audit row (resource `notification_channel`, `actor_id = NULL`) carrying `source: "DISPATCHER"`, `channel_id`, `channel_type`, `event_type`, `attempt_count`, optional `last_http_status`, optional `last_error` (truncated to 500 chars). Other channels (Slack/Discord/Teams/Telegram/Email) have different retry semantics and are not yet audited on exhaustion.
 
 ---
 
@@ -313,7 +320,9 @@ Generic **HTTP POST** to a Discord [Incoming Webhook](https://discord.com/develo
 - `username` (optional) — overrides the bot's display name on a per-message basis.
 - `avatar_url` (optional) — overrides the bot's avatar on a per-message basis.
 
-The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection.
+The embed colour reflects the AI risk level (`LOW` green, `MEDIUM` yellow, `HIGH` orange, `CRITICAL` red). For `REVIEW_TIMEOUT` events the embed adds an `Auto-rejected after` field showing the `approval_timeout_hours` so submitters can tell the message apart from a reviewer rejection. For `ANOMALY_DETECTED` the embed's fields are `Datasource`, `User` and `Anomaly` — the same three lines as [Slack](#slack) — followed by `Review URL`, which opens the anomalies page. For `GRANT_STALE` the fields are the resource (`Datasource` or `API connector`), `Grant holder`, `Last used` and `Recommendation`, and `Review URL` opens the over-provisioned access report. For `SENSITIVE_RESULT_EXPORTED` they are `Datasource`, `Exported by`, `Classifications`, `Export` and, for an email attachment, `Delivered as`; `Review URL` opens the query. Both are the same lines as [Slack](#slack).
+
+Every event message carries `"allowed_mentions": {"parse": []}`, so nothing in it can ping anyone, and every field value is escaped — see [Values in chat messages](#values-in-chat-messages).
 
 Non-2xx Discord responses raise `NotificationDeliveryException`; the dispatcher logs the failure and moves on to the next channel. Discord does not currently use the webhook retry scheduler that the generic `WEBHOOK` channel uses.
 
@@ -334,7 +343,7 @@ Posts to the Telegram Bot API's [`sendMessage`](https://core.telegram.org/bots/a
 - `bot_token` (required, AES-encrypted at rest, masked on read).
 - `chat_id` (required) — numeric chat/channel ID or a `@channelname` mention.
 
-The message uses MarkdownV2 formatting with the SQL preview rendered inside a fenced code block. The Telegram API base URL is configurable via `accessflow.notifications.telegram-api-base-url` (default `https://api.telegram.org/`) so air-gapped installs can route through an internal proxy.
+The message uses MarkdownV2 formatting with the SQL preview rendered inside a fenced code block. For `ANOMALY_DETECTED` it lists `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), above the *View in AccessFlow* link. `GRANT_STALE` and `SENSITIVE_RESULT_EXPORTED` each list the same lines as [Slack](#slack) above that link; the export line reads `CSV - 128 rows`, with a hyphen where the other channels have a middle dot. The Telegram API base URL is configurable via `accessflow.notifications.telegram-api-base-url` (default `https://api.telegram.org/`) so air-gapped installs can route through an internal proxy.
 
 ---
 
@@ -351,7 +360,42 @@ Posts an [Adaptive Card](https://learn.microsoft.com/en-us/adaptive-cards/) (sch
 
 - `webhook_url` (required) — Teams Incoming Webhook URL (legacy O365 connector or Power Automate flow URL).
 
-The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`.
+The card includes a header (with risk-coloured accent), a `FactSet` summary, a monospace SQL preview, and an `Action.OpenUrl` button linking back to the AccessFlow query detail page. For `REVIEW_TIMEOUT` the fact set adds an `Auto-rejected after` row showing the configured `approval_timeout_hours`. For `ANOMALY_DETECTED` the fact set is `Datasource`, `User` and `Anomaly`, the same three lines as [Slack](#slack), and the button opens the anomalies page. For `GRANT_STALE` and `SENSITIVE_RESULT_EXPORTED` the fact set is the same lines as [Slack](#slack), and the button opens the over-provisioned access report or the query detail page. Teams reads a `Fact` value and a `TextBlock` as Markdown, so both are escaped — see [Values in chat messages](#values-in-chat-messages).
+
+---
+
+### Values in chat messages
+
+A chat message mixes text AccessFlow wrote — the header, the labels, the code fence — with values it did not write: a display name its owner can edit, an email, the name of a datasource, pipeline, connector, change set, campaign or budget, a version sent by CI, the error text of a customer database driver or an upstream API, and the SQL itself. Slack, Discord, Microsoft Teams and Telegram all read message text as markup, so each builder makes every value inert at one place before it is interpolated. A value cannot add a mention, formatting or a link with a label of its own to an alert, and an ordinary value — an email, a name with an apostrophe or parentheses, `snake_case`, a version — is sent exactly as written.
+
+**One line per value, one kind of space.** A field value is first normalised (`ChatValue.singleLine`):
+
+- Every line break, tab, control character and Unicode space becomes an ASCII space, and a run of them becomes one. Without this `Mallory`, a line break and `*Risk Level:* LOW` would read as a field of its own, and a long run of spaces would wrap to the same effect. The platforms also disagree on what a space is — `#` followed by a no-break space is a heading to a JavaScript parser and plain text to a CommonMark one — and with one kind of space there is nothing to disagree on.
+- The characters that reverse the reading direction (the Unicode bidirectional marks, embeddings, overrides and isolates) are dropped. A right-to-left override at the end of a display name would mirror the email shown after it.
+- Padding nobody can see is treated like a run of spaces. A character that is drawn blank without being a space — the Braille blank U+2800, the Hangul fillers, the musical notehead U+1D159 — counts as a space, and so does half of a surrogate pair on its own. A character with no width (a zero-width space, a variation selector, a combining mark, a code point Unicode reserves as invisible) that follows a space is dropped, so it cannot keep two spaces from being one run. Inside a word such a character is left alone, up to eight in a row: it is part of the spelling in Persian and of many emoji, and the longest run a known emoji needs is six. The few format characters that are drawn, such as the Arabic number sign, are ordinary text. Without this, enough blank characters would wrap a field like a run of spaces does, and a long run of characters with no width would use up the length a field or a message is cut to.
+- Whitespace and invisible characters (format characters, and the code points Unicode reserves as invisible) are cut from both ends, and at the start also a mark that is never drawn, such as a variation selector, so the value starts with the character every reader sees first: each platform reads the start of a line as block markup (a quote, a list, a heading).
+
+A value with nothing left shows as `—`. The SQL preview keeps its line breaks and its indentation; only the direction-reversing characters are dropped from it.
+
+| Channel | What the platform documents | What AccessFlow does |
+|---------|-----------------------------|----------------------|
+| Slack (`SlackMrkdwn`) | `&`, `<` and `>` are the control characters behind every link, mention and date, and are to be sent as `&amp;` `&lt;` `&gt;`. A text object's `verbatim` flag stops Slack from turning a bare URL, a `#channel` or `@here` into a link or a mention. Nothing escapes the styling characters `*` `_` `~` and the backtick; a `plain_text` object is the documented way to show text as written. | Sends the three characters as entities and sets `verbatim: true` on every `mrkdwn` object. A value holding a styling character, or starting with `>`, goes out as a `plain_text` field (`Label:` without the bold). The SQL always stays in its code block, where no line of it can pass for a field: a run of three or more backticks, which would end the block, is spaced out, and a space keeps a backtick at either end apart from the fence. |
+| Discord (`ChatMarkdown.discord`) | Mentions, timestamps, commands and custom emoji are all written `<…>`. An incoming webhook parses every mention unless `allowed_mentions` says otherwise, and the webhook reference advises sanitising user strings. The Markdown is listed in Discord's help centre; how to escape it is not documented. | Puts a backslash before each character that would act as markup where it stands, including `<`, `@everyone` / `@here` and the `://` of a bare URL, and sends `"allowed_mentions": {"parse": []}`. The SQL code block is kept closed the same way as Slack's. The builder's own `Review URL` is sent as is. |
+| Microsoft Teams (`ChatMarkdown.adaptiveCard`) | `TextBlock.text`, `Fact.title` and `Fact.value` are Markdown, described as a subset of CommonMark; the newer Adaptive Cards reference also lists headings, images, tables, block quotes, code and bare-address links. A mention needs `<at>…</at>` and a matching `msteams.entities` entry, which AccessFlow never sends. How to escape is not documented. | Escapes with a backslash, as CommonMark defines, each character that would act as markup where it stands, plus `{{` (the card's `DATE` / `TIME` functions) and `&` before an entity. The SQL preview is escaped line by line and loses its blank lines, because after one an indented line would be a code block, where a backslash escapes nothing. |
+| Telegram (`TelegramMessageFactory`) | MarkdownV2 lists the characters that must be escaped. | Escapes all of them, as it always has. Its field values are put on one line first, like the other three. |
+
+"Where it stands" matters because a client that did not consume a backslash would show it. A `#`, a hyphen, a `+` or the dot of `1.` is escaped where it would start a heading or a list item — at the start of a line, with a space after it — and a `>` at the start of a line, where it quotes. A hyphen is also escaped in a line of nothing but dashes, pipes and colons, which would make a rule or a table of the line above. `*` and `~` are escaped beside a character that is not a space, and `*` at the start of a line, where it is a bullet. An underscore is escaped outside a word (`query_count` is left alone). So a backslash appears only in a value that carries markup.
+
+**Length.** Escaping makes a value longer, and both Slack and Discord refuse the whole message when a field runs over its limit (2000 and 1024 characters). A value is clipped to the limit with `…`: never in the middle of an entity or after an escaping backslash, and without leaving at the cut a character that was safe only because of the one after it (the underscore of `query_count`). A database error and a failed verification check are shown up to 500 characters; they are put on one line before that cut (`SchemaChangeText.truncate`), so line breaks and padding do not count toward it. Telegram takes 4096 characters a message, and the message is cut there as a whole.
+
+**Limits of this.**
+
+- The rules were taken from each platform's documentation and, for the escape rule its documentation leaves out, from Discord's open-source parser (`discord/SimpleAST`) and Microsoft's open-source card renderer. None of it was checked against a live Slack, Discord or Teams workspace. The tests read a card back with a CommonMark parser; for Slack and Discord they can only restate the documented rules.
+- Slack's reference says nothing about an underscore inside a word. AccessFlow treats `snake_case` as plain text, which is how Slack clients show it.
+- **Teams may still link a bare address.** It documents that it turns a bare URL or email address in a card into a link. Such a link points where its text says, so it cannot be disguised, but a value such as a display name can still put a clickable address into an alert. AccessFlow does not break it up: that would take a backslash inside every address, which a client that does not consume backslashes would show. In Slack `verbatim` switches the linking off, and in Discord the escaped `://` does.
+- **Wrapping.** A long value wraps, and what follows the wrap starts a line. Spaces, the blank characters named above and characters with no width can no longer be used to place it there. Visible characters still can, and so can a blank character the list does not know.
+- An emoji shortcode such as `:warning:` in a value is still drawn as an emoji by Slack and Discord. A value can carry the emoji itself anyway.
+- The webhook, PagerDuty and email payloads are not affected: they carry values as JSON or as HTML-escaped text. ServiceNow and Jira tickets get the same one-line rule and an escaping of their own: see [Values in ticket text](#values-in-ticket-text).
 
 ---
 
@@ -415,13 +459,15 @@ Auto-creates a ServiceNow **incident** through the [Table API](https://docs.serv
 - `triggers` (required, at least one) — which events open a ticket: `QUERY_REJECTED` (manual or routing-policy rejection), `REVIEW_TIMEOUT` (auto-reject past `approval_timeout_hours`), `QUERY_ESCALATED` (routing-policy or decision-hook escalation), `DEPLOYMENT_SUBMITTED` (a deployment change ticket, #991 — fires on the first of the `DEPLOYMENT_SUBMITTED` or `DEPLOYMENT_APPROVED` event, and only for environments with `change_ticket_required`; see [Deployment change tickets](#deployment-change-tickets-991)).
 - `bidirectional_sync` / `webhook_secret` / `approve_statuses` / `reject_statuses` — see [Ticketing inbound webhooks](#ticketing-inbound-webhooks--bi-directional-sync-af-453) below. `webhook_secret` is required when `bidirectional_sync` is enabled (AES-256-GCM encrypted at rest, masked on read).
 
-The incident body carries a `short_description` ("[AccessFlow] Query rejected on <datasource>"), a plain-text `description` (event, submitter, AI risk, justification, reviewer comment, SQL preview, review deep link), and `correlation_id=accessflow-<queryRequestId>` (`accessflow-deployment-<deploymentRequestId>` for a deployment change ticket). **Create-once dedupe:** at most one ticket per `(channel, query, event)` (per `(channel, deployment)` for a deployment change ticket) — retries and event redeliveries never open duplicates. Delivery reuses the standard notification retry scheduler (+30s / +2m / +10m; `NotificationDeliveryExhaustedEvent` on exhaustion). A successful create writes a `TICKET_CREATED` audit row.
+The incident body carries a `short_description` (`[AccessFlow] Query rejected on <datasource>`), a `description` (event, submitter, AI risk, justification, reviewer comment, SQL preview, review deep link), and `correlation_id=accessflow-<queryRequestId>` (`accessflow-deployment-<deploymentRequestId>` for a deployment change ticket). **Create-once dedupe:** at most one ticket per `(channel, query, event)` (per `(channel, deployment)` for a deployment change ticket) — retries and event redeliveries never open duplicates. Delivery reuses the standard notification retry scheduler (+30s / +2m / +10m; `NotificationDeliveryExhaustedEvent` on exhaustion). A successful create writes a `TICKET_CREATED` audit row.
+
+ServiceNow's documentation describes both as text fields that are shown as typed, so no markup is escaped in them; each value is still put on one line and the SQL preview is indented — see [Values in ticket text](#values-in-ticket-text).
 
 ---
 
 ### Jira (ticketing, AF-453)
 
-Auto-creates a Jira **issue** through the REST v2 API (`POST {base_url}/rest/api/2/issue`, Basic auth `user_email:api_token`). v2 is used deliberately — its plain-text `description` avoids the Atlassian Document Format that v3 requires; it is supported by both Jira Cloud and Data Center. Trigger filtering, create-once dedupe, retry, `query_tickets` persistence, and audit are identical to the ServiceNow channel.
+Auto-creates a Jira **issue** through the REST v2 API (`POST {base_url}/rest/api/2/issue`, Basic auth `user_email:api_token`). v2 is used deliberately — it takes the `description` as a string where v3 requires the Atlassian Document Format, and it is supported by both Jira Cloud and Data Center. That string is not plain text to Jira: Data Center renders it as wiki markup by default, and AccessFlow treats it as wiki markup on Cloud too, so every value in it is escaped ([Values in ticket text](#values-in-ticket-text)). Trigger filtering, create-once dedupe, retry, `query_tickets` persistence, and audit are identical to the ServiceNow channel.
 
 **Configuration:**
 ```json
@@ -442,7 +488,77 @@ Auto-creates a Jira **issue** through the REST v2 API (`POST {base_url}/rest/api
 - `issue_type` (optional, default `Task`) — issue type name.
 - `triggers` / `bidirectional_sync` / `webhook_secret` / `approve_statuses` / `reject_statuses` — same semantics as ServiceNow, including the `DEPLOYMENT_SUBMITTED` trigger.
 
-Created issues get the `accessflow` label (plus `deployment` on a deployment change ticket), a summary/description identical in shape to the ServiceNow incident, and a `{base_url}/browse/{key}` deep link on the ticket record.
+Created issues get the `accessflow` label (plus `deployment` on a deployment change ticket), a summary/description with the same lines as the ServiceNow incident (the SQL preview in a `{noformat}` block), and a `{base_url}/browse/{key}` deep link on the ticket record.
+
+---
+
+### Values in ticket text
+
+A ticket mixes lines AccessFlow wrote — the event name, the labels, the ids, the AI risk, the review link — with values it did not write. Today those are the name of a datasource, a pipeline or an environment, the submitter's display name (which its owner can edit) and email, the SQL, and for a [deployment change ticket](#deployment-change-tickets-991) the version, commit, artifact reference and run URL sent by CI, the justification and the reason of a freeze window. The description also has a line for a justification on a query ticket and one for a reviewer's comment; nothing fills them in today, and they are treated like the rest.
+
+`TicketDescriptionBuilder` takes every value of the description through one place per system (`TicketText.SERVICENOW`, `TicketText.JIRA`). A value cannot add a link with a label of its own, a mention, an image or formatting to a ticket, and it cannot start a line that would read as one of the ticket's.
+
+Nothing else in a ticket carries a value. The Jira project, issue type and labels and the ServiceNow `correlation_id`, urgency and assignment group are constants or channel configuration, and AccessFlow never posts a comment or sets a custom field.
+
+**One line per value.** Both systems keep the line breaks of a description, and a line break is not markup: nothing has to render it. A display name made of `Mallory`, a line break and `AI risk: LOW (score: 1)` would put a second risk line into either ticket. So on both systems a value is first put on one line, by the rule the chat messages use (`ChatValue.singleLine`, [above](#values-in-chat-messages)):
+
+- every line break, tab, control character and Unicode space becomes one ASCII space, and a run of them becomes one space;
+- the characters that reverse the reading direction are dropped;
+- a value with nothing left to show counts as missing: its line is left out, or the summary says `unknown`.
+
+That rule also takes out padding nobody can see: a character drawn blank without being a space counts as one, and a character with no width does not keep two spaces apart or come more than eight in a row. In a ticket such padding would do two things. In a text box enough of it makes the text after it wrap and start at the margin, where the ticket's own lines start; in a summary it fills the field, so that the ticket's own words at the end no longer fit.
+
+The summary (`short_description` in ServiceNow) is a one-line text field on both systems, so nothing is escaped in it: its values are put on one line, and cut short when the headline would not fit the field (see **Length** below). A line break in it matters for a second reason: Jira is reported to refuse such an issue with `The summary is invalid because it contains newline characters` (Atlassian's community forum; the REST reference does not mention it), and a version sent by CI could hold one.
+
+| System | What the vendor documents | What AccessFlow does |
+|--------|---------------------------|----------------------|
+| ServiceNow (`TicketText.SERVICENOW`) | A string field "holds a string of characters" and is shown in a text box. HTML rendering is documented for journal fields only (comments, work notes), between `[code]` tags; AccessFlow writes no journal field. | Escapes nothing. In the SQL preview every line that is not blank is indented by four spaces, whichever character broke the line before it, so a line that starts at the margin is one AccessFlow wrote. A gap in a line is cut to the width of 16 spaces (a tab counts as 8), and a blank character other than a tab becomes a space. |
+| Jira (`TicketText.JIRA`, `JiraWikiMarkup`) | On Data Center the description is rendered as wiki markup by default, the summary is not among the rendered fields, and REST v2 carries the text raw. Wiki markup has `[label\|url]` links, `[~user]` mentions (which email the person mentioned, by the Server documentation), `!url!` images, `{macro}` blocks and text effects. The knowledge base shows a backslash making `*` and `_` plain, and names a `{noformat}` block as the way to show text as written. | Puts a backslash before each character that would act as markup where it stands. The SQL preview goes into a `{noformat}` block, as the same indented lines ServiceNow is sent: the block keeps Jira from reading the SQL as markup, and the indent keeps its lines off the margin in a view that shows wiki text raw. Nothing in the SQL can end the block: a zero-width space is put into any `{noformat}` tag it holds, including one written with white space after the brace, and a control character becomes a space (the converter described below drops U+0000 before reading, which would put such a tag back together). |
+
+On both systems the SQL preview also loses the characters that reverse the reading direction.
+
+**What is escaped in Jira.** Which characters a backslash makes plain is not in Atlassian's documentation. The list is taken from Atlassian's open-source converter of wiki markup (`@atlaskit/editor-wikimarkup-transformer`, "the converter" below), which quotes the pattern from Jira's own source: eighteen punctuation characters. A view that shows wiki text raw shows the backslash as well, so one is added only where a character could act as markup:
+
+- `[` `]` `{` `}` `|` always. They open or close a link, a mention, a macro or a table cell wherever they stand.
+- `*` `_` `-` `+` `^` `~` `%` `@` where a word could start: not directly after an ASCII letter or digit, and not directly before a space. The end of a value counts as a place where a word could start, because the escaper does not know what follows. So `snake_case`, `rc-1`, `a + b` and `alice@example.com` are sent as written, and `-struck-`, `*bold*`, `@alice`, `--dry-run` and `C++` get a backslash. Two question marks, which open a citation, follow the same rule.
+- `!`, which opens an image, unless a space follows it or it ends a word at the end of the value (`Done!`).
+
+"Letter or digit" means ASCII only, the narrowest reading. The converter counts every non-ASCII character as part of a word, and what Jira's own renderer counts was not established. `Zoë-Marie` is therefore sent as `Zoë\-Marie`, which reads `Zoë-Marie` once rendered.
+
+Four more rules keep an escape from being undone and an address from opening something else than it shows. Three of them put a zero-width space (U+200B) into the text:
+
+- **A backslash of the value's own.** Wiki markup cannot escape a backslash. Two in a row are a forced line break, and one in front of an escape cancels it. A zero-width space is put after a backslash unless an ASCII letter or digit follows it: `C:\ci\app` is sent as written, and the two backslashes that open `\\server\share` are kept apart.
+- **A web address is left as it is.** Jira links a bare address to itself and reads no markup inside it, and an escape inside it would end the link there (every GitLab pipeline URL holds `/-/`). An address is left alone only when Jira is sure to link it:
+  - it starts with `http://` or `https://` in lower case, and not directly after a letter, a digit or a backslash;
+  - its host is a plain DNS name or an IPv4 address, with or without a port number up to 65535;
+  - the host is followed by `/`, `?` or `#`, by a space, or by the end of the value.
+
+  It ends at the first character that is not a letter, a digit or one of `- . _ ~ / : ? # @ & = + % , ; $`, and before a character reference such as `&#x202E;` or `&nbsp;`. A `.` `,` `;` or `?` at its end belongs to the sentence around it. An exclamation mark is never part of it. `!` opens an image, and whether Data Center looks for images before it links addresses was not established, so no `!` is left as it is where it could open one. The price is paid by the old form of a Bitbucket pipeline address, `…/addon/pipelines/home#!/results/42`: it is shown in full, and the link Jira makes of it ends at the `#`. Any other address — a user name, an underscore or an `xn--` label in the host, an IPv6 host, another scheme such as `ftp://` or `mailto:` — is treated as ordinary text. It is still shown in full, but the link Jira makes of it may end at the first escaped character.
+
+  The third condition is strict for a reason. The converter reads a bare address on through `<`, `^`, `(` and a few more characters. With one of them directly after the host it finds no valid address and reads the whole stretch as text, and there a run of five hyphens in the host starts struck-through text, inside which the converter drops the backslash of every escape. So `http://a-----b<` is not left alone, and its hyphens are escaped.
+- **A backslash directly after an address.** The converter counts a backslash as part of a bare address and leaves it out of the link's target. An escape glued to an address would be taken into the link, and the character after it read as markup. An address with a backslash of its own would open another host than the one it shows: the converter links `https://jira.corp.example\x.evil.example/` to the host `jira.corp.examplex.evil.example`. An address needs a scheme, so in a word that already holds `://` or `mailto:` a zero-width space is put before every backslash, the value's own or an escape's.
+- **A character reference.** `&#x202E;` is text to the converter. Whether Data Center passes it on to the browser was not established; if it does, the reference becomes the character, and that one reverses whatever follows it. A zero-width space is put after the `&` of a numeric reference (`&#8238`, `&#x202E`) and of a named one that ends in a semicolon (`&nbsp;`), which leaves `R&D` alone.
+
+Block markup — a heading, a list, a table, a quote, a rule — needs the start of a line. Every value follows its label and a space on the line, so none is ever there.
+
+**Length.** Jira's summary holds 255 characters. ServiceNow's support knowledge base says the `short_description` column of a task table holds 160 by default; what the Table API does with a longer value is not documented, so AccessFlow sends no more than 160. A field keeps the start of what it is sent, and the headline says what happened at its end (`… to staging awaiting approval (payments)`). Cut from the end, a long enough version sent by CI would push those words out and could say something else in their place. So a headline that does not fit is written again with each value cut to 128 characters and `…`, then to 64, 32 and so on until it fits; a value is never cut in the middle of a character. A headline that fits is sent whole.
+
+Jira refuses an issue whose description is longer than 32,767 characters (the fixed limit on Cloud, the default of `jira.text.field.character.limit` on Data Center). A description that would be longer is written again with every value cut to 1,000 characters and `…`, and again with shorter values (250, 62, …) for as long as it still does not fit. A value is cut before it is escaped, so never inside an escape. A description that fits is sent whole. ServiceNow's documentation gives no limit for `description`, and none is applied.
+
+**Limits of this.**
+
+- **Sources.** The rules come from the two vendors' documentation and from the converter. Nothing was checked against a live Jira or ServiceNow. The tests read the Jira text back through a copy of the converter's tokenizer rules, written for the tests (`JiraWikiReader`). The escaper's output for about 8 million generated values was also read once by the converter's own tokenizer, outside the build: it found no markup, and every bare web address linked to what it shows. The Data Center renderer is not open source, and none of this says how it reads the same text.
+- **Jira Cloud.** Atlassian's reference does not say in so many words that Cloud reads a REST v2 `description` as wiki markup. It says that v3 is the version that takes the Atlassian Document Format, and the knowledge base describes the wiki renderer on Cloud and the conversion of wiki markup into that format. AccessFlow treats the text as wiki markup on both.
+- **ServiceNow surfaces.** How a Service Portal widget or a customer's own notification template prints `description` was not established. ServiceNow renders `[code]…[/code]` as HTML in journal fields, so a customer's own rule that copies `description` into comments or work notes would carry a value there unescaped.
+- **Links Jira makes on its own.** Jira still links a bare web address, a `mailto:` address or an issue key in a value to itself. As with Teams, a web link points where its text says, so it cannot be disguised, but a value can still put a clickable address into a ticket. A `mailto:` link is shown without the `mailto:`: `mailto:https://corp.example/login` reads like a web address and opens a mail window.
+- **Words like the ticket's.** A value can hold words that read like the headline's: with the version `2.4.1 to production approved (payments)` the summary reads `Deployment 2.4.1 to production approved (payments) to staging awaiting approval (payments)`. The headline's own words always follow, and are never cut off.
+- **A long value in a ServiceNow description.** The description is not cut for ServiceNow, and a value of any length is sent whole. The lines after it (in a change ticket `Submitted by`, `AI risk` and `Freeze` come after the artifact and the run URL) then stand further down, and they are what is lost if an instance, or whatever reads the ticket from it, cuts a long description.
+- **Inside an address that is left as it is**, `-` `_` `~` `+` `%` `@` and `??` are not escaped. The converter links every such address whole. Where the Data Center renderer ends a bare address, and whether it refuses any, was not established. A renderer that read part of such an address as text could style it from one of those characters on. The address itself holds no `[`, `{` or `|`, but if that renderer, like the converter, stops honouring escapes inside styled text, the styling could reach an escaped character after the address and make it markup again.
+- **Emoticons.** A code such as `:)`, `(x)` or `(/)` in a value is still drawn as an icon by Jira. A value can carry the emoji itself anyway.
+- **The submitter line.** It reads `name <email>`, and a display name may hold `<` and `>` itself. A name such as `Alice Admin <alice@corp.example>` is followed by the account's real email, but it reads like a name and an email of its own. This is the same on both systems and involves no markup.
+- **Backslashes in raw views.** A Jira administrator can switch the description to the default text renderer, and a plain-text email or a spreadsheet export shows wiki text raw. There every backslash shows — in any value that holds one of the characters above where it could act as markup, such as `@alice`, `Zoë-Marie` or `--dry-run` — and so do the two `{noformat}` tags around the SQL, whose lines are indented there as well.
+- **The zero-width space stays in the ticket.** It is invisible and is copied along with the text around it. A value pasted from a ticket can therefore fail where the original works: a network path (`\\server\share`), an artifact reference such as `s3://bucket/_staging/app.zip`, an address with a backslash in it, SQL that holds `{noformat}`.
+- **Wrapping.** In a text box a long line wraps, and what follows the wrap starts at the margin. Spaces, the blank characters named above and characters with no width can no longer be used to place it there. Visible characters still can, and so can a blank character this list does not know.
 
 ---
 
@@ -590,7 +706,9 @@ in `NotificationContextBuilder`:
 | `QUERY_REJECTED` | The original submitter |
 | `REVIEW_TIMEOUT` | The original submitter and every active org admin (de-duplicated) |
 | `AI_HIGH_RISK` | All active org admins |
-| `ANOMALY_DETECTED` | All active org admins plus the flagged user |
+| `BREAK_GLASS_EXECUTED` | All active org admins — the submitter too, when they are one |
+| `WEEKLY_DIGEST` | The digest's owner |
+| `ANOMALY_DETECTED` | All active org admins (not the flagged user) |
 | `GRANT_STALE` | All active org admins (never the grant holder) |
 | `SENSITIVE_RESULT_EXPORTED` | All active org admins (never the exporter alone) |
 | `REVIEW_ESCALATED` | Current-stage reviewers + all active org admins, de-duplicated (deployments, #985: undecided eligible reviewers + admins, never the submitter) |
@@ -599,6 +717,7 @@ in `NotificationContextBuilder`:
 | `ACCESS_REQUEST_SUBMITTED` | Eligible plan approvers at the lowest stage (excluding the requester), falling back to all active org admins when the plan resolves no one |
 | `ACCESS_REQUEST_APPROVED` / `ACCESS_REQUEST_REJECTED` | The requester |
 | `ATTESTATION_CAMPAIGN_OPENED` | The campaign's eligible reviewers (datasource reviewers) plus all active org admins |
+| `ERASURE_APPROVED` | The request's submitter, while their account is active |
 | `API_CONNECTOR_OAUTH2_TOKEN_FAILED` / `API_CONNECTOR_DRIFT` / `API_CONNECTOR_UNHEALTHY` / `API_CONNECTOR_BUDGET_EXCEEDED` / `API_CONNECTOR_SECRET_STALE` | All active org admins |
 | `DEPLOYMENT_SUBMITTED` | The deployment's eligible reviewers (stage-1 plan approver rules when present, else REVIEWER ∪ ADMIN role holders), excluding the submitter |
 | `DEPLOYMENT_APPROVED` / `DEPLOYMENT_REJECTED` | The submitter |
@@ -614,11 +733,44 @@ in `NotificationContextBuilder`:
 
 **Persistence flow.** `NotificationDispatcher` first calls `userNotificationService.recordForUsers(...)`
 with the recipients pulled from `NotificationContext.recipients()`, then continues with
-the existing channel fan-out. Each persisted row publishes a `UserNotificationCreatedEvent`,
-which `realtime/internal/RealtimeEventDispatcher` translates into a `notification.created`
-WebSocket envelope sent to the recipient's open sessions. Persistence failures are
-logged and swallowed so they cannot affect the workflow state machine or external channel
-delivery.
+the channel fan-out. `recordForUsers` opens the only transaction around the rows, so they are
+committed before the first channel is called, and nothing that fails afterwards — a channel, the
+review-plan channel lookup, the system SMTP fallback — can take them back. Each persisted row
+publishes a `UserNotificationCreatedEvent` inside that transaction;
+`realtime/internal/RealtimeEventDispatcher` consumes it after the commit and translates it into a
+`notification.created` WebSocket envelope sent to the recipient's open sessions, so the push does
+not wait for the channels either. Persistence failures are logged and swallowed so they cannot
+affect the workflow state machine or external channel delivery.
+
+**No dispatching handler holds a transaction.** The rows commit by themselves only while the handler
+that calls the dispatcher has no transaction of its own. An `@ApplicationModuleListener` would give
+it one, and the rows would join it. An exception that crosses a `@Transactional` method anywhere in
+that handler, before the write or after it, would then mark the transaction rollback-only *even when
+it is caught*: the handler would return normally, the commit would end in
+`UnexpectedRollbackException`, and the inbox rows would be rolled back. So would a ticketing
+channel's `query_tickets` / `deployment_tickets` link for a ticket already opened in the other
+system, while its `TICKET_CREATED` audit row, written through the audit log's own transaction, would
+stay. A system SMTP password that no longer decrypts would do that to every event that has an email
+template and no EMAIL channel on its route. The transaction would also hold a pooled connection
+until the last channel has answered.
+
+So a listener that hands an event to the dispatcher opens none, and a failed lookup or write can
+undo nothing but itself. All but two of them are `@Async @TransactionalEventListener`, with
+`fallbackExecution = true` where a publisher holds no transaction. `@Async` is part of the rule: run
+inside the publisher's after-commit callback, a handler's writes would join the transaction that has
+just committed and never be committed themselves. The other two, for `QUERY_EXECUTED` and
+`SENSITIVE_RESULT_EXPORTED`, run synchronously on the publisher's thread and stay outside a
+transaction because their events are published without one. `NotificationHandlerTransactionTest`
+(ArchUnit) fails the build for a dispatching handler that opens a transaction, or that waits for a
+commit without `@Async`. `NotificationListenerIntegrationTest` drives the real listeners: its
+webhook endpoint counts the inbox row while the handler is still waiting for the answer, and it
+sends events past a system SMTP password that cannot be decrypted and reads the inbox row and the
+ticket link back.
+
+Two listeners in the module do not call the dispatcher and are still `@ApplicationModuleListener`s.
+`AccessNotificationListener` writes its rows itself as the last step of its handler, so nothing runs
+after the write that could fail. `WebPushNotificationListener` writes no row; its transaction is
+held while the push services answer.
 
 **REST contract** (full details in [`docs/04-api-spec.md`](04-api-spec.md#notification-endpoints)):
 

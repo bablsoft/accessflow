@@ -193,6 +193,12 @@ class SnowflakeMaskShapeCorpusTest {
             shape("SELECT IDENTIFIER('ssn') AS x FROM users", "X", "*"),
             shape("SELECT IDENTIFIER('users.ssn') AS x, IDENTIFIER('name') AS y FROM users",
                     "X,Y", "*-"),
+            shape("SELECT IDENTIFIER($$ssn$$) AS x, IDENTIFIER($$name$$) AS y FROM users",
+                    "X,Y", "*-"),
+            shape("SELECT IDENTIFIER($$u.ssn$$) AS x, id FROM users u", "X,ID", "*-"),
+            shape("SELECT IDENTIFIER('\"SSN\"') AS x, id FROM users", "X,ID", "*-"),
+            // Not a plain dotted name: it is read as any column of the row.
+            shape("SELECT IDENTIFIER('ssn -- c') AS x, id FROM users", "X,ID", "*-"),
             shape("SELECT $3 AS x FROM users", "X", "*"),
             shape("SELECT u.$3, id FROM users u", "$3,ID", "*-"),
             shape("SELECT SYS_CONNECT_BY_PATH(ssn, '/') AS p FROM users START WITH id = 1 "
@@ -207,6 +213,13 @@ class SnowflakeMaskShapeCorpusTest {
             shape("SELECT id, OBJECT_CONSTRUCT(*) FROM users", "ID,OBJECT_CONSTRUCT(*)", "-*"),
             shape("SELECT TO_JSON(OBJECT_CONSTRUCT(u.*)) AS j FROM users u", "J", "*"),
             shape("SELECT TO_JSON(u) AS j FROM users u", "J", "*"),
+            // An alias spelled like a word of the FROM clause is still the row.
+            shape("SELECT OBJECT_CONSTRUCT(seed.*) AS o FROM users AS seed", "O", "*"),
+            shape("SELECT OBJECT_CONSTRUCT(seed.*) AS o FROM users seed", "O", "*"),
+            shape("SELECT TO_JSON(block) AS j FROM users block", "J", "*"),
+            shape("SELECT TO_JSON(version) AS j, version.id FROM users AS version", "J,ID", "*-"),
+            shape("SELECT OBJECT_CONSTRUCT(percent.*) AS o FROM users SAMPLE (10) percent",
+                    "O", "*"),
             shape("SELECT u FROM users u", "U", "*"),
             shape("SELECT users FROM users", "USERS", "*"),
             shape("SELECT HASH(*) AS h FROM users", "H", "*"),

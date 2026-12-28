@@ -204,6 +204,18 @@ SSO. Implemented by the standalone `scim` module.
   carry `auth_provider = SCIM` and a NULL password hash: local login is impossible and they
   sign in through the org's SAML/OIDC SSO (whose email-match provisioning accepts non-LOCAL
   rows without tripping the local-account takeover guard).
+- **A request is read the way the identity provider means it.** Three places where a looser
+  reading would leave AccessFlow disagreeing with the IdP about who a user is or whether they are
+  active: (1) a `POST` with `active: false` creates the user **deactivated** — a user disabled at
+  the source never starts out active here; (2) `ScimPatchPath` splits a PatchOp path into
+  attribute, value filter and sub-attribute, and only a path that names the one address
+  AccessFlow keeps (`emails[type eq "work"].value`, `emails[primary eq true].value`, the entry
+  holding the current address, `emails.value`, or a whole `emails` list) writes the email — a
+  path into a `home` entry or a `.primary` flag used to overwrite the sign-in address with a
+  second address or with the text `true`, and the email is what SSO sign-in matches an account
+  by; (3) an attribute name is compared case-insensitively and may carry the resource's own
+  core schema URN, while a name under another schema's URN is never read as a core attribute.
+  The exact forms are in [docs/04-api-spec.md](04-api-spec.md) → SCIM.
 - **Deactivation fan-out.** `active=false` (PATCH, PUT, or DELETE — AccessFlow never
   hard-deletes users) flips `is_active` and publishes `core.events.UserDeactivatedEvent`; the
   security module revokes all refresh tokens and the access module revokes the user's APPROVED
@@ -569,7 +581,10 @@ authorization — `QUERY_ADMIN` or the query's submitter, anyone else receiving 
 404. Policy enforcement has **no implicit ADMIN bypass**: a policy whose `applies_to_*` lists are
 empty denies, caps, or watermarks admins exactly as it does everyone else. Every export writes a
 `RESULT_EXPORTED` audit row (fail-hard on the download path — no audit row, no bytes), and the
-watermark is baked into the signed bytes, so removing it invalidates the RS256 signature.
+watermark is baked into the signed bytes, so removing it invalidates the RS256 signature. A CSV
+export is not always an exact copy of the stored cells: text a spreadsheet could read as a formula
+is delivered with a single quote in front — see
+[CSV exports opened in a spreadsheet](#csv-exports-opened-in-a-spreadsheet).
 
 **SIEM & WORM audit streaming (#628):** `AUDIT_SINK_MANAGE` gates the external-audit-sink CRUD and
 test endpoints (`/api/v1/admin/audit-sinks`,
@@ -718,6 +733,31 @@ A deployment hosts one or more `organizations`, each a fully isolated tenant. Is
   principal's org. The **only** endpoints that legitimately take a foreign org id by path are the
   platform-admin management plane at `/api/v1/platform/organizations`, gated by the `PLATFORM_ADMIN`
   authority.
+- **An AI configuration is bound and used only within its own org.** Filtering by the
+  principal's org covers the object a request addresses, not an id the request carries to
+  *another* object. A datasource, an API connector and a deployment pipeline each store an
+  `ai_config_id`, and a configuration holds a provider key, an endpoint, a prompt, a knowledge base
+  and a tracing target: binding one of another organization would spend that organization's key
+  and send it the binder's SQL. So the id is refused when the binding is saved —
+  `422 ILLEGAL_AI_CONFIG_BINDING`, the same answer for an unknown id and for another
+  organization's — and checked again before a provider is called with it, where a mismatch is a
+  failed analysis that sends the request to human review. The other direction is closed too: what
+  counts as a use of a configuration — its `in_use_count`, and the datasources named when its
+  delete is refused with `409 AI_CONFIG_IN_USE` — is read within the configuration's organization,
+  so a binding saved before these checks never shows the owner another organization's datasource
+  and never keeps them from deleting the configuration. That delete clears the id on the other
+  organization's datasource. No audit row records it; the server's log identifies the datasource
+  and its organization, by id, in a `WARN`. See
+  [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
+- **A datasource accepts only a review plan of its own org.** A review plan names the
+  approvers of a datasource's queries and settles whether a human is asked at all. One of another
+  organization would put that organization's administrators in charge of the datasource's review
+  policy, with their own users as its named approvers. So a `review_plan_id` on a datasource is
+  refused when it is saved unless the plan belongs to the caller's organization —
+  `404 REVIEW_PLAN_NOT_FOUND`, the same answer for an unknown id and for another organization's,
+  and the one an API connector and a deployment pipeline give for theirs. The check applies when
+  a datasource is saved: it does not correct a binding an earlier release stored, which stays in
+  effect until an administrator replaces the plan.
 - **Disabled-org kill-switch.** `organizations.disabled` blocks a tenant in two places: at
   authentication (login, refresh, SSO exchange — local and SSO) and at request time. The JWT and
   API-key auth filters perform a lightweight per-request org-status lookup and reject any request
@@ -1812,8 +1852,11 @@ transformed values; the raw data is never sent over the wire).
 
 A retention policy or erasure request can only name a datasource of its own organization: the id
 is checked when it is written and again before a run deletes anything, and policies are read by
-organization and datasource together. See [docs/05-backend.md](05-backend.md) → "Data Lifecycle
-Manager".
+organization and datasource together. An erasure request names a data subject, so it is read by id
+only by the user who submitted it: a reviewer sees it in the review queue while it awaits their
+decision, and the read answers anyone else with the 404 of an id that does not exist. The audit
+log is a separate record and keeps the subject and the requester of every request for holders of
+`AUDIT_LOG_VIEW`. See [docs/05-backend.md](05-backend.md) → "Data Lifecycle Manager".
 
 - **Per-org salt.** `SHA256_SALTED` / `TOKENIZATION` transforms are salted with a per-organization
   secret held in `lifecycle_salt`, **AES-256-GCM encrypted** at rest (`CredentialEncryptionService`)
@@ -2618,7 +2661,7 @@ Implemented today:
 - **A request cannot stop its own audit row, or spoil the chain, through its address.** `ip_address` is an `inet` column: PostgreSQL refuses text that is not an address, and keeps one spelling of each address (`0:0:0:0:0:0:0:1` is stored, and read back, as `::1`). `DefaultAuditLogService.record` therefore runs the value of every entry through `AuditIpAddress` before the row is hashed. The HMAC and the insert both get the spelling PostgreSQL prints, with the zone of a scoped IPv6 address (`fe80::1%eth0`) dropped, and a value that is not an address is written as NULL with the rest of the row. `AuditIpAddressIntegrationTest` holds that printing to PostgreSQL's for every arrangement of zero groups. **Rows written before this rule were hashed over the request's text.** Where that text was the address of an IPv6 connection as the backend read it — a request with no `X-Forwarded-For`, or a SAML or OAuth2 sign-in — the row still verifies. The backend read such an address in `java.net`'s spelling: all eight groups and no `::`, so `0:0:0:0:0:0:0:1` for the address PostgreSQL stores as `::1`. That is the one earlier spelling the backend produced itself. When a row does not match as it is read, the verifier compares it once more with its address in that spelling (`AuditChainHasher.verifies`). The two texts name the same address and every other field has to match as stored, so the second comparison accepts no change that the first would report; `AuditIpAddressTest` holds the spelling to the JDK's. A forwarded value in any other spelling PostgreSQL rewrites (`2001:DB8::1`), or with a prefix length (`203.0.113.5/32`), is not tried, and that row still fails verification as `current_hash_mismatch`. The table is append-only, so it stays as it is, and because the verifier reports the first row that fails and checks nothing after it, the rows that follow it in that organization are not verified either.
 - **Nor through its text.** `metadata` is `jsonb` and `user_agent` is `text`, and a string can hold two things neither can. PostgreSQL refuses the whole insert for U+0000. A surrogate without its partner is no character: the JDBC driver writes `?` in its place, in this row as in every other, and with one in a metadata member name the row never verified, because member names are sorted before they are hashed and the stored name sorts where `?` does (two names can also become one). Most controllers log a failed audit write and let the action stand, so a U+0000 would cost the row wherever text reaches it that the action itself does not store as it came: the `table` of an effective-access report (the lookup trims it), the `field_ref` of an API-connector classification tag (stored trimmed), the comment on a grant revocation (not stored at all), the `actor` a ticket system names in a status callback (kept nowhere else, and with `bidirectional_sync` the callback approves). `DefaultAuditLogService.record` therefore makes both replacements itself, in the serialized metadata (member names included) and in the user agent, before the row is hashed (`AuditText`): U+FFFD, the Unicode replacement character, for each U+0000, and `?` for each unpaired surrogate. The HMAC then covers the text PostgreSQL returns and the row verifies. A U+0000 is replaced, not removed: the row still shows that the value held something a client does not normally send, and where, and it cannot be read as the clean value. An unpaired surrogate becomes what the driver makes of it in any other column, so an audit row names an object as that object's own row does. A WARN names the row, its action and its organization, never the text. U+FFFD needs a UTF8-encoded database, which is what the `pgvector/pgvector` image of the Compose files creates; nothing checks the encoding at startup. `AuditLogIntegrationTest` holds all of this to a real database.
 - **The single sign-on handlers read `User-Agent` ahead of the audit write.** Spring Security's firewall checks a header's value when it is read, not when the request arrives, and throws for one holding a control character other than a tab. Tomcat reads a header as ISO-8859-1, so every byte from 0x80 to 0x9F is one: a crafted value, but also some ordinary UTF-8 text, such as an en dash. A controller gets the header from `RequestAuditContextArgumentResolver` before it runs, so such a request is refused with `400 REQUEST_REJECTED` before it does anything, and nothing of the header is logged or returned ([Requests the HTTP firewall refuses](#requests-the-http-firewall-refuses)). On the OAuth2 and SAML callbacks nothing reads the header before the success handler, and a read that throws next to the audit write, inside the block that logs a failed write and carries on, would let the sign-in complete without its `USER_LOGIN` row. Both handlers read it first, through `SignInUserAgent`. When the firewall refuses the header the sign-in itself is unchanged; its row is written with `user_agent` NULL and `metadata.user_agent_refused = true`, so it cannot be taken for a client that sent none. The handlers neither read the refused text around the firewall nor log it.
-- System-driven state transitions are audited via `@ApplicationModuleListener` in `audit/internal/AuditEventListener` — these run after the publishing transaction commits, on a separate thread; `ip_address` / `user_agent` are NULL on those rows by design.
+- System-driven state transitions are audited by the listeners in `audit/internal/AuditEventListener` — these run after the publishing transaction commits (or at once, for the few events published with no transaction), on a separate thread; `ip_address` / `user_agent` are NULL on those rows by design.
 - **Audit actors.** `actor_id` is the authenticated user UUID for human-driven writes and NULL for system actors. The system-actor namespace is partitioned by `metadata.source`: `BOOTSTRAP` for env-driven reconciler writes ([AF-196](https://github.com/bablsoft/accessflow/issues/196)), unset for the existing query-lifecycle / datasource-deactivation listeners. Bootstrap writes also carry `metadata.change_kind` (`CREATE` / `UPDATE`) and a best-effort `metadata.changed_fields` list — encrypted fields (passwords, API keys, client secrets) are excluded from the diff because the persisted view masks them. Bootstrap rows participate in the same per-org HMAC chain as user-driven rows, so a mixed run (admin UI edit → restart with env vars → admin UI edit) verifies end-to-end.
 - `metadata` JSONB contains context-specific information but **never** stores query result data (rows returned), passwords, or encryption keys.
 - **Request provenance is inside the chain (#874).** `audit.api.AuditMetadataContributor` beans are merged into `metadata` *before* the row is serialised and hashed, so a contributed key is exactly as tamper-evident as an explicit one, and adding keys this way is hash-stable for every historical row (a new column would not be: `AuditChainHasher` canonicalises a fixed ten-field list). Explicit metadata wins on a collision, so `trigger=` is never clobbered; a throwing contributor never loses the row. The `serviceaccounts` contributor stamps every row written on an API-key request with `api_key_id`, `service_account` and, when the request named a human, `on_behalf_of_user_id`. A synchronous null-actor row written inside such a request (e.g. `SQL_REVIEW_BLOCKED`) carries the same keys — they describe the request the system action ran in, not an actor claim. Rows written off the request thread get nothing from the contributor; the query-lifecycle rows carry `on_behalf_of_user_id` explicitly from the request row.
@@ -2654,6 +2697,63 @@ The `compliance` module produces pre-built compliance reports and signed exports
 - **Digital signature.** `GET /api/v1/admin/compliance/reports/export?type=…&format=PDF|CSV` renders the report and returns a **detached RSA signature** (`SHA256withRSA`) over the exact delivered bytes, reusing the deployment's JWT RS256 key pair (`security.api.ExportSignatureService`) — no new secret. The signature, its algorithm, and the content SHA-256 are returned as response headers (`X-AccessFlow-Signature`, `X-AccessFlow-Signature-Algorithm`, `X-AccessFlow-Content-SHA256`). `GET /api/v1/admin/compliance/signing-certificate` publishes the PEM public key so an auditor verifies offline: `openssl dgst -sha256 -verify key.pem -signature sig.bin report.pdf`.
 - **Hash chained into the audit log.** Every export records a `COMPLIANCE_REPORT_EXPORTED` audit entry (`resource_type=compliance_report`) whose `metadata.content_sha256` and `metadata.signature` capture the exported bytes — so the export's hash is embedded in the tamper-evident HMAC chain and is itself detectable against later edits via the audit verifier. This audit write is **integrity-critical: if it fails, the export fails** (it is not swallowed, unlike the best-effort audit-CSV meta-audit).
 - **No new persisted data.** Reports reuse `query_snapshots` (V89) + `data_classification_tag` (V90, whose `idx_dct_org` index was added for this org-wide scan); the only schema change is the `AUDITOR` value added to the `user_role_type` enum (V91). The regulatory audit trail also carries each snapshot's `effective_sql` (V187, #937) — the redacted statement as executed — in its JSON rows and both export formats.
+
+### CSV exports opened in a spreadsheet
+
+People open a CSV export in Excel, LibreOffice or Google Sheets, and a spreadsheet reads a cell that
+begins with `=`, `+`, `-` or `@` as a formula. A formula can read other cells and send them
+elsewhere through a link, and on a loosely configured installation it can start a program. The
+exports carry text that other people wrote: a failed sign-in for a known email address is audited
+with whatever `User-Agent` the caller sent, and a result export is a copy of rows from a customer
+database.
+
+So every CSV cell is built by one class, `core.api.CsvCell`, and no export has escaping code of its
+own. This covers the audit log, the query history, the compliance reports, the weekly dashboard
+summary, the attestation evidence, the over-provisioned access report, the query result export and
+the result attachment of a recurring query's email.
+
+- **Text gets a single quote in front where it could be read as a formula.** Text is anything a
+  person or a customer database supplied: a name, an email address, a comment, statement text, a
+  table or operation name, a user agent, a result cell, a result column name. The quote goes in
+  front of the cell when its first visible character is `=`, `+`, `-`, `@` or a compatibility form
+  of one of them, such as the full-width `＝`. White space, invisible characters and double quotes
+  are skipped when looking for that character, because a reader may drop them. `=SUM(A1)` is
+  delivered as `'=SUM(A1)` and opens as text. LibreOffice shows the quote; another program may hide
+  it.
+- **The same check runs after every `;`, tab and line end inside the cell.** A reader does not have
+  to separate on commas. One that separates on `;` or on tabs cuts a cell at those characters
+  whatever the quoting, and at the line ends inside it too, and what follows then starts a cell of
+  its own. So `a;=SUM(A1)` is delivered as `a;'=SUM(A1)`, and a line of statement text that begins
+  with `--` as `'--`. A cell that begins with a tab or a line end gets a quote whatever follows.
+- **A number stays a number.** A value the application produced itself (a number, a timestamp, an
+  id, an enum name) is written as it is. So is a text cell that holds only a plain decimal number,
+  such as `-12.50` or `+7`: some engines return numbers as text, and a number cannot run anything.
+- **A cell holding `;` or a tab is quoted**, in addition to what RFC 4180 requires (comma, double
+  quote, CR, LF), so a reader that separates on commas and on those too keeps the cell whole.
+  LibreOffice separates on `,` and `;` by default.
+
+What follows from it:
+
+- **A result export is not an exact copy of such a cell.** `-`, `+1 555 0100`, `@handle` and
+  `-- a comment` all arrive with a single quote in front, and so does a later line or `;`-separated
+  part that begins that way. A program that reads the file sees the quotes too. The same applies
+  inside `metadata_json` of the audit log export. The stored result, the results grid and the PDF
+  export are unchanged.
+- **A signed export signs the file as delivered.** The writer adds the quotes before the SHA-256
+  and the RSA signature are computed, so `X-AccessFlow-Signature` verifies against the downloaded
+  bytes and removing a quote invalidates it.
+- **It is not reversible.** A cell that already held a single quote in one of those places looks
+  the same as a changed one.
+- **What it covers, and what it does not.** A reader that separates on commas, on `;` or on tabs is
+  covered, and LibreOffice 25.2 was checked with each of the three and with formula evaluation
+  switched on. Excel and Google Sheets were not opened. A reader set to separate on another
+  character, such as a space, or to use `'` as its text delimiter is not covered. OWASP notes that
+  Excel may drop the protection when the file is saved as CSV and opened again. Excel in a locale
+  whose list separator is `;` shows each line in one column when the file is opened directly, so
+  import it there with the comma chosen as the delimiter.
+- **Not covered at all:** `GET /api-requests/{id}/response` returns the stored response of a
+  governed API call. AccessFlow did not write that body, so when it is CSV its cells are passed on
+  as stored.
 
 ---
 

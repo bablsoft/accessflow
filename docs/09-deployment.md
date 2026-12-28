@@ -2156,6 +2156,241 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **SCIM: a user your identity provider creates as disabled is now created deactivated.** A
+  `POST /scim/v2/Users` with `active: false` used to create an active user and answer
+  `"active": true`. It now creates the user deactivated and takes no seat of the user quota. This
+  matters where the provider sends disabled accounts (Entra ID with `accountEnabled` mapped to
+  `active`). Users created before the upgrade are not changed: compare the accounts your provider
+  holds as disabled with the active users on the **Users** page and deactivate the ones that
+  should not be active, at the provider or here.
+- **SCIM: only the work or primary email changes a user's email.** With the email mapping set to
+  `emails.primary`, a PATCH on any `emails` path used to replace the user's email with the value
+  sent — also for a second address (`emails[type eq "home"].value`), and for a flag
+  (`emails[…].primary`), which stored the text `true` as the email. Such a user can no longer be
+  matched at SSO sign-in. A PATCH now changes the email only through the work entry, the primary
+  entry, the entry holding the current address, or a whole `emails` list; other `emails` paths are
+  ignored, and a value that is not a non-empty string is refused with **400**. If you use that
+  mapping with a provider that sends several email types, check **Users** for emails that are not
+  the work address and correct them at the provider (a later sync of the work address fixes the
+  row). The default mapping (`userName`) is unaffected.
+- **Cassandra / ScyllaDB, BigQuery, Databricks: four refusals of statements that should run.**
+  None of them changes which rows a policy allows.
+  - *Cassandra / ScyllaDB — a policy on an `inet` or `blob` key column.* The policy value was sent
+    as text and the server refused every statement on the table. It is now sent as an address or
+    as bytes. Write an address in full (`10.0.0.1`, `2001:db8::1`; a host name, `127.1` and
+    `010.0.0.1` and an IPv4 address inside an IPv6 one, `::ffff:10.0.0.1`, are refused) and
+    bytes as `0x` followed by hexadecimal digits (`0xCAFE`). A
+    stored value in any other form is now refused with a message that names the column and its
+    type, where before the server refused it.
+  - *Cassandra / ScyllaDB — a range of your own under a range policy.* With a policy `ts < 5`, a
+    statement with `WHERE … AND ts < 3` was refused, because the database takes one condition per
+    bound. It now runs: a bound at least as tight as the policy's needs nothing added. A looser
+    bound (`ts < 9`) is still refused. Decided for whole-number and text key columns.
+  - *BigQuery — a policy on a `BYTES` column.* The value was sent as text and BigQuery refused the
+    comparison. It is now compared with the UTF-8 bytes of the text, as `CAST(value AS BYTES)`
+    reads it. Bytes that are not text cannot be written as a policy value, and a value written
+    like `0xCAFE` is refused, because it may be meant as those two bytes.
+  - *Databricks — `column:field`.* A field read out of a JSON string or `VARIANT`
+    (`raw:store.owner`) was refused as a parameter marker; only `` raw:`store` `` and
+    `raw:['store']` ran. It now runs. `:name` markers are still refused.
+
+  Needs Cassandra / ScyllaDB engine `1.0.10`, BigQuery engine `1.0.14` and Databricks engine
+  `1.0.15`.
+- **Databricks, BigQuery: a masked value could come back under the wrong column.** A statement
+  that cast to a `STRUCT` type with quoted field names (``STRUCT<`p` INT, `q` INT>``) in one
+  branch of a `UNION` had its columns counted wrongly, and a masked column selected in a later
+  branch was returned unmasked. Such types are now read whole. On all three warehouses a nested
+  field whose name has a character outside ASCII is also masked whenever its column holds a
+  masked field. Needs Databricks engine `1.0.15`, BigQuery engine `1.0.14` and Snowflake engine
+  `1.0.17`.
+- **Retention: a policy that was switched off could still run once — check soft-delete policies
+  switched off through the API.** A retention run is staged while its policy is enabled and
+  executed at the next execution tick (`ACCESSFLOW_LIFECYCLE_POLICY_EXECUTION_INTERVAL`, 5 minutes
+  by default). The policy was not read again, so a run staged before its policy was switched off
+  was still executed once. A `HARD_DELETE` policy deleted its expired rows, and a `SOFT_DELETE`
+  policy **removed the rows for good** instead of marking them — unless another enabled soft-delete
+  policy covered the same table — while the run and its audit row still say `SOFT_DELETE`. A saved
+  policy is switched off only by `PUT /api/v1/lifecycle/policies/{id}` with `enabled: false`; the
+  web app does not edit a saved policy, so an organization that never sent that request is not
+  affected. To find such a run, export the `RETENTION_POLICY_UPDATED` audit rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_UPDATED`) and keep those whose
+  `metadata_json` has `enabled` false. Use the export and not the audit-log query: the query is
+  paged and returns the newest 20 rows unless asked for more, and the audit page's action filter
+  does not offer this action. For each row kept, look in the same export for
+  `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
+  and before the policy was switched on again — normally one, within one execution interval. Its
+  `table` and `affected_rows` say what was removed. An export stops at 50,000 rows and then
+  answers with the header `X-AccessFlow-Export-Truncated: true`; narrow it with `from` and `to`.
+  Rows removed before the upgrade are not restored, and neither that audit row nor the run's
+  `lifecycle_runs` row, which the retention-adherence report is built from, is rewritten. The
+  `RETENTION_POLICY_UPDATED` row is written best-effort, so its absence proves nothing. A staged
+  run of a policy that has been switched off or deleted now ends `FAILED` without acting. See
+  [05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
+- **Retention: a run of a policy edited after staging was recorded with its old action.** A run is
+  executed from the policy as it is stored when the run is picked up, and its `lifecycle_runs` row
+  kept the action it was staged with. For a policy whose action was changed in between
+  (`PUT /api/v1/lifecycle/policies/{id}`; the web app does not edit a saved policy) the rows were
+  handled as the new action says, while the run row, the retention-adherence report built from it
+  and the audit row's `method` kept the old one — a physical delete could be recorded as
+  `SOFT_DELETE`. The run row now takes the stored policy's action and method when it is picked up.
+  To find a past run, export the `RETENTION_POLICY_EXECUTED` audit rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_EXECUTED`) and look for a
+  `metadata_json` whose `action` and `method` disagree, such as `action` `HARD_DELETE` with
+  `method` `SOFT_DELETE(deleted_at)`. Those audit rows and their run rows are not rewritten.
+- **Retention: a failed run now leaves an audit row.** Only a completed retention run wrote an
+  audit row (`RETENTION_POLICY_EXECUTED`); a failed one was in `lifecycle_runs` and the server log
+  alone. A run that ends `FAILED` now writes `RETENTION_POLICY_FAILED`, with `reason`
+  `policy_missing`, `policy_disabled` or `execution_failed`, and audit sinks receive it like any
+  other row. If you alert on retention from a SIEM, this is the action to watch: until now the
+  only sign was that no `RETENTION_POLICY_EXECUTED` row came. No migration.
+- **Custom SQL review rules now fire for a statement that names no table.** A statement that calls
+  a function which runs SQL text (`query_to_xml`, `dblink`, `OPENQUERY`, …) writes no table or
+  column name, so a custom rule with a *referenced table* or *referenced column* condition never
+  matched it, whatever the function read. Such a condition is now treated as possibly true for
+  these statements, and the rule produces its finding unless another part of its condition rules
+  the statement out (a rule that also requires `UPDATE` still ignores a `SELECT`). The built-in
+  `protected_table` rule already behaved this way. Expect new findings from custom rules on these
+  statements; at `BLOCK` they go to review, as any `BLOCK` finding does. Nothing is rejected.
+- **Snowflake, Databricks: a mask on a field inside a semi-structured column is now applied.** A
+  masking policy or restricted column written as `users.profile.ssn`, where `profile` is a
+  `VARIANT`, `OBJECT`, `STRUCT` or `MAP` column, was read as schema `users`, table `profile`,
+  column `ssn`. It saved without complaint and masked only a result column called `ssn`, so
+  `SELECT profile`, `SELECT *`, `GET(profile, 'ssn')` and `OBJECT_CONSTRUCT(*)` returned the field
+  as stored. The engines now also read such a reference as a path into the column: the field is
+  masked inside the returned document and the rest of the document is left as it was, a value
+  computed from the column is returned as `***`, and a whole row of the table is `***`. A
+  document that cannot be read as JSON is returned as `***`. Three things to know. Existing
+  references need no change, but **write the table in a field reference** (`users.profile.ssn`,
+  not `profile.ssn`): only then is the field masked where a statement reaches the column without
+  writing its name — in a whole row of that table, by position (`$3`) or through a column list.
+  Only JSON is followed. A result column whose name
+  equals an earlier part of any reference is now looked into as well; it changes only when it
+  holds a JSON document with the named field. And a masked document comes back in compact JSON,
+  without the line breaks Snowflake adds. Needs Snowflake engine `1.0.16` and Databricks engine
+  `1.0.14`.
+- **BigQuery: two nested-mask references that were not applied.** With a mask on
+  `orders.profile.ssn`, a statement that also read a table called `profile` returned a value
+  computed from the column (`TO_JSON_STRING(o.profile)`) unmasked, and so did a quoted field name
+  with a dot in it under a deeper mask. Both are now `***`. Needs BigQuery engine `1.0.13`.
+- **Snowflake, Databricks, BigQuery: a whole row is masked under any table alias.** A table alias
+  spelled like a word of the `FROM` clause — `seed`, `version`, `percent`, `block`, `system`,
+  `timestamp`, `offset` and a few more — was not recognised as an alias. A statement that used it
+  as a value (`SELECT OBJECT_CONSTRUCT(seed.*) FROM users AS seed`,
+  `SELECT to_json(struct(version.*)) FROM users version`) returned the whole row with its masked
+  columns as stored. Such an alias is now read as the row it names and the value is `***`. Needs
+  Snowflake engine `1.0.16`, Databricks engine `1.0.14` and BigQuery engine `1.0.13`.
+- **Erasure: a request with no table in scope now fails — check past requests.** An approved
+  erasure request deletes from the tables in its scope: the table it names (`target_table`) or,
+  when it names none, the tables named by the retention policies that were enabled on its
+  datasource when it was submitted. A request left with no table — it named none and no enabled
+  policy did, or working out its scope failed — was still run: it erased nothing, yet it ended
+  `EXECUTED` with zero rows and the audit row `DATA_ERASURE_COMPLETED`. It now ends `FAILED`
+  (`failure_reason` `No table in scope`), and its audit row is `DATA_ERASURE_FAILED` with
+  `reason` `no_table_in_scope`. It can still be approved; it fails when it is run. To find the
+  past ones, export the completed rows
+  (`GET /api/v1/admin/audit-log/export.csv?action=DATA_ERASURE_COMPLETED`, up to 50,000 rows;
+  the list call returns 20 rows a page, and the audit page's action filter does not offer the
+  action) and keep those whose `metadata_json` has an empty `tables` list. `resource_id` is the
+  request and `subject_identifier`, in the metadata, the subject; the `DATA_ERASURE_REQUESTED`
+  row with the same `resource_id` names the datasource and who asked. An audit row is written
+  best-effort, so a missing one proves nothing: in the database, the `lifecycle_runs` row of
+  such a request is `COMPLETED` with `matched_tables = '[]'`. Past requests and rows are not
+  rewritten, and no request is run again. To erase the subject's data, submit a new request for
+  each table that holds it, naming the table as `target_table`. No migration. See
+  [05-backend.md → A request with no table in scope fails](05-backend.md#erasure-no-table-in-scope).
+- **Erasure: a run with a failed delete is no longer audited as completed.** Every run of an
+  approved erasure request wrote the audit row `DATA_ERASURE_COMPLETED`. When a delete failed, the
+  request and its run ended `FAILED`, but the audit row still said completed and listed every
+  table in scope, the failed ones included, so nothing in the log showed the failure. Such a run
+  now writes `DATA_ERASURE_FAILED` with `reason` `delete_failed`; `tables` lists only the tables
+  whose delete ran and `failed_tables` the ones whose delete failed. `DATA_ERASURE_COMPLETED` is
+  written only for a run that had a table in scope and no failed delete. Audit sinks forward the
+  new action like any other; a rule in your SIEM that watches erasure needs it added. Rows
+  already in the log are not rewritten, so a `DATA_ERASURE_COMPLETED` row from before the upgrade
+  may belong to a failed run. To find those runs, read the retention-adherence report for the
+  time before the upgrade
+  (`GET /api/v1/admin/compliance/reports/retention-adherence?from=…&to=…`; at most 366 days a
+  call by default, and `truncated` says when a call stopped at its row cap). A run with `kind`
+  `ERASURE_REQUEST` and `status` `FAILED` is one, and its `deletion_request_id` is the
+  `resource_id` of the audit rows about that request. No migration. See
+  [05-backend.md → The audit row of an erasure run](05-backend.md#erasure-run-audit-row).
+- **Queries that reach a table without naming it now count against every tag, cap and protected
+  table.** A statement that calls a function which runs SQL text (`query_to_xml`, `dblink`, …), or
+  an engine query with no table name (a Neo4j pattern with no label), names no table. Four things
+  that look a table up therefore saw nothing: an export policy in `DENY_CLASSIFIED` mode, the
+  classified-access report, a per-table row limit and the `protected_table` SQL review rule. Each
+  now treats such a statement as touching every table: its export is refused where any
+  classification on the datasource is denied, it is listed in the report against every tag, it
+  takes the lowest row limit that applies to the submitter, and it gets a `protected_table`
+  finding. Expect refused exports and `protected_table` findings for these statements where there
+  were none.
+- **AI risk scores rise for tagged data on engine datasources.** The score added for a query that
+  touches a classified table was worked out with the SQL parser only, so a query in an engine's own
+  language (MongoDB, Redis, Elasticsearch, DynamoDB, Neo4j, and any Cassandra, Couchbase or
+  warehouse statement that is not plain SQL) never received it. It is now read with the
+  datasource's own parser. A query on a tagged collection gets the same addition
+  as a SQL query on a tagged table (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15, SENSITIVE +10), so
+  routing policies keyed on risk may send more of them to review.
+- **BigQuery: a row-security policy on a nested field can no longer be sidestepped with a table
+  alias.** A policy on a field of a `STRUCT` column (`profile.tenant`) was added to the statement
+  without the table's name. BigQuery reads the first name of such a path as a table alias before
+  it reads it as a column, so a statement that aliased the table to the column's name
+  (`FROM users AS profile`), or that read a table called like its own column, was filtered on the
+  top-level column of the same name (`tenant`) instead — for reads, updates and deletes. It needed
+  the table to have such a top-level column; otherwise the statement failed. The engine now writes
+  the field behind the table's alias or name. Policies on top-level columns are written as
+  before. Two shapes that ran before are refused with **422** when a policy on a nested field
+  applies: a table written as one backticked path
+  (`` `project.dataset.profile` ``) whose last part is the first part of the policy column, and a
+  table followed by a hint. If you have a policy on a nested field, review what was read and
+  written through it. Needs BigQuery engine `1.0.12`, which this release's connector catalog
+  pins.
+- **BigQuery, Snowflake, Databricks: `PIVOT` and `UNPIVOT` are refused on a table with a
+  row-security policy.** The policy is added as a `WHERE` condition, and after `PIVOT` that
+  condition is read against the pivoted columns, which the statement names itself: a pivot that
+  produced a column called like the policy column returned rows of every tenant (reproduced on
+  the BigQuery emulator; the other two engines add the condition the same way). Such a statement
+  now fails with **422** when a policy applies to the table; write the pivot as a `GROUP BY`
+  with conditional aggregates (`SUM(IF(kind = 'a', total, 0))`) instead. On BigQuery
+  `UPDATE … FROM` is refused for the same reason: its `FROM` clause can bring in such a name.
+  Tables without a policy are unaffected. If you rely on row security on a warehouse, review
+  earlier `PIVOT` queries on policied tables. Needs BigQuery engine `1.0.12`, Snowflake engine
+  `1.0.15` and Databricks engine `1.0.13`.
+- **BigQuery: a mask on a field inside a `JSON` column now holds when the column is returned
+  whole.** A masking policy on `payload.ssn` was applied when a statement selected `payload.ssn`
+  but not when it selected `payload` or `*`: BigQuery returns a `JSON` column as text, and the
+  engine followed a nested reference only through `STRUCT` and array values. The same held for a
+  `STRING` column that stores a JSON document. The engine now reads such a value as JSON, masks
+  what the reference addresses and returns the rest as it was. A value that starts like a JSON
+  object or array but is not valid JSON is returned as `***` under such a mask. Columns with no
+  nested mask reference are returned unchanged. Needs BigQuery engine `1.0.12`.
+- **Snowflake, Databricks: `IDENTIFIER('…')` no longer returns a masked column unmasked.** A
+  select item written as `IDENTIFIER` with a string was masked only when the text after the last
+  dot of a single-quoted string named the masked column. `IDENTIFIER('profile.ssn')` (a field of
+  a masked `profile` column), a raw or double-quoted string on Databricks and a `$$…$$` string on
+  Snowflake came back raw. Every part of the name is now checked however the string is quoted,
+  and a string that is not a plain name is treated as any column of the row, so it is masked
+  whenever the statement reads a masked table. Needs Snowflake engine `1.0.15` and Databricks
+  engine `1.0.13`.
+- **Regulatory audit trail: a delete inside a batch is now listed.** The report selected executed
+  queries by their one stored type, so it left out a `BEGIN … COMMIT` batch stored as an `INSERT`
+  or `UPDATE` that also deleted rows, a `MERGE` with a `DELETE` branch, MySQL / MariaDB
+  `REPLACE INTO`, and Snowflake / Databricks `INSERT OVERWRITE`. Every kind of statement a query makes is now recorded when it executes, and
+  the report lists the query when one of them is `DELETE` or `DDL`. **Only queries executed after
+  the upgrade are covered**: for an earlier period the report still selects by the stored type,
+  so review such batches from the audit log if they matter for that period. A report over the
+  same period can list more rows than before. Migration `V227` adds a nullable column and
+  rewrites no rows.
+- **BigQuery: a row-security policy on a number or boolean column now works.** A policy value is
+  text, and BigQuery does not compare a text parameter with an `INT64`, `FLOAT64`, `NUMERIC`,
+  `BIGNUMERIC` or `BOOL` column, so every statement that needed such a policy added failed. The
+  engine now reads the table's schema and sends the value as the column's type. A value that
+  cannot be one of that type (`acme` for an `INT64` column) is refused with **422**, naming the
+  table, the column and its type. Queries that failed under such a policy start to run, filtered;
+  check that the policy is the one you mean. The lookup is one extra metadata call per filtered
+  statement and needs `bigquery.tables.get` on the table, the permission the schema browser
+  already uses; without it the value stays text and policies on text, date and time columns work
+  as before. Needs BigQuery engine `1.0.11`, which this release's connector catalog pins.
 - **Couchbase, DynamoDB, Neo4j, Elasticsearch / OpenSearch: a "not equal" policy no longer shows
   rows it cannot compare.** A policy value is text. Under a `NOT_EQUALS` or `NOT_IN` policy these
   engines also returned every row whose policy field was not text — the number `5` under
@@ -2318,6 +2553,14 @@ single `version` input as build-arg, version-bump target, and tag name.
   engine `1.0.14`, BigQuery `1.0.10`, Databricks `1.0.12` and Couchbase `1.0.19`. The decision
   hook payload gains `query.filtered_write_types` for the same purpose. Details:
   [05-backend.md → `has_where` for the extra kind](05-backend.md#routing-filtered-write-kinds).
+  Three engines whose ordinary writes are upserts report both kinds as well: a MongoDB update
+  with `upsert: true` is also an insert (engine `1.0.18`), an Elasticsearch or OpenSearch
+  `index` with a document id is also an update (`1.0.15`), and on Cassandra and ScyllaDB
+  (`1.0.9`) an `INSERT` without `IF NOT EXISTS` is also an update and an `UPDATE` without
+  `IF EXISTS` is also an insert. **Review `AUTO_APPROVE` policies on these datasources:** one
+  that names only `INSERT` or only `UPDATE` no longer approves such a write, which goes to the
+  next matching policy or to the review plan; name both kinds to keep the old behaviour.
+  Details: [05-backend.md → Writes that are upserts by nature](05-backend.md#routing-engine-upserts).
 - **Relational: built-in functions that run SQL text are refused for restricted users.** A
   statement that calls `query_to_xml`, `table_to_xml`, `dblink`, `lo_get`, `load_file`,
   `OPENROWSET` / `OPENQUERY`, an Oracle `DBMS_XMLGEN` / `UTL_HTTP` routine or another function

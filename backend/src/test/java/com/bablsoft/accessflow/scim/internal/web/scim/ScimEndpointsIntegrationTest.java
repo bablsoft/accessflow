@@ -207,6 +207,44 @@ class ScimEndpointsIntegrationTest {
     }
 
     @Test
+    void aUserCreatedAsDisabledIsStoredInactive() {
+        var result = scimPost("/scim/v2/Users", """
+                {"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],
+                 "userName":"onleave@example.com",
+                 "displayName":"On Leave",
+                 "externalId":"00u-leave",
+                 "active":false}
+                """);
+
+        assertThat(result).hasStatus(201);
+        assertThat(result).bodyJson().extractingPath("$.active").asBoolean().isFalse();
+        assertThat(userRepository.findByEmail("onleave@example.com").orElseThrow().isActive()).isFalse();
+    }
+
+    @Test
+    void aPatchOnAnotherEmailEntryLeavesTheSignInEmailAlone() {
+        var config = scimConfigRepository.findAll().getFirst();
+        config.setAttrEmail("emails.primary");
+        scimConfigRepository.save(config);
+        var user = seedScimUser("jane@example.com");
+
+        var result = mvc.patch().uri("/scim/v2/Users/" + user.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + rawToken)
+                .contentType(MediaType.parseMediaType("application/scim+json"))
+                .content("""
+                        {"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                         "Operations":[
+                           {"op":"Replace","path":"emails[type eq \\"home\\"].value","value":"private@example.net"},
+                           {"op":"Replace","path":"emails[type eq \\"work\\"].primary","value":true}]}
+                        """)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(userRepository.findById(user.getId()).orElseThrow().getEmail())
+                .isEqualTo("jane@example.com");
+    }
+
+    @Test
     void deleteDeactivatesIdempotently() {
         var user = seedScimUser("gone@example.com");
 

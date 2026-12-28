@@ -12,7 +12,7 @@
       (connectors/databricks/connector.json) pins this version + the SHA-256 of the shaded JAR;
       bump them together whenever the engine (or a core.api type it compiles against) changes.
     -->
-    <version>1.0.12</version>
+    <version>1.0.15</version>
     <packaging>jar</packaging>
 
     <name>AccessFlow Databricks SQL Query Engine</name>
@@ -68,7 +68,7 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- Shaded into the plugin JAR (and relocated below). The ONLY runtime dependency: the
+        <!-- Shaded into the plugin JAR (and relocated below). The main runtime dependency: the
              engine talks to the Statement Execution API with the JDK HttpClient and needs Jackson
              solely for JSON (request bodies + response trees). Pulls jackson-core and
              jackson-annotations transitively; all three are relocated so the host's Jackson never
@@ -77,6 +77,13 @@
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
             <version>${jackson.version}</version>
+        </dependency>
+
+        <!-- Shaded and relocated below. Reads the JSON text a semi-structured value arrives as, so
+             a mask on a field inside it can be applied; the version is the Boot BOM's. -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
         </dependency>
 
         <!-- Tests -->
@@ -137,7 +144,7 @@
                             <shadedClassifierName>all</shadedClassifierName>
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <!-- Whitelist exactly what the engine needs at runtime: the three
-                                 Jackson artifacts (relocated below). This also prevents the host's
+                                 Jackson artifacts and Gson (all relocated below). This also prevents the host's
                                  provided Spring tree (dragged transitively through the provided
                                  accessflow dep, where a few leaves resolve to runtime scope) from
                                  leaking into the JAR; at runtime those come from the host
@@ -148,12 +155,17 @@
                                     <include>com.fasterxml.jackson.core:jackson-databind</include>
                                     <include>com.fasterxml.jackson.core:jackson-core</include>
                                     <include>com.fasterxml.jackson.core:jackson-annotations</include>
+                                    <include>com.google.code.gson:gson</include>
                                 </includes>
                             </artifactSet>
                             <relocations>
                                 <relocation>
                                     <pattern>com.fasterxml.jackson</pattern>
                                     <shadedPattern>com.bablsoft.accessflow.engine.databricks.shaded.com.fasterxml.jackson</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>com.google.gson</pattern>
+                                    <shadedPattern>com.bablsoft.accessflow.engine.databricks.shaded.com.google.gson</shadedPattern>
                                 </relocation>
                             </relocations>
                             <transformers>

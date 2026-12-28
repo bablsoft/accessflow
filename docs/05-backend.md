@@ -577,7 +577,7 @@ A distinct submission mode in the `workflow` module that **skips pre-approval** 
 - **Transaction boundaries (#1397).** The bookkeeping — the `query_requests` row, the force-approval and the `break_glass_events` row — commits in one transaction in the package-private `BreakGlassRequestRecorder` before the statement runs. `breakGlassExecute` itself is not transactional, so `executeBreakGlass` runs outside any transaction, like every other execution path, and a failed outcome write is retried or recorded `FAILED` without losing the request or its retro-review (see "Outcome after the statement has run"). `BreakGlassExecutedEvent` is published in a short transaction of its own, because its listener runs after commit.
 - **Failures.** A rejection by the gate, the quota or the parser happens before the bookkeeping and persists nothing. A fail-closed error raised during execution (`422 ROW_SECURITY_UNREWRITABLE`, or `422 INVALID_SQL` from the re-parse) records the query `FAILED` — the statement never ran — and keeps the retro-review row, then still answers 422. Any other error that escapes `executeBreakGlass` before the run records its own outcome (the execution claim is held, the lock provider fails, recording the client error fails) is caught by `breakGlassExecute`, which moves a request still `APPROVED` to `FAILED`, then rethrows. Whether the statement ran is unknown at that point — the failed write may be the last-resort `FAILED` after a run — so the record does not claim either: `error_message` comes from `error.break_glass_outcome_unknown` (check the target before retrying), and a `QUERY_FAILED` audit row carries `outcome_unknown: true` and `trigger=break_glass`. In every one of these cases `BreakGlassExecutedEvent` is still published once the retro-review row exists, so the admins are paged about every open retro-review, not only about a statement that ran.
 - **Only break-glass runs a break-glass request.** If even that `FAILED` write fails, or the process dies between the bookkeeping commit and the run, the request stays `APPROVED`. `DefaultQueryLifecycleService.doExecute` therefore refuses, under the execution claim, any request that has a `break_glass_events` row unless it runs as break-glass: `execute` answers `QueryNotExecutableException` (409) and scheduled and linked runs skip it. A stranded emergency request can never be run later as a plain `QUERY_EXECUTED`, without a live `can_break_glass` grant, its audit action or its fan-out. The lookup uses the `UNIQUE (query_request_id)` index.
-- **Realtime push.** `QueryExecutedEvent` is now published with no transaction, as on every other execution path, so the after-commit `query.executed` WebSocket push (`RealtimeEventDispatcher.onQueryExecuted`) does not fire for a break-glass run. The endpoint answers 200 synchronously with the outcome, so nothing waits on that push.
+- **Realtime push.** `QueryExecutedEvent` is published with no transaction, as on every other execution path. `RealtimeEventDispatcher.onQueryExecuted` is declared with `fallbackExecution = true` for that reason (see [Dispatcher](#dispatcher)), so the `query.executed` WebSocket push reaches the submitter after a break-glass run as after any other. The endpoint still answers 200 synchronously with the outcome, so nothing waits on that push.
 - **Compensating controls.** (a) Instant fanout to **all active org admins** incl. PagerDuty — `BreakGlassExecutedEvent` is consumed by `NotificationListener.onBreakGlassExecuted`, dispatched as `NotificationEventType.BREAK_GLASS_EXECUTED` (recipients + org-wide channels mirror `AI_HIGH_RISK`; PagerDuty trigger `BREAK_GLASS`). (b) The prominent `QUERY_BREAK_GLASS_EXECUTED` audit row. (c) A **mandatory retro-review** in `break_glass_events`, surfaced on the admin "Break-glass log"; the executed query stays in its terminal `EXECUTED`/`FAILED` state and is never re-opened.
 - **Retro-review.** `BreakGlassAdminService.list` (ADMIN/AUDITOR) and `acknowledge` (ADMIN only). Acknowledging transitions `PENDING_REVIEW → REVIEWED`, writes `BREAK_GLASS_REVIEWED`, and publishes `BreakGlassReviewedEvent`. The **submitter can never acknowledge their own** break-glass event (`SelfAcknowledgeNotAllowedException`, 403) — mirroring the no-self-approve invariant — and neither can the human an agent broke glass **on behalf of** (#1129): `break_glass_events.on_behalf_of_user_id` is copied from the target at creation (query, API and deployment kinds alike — the apigov / deploygov break-glass events carry it, since workflow cannot read those modules) and `DefaultBreakGlassAdminService.isSubmitterIdentity` treats it as a second submitter identity, exactly as `isSubmitterIdentity` does on every other review path. The admin log disables *Acknowledge* for both.
 - **Persistence.** The `break_glass_events` entity + repository are **workflow-module-local** (`workflow/internal/persistence/`), like `query_snapshots`; FK UUIDs (`submitted_by`, `reviewed_by`, `organization_id`, `datasource_id`) are bare (no FK) so deleting a user never erases the forensic record, while `query_request_id` keeps a real `UNIQUE` FK as the one-event-per-query idempotency backstop.
@@ -629,7 +629,7 @@ The default is deliberately MongoDB's own behaviour — what `mongosh` and a nat
 
 **Write options.** `upsert: true` is honoured on `updateOne`, `updateMany`, `replaceOne` and `findOneAndUpdate` — as the shell options argument, in a `bulkWrite` operation document, as JSON `updates[].upsert` and as `findAndModify.upsert` — and `ordered: false` on `insertMany`, `bulkWrite` and the JSON `insert` / `update` / `delete` commands. **Any other option on a write is rejected with HTTP 422** (`error.mongo.unsupported_option`: `collation`, `arrayFilters`, `hint`, `writeConcern`, `bypassDocumentValidation`, `findAndModify`'s `remove` / `sort` / `new`, …) rather than ignored. A dropped `collation` changes which documents match, so the write that ran would not be the one a reviewer read. The rule covers writes only: read operations still ignore extra arguments, and DDL is unchanged (see *Known limits*). An update must be a non-empty document of `$` operators, and a replacement must carry none apart from the DBRef fields `$ref`, `$id` and `$db`. Both shapes used to be refused only by the driver at execution, which inside a batch would fail after the operations before it had already run.
 
-An upsert stays an `UPDATE`. Its affected-row count is still exact — one document when nothing matches (the insert), otherwise the usual matched count — and its `explain` carries the flag.
+An upsert is stored as an `UPDATE` and is reported to routing as an `UPDATE` and an `INSERT` ([details](#routing-engine-upserts)). Its affected-row count is still exact — one document when nothing matches (the insert), otherwise the usual matched count — and its `explain` carries the flag.
 
 **No plan and no count for a batch.** `dryRun` and `countAffectedRows` return *unsupported* (`error.mongo.batch_estimate_unsupported`) for a multi-operation batch: there is no single plan, and because earlier operations change what later ones match, no count taken up front is provably the number of documents the batch will affect. An `estimated_rows` routing condition fails closed without a signal, so it does **not** match a batch. A policy that must catch estimate-less submissions wraps the leaf in `not` — `{"type":"not","child":{"type":"estimated_rows","operator":"GTE","value":0}}` matches exactly the submissions that have no estimate — and a transactional batch is additionally matched by `transactional`.
 
@@ -702,7 +702,7 @@ Filtering and sorting on a masked field stay allowed, as a SQL `WHERE` on a mask
 
 **One plugin, two connectors (ScyllaDB).** ScyllaDB speaks the identical CQL binary protocol, so the same JAR registers **two** `QueryEngine` providers in `META-INF/services`: `CassandraQueryEngine` (`engineId()`=`"cassandra"`) and the thin `ScyllaDbQueryEngine extends CassandraQueryEngine` (`engineId()`=`"scylladb"`). The host matches `connectorId == engineId()` when ServiceLoading, so `connectors/cassandra/connector.json` and `connectors/scylladb/connector.json` pin the **same** JAR and `DbType.SCYLLADB` exists only because the connector catalog allows one connector per non-`CUSTOM` dialect — behaviour is identical.
 
-**Query language.** The plugin's `CqlQueryParser` tokenizes a single CQL statement (quote/comment-aware; multi-statement input is rejected, the analogue of the SQL multi-statement ban) and classifies it onto `QueryType`: `SELECT` → SELECT; `INSERT` → INSERT (incl. `IF NOT EXISTS` LWT); `UPDATE` → UPDATE (incl. `IF …` LWT); `DELETE` → DELETE; `CREATE`/`ALTER`/`DROP` of a `TABLE` / `KEYSPACE` / `INDEX` / `TYPE` / `MATERIALIZED VIEW` and `TRUNCATE` → DDL. Two constructs fail closed with distinct HTTP 422 messages: `BEGIN … BATCH` (`error.cassandra.batch_forbidden`, the multi-statement carrier) and `CREATE`/`DROP FUNCTION`/`AGGREGATE` (`error.cassandra.udf_forbidden`, server-side code — the CQL counterpart of the MongoDB `$where` ban); anything else unsupported is `error.cassandra.unsupported_statement`. `referencedTables` carries every referenced table — bare `table` (resolved against the datasource keyspace) or qualified `keyspace.table`, lowercased — for the host's allow-list.
+**Query language.** The plugin's `CqlQueryParser` tokenizes a single CQL statement (quote/comment-aware; multi-statement input is rejected, the analogue of the SQL multi-statement ban) and classifies it onto `QueryType`: `SELECT` → SELECT; `INSERT` → INSERT (incl. `IF NOT EXISTS` LWT); `UPDATE` → UPDATE (incl. `IF …` LWT); `DELETE` → DELETE — a CQL write is an upsert, so routing is also told the second kind an `INSERT` or `UPDATE` can make ([details](#routing-engine-upserts)); `CREATE`/`ALTER`/`DROP` of a `TABLE` / `KEYSPACE` / `INDEX` / `TYPE` / `MATERIALIZED VIEW` and `TRUNCATE` → DDL. Two constructs fail closed with distinct HTTP 422 messages: `BEGIN … BATCH` (`error.cassandra.batch_forbidden`, the multi-statement carrier) and `CREATE`/`DROP FUNCTION`/`AGGREGATE` (`error.cassandra.udf_forbidden`, server-side code — the CQL counterpart of the MongoDB `$where` ban); anything else unsupported is `error.cassandra.unsupported_statement`. `referencedTables` carries every referenced table — bare `table` (resolved against the datasource keyspace) or qualified `keyspace.table`, lowercased — for the host's allow-list.
 
 **Row security is key-aware and fails closed; masking at parity.** CQL can only filter on key columns without `ALLOW FILTERING`, which the proxy must never silently inject. `CassandraRowSecurityApplier` resolves the target table's partition + clustering key columns from the live `CqlSession` metadata, then ANDs each matching `RowSecurityDirective` onto the WHERE clause — appended with a plain `AND`, without parentheses, since CQL has no `OR` and rejects a parenthesised group of relations — with values bound as **named parameters** (`:af_rls_n`), never concatenated — **only** when the directive's column is a key column **and** its operator is one of `=, IN, <, <=, >, >=`. A non-key column, an unsupported operator (CQL WHERE has no `!=` / `NOT IN`), or a deny-all/empty value list is rejected with `UnrewritableRowSecurityException` → HTTP 422 (`error.row_security_cassandra_unrewritable`); INSERT into a policied table is rejected outright (`error.row_security_cassandra_insert_unsupported`), Cassandra INSERT being an upsert. **Field masking** applies post-fetch via the **shared** `ColumnMasker` with the same `table.column` → bare-`column` precedence as the SQL/Couchbase paths.
 
@@ -716,7 +716,7 @@ Filtering and sorting on a masked field stay allowed, as a SQL `WHERE` on a mask
 
 **One plugin, two connectors (OpenSearch).** OpenSearch speaks the same REST API and Query DSL for the governed operations, so the same JAR registers **two** `QueryEngine` providers in `META-INF/services`: `ElasticsearchQueryEngine` (`engineId()`=`"elasticsearch"`) and the thin `OpenSearchQueryEngine extends ElasticsearchQueryEngine` (`engineId()`=`"opensearch"`). They differ only in the low-level REST client used — Elasticsearch 9.x ships on Apache HttpComponents **4** (`org.apache.http`), OpenSearch 3.x on HttpComponents **5** (`org.apache.hc`) — so the JAR bundles both stacks (each relocated separately) behind a small `SearchTransport` abstraction; everything else (parser, row security, masking, introspection) is shared. `connectors/elasticsearch/connector.json` and `connectors/opensearch/connector.json` pin the **same** JAR and `DbType.OPENSEARCH` exists only because the catalog allows one connector per non-`CUSTOM` dialect — the search-engine analogue of one Cassandra JAR serving ScyllaDB.
 
-**Query language.** Queries are an AccessFlow JSON envelope: a single object whose first recognised command key names the operation and whose value is the target index name / pattern. `EsQueryParser` classifies onto `QueryType`: `search` / `count` (and `get` / `mget`, lowered to a `search` over an `ids` query so there is one row-security path) → SELECT; `index` / `bulk` → INSERT; `update_by_query` → UPDATE; `delete_by_query` → DELETE; `create_index` / `put_mapping` / `delete_index` → DDL. `referencedTables` carries the lowercased index name / pattern. **Forbidden anywhere in the tree** (HTTP 422, `error.elasticsearch.forbidden_construct`): any key that names a script — the word `script` at the start of the key or after a non-letter, which covers `script`, `_script` (the script sort), `script_fields`, `script_score`, `scripted_metric`, `bucket_script` and `minimum_should_match_script` but not a field called `description` or `transcript` — plus `runtime_mappings` (any Painless) and the cluster-level APIs; the `wrapper` query, whose inner query is Base64 text the scan cannot read; and the query forms that take their values from a **stored document** instead of the request — a `terms` lookup (`{"index":…,"id":…,"path":…}`), a `more_like_this` whose `like` / `unlike` holds an object (or the older `ids` / `docs`), a `percolate` with `index` / `id`, and `indexed_shape`. Those read a document by index and id, past the table allow-list and row security, and its content can be inferred from which hits come back; the inline forms (`terms` with an array, `like` with text, `percolate` with `document`, `shape`) are untouched. The scan covers the whole envelope, so a document field with one of these names (`script_name`, `wrapper`) is refused as well. Also forbidden: an index value beginning with `_` or `.` (system indices). **The index value follows a positive grammar** — lowercase ASCII letters, digits and `-` `_` `.` `+`, at most 255 characters, not starting with `-` or `+`, with `*` only where the operation takes a pattern (not `index`, `bulk` or `create_index`). The value is written into the request path as given and the server decodes it there (`%73alaries` reads `salaries`), so anything else — a percent sign, an uppercase alias name, date math, a remote-cluster prefix — is a 422 (`error.elasticsearch.invalid_index`) rather than a name the allow-list and row security never saw. The `id` of an `index` command is a path segment too: an empty id, `.`, `..`, and any id containing `/` `?` `#` `%` `\`, whitespace or a control character is refused (a `?` would start a query string). Bulk requests may only carry index actions — update / delete bulk actions are rejected so the operation classifies cleanly as a single INSERT.
+**Query language.** Queries are an AccessFlow JSON envelope: a single object whose first recognised command key names the operation and whose value is the target index name / pattern. `EsQueryParser` classifies onto `QueryType`: `search` / `count` (and `get` / `mget`, lowered to a `search` over an `ids` query so there is one row-security path) → SELECT; `index` / `bulk` → INSERT (with a document `id` the write replaces the document that has it, and routing is told `UPDATE` as well — [details](#routing-engine-upserts)); `update_by_query` → UPDATE; `delete_by_query` → DELETE; `create_index` / `put_mapping` / `delete_index` → DDL. `referencedTables` carries the lowercased index name / pattern. **Forbidden anywhere in the tree** (HTTP 422, `error.elasticsearch.forbidden_construct`): any key that names a script — the word `script` at the start of the key or after a non-letter, which covers `script`, `_script` (the script sort), `script_fields`, `script_score`, `scripted_metric`, `bucket_script` and `minimum_should_match_script` but not a field called `description` or `transcript` — plus `runtime_mappings` (any Painless) and the cluster-level APIs; the `wrapper` query, whose inner query is Base64 text the scan cannot read; and the query forms that take their values from a **stored document** instead of the request — a `terms` lookup (`{"index":…,"id":…,"path":…}`), a `more_like_this` whose `like` / `unlike` holds an object (or the older `ids` / `docs`), a `percolate` with `index` / `id`, and `indexed_shape`. Those read a document by index and id, past the table allow-list and row security, and its content can be inferred from which hits come back; the inline forms (`terms` with an array, `like` with text, `percolate` with `document`, `shape`) are untouched. The scan covers the whole envelope, so a document field with one of these names (`script_name`, `wrapper`) is refused as well. Also forbidden: an index value beginning with `_` or `.` (system indices). **The index value follows a positive grammar** — lowercase ASCII letters, digits and `-` `_` `.` `+`, at most 255 characters, not starting with `-` or `+`, with `*` only where the operation takes a pattern (not `index`, `bulk` or `create_index`). The value is written into the request path as given and the server decodes it there (`%73alaries` reads `salaries`), so anything else — a percent sign, an uppercase alias name, date math, a remote-cluster prefix — is a 422 (`error.elasticsearch.invalid_index`) rather than a name the allow-list and row security never saw. The `id` of an `index` command is a path segment too: an empty id, `.`, `..`, and any id containing `/` `?` `#` `%` `\`, whitespace or a control character is refused (a `?` would start a query string). Bulk requests may only carry index actions — update / delete bulk actions are rejected so the operation classifies cleanly as a single INSERT.
 
 **Row security as bool.filter; masking incl. nested fields.** `EsRowSecurityApplier` wraps the user query in `{"bool":{"must":[<query>],"filter":[<clauses>]}}` (never merged, so the rewrite is provably non-widening) for search / count / update_by_query / delete_by_query: `EQUALS → term`, `NOT_EQUALS → bool { filter: exists, must_not: term }`, range operators → `range`, `IN → terms`, `NOT_IN → bool { filter: exists, must_not: terms }`, and an empty value list → `bool.must_not match_all` (fail-closed, matches nothing). The `exists` clause of the negated operators is there because a bare `must_not` also matches every document that lacks the field or holds `null` in it; a document the comparison cannot speak for is not shown. A text value against a numeric field needs nothing more: the server converts it, and refuses the request when it is no number. A write into a policied index (`index` / `bulk`) is rejected with `UnrewritableRowSecurityException` → 422 (`error.row_security_search_insert_unsupported`), since a write cannot be filtered; DDL is not filtered. The server expands an index pattern itself, under a name no policy is keyed to, so a pattern that covers a policied index (`orders*`, `*`) is rejected (`error.row_security_search_pattern_unsupported`) — name the index. That check is by name and runs for every operation, DDL included (`delete_index` over `orders*`); a pattern that covers no policied index is an ordinary request, whatever other policies the submitter has. A policy reference matches an index when it is the index name or the name behind a prefix (`es.logs` → `logs`), compared whole, because an index name may itself contain dots (`logs.app`); `%` is not allowed in an index name, since the server percent-decodes the path and `ord%65rs` would reach `orders` under another spelling. **Aliases and data streams are resolved.** Whenever the request carries a directive (a row policy or a soft-delete filter, for any index), a search / count / by-query / `index` / `bulk` first asks the cluster what the target stands for — `GET /_resolve/index/<target>` — and a directive applies when it names the target, any index behind it (an alias, a data stream's backing indices) or an alias / data stream the target index belongs to; so a search through an alias of `salaries` is filtered by the policy on `salaries`, and an `index` / `bulk` through that alias is refused like a direct one. A pattern is resolved the same way and is refused, with the same key, when anything it expands to — an index, or an alias or data stream and what stands behind it — is policied. Two cases fail closed, with 422 (`error.row_security_subselect_unsupported`) or a failed query: a concrete target that exists but that the resolve answer does not name, and any error from the resolve request itself (the datasource account must be allowed to resolve index names — the `indices:admin/resolve/index` action, part of `view_index_metadata` on Elasticsearch). A name the cluster does not know stands for itself, so a write may still create a new index — Elasticsearch answers 404 for it, OpenSearch three empty lists, which a `GET /<target>/_alias` 404 then confirms. Without a directive nothing is resolved. The lookup and the operation are two requests, so an alias repointed between them is not seen. The offline classification (`classifyRowSecurity`, the policy simulator) opens no client and matches the target by name only: a pattern over a policied index name is `FAIL_CLOSED`, but a policy reached through an alias or a data stream shows there as `NOT_APPLICABLE`. **Caveat:** `term`/`terms` only match exact **keyword** fields — a policy column on an analysed `text` field matches tokens, not the literal value (surfaced via introspection field types, the search analogue of Cassandra's key-column limit). **Field masking** applies post-fetch via the **shared** `ColumnMasker`, recursively by **dot-path** so a mask on `user.email` redacts the nested leaf while the rest of `user` stays visible; the top-level column is flagged restricted when it or any descendant has a rule. **The policy field has to be compared whole.** A `term`, `terms` or `range` clause compares the policy value with what the index holds, and for an analysed field that is tokens: tenant `acme` on a `text` field also matches `Acme West`, and a negated policy every row that differs in case. Before filtering, the applier reads `GET /<target>/_mapping` (only when a policy applies to the command) and `EsFieldTypes` gives the field's type in every index behind the target; anything but `keyword`, `constant_keyword`, `wildcard`, `version`, a numeric type, `boolean`, `ip`, `date` or `date_nanos` is refused with `error.row_security_search_field_not_exact`, naming the field and type. A string indexed without an explicit mapping is `text` with a `.keyword` sub-field, so the policy belongs on `tenant.keyword`. A field no target index maps holds no value to compare and is left alone, as are `IS_NULL` (`exists`) and the deny-all clause. The offline classification has no cluster to ask and does not check.
 
@@ -796,7 +796,7 @@ It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_
 
 **Query language.** `SnowflakeQueryParser` is a keyword classifier over a tokenizer that understands Snowflake quoting (`'…'`, `"…"` identifiers, `$$…$$` blocks) and comments: SELECT / INSERT / UPDATE / DELETE / MERGE (→ UPDATE) / table-view-schema DDL + TRUNCATE are accepted; `CALL`, `EXECUTE IMMEDIATE`, scripting blocks (`BEGIN`/`DECLARE`), `PUT`/`GET`, `COPY INTO`, `USE`, `SHOW`, `DESCRIBE`, `GRANT`/`REVOKE`, and procedure/function/task/stream/pipe/stage DDL are rejected with distinct 422 messages, as are multi-statement input — a `->>` chain included, since it is several statements and would otherwise be classified by its first one (`SELECT 1 ->> DELETE FROM t` as a read) — and user-supplied `?` placeholders (binds are reserved for row security).
 
-**Row security is WHERE-splice; masking is shared.** Matching directives are ANDed into the `WHERE` clause (or a `WHERE` is inserted before `GROUP BY` / `HAVING` / `QUALIFY` / `ORDER BY` / `LIMIT`) with **positional JDBC parameters**; CTEs, subqueries, JOINs, set operators, MERGE, and multi-table shapes **fail closed** (`error.row_security_snowflake_unrewritable`), INSERT into a policied table is rejected, and an empty directive value list is a deny-all the executor short-circuits without touching Snowflake. The splice works on the submitted text, comments included. A line comment runs to the end of its line, so the predicate is never appended to a line that may end in one: when the whitespace the splice trims held a line break, a line break goes back in (`SELECT * FROM orders -- all⏎ORDER BY id` → `… -- all⏎WHERE (…) ORDER BY id`). The same rule holds in every text-splice engine — BigQuery, Databricks, Couchbase, Cassandra and DynamoDB. Field masking applies post-fetch via the shared `ColumnMasker` on flat result columns; restricted columns without a directive collapse to the full mask.
+**Row security is WHERE-splice; masking is shared.** Matching directives are ANDed into the `WHERE` clause (or a `WHERE` is inserted before `GROUP BY` / `HAVING` / `QUALIFY` / `ORDER BY` / `LIMIT`) with **positional JDBC parameters**; CTEs, subqueries, JOINs, set operators, MERGE, and multi-table shapes **fail closed** (`error.row_security_snowflake_unrewritable`), INSERT into a policied table is rejected, and an empty directive value list is a deny-all the executor short-circuits without touching Snowflake. The splice works on the submitted text, comments included. A line comment runs to the end of its line, so the predicate is never appended to a line that may end in one: when the whitespace the splice trims held a line break, a line break goes back in (`SELECT * FROM orders -- all⏎ORDER BY id` → `… -- all⏎WHERE (…) ORDER BY id`). The same rule holds in every text-splice engine — BigQuery, Databricks, Couchbase, Cassandra and DynamoDB. Field masking applies post-fetch via the shared `ColumnMasker` on result columns, by label, and a reference that goes on into a `VARIANT`, `OBJECT` or `ARRAY` column masks the field inside the document (engine `1.0.16`, see *Column masking* → engine plugins); restricted columns without a directive collapse to the full mask.
 
 **Execution, connection test + introspection.** `setMaxRows(maxRows + 1)` detects truncation and `setQueryTimeout` enforces the host-computed statement timeout; writes report `executeUpdate` counts and DDL returns 0. **Dry-run (AF-634):** `dryRun` plans the governed statement (row security spliced, positional binds) via an engine-synthesized `EXPLAIN USING TABULAR` prefix — compiled by Snowflake, never executed — over the same per-request connection path; `SnowflakeExplainPlanMapper` reads the tabular output defensively by column label (release drift degrades, never errors), mapping the aggregate `GlobalStats` row's post-pruning `bytesAssigned` to `estimatedBytesScanned` and the operator rows (partitions assigned/total, bytes, expressions) to the `QueryPlanNode` tree; DDL degrades to *unsupported* and deny-all short-circuits to a 0-row/0-byte estimate with zero Snowflake calls. `testConnection` runs `SELECT 1`; `introspectSchema` walks `DatabaseMetaData` scoped to the datasource database (`INFORMATION_SCHEMA` excluded, primary keys flagged). Tuning via `accessflow.proxy.engines.snowflake.*`: `login-timeout` (PT30S), `network-timeout` (PT60S). Test bar deviation: there is no free Snowflake emulator (LocalStack Snowflake is paid), so the plugin ships unit tests + mocked-JDBC facade tests + the shaded-jar ServiceLoader IT + `SnowflakeResultFormatIT` (the real driver against a local stub of the Snowflake REST protocol, which answers in Arrow unless the login asked for JSON — the #1340 regression guard), without a live-server IT — documented in `engines/snowflake/README.md`.
 
@@ -808,7 +808,7 @@ It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_
 
 **Query language.** `BigQueryQueryParser` classifies GoogleSQL with a tokenizer that understands both string quote styles, triple-quoted strings, and backtick identifiers (including a single backtick spanning `project.dataset.table`): SELECT / INSERT / UPDATE / DELETE / MERGE (→ UPDATE) / table-view-schema DDL + TRUNCATE are accepted; scripting (`BEGIN`, `DECLARE`, `CALL`, `EXECUTE IMMEDIATE`, `IF`/`LOOP`/`WHILE`), `EXPORT DATA`, `LOAD DATA`, `ASSERT`, `GRANT`/`REVOKE`, and procedure/function/index/model DDL are rejected with 422 (the JSON-tree analogue of the `$where` ban), as are multi-statement input and user-supplied `?` / `@name` parameter markers.
 
-**Row security is WHERE-splice; masking is dot-path recursive.** Same fail-closed WHERE-splice as Snowflake, bound as **positional query parameters** on the `QueryJobConfiguration` (deny-all short-circuits without an API call; INSERT-into-policied rejected). Masking applies post-fetch via the shared `ColumnMasker` **recursively by dot-path** over `RECORD` fields (a `user.email` directive redacts the nested leaf; a whole-column FULL mask collapses maps/lists; a table-qualified ref such as `orders.user.email` resolves too, anchoring on the first segment naming the column and allowing at most a `schema.table` qualification, resolving any residual ambiguity toward masking — AF-658), mirroring the DynamoDB `MaskPlanner`.
+**Row security is WHERE-splice; masking is dot-path recursive.** Same fail-closed WHERE-splice as Snowflake, bound as **positional query parameters** on the `QueryJobConfiguration` (deny-all short-circuits without an API call; INSERT-into-policied rejected). A policy holds its value as text, and GoogleSQL coerces a `STRING` parameter to `DATE`, `DATETIME`, `TIME` and `TIMESTAMP` only — against a number, a boolean or a `BYTES` column it refuses the statement (`No matching signature for operator = for argument types: INT64, STRING`). So `BigQueryPolicyValueTyper` (engine `1.0.11`) reads the filtered table's schema, one `tables.get` per statement that binds a value, and sends each value as the type of its column: `INT64`, `FLOAT64`, `NUMERIC`, `BIGNUMERIC` and `BOOL` (`true` / `false`) are converted, a `BYTES` column is compared with the UTF-8 bytes of the text, which is what `CAST(text AS BYTES)` gives (engine `1.0.14`; bytes that are not text cannot be written as a policy value, and text written like a hexadecimal constant, `0xCAFE`, is refused as it may be meant as those bytes — under a negated or range policy the wrong reading would pass rows), a nested field is found through its `STRUCT`, and a value that is not one of the column's type is refused before any job is created (422, `error.row_security_bigquery_value_type`, naming the table, the column and the type). A `STRING` column and the four date and time types keep the text; a column of any other type (`JSON`, an array) also keeps it and the server refuses the comparison. When the schema cannot be read — the service account may run queries without holding `bigquery.tables.get` — every value stays text, as before `1.0.11`. The emulator reads a parameter's type off the column instead of the request, so the declared types are asserted in `BigQueryPolicyValueTyperTest` and `BigQueryQueryExecutorTest`, and the live test covers the lookup and the refusal. It also does not decode a bytes parameter (it compares the base64 text the API carries it in), so the `BYTES` conversion is asserted in the unit test only. **A nested policy column is written behind the table's name** (engine `1.0.12`). In a path GoogleSQL reads the first name as a table alias before it reads it as a column, so under `FROM users AS profile` — or on a table that is itself called `profile` — an unqualified `` `profile`.`tenant` `` is the row's top-level `tenant`, and a policy on the nested field filtered on the wrong column. The applier now writes `` `profile`.`profile`.`tenant` ``: the alias when the statement gives one, else the table's own name. One spelling has no certain name: a whole path in one pair of backticks (`` `project.dataset.users` ``) goes by its last segment on BigQuery and by the whole path on the GoogleSQL analyzer the emulator runs, so the column stays unqualified there, which is sound unless the last segment is the column's first segment — that statement, and any whose table is followed by something that is neither an alias nor a clause (`PIVOT`, `UNPIVOT`, a hint), is refused as unrewritable when a nested policy applies. Top-level policy columns are written as before. Two shapes are refused under any policy for the same reason, another name standing where the policy column is read: **`PIVOT` / `UNPIVOT`**, because the spliced `WHERE` filters the operator's output and the statement names those columns itself (`PIVOT(MAX(IF(tenant IS NULL, 'acme', 'acme')) FOR kind IN ('a' AS tenant))` makes a `tenant` column that holds `acme` for every row, and the table's own is gone once the aggregate has read it — on the emulator that returned every tenant's rows), and **`UPDATE … FROM`**, whose FROM clause can bring in a name without a table (`FROM UNNEST(['acme']) AS tenant`). Both words stay usable as names: `PIVOT` / `UNPIVOT` count only in front of the operator's body, and `IS [NOT] DISTINCT FROM` is not a FROM clause. `BigQueryNestedPolicyColumnIntegrationTest` runs reads and writes on the emulator against tables whose top-level `tenant` names the other tenant; the emulator has no `UPDATE … FROM`, so that refusal is covered by the unit tests only. Masking applies post-fetch via the shared `ColumnMasker` **recursively by dot-path** over `RECORD` fields (a `user.email` directive redacts the nested leaf; a whole-column FULL mask collapses maps/lists; a table-qualified ref such as `orders.user.email` resolves too, anchoring on the first segment naming the column and allowing at most a `schema.table` qualification, resolving any residual ambiguity toward masking — AF-658), mirroring the DynamoDB `MaskPlanner`. **The same path is followed into JSON text** (engine `1.0.12`): a `JSON` column, and a `STRING` column that stores a document, come back as text, so a mask on `payload.ssn` used to apply only when the statement read the field out and not when it returned `payload` whole. `BigQueryJsonPathMasker` parses such a value as strict JSON, replaces what the path addresses (key names without case, an array standing for each element, a key that itself contains dots matched against the joined path, a string that holds another document followed into) and writes the document back; a document none of whose keys the path names is returned untouched. A document is written back as soon as the path names one of its keys, even with nothing to mask: the parser keeps only the last of a repeated name, and the first must not survive in the original text. Text that opens an object or array but cannot be read — not strict JSON, or nested deeper than 255 levels — is replaced by `***`.
 
 **Execution, connection test + introspection.** Queries run as BigQuery jobs bounded by the host-computed timeout (cancel + `QueryExecutionTimeoutException` on deadline); reads page up to `maxRows + 1` rows for truncation detection; DML row counts come from the job's `QueryStatistics.getNumDmlAffectedRows()`; DDL returns 0. `introspectSchema` lists datasets (or only the pinned default dataset) → tables → schemas, flattening `RECORD` fields to dot-path columns; BigQuery has no primary keys. Tuning via `accessflow.proxy.engines.bigquery.*`: `connect-timeout` (PT10S), `read-timeout` (PT30S). The plugin's Testcontainers IT drives the full SPI against the `ghcr.io/goccy/bigquery-emulator` image.
 
@@ -818,9 +818,9 @@ It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_
 
 **Connection model.** `host` is the workspace host, the encrypted credential column holds a **personal access token** (`Authorization: Bearer`), and `jdbc_url_override` — **required**, the one non-CUSTOM dialect where it is — carries the SQL warehouse HTTP path (`/sql/1.0/warehouses/<id>`, or a full `https://…` URL whose authority then overrides the host; the last path segment is the `warehouse_id` the API needs). `database_name` optionally selects a Unity Catalog catalog. A dedicated DATABRICKS branch in `validateDriverChoice` enforces host + warehouse path. The engine holds one shared `HttpClient`; there is no per-datasource state to evict.
 
-**Query language.** `DatabricksQueryParser` classifies Databricks SQL (Spark SQL family; backtick identifiers): SELECT / INSERT (INTO/OVERWRITE) / UPDATE / DELETE / MERGE (→ UPDATE) / table-view-schema DDL + TRUNCATE are accepted; `USE`, `SET`, `CACHE`/`UNCACHE`, `COPY INTO`, `CALL`, `MSCK`, `ANALYZE`, **`OPTIMIZE`/`VACUUM`** (maintenance ops are not governable queries), `REFRESH`, `DESCRIBE`/`SHOW`/`EXPLAIN`, `GRANT`/`REVOKE`, scripting, and function/volume/catalog/share DDL are rejected with 422, as are multi-statement input and user-supplied `?` / `:name` parameter markers (the `::` cast shorthand is not a marker).
+**Query language.** `DatabricksQueryParser` classifies Databricks SQL (Spark SQL family; backtick identifiers): SELECT / INSERT (INTO/OVERWRITE) / UPDATE / DELETE / MERGE (→ UPDATE) / table-view-schema DDL + TRUNCATE are accepted; `USE`, `SET`, `CACHE`/`UNCACHE`, `COPY INTO`, `CALL`, `MSCK`, `ANALYZE`, **`OPTIMIZE`/`VACUUM`** (maintenance ops are not governable queries), `REFRESH`, `DESCRIBE`/`SHOW`/`EXPLAIN`, `GRANT`/`REVOKE`, scripting, and function/volume/catalog/share DDL are rejected with 422, as are multi-statement input and user-supplied `?` / `:name` parameter markers (the `::` cast shorthand is not a marker). A colon written straight after a value — a name, a backticked name, `)` or `]` — is the JSON path operator and not a marker (engine `1.0.15`; earlier versions refused `raw:store.owner` and took only `` raw:`store` `` or `raw:['store']`): `DatabricksSqlTokenizer` lexes it as the `:` symbol followed by the field's name as an identifier, so a field called `where` or `from` is never read as a clause keyword by the table scan, the row-security splice or the mask scan, and the mask scan follows a `:` path like a dotted one. A colon after whitespace, an operator, `(` or a keyword (`THEN:p`) is still a marker and refused; the keyword list need not be complete, because a marker that slipped through reaches the warehouse with no value bound and fails there, and the engine's own `:afp_` prefix is refused separately under any policy — in any case, and also where white space, a comment or backticks stand between the colon and the name. A raw string straight after the colon (`x:r'…'`) stays a marker and is refused: read as a field `r` and an ordinary string it would end elsewhere than Spark ends it.
 
-**Row security is WHERE-splice with named parameters.** Same fail-closed splice shape (CTE / subquery / JOIN / set-op / LATERAL VIEW / multi-table → `error.row_security_databricks_unrewritable`; INSERT-into-policied rejected; empty value list → deny-all with **zero** HTTP calls), bound as the API's **named parameters** using a collision-resistant `:afp_n` prefix (a statement already containing the literal `:afp_` fails closed). Masking applies post-fetch via the shared `ColumnMasker` on flat manifest columns.
+**Row security is WHERE-splice with named parameters.** Same fail-closed splice shape (CTE / subquery / JOIN / set-op / LATERAL VIEW / multi-table → `error.row_security_databricks_unrewritable`; INSERT-into-policied rejected; empty value list → deny-all with **zero** HTTP calls), bound as the API's **named parameters** using a collision-resistant `:afp_n` prefix (a statement already containing the literal `:afp_` fails closed). Masking applies post-fetch via the shared `ColumnMasker` on manifest columns, by name, and a reference that goes on into a `STRUCT`, `MAP`, `ARRAY` or `VARIANT` column masks the field inside the value (engine `1.0.14`, see *Column masking* → engine plugins).
 
 **Execution, connection test + introspection.** A statement is submitted with `wait_timeout`/`on_wait_timeout=CONTINUE`, `format=JSON_ARRAY`, a `disposition` (`INLINE`, or `EXTERNAL_LINKS` on the oversize fallback below), and `row_limit=maxRows+1`, then polled until a terminal state with the poll loop bounded by the host-computed statement timeout (`context.clock()`); on deadline the engine issues a best-effort cancel and raises the timeout error. Chunked results are followed via `next_chunk_index`. DML row counts come from the API's `num_affected_rows` result when present. **Dry-run (AF-634):** `dryRun` submits the governed statement (row security spliced, named `:afp_n` parameters riding along) behind an engine-synthesized `EXPLAIN COST` prefix through the same submit/poll path — planned by Catalyst, never executed, no `row_limit`; the single string-column result becomes `rawPlan` (no structured node tree — the text grammar is not contractual) and the never-throwing `DatabricksExplainCostParser` extracts the optimized logical plan's top-level `Statistics` (`sizeInBytes` with binary-unit suffixes normalized to raw bytes → `estimatedBytesScanned`, `rowCount` → `estimatedRows`; drift degrades to nulls). DDL degrades to *unsupported*; deny-all short-circuits to a 0-row/0-byte estimate with zero HTTP calls. `testConnection` runs `SELECT 1`; `introspectSchema` queries `information_schema.tables`/`columns` through the same API, scoped to the catalog when set. Tuning via `accessflow.proxy.engines.databricks.*`: `connect-timeout` (PT10S), `wait-timeout` (PT10S, clamped to the API's 5–50 s), `poll-interval` (PT1S), `result-disposition` (`auto` | `inline` | `external-links`, default `auto`, unknown values falling back to `auto`), `max-result-bytes` (52428800, clamped 1 MiB–1 GiB). The plugin's IT drives the full SPI against an in-process `com.sun.net.httpserver` stub of the API (submit / poll / cancel / inline + external-link chunking / oversize fallback / failure shapes) — no container needed.
 
@@ -983,6 +983,27 @@ exceeding it streams returns `413 CUSTOM_DRIVER_TOO_LARGE`.
 | Column masks, restricted columns | not refused: every column of the result is masked as a derived value (`***`), as for any shape `StatementMaskAnalyzer` cannot decide |
 | Routing `referenced_table` | unknown when no named table matches, as for an engine's `*` |
 | SELECT result cache | never cached (no write could invalidate it) |
+| Export policy `DENY_CLASSIFIED` | applies as if the result held **every** classification tagged on the datasource; the sensitive-export alert lists them all |
+| Classified-access report | listed against every tag of its datasource |
+| Classification AI-risk bump | the strongest bump of any tag on the datasource |
+| Per-table row limits (#934) | the lowest cap of any policy on the datasource that applies to the submitter |
+| SQL review `protected_table` | one finding against the first configured glob, with `*` as the table |
+| Custom SQL review rules | a `referenced_table` or `referenced_column` condition that no name matched is **unknown**, and the rule fires unless its condition is certainly false |
+
+The last six read `referenced_tables` to look a table up, and `*` is not a table: read as a name it
+matches nothing, so the statement would look as if it touched no tagged, capped or protected table.
+`SqlParseResult.reachesUnnamedData` is the one test for it, and it holds for an engine's `*` too (a
+Neo4j pattern with no label, a MongoDB collection given as a value).
+
+A custom rule's condition may be negated, so "any table" cannot simply be read as a match:
+`SqlRuleConditionEvaluator` works in three values. A table or column condition is *true* when a
+name the statement writes matches, *unknown* when none does but the statement reaches data it does
+not name, and *false* otherwise; `not` keeps *unknown*, `all` is false when any part is false, and
+`any` is true when any part is true. A rule fires on *true* and on *unknown*. So a rule on
+`payroll.*` fires for `SELECT query_to_xml('select * from payroll.salaries', …)`, and so does a
+rule written as "not `tmp_*`"; a rule that also requires `DELETE` does not, because that part is
+certainly false. The other conditions (function called, `WHERE`, row limit, …) describe the
+statement as written and are never unknown. In the message, `{tables}` renders the marker as `*`.
 
 A user with none of those controls is unaffected. The list, by family: PostgreSQL `query_to_xml*`, `cursor_to_xml*`, `table_to_xml*`, `schema_to_xml*`, `database_to_xml*`, `ts_stat`, `ts_rewrite`, `dblink*`, `crosstab*`, `connectby`, `xpath_table`, `lo_*` / `loread` / `lowrite`, `pg_read_file`, `pg_read_binary_file`, `pg_stat_file`, `pg_ls_*`, `pg_logical_slot_*`; MySQL / MariaDB `load_file`; SQL Server `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `fn_dblog`, `fn_dump_dblog`, `fn_get_audit_file`, `fn_xe_file_target_read_file`, `fn_trace_gettable`; Oracle packages `DBMS_XMLGEN`, `DBMS_XMLQUERY`, `DBMS_XMLSTORE`, `DBMS_SQL`, `DBMS_UTILITY`, `DBMS_JAVA`, `DBMS_SCHEDULER`, `DBMS_LDAP`, `UTL_HTTP`, `UTL_FILE`, `UTL_TCP`, `UTL_SMTP`, `UTL_INADDR` and the types `DBURITYPE`, `XDBURITYPE`, `HTTPURITYPE`. A name is matched by its last segment (`pg_catalog.query_to_xml`), an Oracle package by any segment, quoted or not, on every dialect — a user-defined function that shares a name is refused too.
 
@@ -1233,7 +1254,7 @@ When a `(user_id, datasource_id)` permission row carries `restricted_columns` (a
     5. **A column is identified by its name, as the mappers always did.** A mask on `users.ssn` masks a column called `ssn` from any table, so a select item that *names* `ssn` is traced whatever table the statement reads — otherwise an alias would undo a mask the plain form gets. The table of a mask reference only counts for a value that does not name the column (a whole row or document): it applies when the statement reads that table, or reports the marker `*` for one it cannot name, and a reference without a table applies everywhere.
     6. **Nothing changes for a statement that reads no masked column.** A predicate, ordering or grouping over a masked column masks nothing; `COUNT(*)` is not masked.
   - Per engine:
-    - **Snowflake, BigQuery, Databricks** share one scan with dialect switches (`TOP`, positional `$1`, `IDENTIFIER(…)`, nested field references, duplicate-name renaming); the three copies are kept in step by hand, since each plugin is its own project. A select list with a `*` is lined up from both ends (items before the first `*` from the left, after the last from the right) and the columns the `*` covers go by label. The whole result is masked for, among others: an unnamed computed masked value inside a derived table or `WITH` item, a column list over a `*`, a `*` in a later set-operation branch, a masked value or row fed to `FLATTEN` / `UNNEST` / `explode` / `PIVOT` / `UNPIVOT` / `MATCH_RECOGNIZE`, a pipe operator that names a masked value, Snowflake `RESULT_SCAN(…)` and BigQuery `EXTERNAL_QUERY(…)` whenever a mask exists, and any statement the walk cannot read. Membership over a query used as a value (`'x' IN (SELECT ssn FROM users) AS hit`) is computed from what the query returns, as `ssn = 'x'` is, and is `***`; `EXISTS (…)` says only whether there are rows and is not, and neither masks anything in a `WHERE`. **Snowflake dynamic `PIVOT`:** `IN (ANY …)` or `IN (<query>)` names a result column after each value it finds, so when such a pivot is fed a masked value the labels are data too: `SnowflakeResultMapper` then returns the columns as `COLUMN_1 … COLUMN_n` (`Plan.hideLabels()`) as well as every value as `***`. A fixed `IN ('a', 'b')` keeps its labels — they are the submitter's own words. **BigQuery nested fields:** `BigQueryResultMapper` anchors a reference on any segment equal to a result column's name, so the scan treats every non-last segment of a reference as a column that may hold the masked field, on any table: `profile AS p` keeps the nested mask, `profile.ssn AS x` keeps the strategy, and a field or value computed from the column is `***`. While a reference's first segment is not a table the statement reads it may be a nested path, so a row of any table used as a value (`TO_JSON_STRING(t)`, `SELECT o FROM orders o`) is `***`.
+    - **Snowflake, BigQuery, Databricks** share one scan with dialect switches (`TOP`, positional `$1`, `IDENTIFIER(…)`, nested field references, duplicate-name renaming); the three copies are kept in step by hand, since each plugin is its own project. A string literal in `IDENTIFIER('…')` is read part by part, however it is quoted (`'…'`, `"…"`, `r'…'`, `$$…$$`): the masked column may be the last part (`'users.ssn'`) or an earlier one with a field of it after (`'profile.ssn'`), and a table's name alone is the whole row. A literal that is not a plain dotted name, like a variable, is read as any column of the row (Snowflake `1.0.15`, Databricks `1.0.13`; earlier versions looked up only the text after the last dot of a single-quoted literal). A select list with a `*` is lined up from both ends (items before the first `*` from the left, after the last from the right) and the columns the `*` covers go by label. The whole result is masked for, among others: an unnamed computed masked value inside a derived table or `WITH` item, a column list over a `*`, a `*` in a later set-operation branch, a masked value or row fed to `FLATTEN` / `UNNEST` / `explode` / `PIVOT` / `UNPIVOT` / `MATCH_RECOGNIZE`, a pipe operator that names a masked value, Snowflake `RESULT_SCAN(…)` and BigQuery `EXTERNAL_QUERY(…)` whenever a mask exists, and any statement the walk cannot read. Membership over a query used as a value (`'x' IN (SELECT ssn FROM users) AS hit`) is computed from what the query returns, as `ssn = 'x'` is, and is `***`; `EXISTS (…)` says only whether there are rows and is not, and neither masks anything in a `WHERE`. **Snowflake dynamic `PIVOT`:** `IN (ANY …)` or `IN (<query>)` names a result column after each value it finds, so when such a pivot is fed a masked value the labels are data too: `SnowflakeResultMapper` then returns the columns as `COLUMN_1 … COLUMN_n` (`Plan.hideLabels()`) as well as every value as `***`. A fixed `IN ('a', 'b')` keeps its labels — they are the submitter's own words. **BigQuery nested fields:** `BigQueryResultMapper` anchors a reference on any segment equal to a result column's name, so the scan treats every non-last segment of a reference as a column that may hold the masked field, on any table: `profile AS p` keeps the nested mask, `profile.ssn AS x` keeps the strategy, and a field or value computed from the column is `***`. While a reference's first segment is not a table the statement reads it may be a nested path, so a row of any table used as a value (`TO_JSON_STRING(t)`, `SELECT o FROM orders o`) is `***`. Where more than one part of a reference is a table the statement reads, the first one counts, so a column called like another table of the statement (`orders.profile.ssn` beside a table `profile`) still holds its masked field, and a quoted field name with a dot in it (`` doc.`a.b` ``) is read as the path it may be (engine `1.0.13`). **Snowflake and Databricks nested fields** (Snowflake `1.0.16`, Databricks `1.0.14`; earlier versions read every reference as `[schema.]table.column`, so one that named a field masked nothing but a column called like the field). A reference may go on into a semi-structured column: `users.profile.ssn` is the `ssn` field of the `VARIANT` / `OBJECT` / `ARRAY` (Snowflake) or `STRUCT` / `MAP` / `ARRAY` / `VARIANT` (Databricks) column `profile`. Both engines return such a value as text, so `SnowflakeJsonPathMasker` / `DatabricksJsonPathMasker` follow the path through it by the BigQuery masker's rules — key names without case, an array standing for its elements, the rest of the document written back as it was, and text that opens a document but is not strict JSON replaced by `***`; a value of a structured column type that does not arrive as a JSON document is `***` as well. The mapper applies a path under any earlier segment of a reference that equals the column's name, because nothing says whether `profile` is a table or a column; a column reached only that way is reported as masked, and its policy as applied, when a value in the result was actually changed. In the statement the column keeps the mask under an alias; on Databricks `profile.ssn AS x` keeps the policy's strategy and `profile.name` is left alone; on Snowflake a `:` path is followed like a dotted one, so `profile:name` is left alone and `profile:ssn` is `***`; a bracket path, a function over the column, `FLATTEN` / `explode` and anything else computed from it is `***`. One difference from BigQuery: a whole row used as a value (`OBJECT_CONSTRUCT(*)`, `to_json(struct(*))`) is masked only for a table the reference names, because on these engines a reading as wide as BigQuery's would blank whole-row values on every table as soon as any table-qualified mask exists. Two rules hold on all three warehouses (Snowflake `1.0.17`, Databricks `1.0.15`, BigQuery `1.0.14`). A field name with a character outside ASCII is never read as leaving the masked path (`` profile.`ſsn` `` is `***` under a mask on `profile.ssn`): the scan compares names in lower case, and a server may fold such a letter into the one the mask names. And the commas of a `STRUCT<…>` / `ARRAY<…>` / `MAP<…>` type do not split a select list when its fields are quoted names or carry a `COMMENT '…'`; before, ``CAST(x AS STRUCT<`p` INT, `q` INT>)`` in one branch of a set operation shifted the columns, and a masked value in a later branch came back unmasked under the wrong one. A field reference should therefore carry its table: `profile.ssn` alone masks the column wherever the statement writes its name, but not where it reaches the column without naming it — inside a whole row of `users`, read by position (`$3`), or renamed by a column list (`users AS u(a, b, x)`). The column named by a string (`IDENTIFIER('profile')`), or in double quotes where Databricks reads those as names, counts as written. Only JSON is followed: a Snowflake `VARIANT` that prints as markup (`PARSE_XML`) is `***` under such a mask, and a text column holding anything else is returned as it is. **Aliases spelled like a FROM-clause word** (all three engines, same versions): a table alias such as `seed`, `version`, `percent`, `block` or `offset` is now registered as the row it names — after `AS` always, and without it unless the word is used as the keyword it also is (`VERSION AS OF`, `WITH OFFSET`, a word in front of a bracket). Before, `OBJECT_CONSTRUCT(seed.*) … FROM users AS seed` and `TO_JSON_STRING(percent) … FROM users percent` returned the whole row unmasked.
     - **Couchbase.** `CouchbaseMaskScan` separates a document that is *moved* (`SELECT u`, `u AS doc`, `{'w': u}`) from one that is *taken apart* (rendered as text, turned into values or pairs, passed to any function not on a checked name-keeping list, `obj.[expr]`, `WITHIN`, a `name:value` loop). A moved document keeps its field names and the mapper follows them to any depth; here the keyspace of a reference counts. A document taken apart is `***` under every mask on the request, on any keyspace — the scan cannot tell whether the `profile` of `profile.ssn` is a keyspace or a parent field. A masked `SELECT RAW` / `VALUE` / `ELEMENT`, or a spread of a computed value (`x.*`), comes back as one `value` column of `***`. A strategy other than `FULL` that lands on an object or array is `***` as well, with or without a plan: it is written for one value, and run over the text of a nested document (`SELECT u AS ssn`, or a plain `SELECT *` where the masked field holds an object) it would show part of that text. **Functions defined on the cluster.** What a call to a user-defined function returns (`CouchbaseFunctions`, see *Functions defined on the cluster* in the Couchbase engine section) is `***` under every mask on the request, whatever it is handed: its body can read any keyspace.
     - **Cassandra / ScyllaDB.** One select list, lined up by position. `writetime(col)`, `ttl(col)`, `count(col)`, `min` / `max`, casts, user-defined functions and element or field selection are `***`. `SELECT JSON` returns one text column: it is `***` whenever a selected item reads a masked column, and for `JSON *` when a mask applies to the table. Reading a materialized view counts as reading its base table for that last check.
     - **DynamoDB.** PartiQL returns a path under its last attribute name and in no fixed order, so items are matched by returned key. A mask on a parent attribute covers a nested path selected from it (`profile.ssn` under a mask on `profile`), and one below the selected path is applied inside the value. An indexed path on, above or below a masked path (`tags[0]`) masks the whole result.
@@ -1378,7 +1399,11 @@ the shape running unfiltered:
   place — an unquoted column named `limit` in a `WHERE`, say — is refused rather than guessed at.
 - **Constructs that move rows past a `WHERE` are refused**, not spliced: pipe syntax `|>` (BigQuery,
   Databricks), `MATCH_RECOGNIZE` on the three warehouses (the pattern is matched, and its measures
-  computed, before a trailing `WHERE` filters), Snowflake's `->>` chain and `START WITH` /
+  computed, before a trailing `WHERE` filters), `PIVOT` / `UNPIVOT` on the three warehouses (the
+  `WHERE` filters the operator's output, whose columns the statement names itself, so a pivot
+  can make a column called like the policy column; BigQuery `1.0.12`, Snowflake `1.0.15`,
+  Databricks `1.0.13` — earlier versions spliced it), BigQuery `UPDATE … FROM` (its FROM clause
+  can bring in a name that is read in the policy column's place), Snowflake's `->>` chain and `START WITH` /
   `CONNECT BY`, and in Neo4j the Cypher 25
   clauses `LET`, `FILTER`, `NEXT`, `SEARCH`, `FOR … IN` and `WHEN … THEN` under any policy.
 - **DDL that reads rows is refused.** Plain DDL on a policied table (`ALTER`, `DROP`, `TRUNCATE`,
@@ -1415,9 +1440,14 @@ refused. A **range** policy (`<`, `<=`, `>`, `>=`) is held the same way when eve
 inside the range, which is decided only where the comparison here is exactly the server's: a
 whole-number key column (`tinyint`, `smallint`, `int`, `bigint`, `varint`), compared as numbers,
 and a text one (`text`, `varchar`, `ascii`), compared by UTF-8 bytes. The executor reads the key
-columns' types from the session metadata for this. A literal outside the range is refused. In
+columns' types from the session metadata for this. A literal outside the range is refused. A
+range of the statement's own is read the same way (engine `1.0.10`): CQL takes one relation per
+bound, so beside `ts < 3` the policy's `ts < 5` could not be added and the server refused the
+statement. A bound on the policy's side that is at least as tight is the policy already and
+nothing is appended; a looser one (`ts < 9`) names rows the policy excludes and is refused up
+front with the same 422; a bound on the other side leaves the policy to be appended. In
 every other case — another column type, a literal not written the way the type is, or any other
-relation on the column (a range, a function, a tuple) — the policy relation is still appended and
+relation on the column (a function, a tuple) — the policy relation is still appended and
 the server has the last word. When the server then refuses the statement because a policy column
 is restricted twice, the executor reports it as a row-security refusal (422,
 `error.row_security_cassandra_relation_refused`, naming the table and the column) and no longer
@@ -1427,9 +1457,16 @@ a bound value by its Java type alone, so a value bound for an `int` column used 
 server as text and be refused. The applier now converts each value to the key column's type
 before binding it: the whole-number types, `decimal`, `float`, `double`, `boolean`, `uuid` /
 `timeuuid`, `timestamp` (an ISO-8601 instant or milliseconds since the epoch), `date`
-(`2026-01-02`) and `time` (`03:04:05`). A value that cannot be read as the column's type is
-refused (422, `error.row_security_cassandra_value_type`); a column of any other type (`inet`,
-`blob`, …) still gets the text. **Couchbase** rewrites `USE KEYS` like
+(`2026-01-02`) and `time` (`03:04:05`), and from engine `1.0.10` `inet` and `blob`. An `inet`
+value is an IPv4 or IPv6 address written out in full: a host name is never looked up, and a
+shortened or zero-padded IPv4 form (`127.1`, `010.0.0.1`) is not taken, and neither is an IPv4
+address written inside an IPv6 one (`::ffff:10.0.0.1`), because parsers read those differently. A `blob` value is written as a CQL blob constant, `0x` and an even number of
+hexadecimal digits. Under an `=` or `IN` policy on such a column a literal of the statement that
+spells the same value another way (`0xcafe` for `0xCAFE`, `2001:DB8::1` for
+`2001:db8:0:0:0:0:0:1`) holds the policy; a policy value that is no value of the column holds
+nothing and is refused there too. A value that cannot be read as the column's type is
+refused (422, `error.row_security_cassandra_value_type`); a column of any other type
+(`duration`, a collection, …) still gets the text. **Couchbase** rewrites `USE KEYS` like
 `USE PRIMARY KEYS` (it filters correctly). **Neo4j** refuses, under any policy, a function outside
 the server's own namespaces (`date`, `datetime`, `localdatetime`, `localtime`, `time`, `duration`,
 `point`, `vector`, `db.nameFromElementId`) because a plugin function can return nodes without a
@@ -1519,6 +1556,17 @@ security to `EXECUTED` rows (row security acts on what ran), masking to executed
 persisted `query_request_results` row (a query with no stored result has no columns to compare, and
 is skipped rather than counted unchanged).
 
+**The masking replay reads a column the way execution does.** For each stored result it asks the
+same `ColumnMaskResolver`, with the same `StatementMaskAnalyzer` plan over the stored query text, so
+a masked column returned under an alias (`SELECT ssn AS x`) or inside an expression (`upper(ssn)`)
+is counted under the name it was returned as, and a computed value is `***` whatever the strategy.
+A replay that matched the returned names alone would tell an admin that removing a mask reveals
+nothing in exactly the queries that renamed the column. Two things differ from execution, both
+because of what is stored: a column the statement does not name (one a `*` expands to) is matched by
+its name with no schema or table (the `COLUMN_MATCH_BARE_NAME` caveat below), and
+`restricted_columns` are left out of both arms. An engine datasource is matched by name alone: its
+query text is not SQL, and each engine masks by field name.
+
 #### `ConditionContextFactory` — one builder, two entry points
 
 `workflow/internal/routing/ConditionContextFactory` was extracted from `QueryReviewStateMachine` so
@@ -1605,7 +1653,7 @@ than implying a precision the data does not have:
 |---|---|
 | `MEMBERSHIP_STATE_CURRENT` | Role and group memberships read as they are **now**, not as of submission. The diff is sound (both arms see the same memberships); the absolute counts may not be. |
 | `ANOMALY_STATE_CURRENT` | The UBA anomaly signal (AF-383) is read as it is now — and forced off on the replay path. Emitted **only when a policy under simulation actually reads it**. Routing only. |
-| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name and a JDBC type but **no schema or table**, so masking matches on the bare column name and may over-report where two tables share one. Masking only. |
+| `COLUMN_MATCH_BARE_NAME` | Persisted result columns record a name and a JDBC type but **no schema or table**, so a column the statement does not name is matched on its bare name and may be over-reported where two tables share one. Masking only. |
 | `ENGINE_CLASSIFICATION_UNAVAILABLE` | At least one row could not be classified offline. Row security only. |
 
 Drill-down rows deliberately carry **no SQL text**: `ROUTING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`
@@ -1661,7 +1709,7 @@ The result is a `SelectExecutionResult` mapped to `SampleRowsResponse` for `GET 
 
 `proxy.api.QueryCostEstimateService` (`DefaultQueryCostEstimateService`) turns the AF-445 dry-run machinery into an **automatic, persisted, per-submission blast-radius estimate**: right after a query is submitted, the engine's non-committing plan (estimated rows, root scan type, cost, plan tree) plus — for UPDATE/DELETE — a governed, non-mutating **exact affected-row count** are computed and stored as the query's single `query_estimates` row (see [docs/03-data-model.md → query_estimates](03-data-model.md#query_estimates)).
 
-- **Two independent triggers, safe by idempotency.** `proxy.internal.QueryCostEstimateListener` consumes `QuerySubmittedEvent` (mirroring the AI module's `AiAnalysisListener`) and runs unconditionally — reviewers and routing want the estimate regardless of `ai_analysis_enabled`. Independently, `DefaultAiAnalyzerService.analyzeSubmittedQuery` calls `estimateSubmittedQuery(id)` itself before building its prompt, so the estimate is deterministically available for `{{cost_estimate}}` no matter which trigger wins the race. The service fast-paths on an existing row and `DefaultQueryEstimateService.persist` is insert-once under a per-query advisory lock, so the race is harmless. The listener is `@Async @TransactionalEventListener`, not `@ApplicationModuleListener`: no transaction may span the remote dry run, or the pinned app-database connection deadlocks the `REQUIRES_NEW` insert behind any lock queued on the tables it read.
+- **Two independent triggers, safe by idempotency.** `proxy.internal.QueryCostEstimateListener` consumes `QuerySubmittedEvent` (mirroring the AI module's `AiAnalysisListener`) and runs unconditionally — reviewers and routing want the estimate regardless of `ai_analysis_enabled`. Independently, `DefaultAiAnalyzerService.analyzeSubmittedQuery` calls `estimateSubmittedQuery(id)` itself before building its prompt, so the estimate is deterministically available for `{{cost_estimate}}` no matter which trigger wins the race. The service fast-paths on an existing row and `DefaultQueryEstimateService.persist` is insert-once under a per-query advisory lock, so the race is harmless. The listener is `@Async @TransactionalEventListener`, not `@ApplicationModuleListener`: no transaction may span the remote dry run, or the pinned app-database connection deadlocks the `REQUIRES_NEW` insert behind any lock queued on the tables it read. A consequence: when this trigger is the one that computes the estimate, `QueryEstimateCompletedEvent` / `QueryEstimateFailedEvent` are published with no transaction open. The same holds when the bytes-scanned cap check at execution computes it (`DefaultQueryLifecycleService.enforceBytesScannedCap`); the other two callers — the AI analyzer and `QueryReviewStateMachine.prepare` — hold a transaction. Their consumers, `RealtimeEventDispatcher.onQueryEstimateCompleted` / `onQueryEstimateFailed` and `ApprovalPredictionListener.onEstimateCompleted`, are therefore declared with `fallbackExecution = true`; as plain `@ApplicationModuleListener`s they would be silently skipped for every estimate this listener produced. `QueryEstimateRealtimeDeliveryIntegrationTest` and `ApprovalPredictionLateEstimateIntegrationTest` fail when either stops receiving the event.
 - **Computation.** The submitter's row-security directives are resolved (`RowSecurityResolutionService`) so the plan and count reflect the *governed* statement, then `QueryExecutor.dryRunForDisclosure` runs the existing per-dialect EXPLAIN / engine `dryRun` path (why not `dryRun`: see *Row-security values never reach the plan text* below). For UPDATE/DELETE, `QueryExecutor.countAffectedRows` additionally computes the exact count: **relational** datasources rewrite the parsed single-table statement into `SELECT COUNT(*) FROM <target> [WHERE …]` (`proxy.internal.dryrun.AffectedRowCounter` — join / `UPDATE … FROM` / `DELETE … USING` shapes degrade to null, and so does a statement that starts with `WITH`: the count keeps the target and the `WHERE` only, so a name the `WITH` clause declared would be read as a real table) and run it through the normal SELECT path (so `RowSecurityRewriter` applies); **engine-managed** datasources delegate to the `QueryEngine.countAffectedRows` SPI default method (overridden by MongoDB `countDocuments`, Couchbase SQL++ `SELECT COUNT(*)` splice, Neo4j `MATCH … RETURN count(*)`, Elasticsearch/OpenSearch `_count` — each applying its native row security and failing closed on uncountable shapes; Redis, Cassandra/ScyllaDB, DynamoDB, and the warehouse engines inherit the unsupported default). A multi-operation MongoDB batch is uncountable by the same rule (#1264): earlier operations change what later ones match.
 - **Bounded.** Both calls run under the dedicated `accessflow.proxy.estimate-timeout` (`ACCESSFLOW_PROXY_ESTIMATE_TIMEOUT`, default `PT5S`) instead of the full execution statement timeout — an estimate is a best-effort signal, never worth a long lock. The timeout applies per statement: a row-secured PostgreSQL estimate runs up to five more for its generic plan (below), so its worst case is roughly double, including on the AI-skipped path that waits for it.
 - **Every path persists a row.** Success stores the full estimate; engines with no plan concept store `supported=false` + a localized `unsupported_reason` (a transactional `BEGIN…COMMIT` envelope, a SQL Server dry-run under row security and a multi-operation MongoDB batch short-circuit the same way); an unexpected error stores a `failed=true` sentinel with the message — mirroring the AI module's sentinel convention, so the frontend can always render a definitive state. Completion publishes `QueryEstimateCompletedEvent` (or `QueryEstimateFailedEvent`), which the realtime module fans out as the `query.estimate_complete` WebSocket event.
@@ -1856,8 +1904,10 @@ REST surface lives in the `security` module (`DataClassificationTagController`,
 - **AI risk hook.** `DefaultAiAnalyzerService` fetches the datasource's tags before analysis, annotates
   the schema context the LLM sees (`users(email … [PII,GDPR])`, reusing the `*RESTRICTED*` mechanism in
   `SystemPromptRenderer.describeSchema`), and after the LLM returns applies a **deterministic risk bump**
-  via `ClassificationRiskBooster`: it re-parses the SQL (`proxy.api.SqlParserService`) for referenced
-  tables, adds the strongest per-classification weight (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15,
+  via `ClassificationRiskBooster`: it re-parses the query with the datasource's own parser
+  (`proxy.api.QueryParser`, so an engine's query language is read too) for referenced tables — a
+  statement that [reaches a table it does not name](#sql-text-functions) counts as referencing every
+  tagged one — adds the strongest per-classification weight (PCI/PHI +30, FINANCIAL +20, PII/GDPR +15,
   SENSITIVE +10, clamped to 100) to the score, and recomputes the risk level by quartile thresholds —
   the level can only rise, never drop below the LLM's verdict. The boosted score/level is what persists
   and drives the workflow router.
@@ -2110,14 +2160,29 @@ introduces no module cycle. (It cannot live in `audit`: `workflow` already depen
   `DataClassificationAdminService.listForOrganization(orgId)` keyed by datasource. `TableNameNormalizer`
   folds both sides (lowercase, strip quotes) and matches a schema-qualified name against a bare tag
   (and vice-versa) while never matching across different schemas. Snapshots with no classified match are
-  dropped. Submitter emails are batch-resolved via `UserAdminService.findByIds`.
-- **Regulatory audit-trail report.** Snapshots with `query_type ∈ {DDL, DELETE}`; approver names are
+  dropped; one that [reaches a table it does not name](#sql-text-functions) is listed against every
+  tag of its datasource. Submitter emails are batch-resolved via `UserAdminService.findByIds`.
+- **Regulatory audit-trail report.** Snapshots whose `query_type` is `DDL` or `DELETE`, **or whose
+  `statement_types` holds one of the two**; approver names are
   parsed from the snapshot's embedded `review_decisions` JSON by `ReviewDecisionsParser` (tolerant —
   malformed JSON yields no approvers, never throws; JSON parsing stays in `internal`, never in `api`).
+  `query_type` is one kind per request: a `BEGIN … COMMIT` batch stores its first statement's, and
+  a statement that writes in two ways stores one of them. Selecting on it alone left out
+  `BEGIN; INSERT …; DELETE …; COMMIT;` (stored `INSERT`), a `MERGE` with a `DELETE` branch (stored
+  `OTHER` on the relational engines, `UPDATE` on the warehouses), MySQL / MariaDB `REPLACE INTO`
+  and Snowflake / Databricks `INSERT OVERWRITE` (stored `INSERT`), each of which deletes rows. `DefaultQuerySnapshotService` now records every kind the engine's parser reports
+  (`SqlParseResult.statementTypes`, the set routing reads —
+  [details](#routing-a-batch-that-mixes-kinds-of-write)) in `query_snapshots.statement_types`, and
+  `QuerySnapshotRepository.findForPeriodByType` matches on either column. Such a row keeps its
+  stored `query_type` in the report (`INSERT`); the SQL beside it shows the delete. **Not
+  covered:** a snapshot written before the column existed has no `statement_types` and is still
+  selected on `query_type` alone — there is no backfill, so a report over an earlier period can
+  still miss such a batch — and so is one whose SQL could not be parsed again when the snapshot
+  was taken.
 - **Signed export + audit chaining.** `DefaultComplianceExportService` renders the report
-  (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter` — its own RFC-4180 copy, since
-  `audit.internal.CsvWriter` can't cross the module boundary), computes the SHA-256, signs the exact
-  bytes with `ExportSignatureService` (`SHA256withRSA` over the JWT RS256 key pair), then records a
+  (`CompliancePdfWriter` via Apache PDFBox, or `ComplianceCsvWriter`, whose cells are built by the
+  shared `core.api.CsvCell` — see [docs/07-security.md](07-security.md) → "CSV exports opened in a
+  spreadsheet"), computes the SHA-256, signs the exact bytes with `ExportSignatureService` (`SHA256withRSA` over the JWT RS256 key pair), then records a
   `COMPLIANCE_REPORT_EXPORTED` audit row carrying the hash + signature. That audit write is
   **integrity-critical and propagates on failure** (the export fails) — deliberately unlike the audit
   module's best-effort `AUDIT_LOG_EXPORTED` meta-audit. The controller
@@ -2154,6 +2219,8 @@ data the in-app table shows) and is deliberately not export-governed.
   parses are taken to reference every tagged column of the tables they touch. On an engine-plugin
   datasource that means any export from a collection with a column-level tag carries that tag's
   classification; tag the collection, or export from an untagged one, where that is too broad.
+  A statement that [reaches a table it does not name](#sql-text-functions) (`referenced_tables`
+  holds `*`) carries every classification tagged on the datasource.
   `WATERMARK` and `ROW_CAP` both watermark (a capped file must carry its cap provenance); no
   applicable policy ⇒ `ALLOW`, unwatermarked.
 - **Export pipeline** (`compliance/internal/DefaultResultExportService`) mirrors the compliance
@@ -2572,20 +2639,32 @@ For `REQUIRE_APPROVALS` / `ESCALATE`, the resolved absolute count is written to 
 | `UPSERT INTO` | `OTHER` | `OTHER`, `INSERT`, `UPDATE` |
 | `MERGE` | `OTHER` | `OTHER` plus one kind per `WHEN … THEN` branch (`INSERT`, `UPDATE`, `DELETE`; Oracle's `UPDATE … DELETE WHERE` is both). All three when the branches cannot be read. |
 
-`ON CONFLICT DO NOTHING` changes no existing row and stays an `INSERT`. The SQL-speaking engine plugins report the same for their own statements: `MERGE` on Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (`1.0.18`) — stored as `UPDATE` there — adds the kind of each branch; `INSERT OVERWRITE` on Snowflake and Databricks and Databricks' `INSERT … REPLACE WHERE` / `USING` / `ON` add `DELETE`; Couchbase `UPSERT` adds `UPDATE`. Before this, a policy on updates did not see `INSERT INTO payroll.salaries … ON CONFLICT (id) DO UPDATE SET amount = 0`, and a policy on deletes did not see a `MERGE … WHEN MATCHED THEN DELETE`. Not covered: a write whose own semantics are an upsert in that database — a CQL `INSERT` or `UPDATE`, an Elasticsearch `index`, a MongoDB update with `upsert: true` — keeps its one type.
+`ON CONFLICT DO NOTHING` changes no existing row and stays an `INSERT`. The SQL-speaking engine plugins report the same for their own statements: `MERGE` on Snowflake (`1.0.14`), BigQuery (`1.0.10`), Databricks (`1.0.12`) and Couchbase (`1.0.18`) — stored as `UPDATE` there — adds the kind of each branch; `INSERT OVERWRITE` on Snowflake and Databricks and Databricks' `INSERT … REPLACE WHERE` / `USING` / `ON` add `DELETE`; Couchbase `UPSERT` adds `UPDATE`. Before this, a policy on updates did not see `INSERT INTO payroll.salaries … ON CONFLICT (id) DO UPDATE SET amount = 0`, and a policy on deletes did not see a `MERGE … WHEN MATCHED THEN DELETE`.
+
+<a id="routing-engine-upserts"></a>**Writes that are upserts by nature.** In three engines an ordinary write is an upsert without saying so, and the plugin reports both kinds:
+
+| Write | Stored `query_type` | Kinds reported to routing |
+|---|---|---|
+| MongoDB update or replace with `upsert: true` (engine `1.0.18`) | `UPDATE` | `UPDATE`, `INSERT` — it adds the document when nothing matches |
+| Elasticsearch / OpenSearch `index` with an `id`, or a `bulk` with at least one item that has one (`1.0.15`) | `INSERT` | `INSERT`, `UPDATE` — the server replaces the document that has the id. Without an id it can only add one. |
+| CQL `INSERT` without `IF NOT EXISTS` (Cassandra / ScyllaDB `1.0.9`) | `INSERT` | `INSERT`, `UPDATE` — it overwrites the row that has the primary key |
+| CQL `UPDATE` without `IF EXISTS` (`1.0.9`) | `UPDATE` | `UPDATE`, `INSERT` — it creates the row when there is none. Any other `IF` condition can still hold for a missing row (`IF name = null`), so only `IF EXISTS` rules the insert out. |
+
+Not covered: Redis, where `SET` is an update and `SETNX` an insert by design, and DynamoDB PartiQL, whose `INSERT` fails on an existing key and whose `UPDATE` fails on a missing one.
 
 <a id="routing-filtered-write-kinds"></a>**`has_where` for the extra kind.** None of these statements has a `WHERE`, and the update of an upsert is still not a write to every row: it reaches only the rows the inserted keys collide with. Read as an `UPDATE` with `has_where` false, every upsert would match "an `UPDATE` or `DELETE` without a `WHERE`" — the shipped *reject UPDATE / DELETE without WHERE* preset among them — and be rejected for a reason that does not describe it. The parser therefore also reports which of the extra kinds are narrowed that way (`SqlParseResult.filteredWriteTypes`, carried on `ConditionContext.filteredWriteTypes`), and `ConditionContext.perStatementType` reads the statement as one of those kinds with `has_where` true. The statement's own kind keeps the one `hasWhereClause` flag, so the `INSERT` reading of an upsert is unchanged.
 
 | Statement | Extra kind | Filtered without a `WHERE` |
 |---|---|---|
 | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `UPSERT INTO`, Couchbase `UPSERT` (engine `1.0.19`) | `UPDATE` | yes — the rows whose keys collide |
+| CQL `INSERT` without `IF NOT EXISTS`; Elasticsearch / OpenSearch `index` or `bulk` with an `id` | `UPDATE` | yes — the one row or document the primary key or the id names |
 | `REPLACE INTO`, `INSERT OR REPLACE` | `DELETE` | yes — the rows whose keys collide |
 | `MERGE` on a relational datasource | `UPDATE`, `DELETE` | yes for a `WHEN MATCHED` branch, which the `ON` condition narrows. A `WHEN NOT MATCHED BY SOURCE` branch acts on every row outside the join and counts only with an `AND` predicate of its own. A kind is filtered when every branch that makes it is. |
 | `INSERT OVERWRITE`; Databricks `INSERT … REPLACE USING` / `ON` | `DELETE` | no — it replaces the table, or every row that shares a value with the new ones |
 
-In a `BEGIN … COMMIT` batch a kind is filtered when an upsert makes it and no statement of the batch makes the same kind unfiltered: `INSERT … ON CONFLICT DO UPDATE; DELETE FROM t;` is an insert, a filtered update and an unfiltered delete. As everywhere else, this says that a filter is there, not how much it lets through. A `MERGE` on Snowflake, BigQuery, Databricks or Couchbase is stored as an `UPDATE`, its own kind, and reads as it always has: filtered only with a top-level `WHERE` (or `USE KEYS` on Couchbase). The decision hook payload carries the kinds as `query.filtered_write_types`.
+In a `BEGIN … COMMIT` batch a kind is filtered when an upsert makes it and no statement of the batch makes the same kind unfiltered: `INSERT … ON CONFLICT DO UPDATE; DELETE FROM t;` is an insert, a filtered update and an unfiltered delete. As everywhere else, this says that a filter is there, not how much it lets through. A `MERGE` on Snowflake, BigQuery, Databricks or Couchbase is stored as an `UPDATE`, its own kind, and reads as it always has: filtered only with a top-level `WHERE` (or `USE KEYS` on Couchbase). So does a MongoDB upsert and a CQL `UPDATE`: the extra kind there is the insert, and the update keeps the statement's own filter. The decision hook payload carries the kinds as `query.filtered_write_types`.
 
-> **Behaviour change: existing routing policies start to match mixed batches.** A policy with a `query_type` condition now sees every kind of write in a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement, not only the one it is stored as, and every kind of write a `MERGE`, an upsert or an overwriting `INSERT` makes. A batch that an `AUTO_APPROVE` policy on `INSERT` used to approve goes to the next matching policy or to the review plan when it also updates or deletes, and a policy that rejects or escalates `DELETE` now applies to a batch that deletes after an insert. Nothing changes for a query already decided.
+> **Behaviour change: existing routing policies start to match mixed batches.** A policy with a `query_type` condition now sees every kind of write in a `BEGIN … COMMIT` batch, a MongoDB write batch or a Cypher statement, not only the one it is stored as, and every kind of write a `MERGE`, an upsert or an overwriting `INSERT` makes. A batch that an `AUTO_APPROVE` policy on `INSERT` used to approve goes to the next matching policy or to the review plan when it also updates or deletes, and a policy that rejects or escalates `DELETE` now applies to a batch that deletes after an insert. On Cassandra and ScyllaDB every plain `INSERT` and `UPDATE` is both kinds, so an `AUTO_APPROVE` policy has to name `INSERT` and `UPDATE` together to keep approving them; the same goes for an Elasticsearch `index` by id and a MongoDB upsert. Nothing changes for a query already decided.
 
 **Skip / failure paths.** On the AI-skipped path (`datasource.ai_analysis_enabled = false`) the risk-based operands (`risk_level`, `risk_score`) evaluate to **false** — there is no AI signal, so risk-gated policies simply don't match and the query continues to non-risk policies or the plan fall-through. Routing is **not** run on the AI-failure path (`AiAnalysisFailedEvent`) — a missing AI signal never feeds an automated routing decision; the query lands in `PENDING_REVIEW` for a human, consistent with the auto-approve asymmetry above.
 
@@ -3061,6 +3140,8 @@ The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW`
 
 Plan-less requests are not escalated or nudged — `ReviewEscalationJob` reads the plan's escalation settings.
 
+**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. Code that reads a datasource's plan must therefore not assume the two organizations match.
+
 The `GET /queries/{id}` response surfaces the active plan via `review_plan_name` and `approval_timeout_hours` so clients can render the timeout reason on the detail page (and, for queries still in `PENDING_REVIEW`, an "auto-rejects in N hours" hint).
 
 ### External ticket decisions (ServiceNow / Jira bi-directional sync, AF-453)
@@ -3166,7 +3247,7 @@ This makes horizontal scaling safe: when the AccessFlow backend runs as multiple
 | `JobExecutionRetentionJob` | scheduling | `jobExecutionRetentionJob` | `accessflow.scheduling.executions.retention-poll-interval` | `PT6H` |
 | `DataBudgetUsagePruneJob` | core | `dataBudgetUsagePruneJob` | `accessflow.core.data-budget.prune-interval` | `PT1H` |
 
-`WeeklyDigestJob` implements the opt-in weekly dashboard digest (AF-498): it scans `dashboard_digest_subscription` for `enabled = true` rows whose `last_sent_at` is null or older than `accessflow.dashboard.weekly-digest.period` (default `P7D`, a partial index backs the scan) and, per row, builds that user's weekly summary, publishes a `dashboard.events.WeeklyDigestReadyEvent`, and stamps `last_sent_at`. The per-row build+publish+stamp runs inside `WeeklyDigestDispatchService.publishDigest` (`@Transactional`) so the event is published within a committed transaction — otherwise the notifications module's AFTER_COMMIT `@ApplicationModuleListener` would silently drop it. Per-row `RuntimeException`s are swallowed (`log.error`) so one bad subscription cannot abort the batch. The `notifications` module consumes the event and delivers the summary to that user only — by email (the org's Email channels or the system SMTP fallback) and in-app — never to shared chat channels, webhooks or PagerDuty (`WEEKLY_DIGEST`, #1519).
+`WeeklyDigestJob` implements the opt-in weekly dashboard digest (AF-498): it scans `dashboard_digest_subscription` for `enabled = true` rows whose `last_sent_at` is null or older than `accessflow.dashboard.weekly-digest.period` (default `P7D`, a partial index backs the scan) and, per row, builds that user's weekly summary, publishes a `dashboard.events.WeeklyDigestReadyEvent`, and stamps `last_sent_at`. The per-row build+publish+stamp runs inside `WeeklyDigestDispatchService.publishDigest` (`@Transactional`) so the event is published within a committed transaction — otherwise the notifications module's listener, which runs only after a commit, would silently drop it. Per-row `RuntimeException`s are swallowed (`log.error`) so one bad subscription cannot abort the batch. The `notifications` module consumes the event and delivers the summary to that user only — by email (the org's Email channels or the system SMTP fallback) and in-app — never to shared chat channels, webhooks or PagerDuty (`WEEKLY_DIGEST`, #1519).
 
 `AccessGrantExpiryJob` implements JIT access-grant expiry (AF-378): it scans for `access_grant_request` rows in `APPROVED` with `expires_at ≤ now()` (a partial index backs the scan) and, per row, revokes the materialised `datasource_user_permissions` row and transitions the request to `EXPIRED`. It is idempotent (`AccessGrantExpiryService.expireAndRevoke` returns `false` if the row is no longer `APPROVED` — an admin revoke may have raced) and swallows per-row `RuntimeException`s so one bad row cannot abort the batch. The system-driven `ACCESS_GRANT_EXPIRED` audit row is written by the `access` module itself (not the audit-module listener) so there is no reverse `audit → access` module dependency.
 
@@ -3515,7 +3596,7 @@ AUDITOR); the export writes an `OVER_PROVISIONED_ACCESS_EXPORTED` audit row (res
 
 `ScheduledGroupRunJob` / `GroupTimeoutJob` drive deferred grouped requests (AF-501, the `requestgroups` module) — see [§ Request chaining & grouping](#request-chaining--grouping-af-501). The run job scans `APPROVED` groups whose `scheduled_for ≤ now()` and executes their ordered sequence via `GroupExecutionService`; the timeout job auto-rejects `PENDING_REVIEW` groups past the review timeout to `TIMED_OUT`. Both are idempotent and swallow per-group `RuntimeException`s so one bad group cannot abort the batch.
 
-`GrantUsageAggregationJob` refreshes the per-grant usage summaries behind least-privilege intelligence (#625) — see [§ Least-privilege intelligence](#least-privilege-intelligence-625). It loops the active organizations and runs four phases per organization, each in one transaction: (1) **reconcile + backfill** — upsert one `grant_usage_summary` per live standing grant across both resource kinds, delete rows whose grant is gone, and replay `[observed_since, cursor)` for rows summarised for the first time (without that replay a grant created after the cursor moved forward would read as never-used forever); (2) **fold** new `audit_log` execution events from the cursor forward into the counters, `first_used_at` / `last_used_at`, and the exercised-target set; (3) **recompute** every recommendation, so a threshold change or the mere passage of time is reflected without waiting for new activity; (4) **nudge** — publish `GrantStaleEvent` for `NEVER_USED` / `STALE` rows outside `accessflow.access.usage.nudge-cooldown`, stamping `nudged_at`. The transaction is what makes the nudge safe at all: the notifications listener is an AFTER_COMMIT `@ApplicationModuleListener`, and an event published outside a transaction would be dropped silently. Per-organization `RuntimeException`s are logged and skipped so one bad tenant cannot abort the batch; without the `@SchedulerLock` every replica would fold the same audit window and multiply every usage count.
+`GrantUsageAggregationJob` refreshes the per-grant usage summaries behind least-privilege intelligence (#625) — see [§ Least-privilege intelligence](#least-privilege-intelligence-625). It loops the active organizations and runs four phases per organization, each in one transaction: (1) **reconcile + backfill** — upsert one `grant_usage_summary` per live standing grant across both resource kinds, delete rows whose grant is gone, and replay `[observed_since, cursor)` for rows summarised for the first time (without that replay a grant created after the cursor moved forward would read as never-used forever); (2) **fold** new `audit_log` execution events from the cursor forward into the counters, `first_used_at` / `last_used_at`, and the exercised-target set; (3) **recompute** every recommendation, so a threshold change or the mere passage of time is reflected without waiting for new activity; (4) **nudge** — publish `GrantStaleEvent` for `NEVER_USED` / `STALE` rows outside `accessflow.access.usage.nudge-cooldown`, stamping `nudged_at`. The transaction is what makes the nudge safe at all: the notifications listener runs only after a commit, and an event published outside a transaction would be dropped silently. Per-organization `RuntimeException`s are logged and skipped so one bad tenant cannot abort the batch; without the `@SchedulerLock` every replica would fold the same audit window and multiply every usage count.
 
 The fold cursor (`grant_usage_watermark`) is **per organization, not per summary row**, and that is forced by the read shape rather than chosen: `audit_log` is indexed on `(organization_id, created_at DESC)` with **no index on `action`**, and since `V38` the table is owned by the dedicated audit role while Flyway runs as the application role — so no index can ever be added, and an org-scoped range read is the only shape that stays off a sequential scan. One such read advances every row in the organization together, which is why a newly-created row needs the explicit backfill above; keeping the cursor out of the summary row is what makes that gap visible rather than silent. When a tick comes back with a **full page** (`accessflow.access.usage.max-rows-per-tick`), the window was not drained, so the cursor advances to the last event's timestamp + 1 ms instead of to the window end — resuming from the window end would silently skip everything after the last event seen; the +1 ms keeps the half-open read from re-serving that final row forever.
 
@@ -3553,6 +3634,22 @@ scope detection, so a policy another organization stored against the same id is 
 (`PENDING_SCOPE_AI → PENDING_REVIEW → APPROVED → EXECUTED`, + `REJECTED`/`FAILED`/`CANCELLED`) mirroring
 the query-review lifecycle, with async scope detection (`ErasureScopeAnalyzer`, the AI plug-in point)
 and human approval (submitter can never self-approve).
+
+**Who reads an erasure request.** A request names a data subject and the person asking, so
+`ErasureRequestService.get` returns it only to the user who submitted it, as `listMine` and `cancel`
+do; a request of anyone else answers `DeletionRequestNotFoundException` (404), like an id that does
+not exist. Holding `ERASURE_REVIEW` or being an admin does not open that read: a reviewer reads the
+requests awaiting their decision through `ErasureReviewService.listPending` and gets a request back
+from `approve` / `reject`. Every method of `ErasureRequestService` that names a request takes the
+requester. The network-zone guard, which has to place a request before a reviewer's decision as
+well as before the requester's own read, asks `ErasureRequestZoneLookupService.findDatasourceId`
+instead: organization-scoped, whoever submitted, and it returns the datasource and nothing else.
+
+Two things this rule does not cover. The decision endpoints still tell a holder of `ERASURE_REVIEW`
+that an id exists and what state it is in — 404 for an unknown id, 409 with the status for a
+request that is not pending, 403 for a pending one they may not decide — though never its content.
+And the audit log keeps the subject, the target table and the requester of every request for
+holders of `AUDIT_LOG_VIEW`.
 
 **Read-time pseudonymization (proxy-enforced).** `LifecycleDirectiveResolutionService`
 (`lifecycle.api`, depended on by `workflow`) turns each enabled `PSEUDONYMIZE` retention policy into
@@ -3634,10 +3731,12 @@ checked before any pipeline is read so the answer does not depend on whether the
 `GET /admin/compliance/reports/deployment-metrics` (+ `…/export?type=DEPLOYMENT_METRICS`); the CSV
 writes rates as plain decimals and null percentiles as empty cells, the PDF is a plain table.
 
-**Lifecycle notifications.** Approving an erasure publishes `ErasureRequestApprovedEvent`; the
-notifications module's `NotificationListener` consumes it and dispatches an `ERASURE_APPROVED`
-notification to the submitter over their chat + in-app channels (`buildLifecycleErasure` resolves the
-submitter as the recipient). notifications → lifecycle.events only (acyclic).
+**Lifecycle notifications.** Approving an erasure publishes `ErasureRequestApprovedEvent`, which
+carries the request's datasource; the notifications module's `NotificationListener` consumes it and
+records an `ERASURE_APPROVED` inbox row for the submitter that names that datasource
+(`buildLifecycleErasure` resolves the submitter as the only recipient). The notice is in-app only:
+`NotificationDispatcher.resolveChannels` gives the event no channel, so it is not sent to the
+datasource's review-plan channels. notifications → lifecycle.events only (acyclic).
 
 **Approved-erasure execution.** `ErasureExecutionJob` (clustered-safe; see
 [§ Scheduled jobs](#scheduled-jobs-and-clustering)) picks up `APPROVED` requests and runs
@@ -3646,11 +3745,62 @@ governed `DELETE FROM <table>` through `proxy.api.QueryExecutor`, scoping it to 
 **parameter-bound** `RowSecurityDirective` (`<subjectColumn> = <subjectIdentifier>` — the value is
 bound, never concatenated; the table is validated as a simple identifier). The datasource's
 `SOFT_DELETE` policies turn matching DELETEs into marker updates automatically (reusing the proxy
-rewrite). It writes a `lifecycle_runs` row + a tamper-evident `DATA_ERASURE_COMPLETED`
-proof-of-deletion audit row (affected rows, tables, method), then transitions the request to
-`EXECUTED` (or `FAILED` with the offending tables). Per-table failures are isolated so one bad table
-fails only that request. The subject-linking column is currently derived from `subject_type`
+rewrite). It writes a `lifecycle_runs` row and a tamper-evident audit row, then transitions the
+request to `EXECUTED`, or to `FAILED` when a delete failed (with the offending tables) or when the
+request had no table in scope. Per-table failures are isolated so one bad table fails only that
+request: the other tables in scope are still attempted, and a delete that ran is not undone. The
+subject-linking column is currently derived from `subject_type`
 (`EMAIL`→`email`, `USER_ID`→`user_id`); AI-assisted per-table column detection is a follow-up.
+
+<a id="erasure-no-table-in-scope"></a>**A request with no table in scope fails.** A request's scope is empty when it names no table itself
+and no enabled retention policy of the datasource names one, or when scope detection failed and left
+no snapshot. Nothing stops such a request from being approved, but its run has no statement to send
+and so erases nothing: the request ends `FAILED` with the `failure_reason` `No table in scope`, the
+run row is `FAILED`, and the audit row is `DATA_ERASURE_FAILED`. It used to end `EXECUTED` and was
+audited as a completed erasure.
+
+<a id="erasure-run-audit-row"></a>**The audit row of an erasure run.** The row's action is the outcome of the run.
+`DATA_ERASURE_COMPLETED` — the row presented as the proof of deletion — is written only when at
+least one table was in scope and no delete failed; `tables` names the tables whose delete ran, and
+the rest of its metadata is `affected_rows`, `method` and `subject_identifier`. Every other run is
+written as `DATA_ERASURE_FAILED`, and its `reason` says which kind it was:
+
+- `delete_failed` — a delete failed. `tables` lists only the tables whose delete ran (none when
+  every delete failed), `failed_tables` lists the tables whose delete failed, and `affected_rows`
+  counts the rows of the erased tables alone. A table in `failed_tables` is not confirmed erased.
+- `no_table_in_scope` — there was no table to act on. `tables` is empty, `affected_rows` is zero and
+  there is no `failed_tables`.
+
+The outcome is in the action, and not only in the metadata, because the audit log page's table and
+the syslog (CEF) sink show a row's action without its metadata, and a filter on
+`action=DATA_ERASURE_COMPLETED` must not return a run that failed or did nothing.
+
+A `DATA_ERASURE_COMPLETED` row still says less than "the subject's data is gone" on a soft-delete
+table, which its action does not tell apart: there the delete is a marker update — rows are marked,
+not removed, and rows already marked are left alone and not counted. The row lists the table like
+any other, and the run row records `HARD_DELETE` either way.
+
+The request (`FAILED`, `failure_reason`) and the run row (`lifecycle_runs.status = FAILED`, the
+erased tables in `matched_tables`) normally say the same as the audit row. The three are not atomic:
+the audit row is committed on its own connection before the run's transaction, so a run whose
+transaction fails to commit is run again at the next tick and writes a second audit row, and a
+failed audit insert is only logged.
+
+Rows already in the log are not rewritten — it is insert-only. Until `DATA_ERASURE_FAILED` existed,
+every run was written as `DATA_ERASURE_COMPLETED`, and two kinds of those rows are not completed
+erasures:
+
+- A run with no table in scope: the row has an empty `tables`. Nothing was deleted, and its request
+  still reads `EXECUTED` — past requests are not changed either.
+- A run with a failed delete: the row lists every table in scope under `tables`, so the row alone
+  does not tell. Read the request it names (`resource_id`): a `deletion_requests` row in `FAILED` —
+  or its `lifecycle_runs` row with `status = FAILED` — was a failed run, and the request's
+  `failure_reason` names the tables whose delete failed. Those two tables hold ordinary rows that
+  can be changed, so this is a pointer for an operator and not evidence of the log's strength.
+  Over the API the run is in the retention-adherence report, with its `status` and the request as
+  `deletion_request_id`; a request itself is read by id only by the user who submitted it.
+
+No correcting row is appended for a past run.
 
 **Configurable & request-based erasure (AF-519).** Both the admin retention rule and the user erasure
 request share one richer configuration shape (target table/columns + structured conditions + a raw
@@ -3666,10 +3816,78 @@ save/submit time (`InvalidErasureConfigException` → 422). **Retention executio
 `RetentionPolicyExecutionService`/`RetentionPolicyExecutionJob` drain STAGED `RETENTION_POLICY` runs
 through the proxy — HARD_DELETE issues a governed `DELETE`, SOFT_DELETE relies on the datasource's
 soft-delete rewrite, and PSEUDONYMIZE is recorded as read-time-enforced (no destructive batch write,
-consistent with the read-time masking model) — writing a `RETENTION_POLICY_EXECUTED` audit row.
+consistent with the read-time masking model) — writing a `RETENTION_POLICY_EXECUTED` audit row,
+or `RETENTION_POLICY_FAILED` for a run that fails (see
+[The audit row of a retention run](#retention-run-audit-row)).
 `ErasureScopeAnalyzer` derives scope from the request's own `target_table` when present (else the
 enabled-policy derivation), and `ErasureExecutionService` builds predicates from the request's config
 (a subject-only request is byte-for-byte the pre-AF-519 single-directive path).
+
+<a id="staged-retention-run"></a>**A staged retention run and its policy.**
+`RetentionPolicyScanService` stages a run for a policy it read as enabled, and
+`RetentionPolicyExecutionJob` picks the run up at its next tick
+(`accessflow.lifecycle.policy-execution-interval`, default `PT5M`). The staged `lifecycle_runs` row
+names the policy and holds only the action and method label it was staged with, so
+`RetentionPolicyExecutionService.execute` reads the policy again, acts on it as it is stored then,
+and replaces the row's action and method with the stored policy's: the run row and its audit row
+record the action that was executed, also for a policy edited in between. A run whose policy is
+found deleted or switched off is not executed: it ends `FAILED`
+(`failure_reason` `policy no longer exists` / `policy is disabled`) with no delete, no marker
+update and, for a `PSEUDONYMIZE` policy, no completion recorded as enforced at read time. The check
+is the same for every action. Saving or deleting a policy does not touch its staged run; the next
+execution tick decides from the policy it finds. A policy that is switched on again is staged by a
+later scan: the next one that finds rows for it or, for a policy with a cron schedule, the next one
+at which the schedule is due.
+
+One limit: the check is made when the run is picked up, and the policy row is not locked. A
+policy switched off after that moment — while the run waits for a proxy slot or a connection, or
+while its statement runs — does not stop that run.
+
+A `SOFT_DELETE` run has a second check, because neither the soft-delete rewrite nor the live-rows
+filter is built from the policy being run: each comes from a separate read of the datasource's
+**enabled** soft-delete policies (the `LifecycleDirectiveResolutionService` every query uses), and
+the proxy matches them to the statement by table. The `DELETE` is sent only when both lists hold
+the entry of the run's own policy for its table. If one does not — the policy was switched off
+between the reads — nothing is sent and the run ends `FAILED`
+(`soft-delete rewrite is not in force for this policy`): without its rewrite the statement could
+reach the database as written, a physical `DELETE` of the rows the policy keeps, and without its
+filter it would mark again the rows an earlier run marked.
+
+Until these checks existed, a run staged before its policy was switched off was still executed
+once, at the next execution tick: a `HARD_DELETE` policy deleted, a `PSEUDONYMIZE` policy was
+recorded as enforced, and a `SOFT_DELETE` policy **physically deleted** the rows instead of marking
+them (unless another enabled soft-delete policy covered the same table), while the run row and its
+`RETENTION_POLICY_EXECUTED` audit row recorded `SOFT_DELETE`. And until the run row took its
+action from the stored policy, a run of a policy whose action was edited between staging and
+execution kept the staged action on its run row — so in the retention-adherence report — and in
+its audit row's `method`, while the statement and the audit row's `action` followed the edit: a
+`RETENTION_POLICY_EXECUTED` row whose `action` and `method` disagree is such a run. None of those
+rows is rewritten. How to find them in the audit log is in
+[09-deployment.md → Upgrade notes](09-deployment.md#upgrade-notes).
+
+<a id="retention-run-audit-row"></a>**The audit row of a retention run.** A run that is picked up
+writes a system row (`actor_id` NULL) about its policy: `RETENTION_POLICY_EXECUTED` when it ended
+`COMPLETED`, `RETENTION_POLICY_FAILED` when it ended `FAILED`. The failed row says why in one fixed
+word under `reason`:
+
+- `policy_missing` — the policy was deleted after the run was staged;
+- `policy_disabled` — the policy was switched off after the run was staged;
+- `execution_failed` — the action was refused or failed.
+
+In the first two cases the run sent nothing to the database; `execution_failed` does not say
+whether a statement reached it. The row also carries `run_id`, `action` and, when the policy still
+exists and names a table, `table`. It has no `affected_rows` — a failed run confirms no count —
+and never an error's text, which can quote the values of a row. No endpoint returns the error:
+`lifecycle_runs.failure_reason` holds the exception's message (for a statement the database
+refused, only the proxy's generic `error.query_execution_failed` text) and the application log
+holds the database's own words, so reading it takes the `run_id` and access to that table or to
+the log. The outcome is a separate action, and not a marker in the metadata, because the audit log
+page's table and the syslog (CEF) sink show a row's action without its metadata. Until
+`RETENTION_POLICY_FAILED` existed, a failed run left no audit row at all.
+
+The audit row is committed on its own connection before the run's transaction commits, and a
+failed audit insert is only logged. A run whose transaction then fails to commit stays `STAGED`
+behind an audit row that is already written, and is picked up again at the next tick.
 
 **Review-plan-based erasure review (AF-519).** `DefaultErasureReviewService` was reworked from
 admin-only, single-stage to mirror `DefaultAccessReviewService`: it resolves the datasource
@@ -4057,10 +4275,101 @@ opt-out paths exist:
   `failed=true` and publishes `AiAnalysisFailedEvent`, so a human reviewer sees the broken
   binding on `QueryDetailPage` and can fix it. Admins are prevented from saving an inconsistent
   state — `DatasourceAdminServiceImpl.create/update` throws
-  `MissingAiConfigForDatasourceException` (HTTP 422) when AI analysis is enabled but no config
-  is bound, and `IllegalAiConfigBindingException` (HTTP 422) when the requested `ai_config_id`
-  belongs to a different organization. The editor preview throws `AiNotConfiguredException`
+  `MissingAiConfigForDatasourceException` (HTTP 422 `AI_CONFIG_REQUIRED`) when AI analysis is
+  enabled but no config is bound. The editor preview throws `AiNotConfiguredException`
   (HTTP 409 `AI_NOT_CONFIGURED`).
+
+#### An AI configuration is used only by its own organization
+
+A configuration carries a provider key, an endpoint, a prompt, a knowledge base and a tracing
+target. Used for another organization's request it would spend its owner's key and show its
+owner's provider the other organization's SQL. `AiAnalyzerStrategyHolder` resolves a configuration
+**by id alone**, so the organization is checked twice, by two different callers:
+
+- **When a binding is saved.** A datasource, an API connector and a deployment pipeline each hold an
+  `ai_config_id`. Creating or updating any of them with an id their organization does not have
+  throws `core.api.IllegalAiConfigBindingException` (HTTP 422 `ILLEGAL_AI_CONFIG_BINDING`). An
+  unknown id and a configuration of another organization get the same answer, so it never confirms
+  that an id exists elsewhere. `core` may not depend on `ai`, so the datasource service asks through
+  the `core.api.DatasourceAiBindingPolicy` SPI, which `ai` implements
+  (`DefaultDatasourceAiBindingPolicy`); `apigov` and `deploygov` already depend on `ai` and call
+  `ai.api.AiConfigLookupService.existsInOrganization`. An update that leaves `ai_config_id` out
+  does not ask. One that names the id already stored is treated differently, for a reason:
+  - a **datasource** asks every time. Its column has a foreign key, so a stored id always names a
+    live configuration, and one that fails the check is a binding saved before the check existed —
+    refused the next time a save names it, until an admin binds a configuration of their own
+    organization or clears the binding (`clear_ai_config`, which the settings page sends when AI
+    analysis and text-to-SQL are both switched off);
+  - a **connector** or a **pipeline** asks only for an id that differs from the stored one. Their
+    columns have no foreign key, so deleting a configuration leaves its id behind, and the settings
+    forms send the stored id back with every save. Checking it again would refuse every later save
+    of a connector whose configuration was deleted — and a connector has no flag that clears the
+    binding. The id that stays is not used: the next check is the one below.
+- **When a configuration is about to be used.** Every path that calls the strategy for a stored
+  binding first calls `AiConfigOrganizationGuard.requireOwnedBy(aiConfigId, organizationId)` — the
+  editor preview, the submitted-query analysis, text-to-SQL, and the API-call and deployment
+  analyzers (which request groups go through too). It does not rely on the check above: a binding
+  can predate it, and the two columns outside `core` have no foreign key. The one other caller is
+  the admin smoke test `POST /admin/ai-configs/{id}/test`, which loads the configuration in the
+  caller's organization before it calls. A refusal is an `AiNotConfiguredException`, the
+  same as for a deleted configuration, so the asynchronous paths record a **failed** analysis and
+  the request goes to human review — never to an automatic approval, and never left in
+  `PENDING_AI` — and a synchronous endpoint answers `409 AI_NOT_CONFIGURED`. It is thrown before
+  the rate limiter on every path, so a refused call costs no slot, and on the three datasource
+  paths before the customer schema is read. If the lookup itself fails, nothing is sent either:
+  the failure propagates as it is, and a request it leaves in `PENDING_AI` is moved to review by
+  its `Stranded*AnalysisJob`.
+
+Neither check tells the caller whether the id exists elsewhere. The server's log does: when the id
+names a configuration of another organization, `AiConfigOrganizationGuard` writes a `WARN` with the
+configuration and the organization that asked for it — at a refused save and at a refused use
+alike. An unknown id is not logged.
+
+The failure row of a submitted query names a provider and model. `DefaultAiAnalyzerService` looks
+them up within the datasource's organization, so the row a reviewer sees never names what another
+organization runs.
+
+Add a path that calls `AiAnalyzerStrategy` and it must ask the guard first; the strategy will not
+do it. `AiConfigOrganizationChokepointTest` (ArchUnit) keeps the list of callers closed, so a new
+one fails the build until it is added there. To find bindings stored before the check, compare the
+two organizations directly:
+
+```sql
+SELECT d.id, d.name FROM datasources d JOIN ai_config c ON c.id = d.ai_config_id
+ WHERE c.organization_id <> d.organization_id;
+```
+
+The same join on `api_connectors` and `deployment_pipelines` (both carry `organization_id`) covers
+the other two. Such a row no longer reaches a provider: its analyses fail and go to review. Clear
+such rows when you find them.
+
+Such a row is not a use of the configuration either. `in_use_count` and the `409 AI_CONFIG_IN_USE`
+answer of `DELETE /admin/ai-configs/{id}` read only datasources of the configuration's own
+organization — `DatasourceLookupService.findRefsByAiConfigId` and `countsByAiConfigIds` both take
+that organization — so the owner is never shown another organization's datasource id or name, and
+such a row cannot keep the owner from deleting the configuration.
+
+Deleting it clears the id on that datasource, because `datasources.ai_config_id` is
+`ON DELETE SET NULL`. No decision about the datasource's requests changes: the binding was already
+refused, and AI analysis switched on with no configuration is the misconfiguration described
+above — a failed analysis, then human review. Two answers do change. If text-to-SQL is on for that
+datasource, it answers `400 TEXT_TO_SQL_NOT_CONFIGURED` instead of `409 AI_NOT_CONFIGURED`. And
+every `PUT /datasources/{id}` is `422 AI_CONFIG_REQUIRED` until one binds a configuration of the
+datasource's own organization or switches AI analysis and text-to-SQL off — before the delete, a
+`PUT` that left `ai_config_id` out still went through.
+
+The database does the clearing, so no audit row records it: the owner's `AI_CONFIG_DELETED` row
+does not name the datasource, and the other organization gets none. The server's log is the only
+record, and only while `WARN` is on for the logger. When the delete's in-use check
+(`DatasourceLookupService.findRefsByAiConfigId`) finds no datasource of the owner's organization,
+it looks for datasources of other organizations that carry the id, and for each one
+`DefaultDatasourceLookupService` writes a `WARN` with the configuration, its organization, that
+datasource and the datasource's organization — ids only, no names, one line a datasource. The
+lines say a delete is under way, so `AiConfigInUseLookupChokepointTest` (ArchUnit) keeps the
+delete that lookup's only caller. They are written before the row is deleted: a delete that then
+fails leaves them behind, and the delete itself is confirmed by the configuration being gone. A
+delete refused with `409 AI_CONFIG_IN_USE` clears nothing and logs nothing. The query above finds
+nothing afterwards, so keep those lines if you need to know which datasources carried the id.
 
 If the looked-up `ai_config` row has no API key set (and the provider needs one — Anthropic /
 OpenAI; `OLLAMA`, `OPENAI_COMPATIBLE` and `HUGGING_FACE` are keyless-capable), the holder throws `AiNotConfiguredException`
@@ -4069,11 +4378,12 @@ whose message is resolved via `MessageSource` (`error.ai.not_configured` in
 text as the `detail` of `{"status":"ERROR", ...}`.
 
 A bound row can also be gone: API connectors and deployment pipelines hold their `ai_config_id`
-without a foreign key, and deleting a configuration only checks datasources. The holder reports a
-missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`. Any other failure to
-build the delegate, such as an API key that no longer decrypts, is a plain `AiAnalysisException`. The
-asynchronous listeners treat both as a failed analysis and send the request to human review. Letting
-another exception type out of the holder would strand it in `PENDING_AI`.
+without a foreign key, and deleting a configuration only checks datasources. The organization guard
+above reports a missing row as `AiNotConfiguredException`, a subtype of `AiAnalysisException`, and
+so does the holder for a row deleted between the two. Any other failure to build the delegate, such
+as an API key that no longer decrypts, is a plain `AiAnalysisException`. The asynchronous listeners
+treat both as a failed analysis and send the request to human review. Letting another exception type
+out of the holder would leave the request in `PENDING_AI` until its `Stranded*AnalysisJob` runs.
 
 ### Running without AI (#580)
 
@@ -4901,6 +5211,23 @@ audit metadata was enriched with `datasource_id`, `query_type`, `referenced_tabl
    - emits an `anomaly.detected` WebSocket event (`{ anomaly_id, user_id, datasource_id, feature,
      score }`) to org admins and the subject user.
 
+**Delivery.** `DefaultBehaviorAnomalyDetectionService` publishes `AnomalyDetectedEvent` with **no
+transaction open**: the pass is deliberately not transactional (it calls the model for the summary),
+and each `behavior_anomaly` row is committed before its event goes out. An
+`@ApplicationModuleListener` runs only after a commit, so it would silently never run for this event.
+Both consumers — `NotificationListener.onAnomalyDetected` and
+`RealtimeEventDispatcher.onAnomalyDetected` — are therefore
+`@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`, which runs the handler
+at once when there is no transaction to wait for (the declaration
+`SchemaChangeNotificationListener.onDriftDetected` already uses). They stay `@Async`, so channel
+delivery never runs on the detection thread and a slow channel cannot lengthen the pass or the time
+it holds its lock; a failed delivery can neither fail the pass nor undo the anomaly, which is
+already committed. Neither handler opens a transaction of its own: one pass can flag many anomalies
+at once, and a handler-wide transaction would hold a pooled connection for as long as each one's
+slowest channel takes. `BehaviorAnomalyDeliveryIntegrationTest` drives the pass as the job does and
+fails when either consumer stops receiving the event — which is what turning either handler back
+into an `@ApplicationModuleListener` would do.
+
 Anomalies are read/triaged via `GET /admin/anomalies` (AUDITOR/ADMIN) and acknowledged / dismissed by an
 ADMIN (`POST /admin/anomalies/{id}/{acknowledge,dismiss}`); each user sees their own open-anomaly badge
 via `GET /anomalies/badge?datasourceId=`. See [docs/03-data-model.md → behavior_baseline / behavior_anomaly](03-data-model.md#behavior_baseline)
@@ -4916,14 +5243,18 @@ Same "hand-rolled, unit-testable statistics" approach as the UBA detector above 
 an input to the routing engine, grant coverage, break-glass, or any other decision path; only the read
 side consumes it. `ai/api/ApprovalPredictionService` exposes scoring and training and nothing else.
 
-**Serving path.** `ai/internal/ApprovalPredictionListener` has two `@ApplicationModuleListener` methods:
+**Serving path.** `ai/internal/ApprovalPredictionListener` has two listener methods, both asynchronous and each in a transaction of its own:
 
 - `QueryReadyForReviewEvent` → `predictForQuery`. That event is published exactly on the
   `PENDING_AI → PENDING_REVIEW` transition and never on an auto path (routing auto-approve/reject,
   grant coverage, break-glass), which is precisely the population that has a human decision to predict.
 - `QueryEstimateCompletedEvent` → `refreshForLateEstimate`. The cost estimate (AF-624) is computed in
   parallel; on the AI-disabled and AI-failed paths it can land *after* the query is already in review,
-  and it contributes four features.
+  and it contributes four features. The estimate that lands late is the one
+  `QueryCostEstimateListener` computes, with no transaction, so this method is not an
+  `@ApplicationModuleListener` (which would never run for it) but
+  `@Async @Transactional(REQUIRES_NEW) @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`
+  — the same thread and transaction behaviour, plus delivery when the publisher has no transaction.
 
 `ai/internal/ApprovalFeatureLoader` assembles the schema-v1 vector from `QueryRequestLookupService`
 (`findById` for `organizationId`/`transactional`, then `findDetailById` for `created_at`, the AI
@@ -5028,7 +5359,7 @@ have acted on, and the rewrite would be irreversible because the new snapshot no
 missing estimate, spending the single replace path. If the model stopped serving or re-scoring throws,
 the existing row stands.
 
-Failures cannot reach the workflow: `@ApplicationModuleListener` is asynchronous, so nothing here can
+Failures cannot reach the workflow: both listeners are asynchronous, so nothing here can
 propagate into the transition that published the event. One accepted race — if scoring reads "no
 estimate", the estimate commits, the refresh finds no prediction row yet, and only then scoring
 commits, the row keeps `estimate_missing=true` with nothing left to re-trigger it. The snapshot
@@ -5213,7 +5544,7 @@ Lives in `audit/`. Owns the `audit_log` table (entity + repository) and exposes 
    | `ReviewController` | `QUERY_APPROVED`, `QUERY_REJECTED` |
    | `QueryReadController.cancel` | `QUERY_CANCELLED` |
 
-2. **Asynchronous, from `AuditEventListener`** — for system-driven state transitions where there is no live request thread. Uses Spring Modulith's `@ApplicationModuleListener` (which is `@Async + @Transactional(REQUIRES_NEW) + @TransactionalEventListener(AFTER_COMMIT)`). IP/UA are intentionally null on these rows. Each handler swallows runtime failures to keep the publishing transaction unaffected.
+2. **Asynchronous, from `AuditEventListener`** — for system-driven state transitions where there is no live request thread. Uses Spring Modulith's `@ApplicationModuleListener` (which is `@Async + @Transactional(REQUIRES_NEW) + @TransactionalEventListener(AFTER_COMMIT)`) wherever the publisher holds a transaction — that kind is silently never called for an event published without one. Three handlers have such a publisher and are declared differently: the two secret-reference handlers are plain `@EventListener`s (pool-init-time resolves), and `onNotificationDeliveryExhausted` is `@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`, because a delivery is given up on after its last retry, on the retry scheduler thread, with no transaction (`NotificationListenerIntegrationTest` drives a failing webhook through its retries and fails without the `NOTIFICATION_DELIVERY_EXHAUSTED` row). IP/UA are intentionally null on these rows. Each handler swallows runtime failures to keep the publishing transaction unaffected.
 
    | Event | Action |
    |---|---|
@@ -5300,7 +5631,7 @@ Mechanics:
 - **Durable keyset cursor, at-least-once.** Each `audit_sinks` row carries a `(cursor_created_at, cursor_id)` keyset cursor over the append-only `audit_log` (`created_at` is not unique — same rationale as the `grant_usage_watermark`, V135; the range read rides `idx_audit_log_org_created_id`). The cursor advances only after a successful delivery, so receivers dedupe on the immutable event `id`.
 - **Clustered-safe drain.** `AuditSinkDrainJob` (`audit/internal/scheduled/`, `@SchedulerLock(name = "auditSinkDrainJob", lockAtMostFor = "PT10M", lockAtLeastFor = "PT20S")`, cadence `accessflow.audit.sinks.drain-interval`, default `PT30S`) drains, per enabled+due sink, up to `max-batches-per-tick` (default 5) batches of `batch-size` (default 500) rows through the sink's deliverer.
 - **Failure isolation, retry forever.** Export is strictly downstream of the synchronous audit write path — a dead sink never blocks audit writes, and per-sink failures are isolated. On failure: `last_error` recorded (truncated to 500 chars), `consecutive_failures` incremented, retry with backoff 30 s → 2 min → 10 min, then every 10 min forever; the durable cursor makes retry-forever safe (no exhaustion state). Health (cursor position, last success, last error, consecutive failures, next retry, capped behind-count) is embedded in the admin list response.
-- **Canonical event.** Every sink type serializes the same canonical audit event JSON — all `audit_log` columns, metadata embedded, ISO-8601 microsecond `created_at`, lowercase-hex `previous_hash`/`current_hash` — so any exported window is independently chain-verifiable. Since #938 it also carries two **derived** top-level fields, `application_name` / `application_name_source`, copied out of `metadata` for SIEM convenience (CEF `cs5` / `cs6`); they are not `audit_log` columns and not part of the HMAC canonical form, so an external verifier must ignore them and re-hash from `metadata`.
+- **Canonical event.** Every sink type but `SYSLOG_CEF` serializes the same canonical audit event JSON — all `audit_log` columns, metadata embedded, ISO-8601 microsecond `created_at`, lowercase-hex `previous_hash`/`current_hash` — so any exported window is independently chain-verifiable. The CEF line is built from the same event and carries the action, actor, source address, resource and the two hashes, and **not** the metadata. Since #938 it also carries two **derived** top-level fields, `application_name` / `application_name_source`, copied out of `metadata` for SIEM convenience (CEF `cs5` / `cs6`); they are not `audit_log` columns and not part of the HMAC canonical form, so an external verifier must ignore them and re-hash from `metadata`.
 - **WORM segments.** The S3 deliverer flushes a segment when the batch is full or the oldest pending row exceeds `segment_max_age` (default `PT15M`): key `<prefix><yyyy/MM/dd>/audit-<orgId>-<fromCreatedAt>-<toCreatedAt>-<lastRowId>.jsonl`, uploaded with the Object Lock retention (`retention_mode` default `COMPLIANCE`), plus a sibling `<key>.sig` holding the base64 SHA256withRSA signature of the segment bytes (the JWT RSA key — same as compliance exports, verifiable via `GET /admin/compliance/signing-certificate`). The segment's last line carries the org chain head, so the signature covers the chain head — combined with the in-DB HMAC chain, an externally verifiable WORM copy.
 - **Test endpoint.** `POST /admin/audit-sinks/{id}/test` synchronously delivers one synthetic event through the sink's deliverer (for S3: a small test segment **without** a retention lock, named `<prefix>test/…`); destination rejection maps to 502 `AUDIT_SINK_TEST_FAILED`.
 - **Audit of the sinks themselves.** Admin CRUD writes best-effort `AUDIT_SINK_CREATED`/`_UPDATED`/`_DELETED` rows (resource `audit_sink`; metadata name + type, never secrets). Deliveries are deliberately not audited per batch — that would feed back into the stream being drained.
@@ -5528,7 +5859,7 @@ Browsers cannot set a custom `Authorization` header on a WebSocket upgrade, so t
 | `review.new_request`    | `QueryReadyForReviewEvent`; `QueryReviewStageAdvancedEvent` (both in `core/events/`, the latter #1365) | lowest-stage reviewers at submission; the next stage's reviewers when a stage completes |
 | `review.decision_made`  | `ReviewDecisionMadeEvent` (in `workflow/events/`)         | submitter (full payload); every active reviewer the plan names at any stage (#1312), their delegates and sessions watching the query (#1366) — `query_id` + `decision` only |
 | `notification.created`  | `UserNotificationCreatedEvent` (in `notifications/events/`) | the recipient user |
-| `request_group.status_changed` | `RequestGroupStatusChangedEvent` (in `requestgroups/events/`) | submitter; reviewers on ready-for-review |
+| `request_group.status_changed` | `RequestGroupStatusChangedEvent` (in `requestgroups/events/`) | submitter            |
 | `request_group.item_executed`  | `RequestGroupItemExecutedEvent` (in `requestgroups/events/`)  | submitter            |
 
 `QueryStatusChangedEvent` is published from the single chokepoint `DefaultQueryRequestStateService.transitionTo(...)` and the explicit decision/execution paths in the same service — every status mutation funnels through entity save in this service.
@@ -5553,11 +5884,22 @@ Deployments have the same counterpart, `deploygov.internal.DeploymentReviewProgr
 
 Request groups have it too, `requestgroups.internal.GroupReviewProgressService` (#1362), feeding `review_progress` on `GET /request-groups/{id}` — single-stage, built from the approver rules of every member's review plan (`GroupReviewPlanResolver.memberPlans`, rules of any `stage`), and with no realtime push. The same read returns the group's `decisions` with the role each reviewer held when deciding (#1368; the current role for an older decision).
 
-`QueryExecutedEvent` fires from `DefaultQueryLifecycleService.execute(...)` on both the success and failure branches.
+`QueryExecutedEvent` fires from `DefaultQueryLifecycleService` on both the success and failure branches of every run — manual, break-glass, scheduled, deployment-linked and recurring — and from `StrandedQueryExecutionReconciler` when a run is ended as *outcome unknown*. It is always published with no transaction open, after the outcome is committed.
 
 ### Dispatcher
 
-`realtime/internal/RealtimeEventDispatcher` is a `@Component` with one `@ApplicationModuleListener` per source event. Each listener:
+`realtime/internal/RealtimeEventDispatcher` is a `@Component` with one listener per source event. A listener is an `@ApplicationModuleListener` only when every publisher of its event holds a transaction: that kind runs after a commit and is silently never called for an event published without one — nothing fails and nothing logs above `DEBUG`. The listeners whose event has a publisher with no transaction are `@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)` instead, which still waits for the commit when there is one and runs at once when there is none:
+
+| Listener | Publisher with no transaction |
+|---|---|
+| `onQueryExecuted` | every execution path of `DefaultQueryLifecycleService`, and `StrandedQueryExecutionReconciler` |
+| `onQueryEstimateCompleted`, `onQueryEstimateFailed` | `DefaultQueryCostEstimateService` when `QueryCostEstimateListener`, or the bytes-scanned cap check at execution, computes the estimate |
+| `onRequestGroupStatusChanged` | `GroupExecutionService` (a manual run, `ScheduledGroupRunJob`) and `RequestGroupStateService.markTimedOut` (`GroupTimeoutJob`) |
+| `onRequestGroupItemExecuted` | `GroupExecutionService` |
+| `onReviewDecisionMade` | `DefaultReviewService.bulkDecide`, which calls `approve` / `reject` / `requestChanges` on itself, so their `@Transactional` does not apply |
+| `onAnomalyDetected` | the anomaly detection pass (see [Behavioural anomaly detection](#behavioural-anomaly-detection-uba-af-383) → Delivery) |
+
+None of them opens a transaction of its own: they only read, through lookup services that open theirs. Each has an integration test that drives the real publisher and waits for the frame on a real socket — `QueryExecutedRealtimeDeliveryIntegrationTest`, `QueryEstimateRealtimeDeliveryIntegrationTest`, `RequestGroupRealtimeDeliveryIntegrationTest`, `BulkReviewDecisionDeliveryIntegrationTest`, `BehaviorAnomalyDeliveryIntegrationTest` — and fails if its listener is turned back into an `@ApplicationModuleListener`. Before adding a listener here, check how its event is published; a publish site inside a `@Transactional` method is not enough when that method is called from inside its own class. Each listener:
 1. Builds the spec-shaped envelope `{event, timestamp, data}` via Jackson (`tools.jackson.databind.ObjectMapper`).
 2. Resolves enrichment fields (datasource name, submitter email, AI risk) through the existing public lookup APIs in `core/api/` (`QueryRequestLookupService`, `DatasourceAdminService`, `UserQueryService`, `AiAnalysisLookupService`, `ReviewPlanLookupService`) — same pattern as `NotificationContextBuilder`.
 3. Calls `SessionRegistry.sendToUser(userId, json)`.
@@ -7139,10 +7481,12 @@ section records the engineering rules of the **authoring half (#879)** and the *
 (#880)**.
 
 **Notifications (#882).** `notifications.internal.SchemaChangeNotificationListener` consumes
-`SchemaChangePromotionStatusChangedEvent` as an `@ApplicationModuleListener` (every publisher holds a
-transaction) and `SchemaDriftDetectedEvent` as `@Async @TransactionalEventListener(AFTER_COMMIT,
+`SchemaChangePromotionStatusChangedEvent` as an `@Async @TransactionalEventListener` (every publisher
+holds a transaction) and `SchemaDriftDetectedEvent` as `@Async @TransactionalEventListener(AFTER_COMMIT,
 fallbackExecution = true)` — the drift scan publishes with no transaction, where a plain after-commit
-listener would never run. `SchemaDriftScanService` publishes that event only when
+listener would never run. Neither opens a transaction of its own, like every handler that calls the
+notification dispatcher ([08-notifications.md](08-notifications.md#in-app-inbox)).
+`SchemaDriftScanService` publishes that event only when
 `SchemaDriftFindingReconciler.reconcile` reports it **opened** findings through a callback — any
 transition into `OPEN` (created, reopened from `RESOLVED`, or an `ACKNOWLEDGED` finding whose values
 changed), counted as each row commits so a part-way failure still reports them; a finding re-seen

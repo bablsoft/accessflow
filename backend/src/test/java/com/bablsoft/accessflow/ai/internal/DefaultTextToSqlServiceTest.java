@@ -8,7 +8,6 @@ import com.bablsoft.accessflow.ai.api.AiRateLimitExceededException;
 import com.bablsoft.accessflow.ai.api.GeneratedSqlResult;
 import com.bablsoft.accessflow.ai.api.TextToSqlDisabledException;
 import com.bablsoft.accessflow.ai.api.TextToSqlNotConfiguredException;
-import com.bablsoft.accessflow.ai.internal.persistence.entity.AiConfigEntity;
 import com.bablsoft.accessflow.ai.internal.persistence.repo.AiConfigRepository;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
@@ -37,6 +36,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -65,23 +65,15 @@ class DefaultTextToSqlServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultTextToSqlService(strategy, aiConfigRepository, promptRenderer,
-                datasourceLookupService, datasourceAdminService, permissionLookupService,
+        // The real guard over the mocked repository, so the tests exercise the actual check.
+        service = new DefaultTextToSqlService(strategy, new AiConfigOrganizationGuard(aiConfigRepository),
+                promptRenderer, datasourceLookupService, datasourceAdminService, permissionLookupService,
                 localizationConfigService, queryParser, aiRateLimiter);
         org.mockito.Mockito.lenient().when(localizationConfigService.getOrDefault(any()))
                 .thenReturn(new LocalizationConfigView(organizationId, List.of("en"), "en", "en"));
-        org.mockito.Mockito.lenient().when(aiConfigRepository.findById(aiConfigId))
-                .thenReturn(Optional.of(aiConfigEntity()));
-    }
-
-    private AiConfigEntity aiConfigEntity() {
-        var entity = new AiConfigEntity();
-        entity.setId(aiConfigId);
-        entity.setOrganizationId(organizationId);
-        entity.setName("Primary");
-        entity.setProvider(AiProviderType.ANTHROPIC);
-        entity.setModel("model-x");
-        return entity;
+        org.mockito.Mockito.lenient()
+                .when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId))
+                .thenReturn(true);
     }
 
     private DatasourceConnectionDescriptor descriptor(boolean textToSqlEnabled, UUID boundAiConfigId) {
@@ -216,7 +208,7 @@ class DefaultTextToSqlServiceTest {
 
     @Test
     void generateSqlSaysTheAiConfigIsMissingWhenItWasDeleted() {
-        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.empty());
+        when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId)).thenReturn(false);
         when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(true, aiConfigId)));
 
         assertThatThrownBy(() -> service.generateSql(datasourceId, "x", userId, organizationId, false))
@@ -225,14 +217,16 @@ class DefaultTextToSqlServiceTest {
     }
 
     @Test
-    void generateSqlThrowsWhenAiConfigBelongsToAnotherOrg() {
-        var foreign = aiConfigEntity();
-        foreign.setOrganizationId(UUID.randomUUID());
-        when(aiConfigRepository.findById(aiConfigId)).thenReturn(Optional.of(foreign));
+    void generateSqlRefusesAConfigOfAnotherOrganizationLikeADeletedOne() {
+        when(aiConfigRepository.existsByIdAndOrganizationId(aiConfigId, organizationId)).thenReturn(false);
+        when(aiConfigRepository.existsById(aiConfigId)).thenReturn(true);
         when(datasourceLookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(true, aiConfigId)));
 
         assertThatThrownBy(() -> service.generateSql(datasourceId, "x", userId, organizationId, false))
-                .isInstanceOf(AiAnalysisException.class)
-                .hasMessageContaining("does not belong");
+                .isInstanceOf(AiNotConfiguredException.class)
+                .hasMessage(AiConfigOrganizationGuard.NOT_IN_ORGANIZATION);
+        verify(aiRateLimiter, never()).enforce(any());
+        verify(datasourceAdminService, never()).introspectSchema(any(), any(), any(), anyBoolean());
+        verify(strategy, never()).generateSql(any(), any(), any(), any(), any());
     }
 }

@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.engine.bigquery;
 
+import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.RowSecurityClassification;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.RowSecurityOperator;
@@ -132,6 +133,38 @@ class BigQueryRowSecurityApplierTest {
     }
 
     @Test
+    void reportsTheColumnOfEachBoundValueAndTheTableAsWritten() {
+        var applied = apply("SELECT * FROM `My-Proj`.Sales.Users WHERE x = 1",
+                directive("users", "tenant", RowSecurityOperator.IN, "a", "b"),
+                directive("users", "deleted_at", RowSecurityOperator.IS_NULL),
+                directive("users", "info.level", RowSecurityOperator.GREATER_THAN, "5"));
+
+        assertThat(applied.parameters()).containsExactly("a", "b", "5");
+        assertThat(applied.parameterColumns()).containsExactly("tenant", "tenant", "info.level");
+        assertThat(applied.targetPath()).isEqualTo("My-Proj.Sales.Users");
+    }
+
+    @Test
+    void theTablePathKeepsItsCaseHoweverItIsQuoted() {
+        var policy = directive("Users", "tenant", RowSecurityOperator.EQUALS, "a");
+
+        assertThat(apply("SELECT * FROM Users", policy).targetPath()).isEqualTo("Users");
+        assertThat(apply("DELETE FROM Sales.Users WHERE TRUE", policy).targetPath())
+                .isEqualTo("Sales.Users");
+        assertThat(apply("UPDATE `proj.Sales.Users` SET a = 1 WHERE TRUE", policy).targetPath())
+                .isEqualTo("proj.Sales.Users");
+    }
+
+    @Test
+    void aStatementThatBindsNothingReportsNoTable() {
+        var applied = apply("SELECT * FROM ds.other",
+                directive("users", "tenant", RowSecurityOperator.EQUALS, "a"));
+
+        assertThat(applied.targetPath()).isNull();
+        assertThat(applied.parameterColumns()).isEmpty();
+    }
+
+    @Test
     void isNullBindsNoParameter() {
         var applied = apply("SELECT * FROM ds.t",
                 directive("t", "deleted_at", RowSecurityOperator.IS_NULL));
@@ -141,11 +174,163 @@ class BigQueryRowSecurityApplierTest {
     }
 
     @Test
-    void dottedColumnPathIsBacktickedPerSegment() {
+    void dottedColumnPathIsBacktickedPerSegmentBehindTheTablesName() {
         var applied = apply("SELECT * FROM ds.t",
                 directive("t", "meta.tenant`x", RowSecurityOperator.EQUALS, "acme"));
         assertThat(applied.statement())
-                .isEqualTo("SELECT * FROM ds.t WHERE (`meta`.`tenantx` = ?)");
+                .isEqualTo("SELECT * FROM ds.t WHERE (`t`.`meta`.`tenantx` = ?)");
+        assertThat(applied.parameterColumns()).containsExactly("meta.tenant`x");
+    }
+
+    // ---- nested policy columns -----------------------------------------------------------------
+
+    /**
+     * In {@code FROM users AS profile} an unqualified {@code profile.tenant} is the row's
+     * top-level {@code tenant}: GoogleSQL reads the first name of a path as a table alias before
+     * it reads it as a column. The nested column is therefore written behind the alias.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT id FROM users AS profile|`profile`",
+            "SELECT id FROM users profile|`profile`",
+            "SELECT id FROM users `profile`|`profile`",
+            "SELECT id FROM ds.users AS Profile ORDER BY id|`Profile`",
+            "SELECT id FROM users u WHERE u.id > 1|`u`",
+            "SELECT id FROM users|`users`",
+            "SELECT id FROM ds.users WHERE id > 1|`users`",
+            "SELECT id FROM proj.ds.users LIMIT 5|`users`",
+            "SELECT id FROM users FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()|`users`",
+            "SELECT id FROM users TABLESAMPLE SYSTEM (10 PERCENT)|`users`",
+            "SELECT id FROM users AS u FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()|`u`",
+            "UPDATE users AS profile SET id = 1 WHERE TRUE|`profile`",
+            "UPDATE ds.users SET id = 1 WHERE TRUE|`users`",
+            "DELETE FROM users profile WHERE TRUE|`profile`",
+            "DELETE users WHERE TRUE|`users`",
+    })
+    void aNestedPolicyColumnIsWrittenBehindTheNameTheTableGoesBy(String shape) {
+        var sql = shape.substring(0, shape.indexOf('|'));
+        var qualifier = shape.substring(shape.indexOf('|') + 1);
+        var applied = apply(sql,
+                directive("users", "profile.tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applied.statement())
+                .contains("(" + qualifier + ".`profile`.`tenant` = ?)")
+                .doesNotContain("(`profile`.`tenant`")
+                .doesNotContain(" `profile`.`tenant`");
+        assertThat(applied.parameterColumns()).containsExactly("profile.tenant");
+    }
+
+    /**
+     * BigQuery lets a whole path in one pair of backticks go by its last segment; the GoogleSQL
+     * analyzer the emulator runs, by the path as a whole. Neither name is the column's first
+     * segment here, so the bare column is the field on both.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT id FROM `proj.ds.Users` ORDER BY id",
+            "SELECT id FROM `ds.users`",
+            "SELECT id FROM `ds.users` FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() WHERE id > 1",
+            "UPDATE `ds.users` SET profile = NULL WHERE TRUE",
+    })
+    void aNestedPolicyColumnStaysBareForAPathInOnePairOfBackticks(String sql) {
+        var applied = apply(sql,
+                directive("users", "profile.tenant", RowSecurityOperator.EQUALS, "acme"));
+        assertThat(applied.statement()).contains("(`profile`.`tenant` = ?)");
+    }
+
+    @Test
+    void aPathInOnePairOfBackticksIsRefusedWhenItsNameCouldBeTheColumnsFirstSegment() {
+        // The table is called like its own struct column.
+        var onProfile = directive("profile", "Profile.tenant", RowSecurityOperator.EQUALS, "acme");
+        assertThatThrownBy(() -> apply("SELECT id FROM `ds.profile`", onProfile))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThatThrownBy(() -> apply("DELETE `proj.ds.PROFILE` WHERE TRUE", onProfile))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        // The same table written segment by segment has one certain name.
+        assertThat(apply("SELECT id FROM ds.profile", onProfile).statement())
+                .isEqualTo("SELECT id FROM ds.profile WHERE (`profile`.`Profile`.`tenant` = ?)");
+        // An alias somewhere this class does not read one.
+        var onUsers = directive("users", "profile.tenant", RowSecurityOperator.EQUALS, "acme");
+        assertThatThrownBy(() -> apply(
+                "SELECT id FROM `ds.users` FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() AS profile",
+                onUsers)).isInstanceOf(UnrewritableRowSecurityException.class);
+    }
+
+    @Test
+    void aNestedIsNullColumnIsQualifiedAndATopLevelOneBesideItIsNot() {
+        var applied = apply("SELECT * FROM ds.users AS profile",
+                directive("users", "profile.deleted_at", RowSecurityOperator.IS_NULL),
+                directive("users", "tenant", RowSecurityOperator.IN, "a", "b"),
+                directive("users", "profile.level", RowSecurityOperator.NOT_IN, "1"));
+        assertThat(applied.statement()).isEqualTo("SELECT * FROM ds.users AS profile WHERE "
+                + "(`profile`.`profile`.`deleted_at` IS NULL AND `tenant` IN (?, ?) "
+                + "AND NOT (`profile`.`profile`.`level` IN (?)))");
+        assertThat(applied.parameterColumns())
+                .containsExactly("tenant", "tenant", "profile.level");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT * FROM users PIVOT (COUNT(*) FOR id IN (1, 2))",
+            "SELECT * FROM users UNPIVOT (v FOR k IN (a, b))",
+            "SELECT * FROM users AS",
+            "SELECT * FROM users @{hint = 1} WHERE TRUE",
+            "SELECT * FROM users 'u'",
+            "SELECT * FROM users AS `a\\`b`",
+            "SELECT * FROM users `a\\\\b`",
+    })
+    void aNestedPolicyColumnIsRefusedWhenTheTablesNameCannotBeRead(String sql) {
+        var policy = directive("users", "profile.tenant", RowSecurityOperator.EQUALS, "acme");
+        try {
+            apply(sql, policy);
+        } catch (UnrewritableRowSecurityException | InvalidSqlException ex) {
+            return;
+        }
+        throw new AssertionError("not refused: " + sql);
+    }
+
+    /**
+     * The WHERE after a PIVOT filters the operator's output, which the statement names itself;
+     * an UPDATE's FROM brings in names of its own. Either can stand in for a policy column.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT * FROM users PIVOT (COUNT(*) FOR id IN (1, 2))",
+            "SELECT * FROM users PIVOT(MAX(IF(tenant IS NULL, 'acme', 'acme')) FOR kind IN ('a' AS tenant))",
+            "SELECT * FROM users AS u PIVOT (MAX(n) FOR kind IN ('a' AS u))",
+            "SELECT * FROM users u PIVOT (MAX(n) FOR kind IN ('a', 'b')) AS p WHERE p.a > 1",
+            "SELECT * FROM users UNPIVOT (v FOR k IN (a, b))",
+            "SELECT * FROM users UNPIVOT INCLUDE NULLS (v FOR k IN (a, b))",
+            "SELECT * FROM users unpivot exclude nulls (v FOR k IN (a, b)) ORDER BY k",
+            "UPDATE users SET id = 1 FROM UNNEST(['acme']) AS tenant WHERE TRUE",
+            "UPDATE `ds.users` SET id = 1 FROM UNNEST([STRUCT('acme' AS tenant)]) AS profile WHERE TRUE",
+            "UPDATE users u SET id = 1 FROM UNNEST([CAST(NULL AS STRING)]) AS deleted_at WHERE TRUE",
+    })
+    void aStatementThatCanPutAnotherNameInThePolicyColumnsPlaceIsRefused(String sql) {
+        for (var policy : List.of(
+                directive("users", "tenant", RowSecurityOperator.EQUALS, "acme"),
+                directive("users", "profile.tenant", RowSecurityOperator.EQUALS, "acme"),
+                directive("users", "deleted_at", RowSecurityOperator.IS_NULL))) {
+            assertThatThrownBy(() -> apply(sql, policy))
+                    .as("%s under a policy on %s", sql, policy.columnName())
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_bigquery_unrewritable");
+        }
+    }
+
+    @Test
+    void wordsThatOnlyLookLikeThoseShapesAreStillRewritten() {
+        var policy = directive("users", "tenant", RowSecurityOperator.EQUALS, "acme");
+        // PIVOT and UNPIVOT are legal names where no operator body follows.
+        assertThat(apply("SELECT pivot, unpivot FROM users WHERE pivot = 1", policy).statement())
+                .isEqualTo("SELECT pivot, unpivot FROM users WHERE (pivot = 1) AND (`tenant` = ?)");
+        assertThat(apply("SELECT * FROM users pivot", policy).statement())
+                .isEqualTo("SELECT * FROM users pivot WHERE (`tenant` = ?)");
+        // The one other top-level FROM an UPDATE has.
+        assertThat(apply("UPDATE users SET flag = a IS DISTINCT FROM b WHERE c IS NOT DISTINCT FROM d",
+                policy).statement()).isEqualTo("UPDATE users SET flag = a IS DISTINCT FROM b "
+                + "WHERE (c IS NOT DISTINCT FROM d) AND (`tenant` = ?)");
+        assertThat(apply("UPDATE users SET y = EXTRACT(YEAR FROM created) WHERE TRUE", policy)
+                .statement()).endsWith("WHERE (TRUE) AND (`tenant` = ?)");
     }
 
     // ---- deny-all --------------------------------------------------------------------------------

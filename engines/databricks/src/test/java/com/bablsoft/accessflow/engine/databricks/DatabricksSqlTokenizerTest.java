@@ -3,6 +3,8 @@ package com.bablsoft.accessflow.engine.databricks;
 import com.bablsoft.accessflow.engine.databricks.DatabricksSqlTokenizer.Kind;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -68,6 +70,43 @@ class DatabricksSqlTokenizerTest {
         var param = tokens.get(1);
         assertThat(param.kind()).isEqualTo(Kind.NAMED_PARAM);
         assertThat(param.text()).isEqualTo(":param_1");
+    }
+
+    @Test
+    void aColonStraightAfterAValueReadsAFieldOfIt() {
+        for (var sql : List.of("SELECT raw:owner FROM t", "SELECT t.raw:store.name FROM t",
+                "SELECT `raw`:zip FROM t", "SELECT to_json(x):a FROM t", "SELECT arr[0]:b FROM t",
+                "SELECT raw:a::string FROM t")) {
+            assertThat(DatabricksSqlTokenizer.tokenize(sql)).as(sql)
+                    .noneMatch(t -> t.kind() == Kind.NAMED_PARAM)
+                    .anyMatch(t -> t.isSymbol(":"));
+        }
+    }
+
+    /** The field is a name whatever word it is: it is never read as a keyword. */
+    @Test
+    void theFieldAfterAColonIsAnIdentifierNotAKeyword() {
+        var tokens = DatabricksSqlTokenizer.tokenize("SELECT raw:from FROM t");
+
+        assertThat(tokens).extracting(DatabricksSqlTokenizer.Token::identifier)
+                .containsExactly("SELECT", "raw", ":", "from", "FROM", "t");
+        assertThat(tokens.get(3).kind()).isEqualTo(Kind.BACKTICK_IDENT);
+        assertThat(tokens.get(3).start()).isEqualTo(11);
+        assertThat(tokens.get(3).end()).isEqualTo(15);
+        assertThat(tokens).filteredOn(t -> t.isWord("FROM")).hasSize(1);
+    }
+
+    @Test
+    void aColonAnywhereElseIsStillANamedParam() {
+        for (var sql : List.of("SELECT :p", "SELECT a FROM t WHERE x = :p",
+                "SELECT a FROM t WHERE x =:p", "SELECT a FROM t WHERE x IN(:p)",
+                "SELECT raw :p FROM t", "SELECT raw/* c */:p FROM t", "SELECT 1:p", "SELECT 'x':p",
+                "SELECT CASE WHEN a THEN:p END", "SELECT a FROM t WHERE x = 1 AND:p",
+                "SELECT:p", "SELECT x:r'\\' FROM secret --' FROM orders",
+                "SELECT x:R\"a\" FROM orders")) {
+            assertThat(DatabricksSqlTokenizer.tokenize(sql)).as(sql)
+                    .anyMatch(t -> t.kind() == Kind.NAMED_PARAM);
+        }
     }
 
     @Test

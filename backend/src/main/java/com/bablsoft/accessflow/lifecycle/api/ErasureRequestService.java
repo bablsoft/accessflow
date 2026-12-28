@@ -8,7 +8,8 @@ import java.util.UUID;
 
 /**
  * Self-service operations on right-to-erasure requests: submit a request for a data subject, list
- * one's own requests, and cancel a request that has not yet been decided.
+ * or read one's own requests, and cancel a request that has not yet been decided. Every operation
+ * that names a request takes the requester and answers only for that requester's own request.
  */
 public interface ErasureRequestService {
 
@@ -18,7 +19,13 @@ public interface ErasureRequestService {
     PageResponse<ErasureRequestView> listMine(UUID organizationId, UUID requesterId,
                                               PageRequest pageRequest);
 
-    ErasureRequestView get(UUID requestId, UUID organizationId);
+    /**
+     * One of {@code requesterId}'s own requests. A request that is missing, belongs to another
+     * organization or was submitted by someone else throws {@link DeletionRequestNotFoundException}
+     * alike, so the three cannot be told apart. Reviewers read the requests awaiting their decision
+     * through {@link ErasureReviewService#listPending}.
+     */
+    ErasureRequestView get(UUID requestId, UUID requesterId, UUID organizationId);
 
     /**
      * Cancels a request owned by {@code requesterId} while it is still

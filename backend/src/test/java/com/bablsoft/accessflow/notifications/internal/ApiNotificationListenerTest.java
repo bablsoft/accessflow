@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.notifications.internal;
 
+import com.bablsoft.accessflow.EventListenerDeclarations;
 import com.bablsoft.accessflow.apigov.events.ApiConnectorTokenFailureEvent;
 import com.bablsoft.accessflow.apigov.events.ApiConnectorUnhealthyEvent;
 import com.bablsoft.accessflow.apigov.events.ApiRequestDecidedEvent;
@@ -123,5 +124,15 @@ class ApiNotificationListenerTest {
         listener.onDecided(new ApiRequestDecidedEvent(requestId, QueryStatus.REJECTED, null));
         verify(dispatcher, never()).dispatchApiRequest(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
+    }
+
+    /**
+     * The token is fetched while an API call is being sent, with no transaction, so the handler must
+     * not be a plain after-commit listener — that kind never runs for such an event.
+     */
+    @Test
+    void theTokenFailureHandlerFallsBackWhenPublishedWithoutATransaction() {
+        EventListenerDeclarations.assertRunsWithoutAPublisherTransaction(
+                ApiNotificationListener.class, "onConnectorTokenFailure");
     }
 }

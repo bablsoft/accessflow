@@ -190,7 +190,7 @@ every locale file carries all three keys per rule, parity-checked by `MessagesPa
 | `truncate_statement` | SCHEMA_CHANGE | **BLOCK** | `TRUNCATE` — one finding per table | `TRUNCATE audit_staging` → *The statement truncates audit_staging* |
 | `ddl_statement` | SCHEMA_CHANGE | WARN | any CREATE / ALTER / DROP / TRUNCATE (the proxy's DDL definition). Broader than the two above | `ALTER TABLE orders ADD COLUMN note TEXT` → *The statement is DDL (ALTER) and changes the schema* |
 | `disallowed_function` | STATEMENT_SAFETY | **BLOCK** | a call to a banned function anywhere in the statement, matched on the unqualified, case-insensitive name (`pg_catalog.PG_SLEEP(5)` is caught by `pg_sleep`). Param **`names`**; absent or empty falls back to the built-in `pg_sleep`, `sleep`, `benchmark`, `load_file` | `SELECT pg_sleep(30)` → *The statement calls the disallowed function pg_sleep* |
-| `protected_table` | DATA_PROTECTION | **BLOCK** | a referenced table matches a configured glob, tried against the normalised `schema.table` name **and** the bare table name (`audit_log` also matches `public.audit_log`); one finding per table. Param **`globs`**; absent or empty → no findings | with `globs: ["payroll.*"]`: `SELECT * FROM payroll.salaries LIMIT 5` → *The statement touches protected table payroll.salaries (matches payroll.\*)* |
+| `protected_table` | DATA_PROTECTION | **BLOCK** | a referenced table matches a configured glob, tried against the normalised `schema.table` name **and** the bare table name (`audit_log` also matches `public.audit_log`); one finding per table. A statement that reaches a table it does not name — `SELECT query_to_xml('select * from payroll.salaries', …)`, see [docs/05-backend.md](05-backend.md#sql-text-functions) — gets one finding against the first glob, with `*` as the table. Param **`globs`**; absent or empty → no findings | with `globs: ["payroll.*"]`: `SELECT * FROM payroll.salaries LIMIT 5` → *The statement touches protected table payroll.salaries (matches payroll.\*)* |
 | `dml_without_transaction` | STATEMENT_SAFETY | WARN | `INSERT` / `UPDATE` / `DELETE` submitted outside a `BEGIN … COMMIT` envelope (the parser's `transactional` flag) | `UPDATE orders SET status = 'closed' WHERE id = 7` → *The data change is not wrapped in a BEGIN ... COMMIT transaction* |
 | `add_not_null_column_without_default` | SCHEMA_CHANGE | WARN | `ALTER TABLE … ADD [COLUMN] c <type> NOT NULL` with no `DEFAULT` — it fails on a table that already has rows, or rewrites it. Every dialect's `ADD` form (`ADD COLUMN`, bare `ADD`, Oracle `ADD (…)`); one finding per column. Identity, `AUTO_INCREMENT`, `IDENTITY(…)` and `serial` / `bigserial` / `smallserial` columns are exempt — they fill themselves | `ALTER TABLE orders ADD COLUMN note TEXT NOT NULL` → *Column orders.note is added as NOT NULL without a DEFAULT and fails or rewrites the table when it already has rows* |
 | `create_index_without_concurrently` | SCHEMA_CHANGE | WARN | **PostgreSQL only.** `CREATE [UNIQUE] INDEX` without `CONCURRENTLY` — the build blocks writes to the table until it finishes. Never evaluated on another engine (§3) | `CREATE INDEX ix_orders_created ON orders (created_at)` → *The index on orders is built without CONCURRENTLY and blocks writes to the table until it finishes* |
@@ -253,8 +253,8 @@ finding forces review through exactly the path in §5. Other organizations never
 |---|---|---|
 | `and` / `or` / `not` | `children` / `child` | every / any child matches; the child does not |
 | `query_type` | `any_of` | the statement kind (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `DDL`, `OTHER`) is listed |
-| `referenced_table` | `globs` | a referenced table matches a glob (full `schema.table` or bare name, as `protected_table`) |
-| `referenced_column` | `globs` | a referenced column matches a glob (as written, `o.email`, or bare, `email`) |
+| `referenced_table` | `globs` | a referenced table matches a glob (full `schema.table` or bare name, as `protected_table`). *Unknown* for a statement that reaches a table it does not name — see below |
+| `referenced_column` | `globs` | a referenced column matches a glob (as written, `o.email`, or bare, `email`). *Unknown* for a statement that reaches data it does not name — see below |
 | `function_called` | `names` | a listed function is called (unqualified, case-insensitive, as `disallowed_function`) |
 | `has_where` / `has_limit` / `has_order_by` | `expected` | presence of a `WHERE` (every set-operation branch) / a row limit / an `ORDER BY` equals `expected` |
 | `where_always_true` / `join_without_condition` / `like_leading_wildcard` | `expected` | the detector of `where_always_true` / `cross_join` / `leading_wildcard_like` fires — the same code |
@@ -273,6 +273,19 @@ and shown to every reader as written (custom messages are not translated). `SqlR
 that snapshot (`args.message`) verbatim wherever §7 renders a message — the editor lint, query detail,
 break-glass, request-group detail — so editing or deleting the rule later never rewrites a finding
 already recorded.
+
+**A statement that reaches a table it does not name.** Some built-in functions run SQL handed to
+them as text or read a relation given by name (`query_to_xml`, `dblink`, `OPENQUERY`, … — the list
+is in [`docs/05-backend.md`](05-backend.md#sql-text-functions)). Such a statement writes no table
+and no column for a glob to match, yet it may touch any of them. For it, a `referenced_table` or
+`referenced_column` criterion that no written name matched is neither true nor false but *unknown*,
+and **a rule fires unless its condition is certainly false**: `not` keeps *unknown*, `and` is false
+as soon as one child is false, `or` is true as soon as one child is true. A rule on `payroll.*`
+therefore fires for `SELECT query_to_xml('select * from payroll.salaries', true, true, '')`, as
+`protected_table` does; so does a rule written as "anything outside `tmp_*`". The worked example
+below does not — its `query_type` child is certainly false for a `SELECT`. `{tables}` renders such
+a statement as `*`. The other criteria describe the statement as written and are never unknown, so
+`has_where` says nothing about the SQL inside the string.
 
 A worked example, as the body of `POST /admin/sql-review-rules` (the same shape `POST
 /admin/sql-review-rules/test` takes as `rule`) — every `UPDATE` on the `billing` schema needs a

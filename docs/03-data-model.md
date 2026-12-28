@@ -221,9 +221,9 @@ A customer database that AccessFlow proxies. Credentials are stored encrypted.
 | `max_rows_per_query` | INTEGER DEFAULT 1000 — hard cap on SELECT result rows. Surfaced to the proxy module via `DatasourceConnectionDescriptor.maxRowsPerQuery` and clamped at execution time to `accessflow.proxy.execution.max-rows`. |
 | `require_review_reads` | BOOLEAN DEFAULT false — force review even for SELECT |
 | `require_review_writes` | BOOLEAN DEFAULT true — force review for INSERT/UPDATE/DELETE |
-| `review_plan_id` | FK → `review_plans` |
+| `review_plan_id` | FK → `review_plans` NULL — the review plan that governs this datasource's queries; NULL means none ([05-backend.md → Requests on a datasource with no review plan](05-backend.md#requests-on-a-datasource-with-no-review-plan-1517)). The service layer refuses a plan of another organization when the datasource is saved (404 `REVIEW_PLAN_NOT_FOUND`). The foreign key compares the plan id alone, so a row saved before that check existed can still name one. |
 | `ai_analysis_enabled` | BOOLEAN DEFAULT true |
-| `ai_config_id` | FK → `ai_config(id)` NULL, ON DELETE SET NULL — which AI configuration runs analysis (and text-to-SQL generation) for this datasource. Required (and enforced by the service layer) when `ai_analysis_enabled = true` **or** `text_to_sql_enabled = true`. |
+| `ai_config_id` | FK → `ai_config(id)` NULL, ON DELETE SET NULL — which AI configuration runs analysis (and text-to-SQL generation) for this datasource. Required (and enforced by the service layer) when `ai_analysis_enabled = true` **or** `text_to_sql_enabled = true`. The foreign key does not compare organizations: the service layer refuses a configuration of another organization when the binding is saved (422 `ILLEGAL_AI_CONFIG_BINDING`) and again before it is used — see [05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization). |
 | `text_to_sql_enabled` | BOOLEAN DEFAULT false — when true, users may generate a SQL draft from a natural-language prompt via `POST /api/v1/queries/generate-sql` (AF-335). Reuses `ai_config_id`; independent of `ai_analysis_enabled`. The generated SQL is only a draft — it is still submitted through the normal pipeline, so all governance applies. |
 | `custom_driver_id` | FK → `custom_jdbc_driver(id)` NULL, ON DELETE RESTRICT — when set, the proxy uses the uploaded driver's per-driver classloader instead of a catalog connector. A `CUSTOM` datasource sets exactly one of `custom_driver_id` or `connector_id`. |
 | `connector_id` | VARCHAR(64) NULL — references a catalog connector by its manifest id (e.g. `clickhouse`; see [14-connectors.md](./14-connectors.md)). Set for a `CUSTOM` datasource backed by an installed connector: the proxy loads the connector's cached driver into a per-connector classloader and builds the JDBC URL from the connector's template + host/port/database. Null for the five dialects and for uploaded-driver datasources. Only allowed when `db_type=CUSTOM`. |
@@ -1153,7 +1153,7 @@ Unique index `(template_id, version_number)` enforces contiguous, non-duplicated
 
 ## query_snapshots
 
-Immutable, sanitized snapshot of an **executed** query (AF-449). Exactly one row is written when a query transitions to `EXECUTED` — `DefaultQuerySnapshotService.recordOnExecution`, invoked by the workflow module's `@ApplicationModuleListener` on `QueryExecutedEvent` (only when `finalStatus = EXECUTED`; FAILED executions get no snapshot). Rows are INSERT-only and never updated. The snapshot is a forensic/compliance record **and** the exact-replay artifact for `POST /queries/{id}/replay` (see [docs/05-backend.md → "Query snapshots & replay"](05-backend.md)).
+Immutable, sanitized snapshot of an **executed** query (AF-449). Exactly one row is written when a query transitions to `EXECUTED` — `DefaultQuerySnapshotService.recordOnExecution`, invoked by the workflow module's synchronous `@EventListener` on `QueryExecutedEvent` (only when `finalStatus = EXECUTED`; FAILED executions get no snapshot). Rows are INSERT-only and never updated. The snapshot is a forensic/compliance record **and** the exact-replay artifact for `POST /queries/{id}/replay` (see [docs/05-backend.md → "Query snapshots & replay"](05-backend.md)).
 
 | Column | Type / Notes |
 |--------|-------------|
@@ -1165,6 +1165,7 @@ Immutable, sanitized snapshot of an **executed** query (AF-449). Exactly one row
 | `sql_text` | TEXT NOT NULL — the exact SQL captured for replay (AccessFlow inlines literals into `sql_text`; there is no separate bound-parameter store, so this is the complete replay artifact) |
 | `effective_sql` | TEXT nullable (V187, #937) — the statement **as it actually executed**: `sql_text` with row-security predicates and soft-delete rewrites spliced in by `RowSecurityRewriter`, with every bound value left as a `?` placeholder (predicate values such as user attributes are never stored). A transactional batch stores every statement's effective form joined by `;` + newline. **NULL** when no rewrite occurred (and on every row written before V187, and always for engine-plugin datasources, which have no redacted form). Written once at insert and mapped `updatable = false`, so editing or deleting a policy later never changes the historical statement. Not used by replay, which re-runs `sql_text` under the policies in force at replay time |
 | `query_type` | ENUM `query_type` |
+| `statement_types` | VARCHAR(16)[] nullable (V227) — every kind of statement the submission made, as `query_type` names in enum order (`{INSERT,DELETE}`), from `SqlParseResult.statementTypes` at execution time. `query_type` is always one of them. A batch that inserts and deletes, a `MERGE` with a `DELETE` branch and an `INSERT OVERWRITE` carry `DELETE` here while `query_type` says `INSERT`, `UPDATE` or `OTHER`; the regulatory audit-trail report selects on both columns. **NULL** on every row written before V227 (no backfill) and when the SQL could not be parsed again. Written once at insert, `updatable = false` |
 | `transactional` | BOOLEAN NOT NULL DEFAULT FALSE |
 | `db_type` | ENUM `db_type` — the source engine; the replay gate requires the target datasource to match |
 | `referenced_tables` | TEXT[] NOT NULL DEFAULT `ARRAY[]::TEXT[]` — tables the query touched (normalized `schema.table`/`table`), used by the replay schema-compatibility gate |
@@ -1421,9 +1422,11 @@ accepts a custom base URL to target a **local / self-hosted Text Generation Infe
 server (e.g. `http://localhost:3000/v1`, tokenless) or a Dedicated Inference Endpoint. Unlike
 `OPENAI_COMPATIBLE`, a blank `endpoint` is accepted (the router default applies).
 
-Deletion is rejected (HTTP 409 `AI_CONFIG_IN_USE`) while any datasource still references the
-row. Unbind first (by switching the datasource to a different config or disabling
-`ai_analysis_enabled`) before deleting.
+Deletion is rejected (HTTP 409 `AI_CONFIG_IN_USE`) while any datasource of the same organization
+still references the row. Unbind first (by switching the datasource to a different config or
+disabling `ai_analysis_enabled`) before deleting. A datasource of another organization that carries
+the id does not count and has it cleared by the delete — see
+[05-backend.md → An AI configuration is used only by its own organization](05-backend.md#an-ai-configuration-is-used-only-by-its-own-organization).
 
 Invalid RAG settings on create/update are rejected with HTTP 400 `RAG_CONFIG_INVALID` (e.g. RAG
 enabled without a store type or embedding model, an embedding provider with no embeddings API
@@ -1962,9 +1965,14 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `ROW_LIMIT_POLICY_CREATED` / `ROW_LIMIT_POLICY_UPDATED` / `ROW_LIMIT_POLICY_DELETED` | Admin creates / updates / deletes a per-table row-limit policy via the `/datasources/{id}/row-limit-policies` CRUD endpoints (#934). Resource: `row_limit_policy`. Metadata carries `datasource_id`, `schema_name`, `table_name`, `max_rows`, `enabled`. The lowest-cap matching policies of a SELECT ride on `QUERY_EXECUTED` metadata (`applied_row_limit_policy_ids`) when their cap was the binding one. |
 | `DATA_BUDGET_CREATED` / `DATA_BUDGET_UPDATED` / `DATA_BUDGET_DELETED` | Admin creates / updates / deletes a data budget via the `/datasources/{id}/data-budgets` CRUD endpoints (#942). Resource: `data_budget`. Metadata carries `datasource_id`, and on create/update `name`, `max_rows` / `max_bytes` (whichever is set), `window_minutes`, `breach_action`, `enabled`. |
 | `DATA_CLASSIFICATION_TAG_ADDED` / `DATA_CLASSIFICATION_TAG_REMOVED` | Admin tags / untags a datasource table or column via the `/datasources/{id}/classification-tags` endpoints (AF-447). Resource: `data_classification_tag`. Metadata records the table, column, classification, and (on add) whether masking was auto-applied. |
+| `RETENTION_POLICY_CREATED` / `RETENTION_POLICY_UPDATED` / `RETENTION_POLICY_DELETED` | Admin creates / updates / deletes a retention policy via the `/lifecycle/policies` endpoints (AF-499). Resource: `retention_policy`. Metadata on create and update: `name`, `datasourceId`, `action`, `enabled`; none on delete. |
+| `RETENTION_POLICY_EXECUTED` | `RetentionPolicyExecutionJob` executed a staged retention run (AF-519) and it ended `COMPLETED`. System-attributed (`actor_id` NULL). Resource: `retention_policy`. Metadata: `affected_rows`, `table`, `method`, `action` (`HARD_DELETE` / `SOFT_DELETE` / `PSEUDONYMIZE`). A `PSEUDONYMIZE` run writes nothing to the database — pseudonymization is applied when rows are read — so its row has `affected_rows` 0 and `method` `PSEUDONYMIZE(read-time)`. `method` is the label of that action; in a row written before the run took its action from the stored policy it is the label the run was staged with, so it disagrees with `action` for a policy edited in between. A row written before the staged-run check existed can be a run executed for a policy that had been switched off — for a `SOFT_DELETE` policy a physical delete recorded as `SOFT_DELETE`; see [docs/05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run). |
+| `RETENTION_POLICY_FAILED` | A staged retention run ended `FAILED`. System-attributed (`actor_id` NULL). Resource: `retention_policy` — the policy the run was staged for, also when that policy has since been deleted. Metadata: `reason` — `policy_missing` (the policy was deleted after the run was staged), `policy_disabled` (it was switched off after the run was staged; in both cases the run sent nothing to the database) or `execution_failed` (the action was refused or failed; the row does not say whether a statement reached the database) — plus `run_id` (the `lifecycle_runs` row), `action` and, when the policy still exists and names a table, `table`. Never an error's text, which can quote row values, and no `affected_rows`. Until this action existed a failed run left no audit row — see [docs/05-backend.md → The audit row of a retention run](05-backend.md#retention-run-audit-row). |
 | `DISCOVERY_SCAN_COMPLETED` | A sensitive-data discovery scan finished (AF-623) — scheduled (`actor_id` NULL) or on-demand (the triggering admin). Resource: `datasource`. Metadata: tables scanned/skipped/failed, findings created/refreshed/revived/aged/expired, `expiredAuditTruncated`, AI suggestions, duration, `partial` flag, and the error summary when the scan failed. |
 | `DISCOVERY_FINDING_CONFIRMED` / `DISCOVERY_FINDING_DISMISSED` | Admin confirms (tag applied via the AF-447 service, masking derived) or dismisses (permanently suppressed) a discovery finding via `/datasources/{id}/discovery/findings/bulk-decision`. Resource: `discovery_finding`. Metadata: table, column, classification, detector, confidence, and `tagConflict` when the tag already existed. |
 | `DISCOVERY_FINDING_EXPIRED` | A scan retired a `PENDING` finding as `STALE` after the configured number of consecutive scans sampled its table without re-proposing the column (AF-659). System-attributed (`actor_id` NULL). Resource: `discovery_finding`. Metadata: `datasourceId`, table, column, classification, detector, `missedScanCount`. Capped at 100 rows per scan — the scan row's `expiredAuditTruncated` flags a longer sweep. |
+| `DATA_ERASURE_COMPLETED` | `ErasureExecutionJob` ran an approved right-to-erasure request (AF-499): at least one table was in scope and no delete failed. System-attributed (`actor_id` NULL). Resource: `deletion_request`. Metadata: `affected_rows`, `tables` (the tables whose delete ran), `method`, `subject_identifier`. On a soft-delete table rows are marked, not removed. A row with an empty `tables` predates `DATA_ERASURE_FAILED`: that run had no table to act on and deleted nothing — see [docs/05-backend.md](05-backend.md) → "The audit row of an erasure run". |
+| `DATA_ERASURE_FAILED` | An approved right-to-erasure request ended `FAILED`. System-attributed (`actor_id` NULL). Resource: `deletion_request`. Metadata: `reason` — `delete_failed` (at least one delete failed) or `no_table_in_scope` (the request had no table to act on, so no statement was sent); `affected_rows` (rows of the erased tables only); `tables` (only the tables whose delete ran — empty when none did); `failed_tables` (with `delete_failed`: the tables whose delete failed, not confirmed erased); `method`; `subject_identifier`. A delete that ran is not undone. Until this action existed both kinds of run were written as `DATA_ERASURE_COMPLETED`; those rows stay as written — see [docs/05-backend.md](05-backend.md) → "The audit row of an erasure run". |
 | `COMPLIANCE_REPORT_EXPORTED` | AUDITOR/ADMIN exported a signed compliance report via `GET /admin/compliance/reports/export` (AF-459). Resource: `compliance_report`, no resource id. Metadata captures `report_type`, `format`, `period_from`, `period_to`, optional `datasource_id`, `row_count`, `truncated`, and the export's `content_sha256` + `signature` + `signature_algorithm` — chaining the export's hash into the tamper-evident log. |
 | `EXPORT_POLICY_CREATED` / `EXPORT_POLICY_UPDATED` / `EXPORT_POLICY_DELETED` | Admin creates / updates / deletes a result-export policy via the `/datasources/{id}/export-policies` CRUD endpoints (#626). Resource: `export_policy`. |
 | `RESULT_EXPORTED` | A query's persisted result set left AccessFlow — via `GET /queries/{id}/results/export` (`metadata.trigger = "endpoint"`, actor = the exporter) or as the results-CSV attachment on a recurring-execution email (`metadata.trigger = "email_attachment"`, actor = the recipient). Resource: `query_request`. Metadata captures `format`, `row_count`, `truncated`, `watermarked`, `policy_ids`, `classifications_present`, and for endpoint exports the `content_sha256` + `signature_algorithm` chaining the signed bytes into the tamper-evident log. Written fail-hard on the endpoint path (no audit row ⇒ no download). |
@@ -2248,7 +2256,7 @@ events are skipped.
 | `api_request_id` | FK → `api_requests` ON DELETE CASCADE, nullable (V109, AF-529) |
 | `deployment_request_id` | FK → `deployment_requests` ON DELETE CASCADE, nullable (V155, #695) |
 | `schema_change_promotion_id` | FK → `schema_change_set_promotions` ON DELETE CASCADE, nullable (V182, #882). Set on the `SCHEMA_CHANGE_PROMOTION_*` rows; a `SCHEMA_DRIFT_DETECTED` row names no target |
-| `payload` | JSONB — denormalised render context (datasource/pipeline name, submitter, risk_level, reviewer comment; deployment rows add `deployment_id`, `environment`, `version`, `outcome`; schema-change rows add `schema_change_promotion_id`, `change_set`, `environment`, `promotion_status`, and `new_finding_count` for drift; data-budget rows add `datasource_id`, `budget`, `used_percent` and name no target column) |
+| `payload` | JSONB — denormalised render context (datasource/pipeline name, submitter, risk_level, reviewer comment; deployment rows add `deployment_id`, `environment`, `version`, `outcome`; schema-change rows add `schema_change_promotion_id`, `change_set`, `environment`, `promotion_status`, and `new_finding_count` for drift; data-budget rows add `datasource_id`, `budget`, `used_percent` and name no target column; an attestation-campaign row adds `campaign` and `due_at`, and a weekly-digest row `total_queries`, `pending_approvals`, `open_anomalies`, `open_suggestions`) |
 | `is_read` | BOOLEAN DEFAULT false |
 | `created_at` | TIMESTAMPTZ DEFAULT now() |
 | `read_at` | TIMESTAMPTZ, nullable |
@@ -2781,7 +2789,7 @@ plus the outbound-OAuth2 enums (#506) `oauth2_grant_type`
 | `mtls_client_key_encrypted` | TEXT | Nullable (#1017, Flyway V211). AES-256-GCM ciphertext of the PEM private key (PKCS#8 RSA/EC or PKCS#1 RSA) matching the certificate, or a secret reference stored verbatim (#1018). `@JsonIgnore`; never serialized (the read view exposes `mtls_configured`). Set and cleared together with `mtls_client_cert_pem`. |
 | `oauth2_grant_type` | `oauth2_grant_type` | Default `CLIENT_CREDENTIALS`. |
 | `oauth2_client_auth` | `oauth2_client_auth` | Default `CLIENT_SECRET_BASIC`. |
-| `review_plan_id` / `ai_config_id` | UUID | Bare UUIDs into core. |
+| `review_plan_id` / `ai_config_id` | UUID | Bare UUIDs into `core` / `ai`, with no foreign key. Each must belong to the connector's organization: the service refuses any other when it is set or changed (`404 REVIEW_PLAN_NOT_FOUND`, `422 ILLEGAL_AI_CONFIG_BINDING`). An `ai_config_id` sent back unchanged is not checked again, so the id of a configuration deleted since can stay. |
 | `ai_analysis_enabled` / `text_to_api_enabled` | BOOLEAN | |
 | `require_review_reads` / `require_review_writes` | BOOLEAN | Map safe vs mutating methods to review. |
 | `max_response_bytes` | BIGINT | Per-connector response-size cap. Default 10 MiB (AF-521; raised from 1 MiB). Effective cap = min of this and the system-wide `ACCESSFLOW_APIGOV_MAX_RESPONSE_BYTES` ceiling. |
@@ -3229,7 +3237,7 @@ The feature narrative — lifecycle, gate contract, freeze-window semantics, CI 
 | `repository_url` / `project_ref` | TEXT | Provider-side repository URL and project identifier (owner/repo, GitLab project path, Azure org/project, Jenkins job path, …). |
 | `review_plan_id` | UUID | Nullable — shared `review_plans` row governing approvals. |
 | `ai_analysis_enabled` | BOOLEAN DEFAULT TRUE | |
-| `ai_config_id` | UUID | Nullable per-pipeline AI config override. |
+| `ai_config_id` | UUID | Nullable per-pipeline AI config override. No foreign key; when it is set or changed it must be a configuration of the pipeline's organization, or the save answers `422 ILLEGAL_AI_CONFIG_BINDING`. An id sent back unchanged is not checked again, so the id of a configuration deleted since can stay. |
 | `is_active` | BOOLEAN DEFAULT TRUE | |
 | `created_at` / `updated_at` | TIMESTAMPTZ | |
 
@@ -4030,8 +4038,14 @@ Approval-chain rows (mirrors `access_grant_decision`): `request_id` FK (cascade)
 
 Execution ledger backing the activity view + compliance report: `kind`, one of
 `policy_id`/`deletion_request_id`, `status` (`lifecycle_run_status`), `action`, `matched_tables`
-JSONB, `affected_rows`, `method`, `started_at`/`finished_at`. Indexed by org+created and a partial
-`STAGED` index for the scan job.
+JSONB, `affected_rows`, `method`, `failure_reason`, `started_at`/`finished_at`. Indexed by
+org+created and a partial `STAGED` index for the scan job. A staged retention run whose policy was
+deleted or switched off before the run was picked up ends `FAILED` without acting
+(`failure_reason` `policy no longer exists` / `policy is disabled`) — see
+[docs/05-backend.md → A staged retention run and its policy](05-backend.md#staged-retention-run).
+`action` and `method` hold what the run was staged with until it is picked up, and from then the
+stored policy's action and its label — what was executed. A run whose policy is gone keeps the
+staged values. No endpoint returns `failure_reason`.
 
 ### lifecycle_salt
 

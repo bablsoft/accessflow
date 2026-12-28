@@ -303,6 +303,76 @@ class CassandraRowSecurityShapeCorpusIntegrationTest {
         assertThat(column(byOwnerAndTime, "v")).containsExactly("new");
     }
 
+    @Test
+    void textPolicyValuesFilterAddressAndBytesKeyColumns() {
+        admin.execute("CREATE TABLE IF NOT EXISTS app.hosts (addr inet, tag blob, n int, v text, "
+                + "PRIMARY KEY (addr, tag, n))");
+        admin.execute("TRUNCATE app.hosts");
+        admin.execute("INSERT INTO app.hosts (addr, tag, n, v) VALUES ('10.0.0.1', 0xCAFE, 1, 'mine')");
+        admin.execute("INSERT INTO app.hosts (addr, tag, n, v) VALUES ('10.0.0.1', 0xBEEF, 2, 'tag')");
+        admin.execute("INSERT INTO app.hosts (addr, tag, n, v) VALUES ('10.0.0.2', 0xCAFE, 3, 'host')");
+        admin.execute("INSERT INTO app.hosts (addr, tag, n, v) VALUES ('2001:db8::1', 0xCAFE, 4, 'six')");
+        var host = new RowSecurityDirective(UUID.randomUUID(), "hosts", "addr",
+                RowSecurityOperator.EQUALS, List.of("10.0.0.1"));
+        var six = new RowSecurityDirective(UUID.randomUUID(), "hosts", "addr",
+                RowSecurityOperator.IN, List.of("2001:db8:0:0:0:0:0:1", "10.0.0.2"));
+        var tag = new RowSecurityDirective(UUID.randomUUID(), "hosts", "tag",
+                RowSecurityOperator.EQUALS, List.of("0xcafe"));
+
+        var byHost = (SelectExecutionResult) execute("SELECT * FROM hosts", QueryType.SELECT,
+                List.of(host));
+        var byHostAndTag = (SelectExecutionResult) execute("SELECT * FROM hosts",
+                QueryType.SELECT, List.of(host, tag));
+        var byAddresses = (SelectExecutionResult) execute("SELECT * FROM hosts", QueryType.SELECT,
+                List.of(six));
+        // The whole key named, the address spelled another way: the policy is held, not added.
+        execute("DELETE FROM hosts WHERE addr = '2001:DB8:0::1' AND tag = 0xcafe AND n = 4",
+                QueryType.DELETE, List.of(six));
+
+        assertThat(column(byHost, "v")).containsExactlyInAnyOrder("mine", "tag");
+        assertThat(column(byHostAndTag, "v")).containsExactly("mine");
+        assertThat(column(byAddresses, "v")).containsExactlyInAnyOrder("host", "six");
+        assertThat(admin.execute("SELECT v FROM app.hosts").all()).hasSize(3);
+        assertThatThrownBy(() -> execute(
+                "DELETE FROM hosts WHERE addr = '10.0.0.2' AND tag = 0xCAFE AND n = 3",
+                QueryType.DELETE, List.of(host)))
+                .isInstanceOf(UnrewritableRowSecurityException.class);
+        assertThatThrownBy(() -> execute("SELECT * FROM hosts", QueryType.SELECT,
+                List.of(new RowSecurityDirective(UUID.randomUUID(), "hosts", "addr",
+                        RowSecurityOperator.EQUALS, List.of("example.com")))))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_value_type [hosts, addr, inet]");
+    }
+
+    /** What the rule for a range of the statement rests on: one relation per bound. */
+    @Test
+    void theServerRefusesASecondRelationOnTheSameBound() {
+        assertThatThrownBy(() -> admin.execute("SELECT * FROM " + USERS
+                + " WHERE tenant_id = 1 AND id < 12 AND id < 15"))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessageContaining("More than one restriction");
+    }
+
+    @Test
+    void aTighterRangeOfTheStatementRunsUnderARangePolicy() {
+        seed();
+        var tighter = (SelectExecutionResult) execute(
+                "SELECT * FROM users WHERE tenant_id = 1 AND id < 12", QueryType.SELECT,
+                WITH_ID_RANGE);
+        var otherSide = (SelectExecutionResult) execute(
+                "SELECT * FROM users WHERE tenant_id = 1 AND id > 5", QueryType.SELECT,
+                WITH_ID_RANGE);
+
+        assertThat(column(tighter, "id")).containsExactly(10);
+        assertThat(column(otherSide, "id")).containsExactly(10);
+        assertThat(tighter.appliedRowSecurityPolicyIds()).containsExactlyInAnyOrder(
+                CassandraRowSecurityShapeCorpusTest.POLICY, RANGE_POLICY);
+        assertThatThrownBy(() -> execute("SELECT * FROM users WHERE tenant_id = 1 AND id < 100",
+                QueryType.SELECT, WITH_ID_RANGE))
+                .isInstanceOf(UnrewritableRowSecurityException.class)
+                .hasMessage("error.row_security_cassandra_relation_refused [users, id]");
+    }
+
     /** The relation the policy adds is refused by the server; the refusal names the policy. */
     @Test
     void aServerRefusalOfThePolicyRelationIsReportedAsARowSecurityRefusal() {

@@ -93,6 +93,12 @@ Cassandra specifics:
   **and** its operator is one of `=, IN, <, <=, >, >=`; a non-key column, an unsupported operator
   (`!=` / `NOT IN` don't exist in CQL WHERE), or a deny-all value list **fails closed** with 422
   rather than injecting `ALLOW FILTERING`. INSERT into a policied table is rejected outright.
+  A policy value is text and is bound as the key column's type; from `1.0.10` that includes
+  `inet` (an address written in full, never a host name) and `blob` (`0x` and hexadecimal
+  digits). CQL takes one relation per column once an `=` is involved and one per bound of a
+  range, so where the statement's own relation already holds the policy — a literal the policy
+  allows, or from `1.0.10` a bound at least as tight as a range policy's — nothing is added; a
+  literal or bound outside the policy is refused.
 - **Masking** — post-fetch via the shared `core.api.ColumnMasker`, `table.column` → bare `column`
   precedence, applied to the flat result page.
 - **Connection** — contact point from host/port (default 9042), the required per-datasource

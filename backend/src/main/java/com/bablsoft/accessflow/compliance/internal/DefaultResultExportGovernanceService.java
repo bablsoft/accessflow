@@ -45,7 +45,9 @@ import java.util.UUID;
  * statement references the tagged column at all — so {@code SELECT ssn AS x}, {@code upper(ssn)}
  * and {@code row_to_json(u)} cannot return it unnoticed under another name. A statement whose
  * columns cannot be read (an engine plugin's, or one that no longer parses) is taken to reference
- * every tagged column of the tables it touches. Table matching reuses {@link TableNameNormalizer}
+ * every tagged column of the tables it touches, and one that reaches a table it does not name
+ * ({@link SqlParseResult#UNNAMED_TABLE}) to carry every classification tagged on the datasource.
+ * Table matching reuses {@link TableNameNormalizer}
  * so tags and {@code referenced_tables} fold identically here and in the classified-access report.
  */
 @Service
@@ -207,6 +209,12 @@ class DefaultResultExportGovernanceService implements ResultExportGovernanceServ
                 .map(c -> c.toLowerCase(Locale.ROOT))
                 .toList();
         var present = EnumSet.noneOf(DataClassification.class);
+        if (SqlParseResult.reachesUnnamedData(snapshot.referencedTables())) {
+            // The statement reaches a table it does not name, so the result may hold any tagged
+            // column of the datasource: an egress decision cannot rule one out.
+            tags.forEach(tag -> present.add(tag.classification()));
+            return List.copyOf(present);
+        }
         var statement = new StatementColumns(snapshot);
         for (var referenced : snapshot.referencedTables()) {
             var refNormalized = TableNameNormalizer.normalize(referenced);
