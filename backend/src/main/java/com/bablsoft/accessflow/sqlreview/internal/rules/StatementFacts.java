@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.sqlreview.internal.rules;
 
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import net.sf.jsqlparser.expression.Function;
 import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.statement.Statement;
@@ -73,6 +74,14 @@ public final class StatementFacts {
     /** Referenced tables, normalised {@code schema.table} or bare, sorted. */
     public Set<String> tables() {
         return tables;
+    }
+
+    /**
+     * Whether the statement reaches data it does not name — a function that runs SQL text. Its
+     * tables and columns are then unknown, not absent.
+     */
+    public boolean reachesUnnamedData() {
+        return SqlParseResult.reachesUnnamedData(tables);
     }
 
     /** Referenced columns as written — {@code o.email} or {@code email} — normalised, sorted. */

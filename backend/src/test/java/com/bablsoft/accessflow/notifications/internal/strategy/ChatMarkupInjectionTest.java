@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
 import com.bablsoft.accessflow.core.api.DataBudgetBreachAction;
+import com.bablsoft.accessflow.core.api.GrantResourceKind;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
@@ -71,6 +72,7 @@ class ChatMarkupInjectionTest {
             slot("Datasource", NotificationEventType.QUERY_APPROVED, "datasourceName"),
             slot("Submitted by", NotificationEventType.QUERY_APPROVED, "submitterEmail"),
             slot("Reviewer", NotificationEventType.QUERY_APPROVED, "reviewerDisplayName"),
+            slot("Exported by", NotificationEventType.SENSITIVE_RESULT_EXPORTED, "submitterEmail"),
             slot("Classifications", NotificationEventType.SENSITIVE_RESULT_EXPORTED,
                     "exportClassifications"),
             slot("Export", NotificationEventType.SENSITIVE_RESULT_EXPORTED, "exportFormat"),
@@ -104,6 +106,9 @@ class ChatMarkupInjectionTest {
                     text -> text, " (" + EMAIL + ")"),
             new Slot("Anomaly", NotificationEventType.ANOMALY_DETECTED, "anomalyFeature",
                     text -> text, " (score 4.2)"),
+            // unused grants: the resource is labelled by its kind
+            slot("API connector", NotificationEventType.GRANT_STALE, "datasourceName"),
+            slot("Grant holder", NotificationEventType.GRANT_STALE, "submitterEmail"),
             slot("Campaign", NotificationEventType.ATTESTATION_CAMPAIGN_OPENED,
                     "attestationCampaignName"));
 
@@ -547,6 +552,9 @@ class ChatMarkupInjectionTest {
         if (slot.event() == NotificationEventType.ANOMALY_DETECTED) {
             values.put("anomalyFeature", "query_count");
             values.put("anomalyScore", 4.2);
+        }
+        if (slot.event() == NotificationEventType.GRANT_STALE) {
+            values.put("grantResourceKind", GrantResourceKind.API_CONNECTOR);
         }
         values.put(slot.component(), slot.value().apply(text));
         return context(slot.event(), values);

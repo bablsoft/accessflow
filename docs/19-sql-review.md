@@ -253,8 +253,8 @@ finding forces review through exactly the path in §5. Other organizations never
 |---|---|---|
 | `and` / `or` / `not` | `children` / `child` | every / any child matches; the child does not |
 | `query_type` | `any_of` | the statement kind (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `DDL`, `OTHER`) is listed |
-| `referenced_table` | `globs` | a referenced table matches a glob (full `schema.table` or bare name, as `protected_table`) |
-| `referenced_column` | `globs` | a referenced column matches a glob (as written, `o.email`, or bare, `email`) |
+| `referenced_table` | `globs` | a referenced table matches a glob (full `schema.table` or bare name, as `protected_table`). *Unknown* for a statement that reaches a table it does not name — see below |
+| `referenced_column` | `globs` | a referenced column matches a glob (as written, `o.email`, or bare, `email`). *Unknown* for a statement that reaches data it does not name — see below |
 | `function_called` | `names` | a listed function is called (unqualified, case-insensitive, as `disallowed_function`) |
 | `has_where` / `has_limit` / `has_order_by` | `expected` | presence of a `WHERE` (every set-operation branch) / a row limit / an `ORDER BY` equals `expected` |
 | `where_always_true` / `join_without_condition` / `like_leading_wildcard` | `expected` | the detector of `where_always_true` / `cross_join` / `leading_wildcard_like` fires — the same code |
@@ -273,6 +273,19 @@ and shown to every reader as written (custom messages are not translated). `SqlR
 that snapshot (`args.message`) verbatim wherever §7 renders a message — the editor lint, query detail,
 break-glass, request-group detail — so editing or deleting the rule later never rewrites a finding
 already recorded.
+
+**A statement that reaches a table it does not name.** Some built-in functions run SQL handed to
+them as text or read a relation given by name (`query_to_xml`, `dblink`, `OPENQUERY`, … — the list
+is in [`docs/05-backend.md`](05-backend.md#sql-text-functions)). Such a statement writes no table
+and no column for a glob to match, yet it may touch any of them. For it, a `referenced_table` or
+`referenced_column` criterion that no written name matched is neither true nor false but *unknown*,
+and **a rule fires unless its condition is certainly false**: `not` keeps *unknown*, `and` is false
+as soon as one child is false, `or` is true as soon as one child is true. A rule on `payroll.*`
+therefore fires for `SELECT query_to_xml('select * from payroll.salaries', true, true, '')`, as
+`protected_table` does; so does a rule written as "anything outside `tmp_*`". The worked example
+below does not — its `query_type` child is certainly false for a `SELECT`. `{tables}` renders such
+a statement as `*`. The other criteria describe the statement as written and are never unknown, so
+`has_where` says nothing about the SQL inside the string.
 
 A worked example, as the body of `POST /admin/sql-review-rules` (the same shape `POST
 /admin/sql-review-rules/test` takes as `rule`) — every `UPDATE` on the `billing` schema needs a
