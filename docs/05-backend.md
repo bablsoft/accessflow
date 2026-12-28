@@ -5256,7 +5256,10 @@ Verification entry points:
   reads its length beside it, in the same statement (`AuditLogEntity.ipMaskLength`). A chain read
   from a table with row-level security switched on is not vouched for: when
   `AuditLogRepository.isRowSecurityEnabled` is true, `verify` answers `row_security_enabled` and
-  names no row.
+  names no row. Nor is a chain read from another relation than the audit
+  table: `AuditTable` finds the table by its owner on the writer's connection, `record` writes
+  to it by its schema-qualified name, and `verify` answers `not_the_audit_table` when its own
+  bare `audit_log` resolved elsewhere (`AuditLogRepository.findReadRelationOid`).
 - **All organizations** (AF-458) — `AuditLogService.verifyAllOrganizations()` returns one
   `AuditChainVerificationSummary` per org. Consumed by `audit/internal/AuditChainStartupVerifier`:
   when `accessflow.audit.verify-chain-on-startup` (env `ACCESSFLOW_AUDIT_VERIFY_CHAIN_ON_STARTUP`,
@@ -5264,7 +5267,8 @@ Verification entry points:
   outcome — INFO when intact, ERROR with the first bad row id + reason when broken. It
   never fails startup. With row-level security switched on for the table the sweep cannot rely
   on its own list of organizations and throws `AuditChainUnverifiableException`, which the
-  startup verifier logs as an error. This is the post-restore integrity check in the
+  startup verifier logs as an error; it throws the same when its read reached another relation
+  than the audit table. This is the post-restore integrity check in the
   [disaster-recovery runbook](09-deployment.md#disaster-recovery); verification only
   succeeds under the same HMAC key material the rows were written with.
 
