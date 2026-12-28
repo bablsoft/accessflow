@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotPendingReviewException;
 import com.bablsoft.accessflow.workflow.api.QueryNotReanalyzableException;
 import com.bablsoft.accessflow.workflow.api.ReviewerNotEligibleException;
+import com.bablsoft.accessflow.workflow.internal.DatasourceAccessDeniedException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -104,6 +105,20 @@ class ReviewExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
         pd.setProperty("error", "RECURRENCE_INVALID");
         pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(DatasourceAccessDeniedException.class)
+    ProblemDetail handleDatasourceAccessDenied(DatasourceAccessDeniedException ex) {
+        // Message resolved at throw site via MessageSource — see DatasourcePermissionVerifier.
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        pd.setProperty("error", "DATASOURCE_ACCESS_DENIED");
+        pd.setProperty("timestamp", Instant.now().toString());
+        pd.setProperty("reason", ex.reason().name());
+        pd.setProperty("datasource_id", ex.datasourceId());
+        pd.setProperty("capability", ex.capability().name());
+        pd.setProperty("objects", ex.objects());
+        pd.setProperty("requestable", ex.requestable());
         return pd;
     }
 

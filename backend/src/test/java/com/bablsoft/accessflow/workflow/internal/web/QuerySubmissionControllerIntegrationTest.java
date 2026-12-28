@@ -15,6 +15,9 @@ import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService.QuerySubmissionResult;
 import com.bablsoft.accessflow.workflow.api.QuerySubmissionService.SubmissionInput;
+import com.bablsoft.accessflow.workflow.api.StatementCapability;
+import com.bablsoft.accessflow.workflow.internal.DatasourceAccessDenialReason;
+import com.bablsoft.accessflow.workflow.internal.DatasourceAccessDeniedException;
 import com.bablsoft.accessflow.serviceaccounts.internal.web.ApiKeyRequestFilter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,9 +32,11 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -295,5 +300,52 @@ class QuerySubmissionControllerIntegrationTest {
 
         assertThat(response).hasStatus(403);
         assertThat(response).bodyJson().extractingPath("$.error").asString().isEqualTo("FORBIDDEN");
+    }
+
+    @Test
+    void submitDescribesARefusalAnAccessRequestCouldCure() {
+        var dsId = UUID.randomUUID();
+        when(querySubmissionService.submit(any())).thenThrow(new DatasourceAccessDeniedException(
+                "orders is not allowed", DatasourceAccessDenialReason.TABLE_NOT_ALLOWED, dsId,
+                StatementCapability.READ, List.of("public.orders"), true));
+
+        var response = submitSelect(dsId);
+
+        assertThat(response).hasStatus(403);
+        assertThat(response).bodyJson().extractingPath("$").asMap()
+                .containsEntry("error", "DATASOURCE_ACCESS_DENIED")
+                .containsEntry("detail", "orders is not allowed")
+                .containsEntry("reason", "TABLE_NOT_ALLOWED")
+                .containsEntry("datasource_id", dsId.toString())
+                .containsEntry("capability", "READ")
+                .containsEntry("objects", List.of("public.orders"))
+                .containsEntry("requestable", true)
+                .containsKey("timestamp");
+    }
+
+    @Test
+    void submitDescribesARefusalAnAccessRequestCannotCure() {
+        var dsId = UUID.randomUUID();
+        when(querySubmissionService.submit(any())).thenThrow(new DatasourceAccessDeniedException(
+                "no write", DatasourceAccessDenialReason.MISSING_CAPABILITY, dsId,
+                StatementCapability.WRITE, List.of(), false));
+
+        var response = submitSelect(dsId);
+
+        assertThat(response).hasStatus(403);
+        assertThat(response).bodyJson().extractingPath("$").asMap()
+                .containsEntry("error", "DATASOURCE_ACCESS_DENIED")
+                .containsEntry("reason", "MISSING_CAPABILITY")
+                .containsEntry("capability", "WRITE")
+                .containsEntry("objects", List.of())
+                .containsEntry("requestable", false);
+    }
+
+    private MvcTestResult submitSelect(UUID datasourceId) {
+        return mvc.post().uri("/api/v1/queries")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"datasource_id\":\"%s\",\"sql\":\"SELECT 1\"}".formatted(datasourceId))
+                .exchange();
     }
 }

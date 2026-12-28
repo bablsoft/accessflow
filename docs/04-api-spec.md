@@ -1929,8 +1929,9 @@ Identification and audit only — never an authorization input and not a routing
 
 **Errors:**
 - `400 VALIDATION_ERROR` — request body missing `datasource_id` or `sql`.
-- `403 FORBIDDEN` — caller has no active permission row for this datasource, the row is missing the capability matching the query type (`can_read` for SELECT, `can_write` for INSERT/UPDATE/DELETE, `can_ddl` for DDL), the SQL references a table outside the permission's `allowed_schemas` / `allowed_tables` allow-list (walked at the JSqlParser AST level; see [docs/05-backend.md → "Schema / table allow-list enforcement"](05-backend.md#schema--table-allow-list-enforcement)), or a table the permission's `denied_schemas` / `denied_tables` deny-list reaches (#939, `error.permission.table_denied` — a denial beats the allow-list), or a denied column (#935), or a query shape on the permission's `denied_shapes` (#940, `error.permission.shape_denied` — fails closed when the shape could not be analysed). Admins bypass this check.
-- `404 DATASOURCE_NOT_FOUND` — datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no permission row for it.
+- `403 DATASOURCE_ACCESS_DENIED` — the caller's permission on the datasource does not cover the statement (#1447). See [Permission refusal](#permission-refusal-403-datasource_access_denied) below. `QUERY_ADMIN` holders bypass this check.
+- `403 FORBIDDEN` — `submission_reason` is one of the values reserved for the system (`RECURRING`, `EMERGENCY_ACCESS`).
+- `404 DATASOURCE_NOT_FOUND` — datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no unexpired permission for it, direct or through a group.
 - `422 INVALID_SQL` — SQL did not parse, contained multiple statements without a `BEGIN/COMMIT` envelope, or classified as `OTHER`. The `detail` field carries the specific reason. On a MySQL or MariaDB datasource the metadata statements `SHOW TABLES`, `SHOW COLUMNS` / `SHOW FIELDS`, `SHOW INDEX` / `SHOW INDEXES` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` / `DESC` are accepted as `SELECT` (#1246) — with an optional `FULL` and a plain `LIKE 'pattern'` (letters, digits, `_`, `$`, `-`, `%`, `\`), no `WHERE`, no comments; the full grammar is in [docs/05-backend.md](05-backend.md#mysql--mariadb-metadata-statements-1246). Every other `SHOW` form, and all of them on any other engine, are refused as before — classified `OTHER`, or a parse failure. Distinct sub-cases include:
   - mixed SELECT with INSERT/UPDATE/DELETE inside a transaction → "Transactions cannot mix SELECT with INSERT/UPDATE/DELETE; submit them as separate query requests";
   - SELECT-only transaction → "SELECT statements do not require a transaction";
@@ -1939,6 +1940,48 @@ Identification and audit only — never an authorization input and not a routing
   - unmatched `BEGIN` (no closing `COMMIT`) or unmatched `COMMIT` (no opening `BEGIN`);
   - MongoDB only (#1264) — a read, a DDL operation or `findOneAndUpdate` inside a write batch or transaction; a write carrying an option the engine does not honour (`collation`, `arrayFilters`, `hint`, `writeConcern`, …); an update that is not a non-empty document of `$` operators; a JSON `delete` element whose `limit` is not `0` or `1`, or a JSON `update` / `delete` element with no `q`; unbalanced brackets, an unterminated string or regex literal, a regex with an unescaped `/` inside a character class or spanning a line, or two values with no separator between them. Several MongoDB write statements are otherwise a valid batch, not a multi-statement error.
 - `422 DATASOURCE_UNAVAILABLE` — datasource exists but is inactive.
+
+#### Permission refusal (`403 DATASOURCE_ACCESS_DENIED`)
+
+```json
+{
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "Query references one or more tables that are not in the user's allow-list: public.orders",
+  "error": "DATASOURCE_ACCESS_DENIED",
+  "timestamp": "2026-12-28T10:15:30Z",
+  "reason": "TABLE_NOT_ALLOWED",
+  "datasource_id": "uuid",
+  "capability": "READ",
+  "objects": ["public.orders"],
+  "requestable": true
+}
+```
+
+| Property | Meaning |
+|----------|---------|
+| `reason` | Why the statement was refused; see the next table. |
+| `datasource_id` | The datasource the statement was submitted against. |
+| `capability` | What the statement needs: `READ` (SELECT), `WRITE` (INSERT / UPDATE / DELETE) or `DDL`. Present for every reason, not only `MISSING_CAPABILITY`. |
+| `objects` | The refused names, sorted; `[]` for the first three reasons. |
+| `requestable` | `true` when an approved access request (`POST /access-requests`) could cure the refusal. |
+
+`detail` is localized and never contains the datasource id. The checks run in the order below and the first one that fails is the one reported.
+
+| `reason` | Refused because | `objects` |
+|----------|-----------------|-----------|
+| `NO_ACTIVE_GRANT` | The caller has no active permission on the datasource. | `[]` |
+| `GRANT_EXPIRED` | The caller's permission has expired. | `[]` |
+| `MISSING_CAPABILITY` | The permission lacks `can_read`, `can_write` or `can_ddl`, whichever the statement needs. | `[]` |
+| `TABLE_NOT_ALLOWED` | A table is outside `allowed_schemas` / `allowed_tables` (see [docs/05-backend.md → "Schema / table allow-list enforcement"](05-backend.md#schema--table-allow-list-enforcement)). | The tables outside the allow-list. |
+| `TABLE_DENIED` | A table is on `denied_schemas` / `denied_tables` (#939); a denial beats the allow-list. | The denied tables. |
+| `COLUMN_DENIED` | The statement reaches a column on `denied_columns` (#935). | The `denied_columns` entries it reaches. |
+| `SHAPE_DENIED` | The statement has a shape on `denied_shapes` (#940), or its shape could not be analysed. | The `QueryShape` names, in declaration order. |
+
+- **`requestable` is `false`** when the statement hits any deny-list, even if an earlier check is the one reported, because an approved access request keeps the existing denials. It is also `false` when the caller has a direct permission with no expiry: approving a request would fail with `409 ACCESS_GRANT_ALREADY_EXISTS`. In both cases an administrator has to change the permission.
+- **`NO_ACTIVE_GRANT` and `GRANT_EXPIRED` are rare here.** A caller with no unexpired permission normally gets `404 DATASOURCE_NOT_FOUND` before this check runs, so the API does not reveal that the datasource exists. The two reasons cover a permission that lapses while the request is being handled.
+- **Table names come from the submitted statement**, never from the database catalog. `*` in `objects` is not a table: it means the statement reaches data it does not name, for example through `query_to_xml`.
+- **Denied columns are listed as the permission stores them**, not as the statement spells them, so `SELECT *` on a table with a denied column names that column.
 
 #### Transactional submissions
 
@@ -1972,6 +2015,10 @@ Opens a mandatory retrospective review and fans out to all org admins (incl. Pag
 BREAK_GLASS_NOT_PERMITTED` (no effective `can_break_glass` grant, or the grant lacks the capability /
 allow-list for the query) · `404 DATASOURCE_NOT_FOUND` · `422 INVALID_SQL` (unparseable / unsupported
 type) · `422 DATASOURCE_UNAVAILABLE` (inactive).
+
+The `403` here carries no `reason`, `objects` or `requestable`: break-glass has its own permission check
+and does not use the [`DATASOURCE_ACCESS_DENIED`](#permission-refusal-403-datasource_access_denied) body
+of `POST /queries` (#1447).
 
 A `403`/`404` and the `422`s above are raised before anything is saved. A `422` raised while
 executing — `ROW_SECURITY_UNREWRITABLE` (the row-security filter cannot be applied to the query), or
@@ -2331,7 +2378,7 @@ The replay is **distinctly audited**: a `QUERY_SUBMITTED` audit row is written o
 
 **Errors:**
 - `401 UNAUTHORIZED` — missing or invalid JWT.
-- `403 FORBIDDEN` — caller has no permission for the target datasource or the query type.
+- `403 DATASOURCE_ACCESS_DENIED` — the caller's permission on the target datasource does not cover the statement; same body as [`POST /queries`](#permission-refusal-403-datasource_access_denied).
 - `404 QUERY_SNAPSHOT_NOT_FOUND` — no execution snapshot exists for the query (it never executed, or it is in another organization), or the caller may not read the query.
 - `404 DATASOURCE_NOT_FOUND` — the target datasource does not exist in the caller's organization.
 - `422 REPLAY_SCHEMA_INCOMPATIBLE` — the target is a different engine, or is missing tables the query references. The response carries `missing_tables` (when applicable) as an extension property.
