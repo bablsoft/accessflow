@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.security.internal.oauth2;
 
+import com.bablsoft.accessflow.security.internal.LoggedText;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +33,8 @@ public class OAuth2LoginFailureHandler implements AuthenticationFailureHandler {
     public void onAuthenticationFailure(HttpServletRequest request,
                                         HttpServletResponse response,
                                         AuthenticationException exception) throws IOException {
-        log.warn("OAuth2 login failed: {}", exception.getMessage());
+        // The message is the provider's error and description as the callback carried them.
+        log.warn("OAuth2 login failed: {}", LoggedText.oneLine(exception.getMessage()));
         var uri = UriComponentsBuilder.fromUriString(properties.frontendCallbackUrl())
                 .queryParam("error", URLEncoder.encode("OAUTH2_LOGIN_FAILED", StandardCharsets.UTF_8))
                 .build(true)

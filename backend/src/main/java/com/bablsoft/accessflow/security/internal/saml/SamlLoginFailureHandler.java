@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.security.internal.saml;
 
+import com.bablsoft.accessflow.security.internal.LoggedText;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +37,8 @@ public class SamlLoginFailureHandler implements AuthenticationFailureHandler {
     public void onAuthenticationFailure(HttpServletRequest request,
                                         HttpServletResponse response,
                                         AuthenticationException exception) throws IOException {
-        log.info("SAML login failed: {}", exception.getMessage());
+        // The message quotes the posted response: its issuer, its destination.
+        log.info("SAML login failed: {}", LoggedText.oneLine(exception.getMessage()));
         var code = errorCode(exception);
         var encoded = URLEncoder.encode(code, StandardCharsets.UTF_8);
         var uri = UriComponentsBuilder.fromUriString(redirectProperties.frontendCallbackUrl())
