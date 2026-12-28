@@ -110,14 +110,20 @@ public class SlackInboundService {
         if (rawBody == null || rawBody.isBlank()) {
             return map;
         }
-        for (var pair : rawBody.split("&")) {
-            var idx = pair.indexOf('=');
-            if (idx <= 0) {
-                continue;
+        try {
+            for (var pair : rawBody.split("&")) {
+                var idx = pair.indexOf('=');
+                if (idx <= 0) {
+                    continue;
+                }
+                var key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
+                var value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
+                map.putIfAbsent(key, value);
             }
-            var key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
-            var value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
-            map.putIfAbsent(key, value);
+        } catch (IllegalArgumentException undecodable) {
+            // Not a form Slack sent: no field of it is trusted, so the caller finds no app and
+            // answers as for a bad signature. The decoder's message quotes the body.
+            return new LinkedHashMap<>();
         }
         return map;
     }
