@@ -1253,7 +1253,20 @@
       "source_connector_help": "Pilotes préconfigurés installés depuis le catalogue de connecteurs.",
       "label_environment": "Environnement",
       "environment_not_set": "Non défini (règles par défaut de l'organisation)",
-      "environment_help": "Détermine quel jeu de règles de revue SQL s’applique aux requêtes sur cette source de données."
+      "environment_help": "Détermine quel jeu de règles de revue SQL s’applique aux requêtes sur cette source de données.",
+      "duplicate_name": "{{name}} (copie)",
+      "duplicate_notice_title": "Copie de {{name}}",
+      "duplicate_notice_body": "Les informations de connexion, les limites et les paramètres d’IA et de revue en sont repris. Non copiés : identifiants, réplicas de lecture, accès accordés, réviseurs, masquage, sécurité des lignes, étiquettes de classification, paramètres de découverte, politiques d’export, limites de lignes et budgets de données. Configurez ceux dont vous avez besoin avant d’accorder un accès.",
+      "duplicate_notice_link": "Ouvrir les paramètres de l’original",
+      "duplicate_source_missing": "La source de données à copier est introuvable",
+      "duplicate_source_missing_body": "Elle a peut-être été supprimée, ou le lien est incorrect.",
+      "duplicate_type_missing": "Cette source de données ne peut pas être copiée",
+      "duplicate_type_missing_body": "Le pilote ou le connecteur utilisé par {{name}} n’est plus disponible. Ajoutez-le à nouveau ou commencez avec un assistant vide.",
+      "duplicate_start_empty": "Commencer avec un assistant vide",
+      "start_from_existing": "Copier une source de données existante",
+      "start_from_existing_placeholder": "Choisissez une source de données",
+      "start_from_existing_help": "Facultatif. Reprend sa connexion et ses paramètres. Vous saisissez à nouveau les identifiants.",
+      "start_from_existing_truncated": "Seules les {{count}} premières sources de données sont affichées. Pour en copier une autre, ouvrez ses paramètres et choisissez Dupliquer."
     },
     "secret_ref": {
       "help_intro": "Vous pouvez aussi saisir une référence de secret externe au lieu d’une valeur en clair.",

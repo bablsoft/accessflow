@@ -3,6 +3,7 @@ import { App, Button, Form, Input, InputNumber, Select, Skeleton, Switch } from 
 import {
   ArrowLeftOutlined,
   CheckOutlined,
+  CopyOutlined,
   DeleteOutlined,
   LoadingOutlined,
   PlayCircleOutlined,
@@ -276,6 +277,12 @@ export function DatasourceSettingsPage() {
           <>
             <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/datasources')}>
               {t('datasources.settings.back_button')}
+            </Button>
+            <Button
+              icon={<CopyOutlined />}
+              onClick={() => navigate(`/datasources/new?from=${ds.id}`)}
+            >
+              {t('common.duplicate')}
             </Button>
             <Button icon={testIcon} onClick={onTest} disabled={testMutation.isPending}>
               {testMutation.data?.ok

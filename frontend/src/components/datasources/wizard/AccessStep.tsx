@@ -17,6 +17,8 @@ interface AccessStepProps {
   form: FormInstance<AccessFormValues>;
   formId: string;
   createdDatasource: Datasource;
+  /** The datasource being duplicated: the form starts from its values, not the new row's. */
+  defaults?: Datasource;
   onFinish: (values: AccessFormValues) => void;
   onValuesChange: () => void;
 }
@@ -26,10 +28,12 @@ export function AccessStep({
   form,
   formId,
   createdDatasource,
+  defaults,
   onFinish,
   onValuesChange,
 }: AccessStepProps) {
   const { t } = useTranslation();
+  const initial = defaults ?? createdDatasource;
   const canGrant = usePermission('DATASOURCE_PERMISSION_MANAGE');
   const canManagePlans = usePermission('REVIEW_PLAN_MANAGE');
   // The "manage review plans" link opens another tab, so refresh the list on the way back.
@@ -50,7 +54,7 @@ export function AccessStep({
         onFinish={onFinish}
         onValuesChange={onValuesChange}
         initialValues={{
-          review_plan_id: createdDatasource.review_plan_id ?? null,
+          review_plan_id: initial.review_plan_id ?? null,
         }}
       >
         <Section

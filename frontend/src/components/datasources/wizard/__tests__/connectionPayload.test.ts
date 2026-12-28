@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { DatasourceTypeOption, DbType } from '@/types/api';
-import { toCreateInput, toUpdateInput, type ConnectionFormValues } from '../connectionPayload';
+import i18n from '@/i18n';
+import type { Datasource, DatasourceTypeOption, DbType } from '@/types/api';
+import {
+  duplicateName,
+  findTypeOption,
+  fromDatasource,
+  toCreateInput,
+  toUpdateInput,
+  type ConnectionFormValues,
+} from '../connectionPayload';
 import { engineFlags } from '../engineFlags';
 
 function type(code: DbType, extra: Partial<DatasourceTypeOption> = {}): DatasourceTypeOption {
@@ -140,5 +148,172 @@ describe('toUpdateInput', () => {
     expect(
       toUpdateInput(type('OPENSEARCH'), { ...values, auth_method: 'api_key' }).api_key,
     ).toBe('key');
+  });
+});
+
+/** A stored datasource as the API returns it: null fields are omitted, not sent. */
+function stored(code: DbType, over: Partial<Datasource> = {}): Datasource {
+  return {
+    id: 'ds-1',
+    name: 'Prod',
+    db_type: code,
+    username: 'svc',
+    ssl_mode: 'VERIFY_CA',
+    read_replicas: [],
+    ...over,
+  } as Datasource;
+}
+
+const HOST = { host: 'db.internal', port: 6543, database_name: 'appdb' };
+
+const ROUND_TRIPS: [string, DatasourceTypeOption, Datasource][] = [
+  ['a relational engine', type('POSTGRESQL'), stored('POSTGRESQL', HOST)],
+  [
+    'a connector',
+    type('CUSTOM', { source: 'connector', connector_id: 'clickhouse' }),
+    stored('CUSTOM', { ...HOST, connector_id: 'clickhouse' }),
+  ],
+  [
+    'an uploaded driver',
+    type('CUSTOM', { source: 'uploaded', custom_driver_id: 'drv' }),
+    stored('CUSTOM', { custom_driver_id: 'drv', jdbc_url_override: 'jdbc:vendor://h/db' }),
+  ],
+  [
+    'DynamoDB',
+    type('DYNAMODB'),
+    stored('DYNAMODB', { database_name: 'eu-central-1', jdbc_url_override: 'http://l:8000' }),
+  ],
+  [
+    'BigQuery',
+    type('BIGQUERY'),
+    stored('BIGQUERY', { username: '', database_name: 'p.d', jdbc_url_override: 'http://e' }),
+  ],
+  [
+    'Snowflake',
+    type('SNOWFLAKE'),
+    stored('SNOWFLAKE', {
+      host: 'acc.snowflakecomputing.com',
+      database_name: 'A',
+      jdbc_url_override: 'jdbc:snowflake://acc/?warehouse=W',
+    }),
+  ],
+  [
+    'Databricks',
+    type('DATABRICKS'),
+    stored('DATABRICKS', {
+      username: '',
+      host: 'adb-1.net',
+      database_name: 'main',
+      jdbc_url_override: '/sql/1.0/warehouses/a',
+    }),
+  ],
+  [
+    'Neo4j',
+    type('NEO4J'),
+    stored('NEO4J', { ...HOST, jdbc_url_override: 'neo4j+s://x' }),
+  ],
+  ['Cassandra', type('CASSANDRA'), stored('CASSANDRA', { ...HOST, local_datacenter: 'dc1' })],
+  ['a search engine', type('ELASTICSEARCH'), stored('ELASTICSEARCH', HOST)],
+];
+
+describe('fromDatasource', () => {
+  it.each(ROUND_TRIPS)('round-trips %s through the create body', (_name, option, source) => {
+    const prefill = fromDatasource(option, source);
+    const input = toCreateInput(option, {
+      ...prefill,
+      name: source.name,
+      password: 'typed',
+    } as ConnectionFormValues);
+
+    const fields = [
+      'name',
+      'db_type',
+      'host',
+      'port',
+      'database_name',
+      'username',
+      'ssl_mode',
+      'jdbc_url_override',
+      'local_datacenter',
+      'connector_id',
+      'custom_driver_id',
+    ] as const;
+    for (const field of fields) {
+      expect([field, input[field] ?? null]).toEqual([field, source[field] ?? null]);
+    }
+    expect(input.password).toBe('typed');
+  });
+
+  it.each(ROUND_TRIPS)('never sets a credential for %s', (_name, option, source) => {
+    const prefill = fromDatasource(option, source);
+    for (const secret of ['password', 'api_key', 'private_key_passphrase']) {
+      expect(prefill).not.toHaveProperty(secret);
+    }
+  });
+
+  it('chooses the API key for a search engine stored without a username', () => {
+    const byKey = fromDatasource(type('OPENSEARCH'), stored('OPENSEARCH', { ...HOST, username: '' }));
+    expect(byKey.auth_method).toBe('api_key');
+    expect(byKey).not.toHaveProperty('username');
+    expect(fromDatasource(type('OPENSEARCH'), stored('OPENSEARCH', HOST)).auth_method).toBe('basic');
+    expect(fromDatasource(type('POSTGRESQL'), stored('POSTGRESQL', HOST))).not.toHaveProperty(
+      'auth_method',
+    );
+  });
+
+  it('leaves out what the source does not have, so the type defaults stay', () => {
+    const bolt = fromDatasource(
+      type('NEO4J'),
+      stored('NEO4J', { database_name: 'neo4j', jdbc_url_override: 'neo4j+s://x', port: null }),
+    );
+    expect(bolt).toEqual({
+      ssl_mode: 'VERIFY_CA',
+      database_name: 'neo4j',
+      neo4j_bolt_uri: 'neo4j+s://x',
+      username: 'svc',
+    });
+    expect(fromDatasource(type('DYNAMODB'), stored('DYNAMODB'))).not.toHaveProperty(
+      'dynamodb_endpoint',
+    );
+  });
+});
+
+describe('findTypeOption', () => {
+  const pg = type('POSTGRESQL');
+  const pgUploaded = type('POSTGRESQL', { source: 'uploaded', custom_driver_id: 'pg-drv' });
+  const clickhouse = type('CUSTOM', { source: 'connector', connector_id: 'clickhouse' });
+  const trino = type('CUSTOM', { source: 'connector', connector_id: 'trino' });
+  const uploaded = type('CUSTOM', { source: 'uploaded', custom_driver_id: 'drv' });
+  const types = [pgUploaded, pg, clickhouse, trino, uploaded];
+
+  it('tells apart the options of one database type', () => {
+    expect(findTypeOption(types, stored('POSTGRESQL'))).toBe(pg);
+    expect(findTypeOption(types, stored('POSTGRESQL', { custom_driver_id: 'pg-drv' }))).toBe(
+      pgUploaded,
+    );
+    expect(findTypeOption(types, stored('CUSTOM', { connector_id: 'trino' }))).toBe(trino);
+    expect(findTypeOption(types, stored('CUSTOM', { custom_driver_id: 'drv' }))).toBe(uploaded);
+  });
+
+  it('matches an option whose null ids the API left out', () => {
+    const option = { ...pg } as Partial<DatasourceTypeOption> as DatasourceTypeOption;
+    Reflect.deleteProperty(option, 'connector_id');
+    Reflect.deleteProperty(option, 'custom_driver_id');
+    expect(findTypeOption([option], stored('POSTGRESQL', { connector_id: null }))).toBe(option);
+  });
+
+  it('never guesses when the driver or connector is gone', () => {
+    expect(findTypeOption(types, stored('CUSTOM', { connector_id: 'gone' }))).toBeNull();
+    expect(findTypeOption(types, stored('POSTGRESQL', { custom_driver_id: 'gone' }))).toBeNull();
+    expect(findTypeOption([], stored('POSTGRESQL'))).toBeNull();
+  });
+});
+
+describe('duplicateName', () => {
+  it('marks the copy and keeps the mark within the name limit', () => {
+    expect(duplicateName(i18n.t, 'Prod')).toBe('Prod (copy)');
+    const long = duplicateName(i18n.t, 'x'.repeat(255));
+    expect(long).toHaveLength(255);
+    expect(long.endsWith('x (copy)')).toBe(true);
   });
 });

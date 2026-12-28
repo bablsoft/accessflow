@@ -317,6 +317,16 @@
             <li><strong>Access.</strong> Pick the <a href="/docs/configuration/review-workflows/#cfg-review-plans"><em>Review plan</em></a> that decides which queries on this datasource wait for approval, reads included, and who approves them, then grant users and groups access to it. Each grant is saved as soon as you make it. Both are optional here and can be changed later in the datasource's settings, but the step warns you when one is missing. Without a review plan, queries wait for someone who can override review decisions (an administrator by default) and are rejected if nobody decides in time, after 24 hours by default. Without a grant, only query administrators can use the datasource. If your role cannot manage datasource permissions, the step shows a note instead of the grants.</li>
           </ol>
           <p>
+            <strong>Duplicate a datasource.</strong> To add a similar datasource, such as a staging
+            twin, open an existing one and click <em>Duplicate</em>, or choose it under
+            <em>Copy an existing datasource</em> on the wizard's first step. The wizard opens with
+            the connection details, limits, environment, AI settings, result caching and review
+            settings filled in. You enter the credentials again: AccessFlow never copies them.
+            Read replicas, access grants, reviewers, masking, row security, classification tags,
+            discovery settings, export policies, row limits and data budgets are not copied either,
+            so set up the ones you need before you give anyone access.
+          </p>
+          <p>
             <strong>Read replicas &amp; load balancing (optional).</strong> On the datasource
             settings page, the <em>Read replicas</em> card takes any number of replica endpoints
             (JDBC URL plus optional username and password per endpoint — blank credentials reuse

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
@@ -198,6 +198,36 @@ describe('DatasourceSettingsPage — header connection test', () => {
     fireEvent.click(screen.getByRole('button', { name: /Test connection/ }));
     await waitFor(() => expect(screen.queryByText('refused')).toBeNull());
     expect((await screen.findAllByText(/Connected · 7/)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('DatasourceSettingsPage — duplicate', () => {
+  function Wizard() {
+    const { pathname, search } = useLocation();
+    return <div>{`wizard at ${pathname}${search}`}</div>;
+  }
+
+  it('opens the create wizard with the id of this datasource', async () => {
+    getDatasource.mockReset();
+    getDatasource.mockResolvedValue(baseDs);
+    listPermissions.mockResolvedValue([]);
+    listGroupPermissions.mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/datasources/ds-1/settings']}>
+          <AntdApp>
+            <Routes>
+              <Route path="/datasources/:id/settings" element={<DatasourceSettingsPage />} />
+              <Route path="/datasources/new" element={<Wizard />} />
+            </Routes>
+          </AntdApp>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /Duplicate/ }));
+    expect(await screen.findByText('wizard at /datasources/new?from=ds-1')).toBeInTheDocument();
   });
 });
 

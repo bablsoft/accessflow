@@ -33,6 +33,8 @@ interface SettingsStepProps {
   form: FormInstance<SettingsFormValues>;
   formId: string;
   createdDatasource: Datasource;
+  /** The datasource being duplicated: the form starts from its values, not the new row's. */
+  defaults?: Datasource;
   onFinish: (values: SettingsFormValues) => void;
   onValuesChange: () => void;
 }
@@ -42,10 +44,12 @@ export function SettingsStep({
   form,
   formId,
   createdDatasource,
+  defaults,
   onFinish,
   onValuesChange,
 }: SettingsStepProps) {
   const { t } = useTranslation();
+  const initial = defaults ?? createdDatasource;
   const settingsValues = Form.useWatch([], form);
   // The "add AI configuration" link opens another tab, so refresh the list on the way back.
   const aiConfigsQuery = useQuery({
@@ -63,14 +67,14 @@ export function SettingsStep({
       onFinish={onFinish}
       onValuesChange={onValuesChange}
       initialValues={{
-        connection_pool_size: createdDatasource.connection_pool_size,
-        max_rows_per_query: createdDatasource.max_rows_per_query,
-        environment: toEnvironmentFormValue(createdDatasource.environment),
-        max_bytes_scanned_per_query: createdDatasource.max_bytes_scanned_per_query ?? null,
-        bytes_cap_missing_estimate: createdDatasource.bytes_cap_missing_estimate ?? 'REQUIRE_REVIEW',
-        ai_analysis_enabled: createdDatasource.ai_analysis_enabled,
-        ai_config_id: createdDatasource.ai_config_id ?? null,
-        text_to_sql_enabled: createdDatasource.text_to_sql_enabled,
+        connection_pool_size: initial.connection_pool_size,
+        max_rows_per_query: initial.max_rows_per_query,
+        environment: toEnvironmentFormValue(initial.environment),
+        max_bytes_scanned_per_query: initial.max_bytes_scanned_per_query ?? null,
+        bytes_cap_missing_estimate: initial.bytes_cap_missing_estimate ?? 'REQUIRE_REVIEW',
+        ai_analysis_enabled: initial.ai_analysis_enabled,
+        ai_config_id: initial.ai_config_id ?? null,
+        text_to_sql_enabled: initial.text_to_sql_enabled,
       }}
     >
       <Section title={t('datasources.create.section_limits')}>

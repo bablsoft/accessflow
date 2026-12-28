@@ -195,6 +195,15 @@ creation wizard:
 The second test in the file fills the same form from a `postgres://` connection string (#1442): the
 string picks PostgreSQL and fills every field but the name, the input is emptied, and the connection test passes.
 
+`tests/datasource-duplicate.spec.ts` (#1444) covers copying a datasource into the wizard:
+
+1. **From the settings page** — **Duplicate** opens the wizard with the source's connection, a
+   "(copy)" name and an empty password. Saving without a password sends nothing. With one, the
+   connection test passes and the copy ends up with the source's limits and environment.
+2. **From the type step** — picking a datasource under *Copy an existing datasource* fills in the
+   connection step.
+3. **An unknown source** — a message, and a button that leads to the empty wizard.
+
 `tests/datasource-list.spec.ts` (AF-271) locks down the three regression-prone
 interactions on `/datasources`:
 

@@ -41,9 +41,11 @@ vi.mock('@/api/datasources', () => ({
   getSecretProviders: () => getSecretProviders(),
   listPermissions: (...args: unknown[]) => listPermissions(...args),
   listGroupPermissions: () => Promise.resolve([]),
+  listDatasources: () => Promise.resolve({ content: [], total_elements: 0 }),
   datasourceKeys: {
     all: ['datasources'] as const,
     lists: () => ['datasources', 'list'] as const,
+    list: (filters: unknown) => ['datasources', 'list', filters] as const,
     detail: (id: string) => ['datasources', 'detail', id] as const,
     types: () => ['datasources', 'types'] as const,
     permissions: (id: string) => ['datasources', 'detail', id, 'permissions'] as const,
