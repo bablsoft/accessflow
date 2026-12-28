@@ -40,23 +40,33 @@ public class OneLineThrowableProxyConverter extends ExtendedWhitespaceThrowableP
             if (line == null) {
                 line = new StringBuilder(text.length() + 8).append(text, 0, i);
             }
-            switch (c) {
-                case '\n' -> line.append("\\n");
-                case '\r' -> line.append("\\r");
-                default -> line.append("\\u").append(Character.forDigit(c >> 12 & 0xf, 16))
-                        .append(Character.forDigit(c >> 8 & 0xf, 16)).append(Character.forDigit(c >> 4 & 0xf, 16))
-                        .append(Character.forDigit(c & 0xf, 16));
-            }
+            appendEscaped(line, c);
         }
         return line == null ? text : line.toString();
     }
 
-    private static boolean breaksOrControls(char c) {
+    /** {@code c} as the escape a Java string would use for it. */
+    static void appendEscaped(StringBuilder line, char c) {
+        switch (c) {
+            case '\n' -> line.append("\\n");
+            case '\r' -> line.append("\\r");
+            default -> line.append("\\u").append(Character.forDigit(c >> 12 & 0xf, 16))
+                    .append(Character.forDigit(c >> 8 & 0xf, 16)).append(Character.forDigit(c >> 4 & 0xf, 16))
+                    .append(Character.forDigit(c & 0xf, 16));
+        }
+    }
+
+    /**
+     * Whether {@code c} ends a line, is a control character other than the tab, or is one of the
+     * characters that reorder how a line reads (U+202A to U+202E, U+2066 to U+2069).
+     */
+    static boolean breaksOrControls(char c) {
         if (c == '\t') {
             return false;
         }
         int type = Character.getType(c);
-        return Character.isISOControl(c) || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        return Character.isISOControl(c) || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR
+                || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069;
     }
 
     /** An exception as logback holds it, its message and those of its causes made one line each. */
