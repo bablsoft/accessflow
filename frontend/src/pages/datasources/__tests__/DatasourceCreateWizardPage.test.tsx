@@ -185,8 +185,6 @@ const baseDatasource: Datasource = {
   ssl_mode: 'REQUIRE',
   connection_pool_size: 10,
   max_rows_per_query: 10_000,
-  require_review_reads: false,
-  require_review_writes: true,
   review_plan_id: null,
   ai_analysis_enabled: false,
   ai_config_id: null,
@@ -750,16 +748,11 @@ describe('DatasourceCreateWizardPage', () => {
 
     fireEvent.mouseDown(await screen.findByLabelText('Review plan'));
     fireEvent.click(await screen.findByText('Two approvers'));
-    fireEvent.click(screen.getByLabelText('Require review for reads'));
     updateDatasource.mockResolvedValueOnce(baseDatasource);
     fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
 
     await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(2));
-    expect(updateDatasource).toHaveBeenLastCalledWith('ds-1', {
-      review_plan_id: 'plan-1',
-      require_review_reads: true,
-      require_review_writes: true,
-    });
+    expect(updateDatasource).toHaveBeenLastCalledWith('ds-1', { review_plan_id: 'plan-1' });
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith('/datasources/ds-1/settings'),
     );
@@ -887,6 +880,22 @@ describe('DatasourceCreateWizardPage', () => {
       ]);
     });
 
+    it('leaves the review decision to the plan: no per-datasource review switch, none sent', async () => {
+      await openSettings();
+      expect(screen.queryByText(/require review/i)).toBeNull();
+      updateDatasource.mockResolvedValue(baseDatasource);
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+      await screen.findByLabelText('Review plan');
+      expect(screen.queryByText(/require review/i)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
+
+      await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(2));
+      for (const [, sent] of updateDatasource.mock.calls) {
+        expect(sent).not.toHaveProperty('require_review_reads');
+        expect(sent).not.toHaveProperty('require_review_writes');
+      }
+    });
+
     it('finishes without a review plan', async () => {
       await openAccess();
       updateDatasource.mockResolvedValueOnce(baseDatasource);
@@ -895,11 +904,7 @@ describe('DatasourceCreateWizardPage', () => {
       await waitFor(() =>
         expect(navigateMock).toHaveBeenCalledWith('/datasources/ds-1/settings'),
       );
-      expect(updateDatasource).toHaveBeenLastCalledWith('ds-1', {
-        review_plan_id: null,
-        require_review_reads: false,
-        require_review_writes: true,
-      });
+      expect(updateDatasource).toHaveBeenLastCalledWith('ds-1', { review_plan_id: null });
     });
 
     it('stays on the step and shows why when the save fails', async () => {
@@ -927,7 +932,8 @@ describe('DatasourceCreateWizardPage', () => {
     it('asks before discarding an unsaved review choice', async () => {
       await openAccess();
       expect(screen.queryByText('Unsaved changes')).toBeNull();
-      fireEvent.click(screen.getByLabelText('Require review for reads'));
+      fireEvent.mouseDown(screen.getByLabelText('Review plan'));
+      fireEvent.click(await screen.findByText('Two approvers'));
       expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect((await screen.findAllByText('Leave the wizard?')).length).toBeGreaterThan(0);

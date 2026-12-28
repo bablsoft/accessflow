@@ -481,8 +481,6 @@ function ConfigTab({ ds, onDelete, deletePending, onSaved }: ConfigTabProps) {
     ssl_mode: ds.ssl_mode,
     connection_pool_size: ds.connection_pool_size,
     max_rows_per_query: ds.max_rows_per_query,
-    require_review_writes: ds.require_review_writes,
-    require_review_reads: ds.require_review_reads,
     review_plan_id: ds.review_plan_id ?? null,
     ai_analysis_enabled: ds.ai_analysis_enabled,
     ai_config_id: ds.ai_config_id ?? null,
@@ -924,20 +922,6 @@ function ConfigTab({ ds, onDelete, deletePending, onSaved }: ConfigTabProps) {
                   t('datasources.settings.environment_not_set'),
                 )}
               />
-            </Form.Item>
-            <Form.Item
-              label={t('datasources.settings.label_require_writes')}
-              name="require_review_writes"
-              valuePropName="checked"
-            >
-              <Switch />
-            </Form.Item>
-            <Form.Item
-              label={t('datasources.settings.label_require_reads')}
-              name="require_review_reads"
-              valuePropName="checked"
-            >
-              <Switch />
             </Form.Item>
             <Form.Item
               label={t('datasources.settings.label_ai_enabled')}

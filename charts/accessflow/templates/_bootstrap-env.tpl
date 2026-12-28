@@ -182,6 +182,7 @@ ACCESSFLOW_BOOTSTRAP_DATASOURCES_{{ $i }}_CONNECTION_POOL_SIZE: {{ . | quote }}
 {{- with $ds.maxRowsPerQuery }}
 ACCESSFLOW_BOOTSTRAP_DATASOURCES_{{ $i }}_MAX_ROWS_PER_QUERY: {{ . | quote }}
 {{- end }}
+{{- /* Deprecated, no effect: passed through so existing values files keep rendering. */ -}}
 {{- if hasKey $ds "requireReviewReads" }}
 ACCESSFLOW_BOOTSTRAP_DATASOURCES_{{ $i }}_REQUIRE_REVIEW_READS: {{ $ds.requireReviewReads | quote }}
 {{- end }}

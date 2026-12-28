@@ -113,8 +113,6 @@ bootstrap:
       sslMode: REQUIRE
       connectionPoolSize: 10
       maxRowsPerQuery: 10000
-      requireReviewReads: false
-      requireReviewWrites: true
       reviewPlanName: standard
       aiAnalysisEnabled: true
       aiConfigName: claude

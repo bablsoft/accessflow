@@ -92,8 +92,6 @@ const baseDs: Datasource = {
   ssl_mode: 'REQUIRE',
   connection_pool_size: 10,
   max_rows_per_query: 1000,
-  require_review_reads: false,
-  require_review_writes: true,
   review_plan_id: null,
   ai_analysis_enabled: false,
   ai_config_id: null,
@@ -505,6 +503,23 @@ describe('DatasourceSettingsPage — performance card', () => {
     const body = updateDatasource.mock.calls[0]![1] as Record<string, unknown>;
     expect(body.result_cache_enabled).toBe(true);
     expect(body.result_cache_ttl_seconds).toBe(120);
+  });
+
+  it('leaves the review decision to the plan: no per-datasource review switch, none sent', async () => {
+    getDatasource.mockResolvedValue(baseDs);
+    updateDatasource.mockResolvedValue(baseDs);
+
+    render(wrap(<DatasourceSettingsPage />));
+
+    expect(await screen.findByLabelText('Review plan')).toBeInTheDocument();
+    expect(screen.queryByText(/require review/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
+
+    await waitFor(() => expect(updateDatasource).toHaveBeenCalled());
+    const body = updateDatasource.mock.calls[0]![1] as Record<string, unknown>;
+    expect(body).not.toHaveProperty('require_review_reads');
+    expect(body).not.toHaveProperty('require_review_writes');
   });
 
   it('clears the environment explicitly when the form is saved as "not set" (#865)', async () => {

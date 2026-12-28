@@ -152,6 +152,47 @@ class DatasourceControllerIntegrationTest {
         assertThat(saved.getEnvironment()).isNull();
     }
 
+    /** Both flags do nothing, but older clients and Terraform providers compare what they read back. */
+    @Test
+    void theDeprecatedReviewFlagsAreStillStoredAndReturned() {
+        var created = mvc.post().uri("/api/v1/datasources")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {
+                          "name": "Legacy client",
+                          "db_type": "POSTGRESQL",
+                          "host": "db.example.com",
+                          "port": 5432,
+                          "database_name": "appdb",
+                          "username": "svc",
+                          "password": "pw",
+                          "ssl_mode": "REQUIRE",
+                          "require_review_reads": true,
+                          "require_review_writes": false,
+                          "ai_analysis_enabled": false
+                        }
+                        """)
+                .exchange();
+
+        assertThat(created).hasStatus(201);
+        assertThat(created).bodyJson().extractingPath("$.require_review_reads").isEqualTo(true);
+        assertThat(created).bodyJson().extractingPath("$.require_review_writes").isEqualTo(false);
+
+        var saved = datasourceRepository.findAllByOrganization_Id(primaryOrg.getId()).get(0);
+        var updated = mvc.put().uri("/api/v1/datasources/" + saved.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"require_review_writes": true}
+                        """)
+                .exchange();
+
+        assertThat(updated).hasStatus(200);
+        assertThat(updated).bodyJson().extractingPath("$.require_review_reads").isEqualTo(true);
+        assertThat(updated).bodyJson().extractingPath("$.require_review_writes").isEqualTo(true);
+    }
+
     @Test
     void createDatasourceWithEnvironmentRoundTripsIt() {
         var result = mvc.post().uri("/api/v1/datasources")

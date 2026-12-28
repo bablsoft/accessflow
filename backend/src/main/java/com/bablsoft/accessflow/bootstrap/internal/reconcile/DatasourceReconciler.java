@@ -59,6 +59,12 @@ public class DatasourceReconciler {
                             .formatted(spec.name()));
         }
 
+        if (spec.requireReviewReads() != null || spec.requireReviewWrites() != null) {
+            log.warn("Bootstrap: datasource '{}' sets requireReviewReads / requireReviewWrites, which are"
+                    + " deprecated and have no effect; its review plan decides which queries need a"
+                    + " reviewer", spec.name());
+        }
+
         var reviewPlanId = resolveReviewPlanId(spec, reviewPlansByName);
         var aiConfigId = resolveAiConfigId(spec, aiConfigsByName);
 

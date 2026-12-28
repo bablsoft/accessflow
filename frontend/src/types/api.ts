@@ -829,8 +829,6 @@ export interface Datasource {
   ssl_mode: SslMode;
   connection_pool_size: number;
   max_rows_per_query: number;
-  require_review_reads: boolean;
-  require_review_writes: boolean;
   review_plan_id: string | null;
   ai_analysis_enabled: boolean;
   ai_config_id: string | null;
@@ -910,8 +908,6 @@ export interface CreateDatasourceInput {
   ssl_mode: SslMode;
   connection_pool_size?: number;
   max_rows_per_query?: number;
-  require_review_reads?: boolean;
-  require_review_writes?: boolean;
   review_plan_id?: string | null;
   ai_analysis_enabled?: boolean;
   ai_config_id?: string | null;
@@ -941,8 +937,6 @@ export interface UpdateDatasourceInput {
   ssl_mode?: SslMode;
   connection_pool_size?: number;
   max_rows_per_query?: number;
-  require_review_reads?: boolean;
-  require_review_writes?: boolean;
   review_plan_id?: string | null;
   ai_analysis_enabled?: boolean;
   ai_config_id?: string | null;

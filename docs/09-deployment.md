@@ -2156,6 +2156,35 @@ single `version` input as build-arg, version-bump target, and tag name.
 
 ### Upgrade notes
 
+- **Datasources: the "Require review for reads" and "Require review for writes" switches are gone —
+  check that your review plans say what you meant.** The two switches were saved but never used: no
+  query ever waited for a person because of them, and that has not changed. An admin may have
+  believed that every `SELECT`, or every write and schema change, waits for a person when it did
+  not. Find the datasources where a switch was on and the plan does not require the same:
+
+  ```sql
+  SELECT o.name AS organization, d.name AS datasource, p.name AS review_plan,
+         d.require_review_reads, d.require_review_writes,
+         p.requires_human_approval, p.auto_approve_reads
+  FROM datasources d
+  JOIN organizations o ON o.id = d.organization_id
+  JOIN review_plans p ON p.id = d.review_plan_id
+  WHERE (d.require_review_reads AND (NOT p.requires_human_approval OR p.auto_approve_reads))
+     OR (d.require_review_writes AND NOT p.requires_human_approval);
+  ```
+
+  Where `requires_human_approval` is false, the plan approves **writes and schema changes** as well
+  as reads without a person. The writes switch was on by default, so such a row does not prove that
+  anyone chose it; check that the plan is what you want. To make writes wait, use a plan with
+  **Require human approval** on; to make reads wait too, also turn **Auto-approve reads** off. A
+  datasource with no plan is not listed: without a plan, queries wait for a reviewer. Also check
+  routing policies with the `AUTO_APPROVE` action and access grants that pre-approve queries: both approve
+  without the plan. The REST fields `require_review_reads` / `require_review_writes`, the bootstrap
+  keys `requireReviewReads` / `requireReviewWrites` and the Terraform attributes are still accepted
+  and still have no effect. Bootstrap logs a warning for each datasource that sets one, and the
+  Terraform provider shows a deprecation warning; remove them, because a later release drops them.
+  The MCP tool `list_datasources` no longer returns the two values. API connectors are not
+  affected: their own review switches work.
 - **SCIM: a user your identity provider creates as disabled is now created deactivated.** A
   `POST /scim/v2/Users` with `active: false` used to create an active user and answer
   `"active": true`. It now creates the user deactivated and takes no seat of the user quota. This

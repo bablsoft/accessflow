@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"context"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -44,5 +46,33 @@ func TestDatasourceModel_EnvironmentRoundTrip(t *testing.T) {
 	unset := datasourceResourceModel{Name: types.StringValue("ds")}
 	if unset.toRequest().Environment != nil {
 		t.Error("null environment must be omitted")
+	}
+}
+
+// Older configurations still set the two review flags, so they must stay accepted and round-trip,
+// and the user must be told they do nothing.
+func TestDatasourceSchema_ReviewFlagsAreDeprecatedButAccepted(t *testing.T) {
+	var resp resource.SchemaResponse
+	(&datasourceResource{}).Schema(context.Background(), resource.SchemaRequest{}, &resp)
+	for _, name := range []string{"require_review_reads", "require_review_writes"} {
+		attr, ok := resp.Schema.Attributes[name]
+		if !ok {
+			t.Fatalf("%s is no longer accepted", name)
+		}
+		if !attr.IsOptional() || !attr.IsComputed() {
+			t.Errorf("%s must stay optional and computed", name)
+		}
+		if attr.GetDeprecationMessage() == "" {
+			t.Errorf("%s carries no deprecation message", name)
+		}
+	}
+
+	m := datasourceResourceModel{RequireReviewReads: types.BoolValue(true), RequireReviewWrites: types.BoolValue(false)}
+	req := m.toRequest()
+	if req.RequireReviewReads == nil || !*req.RequireReviewReads {
+		t.Errorf("require_review_reads not sent: %+v", req)
+	}
+	if req.RequireReviewWrites == nil || *req.RequireReviewWrites {
+		t.Errorf("require_review_writes not sent: %+v", req)
 	}
 }

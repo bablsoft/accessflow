@@ -52,11 +52,12 @@ bootstrap:
       maxCompletionTokens: 1024
 
   # --- Review plans ----------------------------------------------------------
-  # Two-tier model: a light "read-only" plan that auto-approves SELECTs, and
+  # Two-tier model: a light "read-only" plan with no human approval (keep
+  # writes out with user permissions, the plan does not block them), and
   # a strict "writes" plan that demands two human approvers on top of AI.
   reviewPlans:
     - name: read-only
-      description: SELECTs go straight to execution; writes are blocked.
+      description: AI review only; no query waits for a human, writes included.
       requiresAiReview: true
       requiresHumanApproval: false
       autoApproveReads: true
@@ -91,8 +92,6 @@ bootstrap:
       sslMode: REQUIRE
       connectionPoolSize: 10
       maxRowsPerQuery: 10000
-      requireReviewReads: false
-      requireReviewWrites: true
       reviewPlanName: writes-two-approvers
       aiAnalysisEnabled: true
       aiConfigName: claude
@@ -109,8 +108,6 @@ bootstrap:
       sslMode: REQUIRE
       connectionPoolSize: 5
       maxRowsPerQuery: 50000
-      requireReviewReads: false
-      requireReviewWrites: false
       reviewPlanName: read-only
       aiAnalysisEnabled: true
       aiConfigName: claude
@@ -127,8 +124,6 @@ bootstrap:
       sslMode: REQUIRE
       connectionPoolSize: 5
       maxRowsPerQuery: 100000
-      requireReviewReads: false
-      requireReviewWrites: true
       reviewPlanName: writes-two-approvers
       aiAnalysisEnabled: true
       aiConfigName: claude

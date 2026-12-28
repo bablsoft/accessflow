@@ -25,8 +25,6 @@ const datasourceFixture = {
   ssl_mode: 'VERIFY_FULL',
   connection_pool_size: 10,
   max_rows_per_query: 1000,
-  require_review_reads: false,
-  require_review_writes: true,
   review_plan_id: 'rp-1',
   ai_analysis_enabled: true,
   active: true,
@@ -96,8 +94,6 @@ describe('api/datasources', () => {
       ssl_mode: 'REQUIRE' as const,
       connection_pool_size: 10,
       max_rows_per_query: 1000,
-      require_review_reads: false,
-      require_review_writes: true,
       review_plan_id: null,
       ai_analysis_enabled: true,
     };

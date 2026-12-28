@@ -80,8 +80,8 @@ func (r *datasourceResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"ssl_mode":              schema.StringAttribute{Required: true, MarkdownDescription: "`DISABLE`, `REQUIRE`, `VERIFY_CA`, or `VERIFY_FULL`."},
 			"connection_pool_size":  schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}},
 			"max_rows_per_query":    schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}},
-			"require_review_reads":  schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}},
-			"require_review_writes": schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}},
+			"require_review_reads":  deprecatedReviewFlag(),
+			"require_review_writes": deprecatedReviewFlag(),
 			"review_plan_id":        schema.StringAttribute{Optional: true},
 			"ai_analysis_enabled":   schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}},
 			"ai_config_id":          schema.StringAttribute{Optional: true},
@@ -96,6 +96,20 @@ func (r *datasourceResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"active": schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}},
 		},
+	}
+}
+
+// deprecatedReviewFlag is the schema of require_review_reads / require_review_writes. The API stores
+// and returns both but no query decision reads them, so a configuration that sets one keeps working
+// and gets a warning at plan time.
+func deprecatedReviewFlag() schema.BoolAttribute {
+	return schema.BoolAttribute{
+		Optional:            true,
+		Computed:            true,
+		MarkdownDescription: "Has no effect. Set `review_plan_id`: the review plan decides which queries need a reviewer.",
+		DeprecationMessage: "This attribute has no effect and will be removed in a later release. Remove it from the " +
+			"configuration; the review plan in review_plan_id decides which queries need a reviewer.",
+		PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 	}
 }
 

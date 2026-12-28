@@ -180,8 +180,6 @@ describe('AiAnalysesPage', () => {
           ai_analysis_enabled: true,
           active: true,
           created_at: '2026-05-01T00:00:00Z',
-          require_review_reads: true,
-          require_review_writes: true,
           connection_pool_size: 5,
           max_rows_per_query: 10000,
         },

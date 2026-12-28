@@ -37,8 +37,6 @@ const datasource = {
   id: 'ds-1',
   db_type: 'POSTGRESQL',
   max_rows_per_query: 1000,
-  require_review_reads: false,
-  require_review_writes: true,
   review_plan_id: null,
 } as Datasource;
 
@@ -105,11 +103,11 @@ describe('AccessStep', () => {
     await waitFor(() => expect(screen.queryByText(NO_PLAN)).toBeNull());
   });
 
-  it('starts from the review policy the datasource already has', async () => {
-    renderStep({ ...datasource, review_plan_id: 'plan-1', require_review_reads: true });
+  it('starts from the review plan the datasource already has, with no separate review switch', async () => {
+    renderStep({ ...datasource, review_plan_id: 'plan-1' });
     expect(await screen.findByText('Two approvers')).toBeInTheDocument();
     expect(screen.queryByText(NO_PLAN)).toBeNull();
-    expect(screen.getByLabelText('Require review for reads')).toBeChecked();
+    expect(screen.queryByText(/require review/i)).toBeNull();
   });
 
   it('reads the plans again when the admin comes back from another tab', async () => {

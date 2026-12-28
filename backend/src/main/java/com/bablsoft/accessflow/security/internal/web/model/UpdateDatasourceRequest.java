@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.security.internal.web.model;
 import com.bablsoft.accessflow.core.api.BytesCapMissingEstimateAction;
 import com.bablsoft.accessflow.core.api.DatasourceEnvironment;
 import com.bablsoft.accessflow.core.api.SslMode;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -25,7 +26,9 @@ public record UpdateDatasourceRequest(
         @Max(value = 200, message = "{validation.pool_size.range}") Integer connectionPoolSize,
         @Min(value = 1, message = "{validation.max_rows.range}")
         @Max(value = 1_000_000, message = "{validation.max_rows.range}") Integer maxRowsPerQuery,
+        @Schema(deprecated = true, description = DatasourceResponse.REVIEW_FLAG_DEPRECATED)
         Boolean requireReviewReads,
+        @Schema(deprecated = true, description = DatasourceResponse.REVIEW_FLAG_DEPRECATED)
         Boolean requireReviewWrites,
         UUID reviewPlanId,
         Boolean aiAnalysisEnabled,

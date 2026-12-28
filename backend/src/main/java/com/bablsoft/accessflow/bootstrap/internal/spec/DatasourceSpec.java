@@ -14,6 +14,7 @@ public record DatasourceSpec(
         SslMode sslMode,
         Integer connectionPoolSize,
         Integer maxRowsPerQuery,
+        // Deprecated and without effect; still bound so existing values files keep working.
         Boolean requireReviewReads,
         Boolean requireReviewWrites,
         String reviewPlanName,
