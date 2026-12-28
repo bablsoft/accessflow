@@ -1,6 +1,8 @@
 package com.bablsoft.accessflow.audit.internal;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +35,15 @@ class AuditTable {
         this.auditJdbcTemplate = auditJdbcTemplate;
     }
 
+    /**
+     * Without the table every audit write fails, and most callers only log that. So the backend
+     * does not start when the audit pool's role owns no {@code audit_log}, or more than one.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    void requireAtStartup() {
+        qualifiedName();
+    }
+
     /** The table's name with its schema, quoted, for the writer's statements. */
     String qualifiedName() {
         var name = qualifiedName;
@@ -52,8 +63,9 @@ class AuditTable {
         List<Found> found = auditJdbcTemplate.query(FIND,
                 (rs, rowNum) -> new Found(rs.getString(1), rs.getLong(2)));
         if (found.size() != 1) {
-            throw new IllegalStateException("Expected one audit_log table owned by the audit role, found "
-                    + found.size());
+            throw new IllegalStateException("Expected one audit_log table owned by the audit role "
+                    + "(AUDIT_DB_USER), found " + found.size()
+                    + " - see docs/09-deployment.md, \"audit_log role separation\"");
         }
         return found.getFirst();
     }

@@ -98,6 +98,32 @@ class AuditTableTest {
                 .doesNotContainPattern("[^(.]= ");
     }
 
+    @Test
+    void startUpPassesWhenTheAuditRoleOwnsTheTable() throws SQLException {
+        found(row("public", 16400L));
+
+        auditTable.requireAtStartup();
+
+        assertThat(auditTable.qualifiedName()).isEqualTo("\"public\".audit_log");
+    }
+
+    @Test
+    void startUpFailsWhenTheAuditRoleOwnsNoSuchTable() {
+        found();
+
+        assertThatThrownBy(auditTable::requireAtStartup).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("AUDIT_DB_USER").hasMessageContaining("found 0");
+    }
+
+    @Test
+    void theStartUpCheckIsBoundToTheReadyEvent() throws NoSuchMethodException {
+        var listener = AuditTable.class.getDeclaredMethod("requireAtStartup")
+                .getAnnotation(org.springframework.context.event.EventListener.class);
+
+        assertThat(listener.value()).containsExactly(
+                org.springframework.boot.context.event.ApplicationReadyEvent.class);
+    }
+
     private static ResultSet row(String schema, long oid) throws SQLException {
         var rs = mock(ResultSet.class);
         when(rs.getString(1)).thenReturn(schema);
