@@ -453,4 +453,45 @@ class BigQueryMaskScanTest {
         }
         assertThat(read(sql.toString(), "X40")).containsExactly("ssn");
     }
+
+    @Test
+    void aColumnCalledLikeAnotherTableTheStatementReadsStillHoldsItsMaskedField() {
+        // orders.profile.ssn beside a table called profile: both readings are masked.
+        assertThat(nested("SELECT TO_JSON_STRING(o.profile) AS j, o.id FROM orders o "
+                + "JOIN profile p ON p.id = o.id", "j", "id")).containsExactly("***", "-");
+        assertThat(nested("SELECT o.profile AS x, p.ssn AS y FROM orders o "
+                + "JOIN profile p ON p.id = o.id", "x", "y")).containsExactly("profile", "ssn");
+    }
+
+    @Test
+    void aQuotedFieldNameHoldingADotIsReadAsAPath() {
+        var plan = BigQueryMaskScan.plan(PARSER.parseStatement(
+                        "SELECT upper(doc.`a.b`) AS x, upper(doc.`a.x`) AS y FROM orders"),
+                List.of("orders.doc.a.b.c"), List.of());
+        assertThat(read(plan, "x", "y")).containsExactly("***", "-");
+    }
+
+    @Test
+    void aStatementThatOnlyNamesAColumnHoldingAMaskedFieldIsScanned() {
+        // Nothing in it is called ssn, and customers is no table of the reference.
+        var statement = PARSER.parseStatement("SELECT profile AS p FROM customers");
+        var plan = BigQueryMaskScan.plan(statement, List.of("dataset1.orders.profile.ssn"),
+                List.of());
+        assertThat(plan).isNotSameAs(Plan.NONE);
+    }
+
+    @Test
+    void anAliasSpelledLikeAWordOfTheFromClauseIsStillTheRow() {
+        assertThat(read("SELECT TO_JSON_STRING(seed) AS j, seed.id FROM users AS seed", "j", "id"))
+                .containsExactly("***", "-");
+        assertThat(read("SELECT TO_JSON_STRING(percent) AS j FROM users percent", "j"))
+                .containsExactly("***");
+        assertThat(read("SELECT TO_JSON_STRING(STRUCT(offset.*)) AS j FROM users AS offset", "j"))
+                .containsExactly("***");
+        // The words still read as keywords where they are ones.
+        assertThat(read("SELECT TO_JSON_STRING(u) AS j FROM users FOR SYSTEM_TIME AS OF ts u",
+                "j")).containsExactly("***");
+        assertThat(read("SELECT pos AS p FROM users, UNNEST(tags) AS tag WITH OFFSET AS pos",
+                "p")).containsExactly("-");
+    }
 }

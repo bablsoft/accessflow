@@ -203,6 +203,12 @@ class DatabricksMaskShapeCorpusTest {
             shape("SELECT id, struct(*) FROM users", "id,struct(id name ssn phone)", "-*"),
             shape("SELECT to_json(struct(u.*)) AS j FROM users u", "j", "*"),
             shape("SELECT to_json(u) AS j FROM users u", "j", "*"),
+            // An alias spelled like a word of the FROM clause is still the row.
+            shape("SELECT to_json(struct(version.*)) AS j FROM users AS version", "j", "*"),
+            shape("SELECT to_json(struct(version.*)) AS j FROM users version", "j", "*"),
+            shape("SELECT to_json(percent) AS j, percent.id FROM users percent", "j,id", "*-"),
+            shape("SELECT to_json(struct(timestamp.*)) AS j FROM users VERSION AS OF 3 timestamp",
+                    "j", "*"),
             shape("SELECT u FROM users u", "u", "*"),
             shape("SELECT users FROM users", "users", "*"),
             shape("SELECT hash(*) AS h FROM users", "h", "*"),
