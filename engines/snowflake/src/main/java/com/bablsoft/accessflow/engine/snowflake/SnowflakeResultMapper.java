@@ -11,7 +11,9 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -33,12 +35,44 @@ import java.util.UUID;
  * case-insensitively (Snowflake folds unquoted identifiers to uppercase, so a policy written as
  * {@code users.email} matches the {@code EMAIL} label); a restricted column without an explicit
  * directive is masked {@link MaskingStrategy#FULL}. NULL cells pass through unmasked.
+ *
+ * <p>A reference may also go on into the column's value: an earlier segment that equals the label
+ * makes the rest of the reference a path to a field of the document the column holds
+ * ({@code users.profile.ssn} on a column labelled {@code PROFILE}), which
+ * {@link SnowflakeJsonPathMasker} follows and masks, leaving the rest of the document as it is.
+ * Nothing in a reference says whether {@code profile} is a table or a column, so both readings are
+ * masked. A column whose own name is masked is masked whole and its paths are not looked at. A
+ * column reached only through a path is reported as masked, and its policy as applied, when a
+ * value in the result was changed.
  */
 class SnowflakeResultMapper {
 
     private static final AppliedMask FULL = new AppliedMask(MaskingStrategy.FULL, Map.of(), null);
 
     private record AppliedMask(MaskingStrategy strategy, Map<String, String> params, UUID policyId) {
+    }
+
+    /** A mask on the field of a column's value that {@code path} leads to. */
+    private record PathMask(List<String> path, AppliedMask mask) {
+    }
+
+    /** What masks a result column: its own mask, or masks on fields inside its value. */
+    private record ColumnPlan(AppliedMask whole, List<PathMask> paths) {
+
+        static final ColumnPlan FULL_COLUMN = new ColumnPlan(FULL, List.of());
+
+        Set<UUID> policyIds() {
+            var ids = new LinkedHashSet<UUID>();
+            if (whole != null && whole.policyId() != null) {
+                ids.add(whole.policyId());
+            }
+            for (var path : paths) {
+                if (path.mask().policyId() != null) {
+                    ids.add(path.mask().policyId());
+                }
+            }
+            return ids;
+        }
     }
 
     SelectExecutionResult materialize(ResultSet resultSet, int maxRows, Instant start, Clock clock,
@@ -60,33 +94,42 @@ class SnowflakeResultMapper {
             labels.add(plan.hideLabels() ? "COLUMN_" + i : metaData.getColumnLabel(i));
         }
         var verdicts = plan.resolve(labels);
-        var columns = new ArrayList<ResultColumn>(columnCount);
-        var masks = new ArrayList<AppliedMask>(columnCount);
-        var maskPolicyIds = new LinkedHashSet<UUID>();
+        var plans = new ArrayList<ColumnPlan>(columnCount);
+        var sourcePolicyIds = new ArrayList<Set<UUID>>(columnCount);
+        var types = new int[columnCount];
+        var typeNames = new String[columnCount];
         for (int i = 1; i <= columnCount; i++) {
-            var label = labels.get(i - 1);
             var verdict = verdicts.get(i - 1);
-            AppliedMask mask;
+            var sources = new LinkedHashSet<UUID>();
+            ColumnPlan columnPlan;
             if (verdict == null) {
-                mask = maskFor(label, restrictedColumns, columnMasks);
+                columnPlan = planFor(labels.get(i - 1), restrictedColumns, columnMasks);
             } else {
                 // The statement decides: the mask of the column it carries, or a full mask.
                 var carried = verdict.computed()
                         ? null
-                        : maskFor(verdict.carried(), restrictedColumns, columnMasks);
-                mask = carried == null ? FULL : carried;
+                        : planFor(verdict.carried(), restrictedColumns, columnMasks);
+                columnPlan = carried == null ? ColumnPlan.FULL_COLUMN : carried;
                 for (var source : verdict.sources()) {
-                    var policy = maskFor(source, restrictedColumns, columnMasks);
-                    if (policy != null && policy.policyId() != null) {
-                        maskPolicyIds.add(policy.policyId());
+                    var policy = planFor(source, restrictedColumns, columnMasks);
+                    if (policy != null) {
+                        sources.addAll(policy.policyIds());
                     }
                 }
             }
-            masks.add(mask);
-            columns.add(new ResultColumn(label, metaData.getColumnType(i),
-                    metaData.getColumnTypeName(i), mask != null));
-            if (mask != null && mask.policyId() != null) {
-                maskPolicyIds.add(mask.policyId());
+            plans.add(columnPlan);
+            sourcePolicyIds.add(sources);
+            types[i - 1] = metaData.getColumnType(i);
+            typeNames[i - 1] = metaData.getColumnTypeName(i);
+        }
+        var maskPolicyIds = new LinkedHashSet<UUID>();
+        var masked = new boolean[columnCount];
+        for (int i = 0; i < columnCount; i++) {
+            var columnPlan = plans.get(i);
+            if (columnPlan != null && columnPlan.whole() != null) {
+                masked[i] = true;
+                maskPolicyIds.addAll(columnPlan.policyIds());
+                maskPolicyIds.addAll(sourcePolicyIds.get(i));
             }
         }
         var rows = new ArrayList<List<Object>>();
@@ -98,9 +141,32 @@ class SnowflakeResultMapper {
             }
             var row = new ArrayList<>(columnCount);
             for (int i = 1; i <= columnCount; i++) {
-                row.add(maskValue(resultSet.getObject(i), masks.get(i - 1)));
+                var value = resultSet.getObject(i);
+                var columnPlan = plans.get(i - 1);
+                if (columnPlan == null || columnPlan.whole() != null) {
+                    row.add(maskValue(value, columnPlan == null ? null : columnPlan.whole()));
+                    continue;
+                }
+                var result = value;
+                for (var path : columnPlan.paths()) {
+                    var before = result;
+                    result = maskPath(result, path, typeNames[i - 1]);
+                    if (result != before) {
+                        // The policy of a path is applied where the path led to a value.
+                        masked[i - 1] = true;
+                        maskPolicyIds.addAll(sourcePolicyIds.get(i - 1));
+                        if (path.mask().policyId() != null) {
+                            maskPolicyIds.add(path.mask().policyId());
+                        }
+                    }
+                }
+                row.add(result);
             }
             rows.add(row);
+        }
+        var columns = new ArrayList<ResultColumn>(columnCount);
+        for (int i = 0; i < columnCount; i++) {
+            columns.add(new ResultColumn(labels.get(i), types[i], typeNames[i], masked[i]));
         }
         return new SelectExecutionResult(columns, rows, rows.size(), truncated,
                 Duration.between(start, clock.instant()), Set.copyOf(maskPolicyIds));
@@ -114,39 +180,102 @@ class SnowflakeResultMapper {
     }
 
     /**
-     * The mask for a result column, if any: an explicit directive wins over a bare restricted
-     * entry (which defaults to {@link MaskingStrategy#FULL} with no policy id).
+     * The value with the field {@code path} leads to masked; the same object when the path leads
+     * nowhere in it. Snowflake returns a semi-structured value as JSON text. A value the path
+     * cannot be followed through is masked whole: one that is neither text nor a plain scalar,
+     * the text of an {@code OBJECT} or {@code ARRAY} column that opens no JSON document, and a
+     * {@code VARIANT} that prints as markup ({@code PARSE_XML}).
      */
-    private static AppliedMask maskFor(String label, List<String> restrictedColumns,
-                                       List<ColumnMaskDirective> columnMasks) {
+    private static Object maskPath(Object value, PathMask path, String typeName) {
+        if (value == null || value instanceof Number || value instanceof Boolean
+                || value instanceof Date || value instanceof TemporalAccessor
+                || value instanceof byte[]) {
+            return value;
+        }
+        if (value instanceof String text) {
+            if ((holdsFields(typeName) && !opensDocument(text))
+                    || ("VARIANT".equalsIgnoreCase(typeName) && text.strip().startsWith("<"))) {
+                return ColumnMasker.FULL_MASK;
+            }
+            var masked = SnowflakeJsonPathMasker.mask(text, path.path(), path.mask().strategy(),
+                    path.mask().params());
+            return masked.equals(text) ? value : masked;
+        }
+        return ColumnMasker.FULL_MASK;
+    }
+
+    /** A column type whose every value has fields or elements. */
+    private static boolean holdsFields(String typeName) {
+        if (typeName == null) {
+            return false;
+        }
+        var upper = typeName.strip().toUpperCase(Locale.ROOT);
+        return upper.startsWith("OBJECT") || upper.startsWith("ARRAY") || upper.startsWith("MAP");
+    }
+
+    private static boolean opensDocument(String text) {
+        var stripped = text.strip();
+        return stripped.startsWith("{") || stripped.startsWith("[");
+    }
+
+    /**
+     * The plan for a result column, if any. A reference whose last segment is the column masks it
+     * whole: an explicit directive wins over a bare restricted entry (which defaults to
+     * {@link MaskingStrategy#FULL} with no policy id). Failing that, every reference with an
+     * earlier segment equal to the column masks the field its remaining segments lead to.
+     */
+    private static ColumnPlan planFor(String label, List<String> restrictedColumns,
+                                      List<ColumnMaskDirective> columnMasks) {
+        if (label == null) {
+            return null;
+        }
+        var column = label.toLowerCase(Locale.ROOT);
+        var paths = new ArrayList<PathMask>();
         if (columnMasks != null) {
             for (var directive : columnMasks) {
-                if (directive != null && matches(directive.columnRef(), label)) {
-                    return new AppliedMask(directive.strategy(), directive.params(),
-                            directive.policyId());
+                if (directive == null) {
+                    continue;
+                }
+                var mask = new AppliedMask(directive.strategy(), directive.params(),
+                        directive.policyId());
+                if (addPaths(directive.columnRef(), column, mask, paths)) {
+                    return new ColumnPlan(mask, List.of());
                 }
             }
         }
         if (restrictedColumns != null) {
             for (var entry : restrictedColumns) {
-                if (matches(entry, label)) {
-                    return FULL;
+                if (addPaths(entry, column, FULL, paths)) {
+                    return ColumnPlan.FULL_COLUMN;
                 }
             }
         }
-        return null;
+        return paths.isEmpty() ? null : new ColumnPlan(null, List.copyOf(paths));
     }
 
-    private static boolean matches(String ref, String label) {
-        if (ref == null || ref.isBlank() || label == null) {
+    /**
+     * Whether {@code ref} names {@code column} itself. Otherwise adds to {@code paths} the field
+     * the reference leads to below each earlier segment that equals the column.
+     */
+    private static boolean addPaths(String ref, String column, AppliedMask mask,
+                                    List<PathMask> paths) {
+        if (ref == null || ref.isBlank()) {
             return false;
         }
-        return lastSegment(ref).equals(label.toLowerCase(Locale.ROOT));
-    }
-
-    private static String lastSegment(String ref) {
-        var normalized = ref.strip().toLowerCase(Locale.ROOT).replace("\"", "");
-        int dot = normalized.lastIndexOf('.');
-        return dot >= 0 ? normalized.substring(dot + 1) : normalized;
+        var segments = List.of(ref.strip().toLowerCase(Locale.ROOT)
+                .replace("\"", "").replace("`", "").split("\\."));
+        int last = segments.size() - 1;
+        if (last < 0) {
+            return false;
+        }
+        if (segments.get(last).equals(column)) {
+            return true;
+        }
+        for (int i = 0; i < last; i++) {
+            if (segments.get(i).equals(column)) {
+                paths.add(new PathMask(segments.subList(i + 1, segments.size()), mask));
+            }
+        }
+        return false;
     }
 }

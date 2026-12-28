@@ -65,6 +65,12 @@ final class BigQueryMaskScan {
     private static final boolean DOUBLE_QUOTED_NAMES = false;
     /** A mask reference may go on into a nested field of the column. */
     private static final boolean NESTED_REFERENCES = true;
+    /** A reference that names no table the statement reads may be a field of any table's row. */
+    private static final boolean NESTED_IN_ANY_ROW = true;
+    /** {@code FROM t, t.items}: an array held by a row is a source of its own. */
+    private static final boolean ROW_ARRAY_SOURCES = true;
+    /** {@code column:field} reads a field of the column, as {@code column.field} does. */
+    private static final boolean COLON_PATHS = false;
     /** A second result column of the same name comes back as {@code name_1}. */
     private static final boolean RENAMES_DUPLICATES = true;
     /** {@code ARRAY<…>} and {@code STRUCT<…>} type syntax, whose commas separate nothing. */
@@ -83,6 +89,10 @@ final class BigQueryMaskScan {
             "TIMESTAMP", "PIVOT", "UNPIVOT", "SAMPLE", "TABLESAMPLE", "AT", "BEFORE", "CHANGES",
             "MATCH_RECOGNIZE", "VIEW", "ONLY", "REPEATABLE", "SEED", "BERNOULLI", "SYSTEM", "ROW",
             "BLOCK", "ROWS", "PERCENT", "UPDATE", "JOIN", "ON", "USING", "LATERAL");
+    /** Those of them that are a keyword only in front of a bracket, or inside one. */
+    private static final Set<String> BRACKETED_FROM_WORDS = Set.of(
+            "SEED", "REPEATABLE", "AT", "BEFORE", "CHANGES", "MATCH_RECOGNIZE", "PERCENT", "ROWS",
+            "ROW", "BLOCK", "SYSTEM", "BERNOULLI");
     /** Words that end a select item without naming it. */
     private static final Set<String> NOT_AN_ALIAS = Set.of(
             "END", "NULL", "TRUE", "FALSE", "UNKNOWN", "NULLS", "FIRST", "LAST", "ASC", "DESC",
@@ -331,16 +341,15 @@ final class BigQueryMaskScan {
             }
             // [dataset.][table.]column.field…: nothing says where the column starts. Where the
             // statement reads a table the reference names, the column comes after it; otherwise any
-            // segment but the last may be the column, on any table.
+            // segment but the last may be the column, on any table. The first such table counts:
+            // a later segment of the same name may as well be a column of it.
             boolean unnamed = tables.contains(BigQueryTableReferences.ANY);
             int table = -1;
-            for (int i = 0; i < last; i++) {
+            for (int i = last - 1; i >= 0; i--) {
                 if (!unnamed && reads(tables, segments.get(i))) {
                     table = i;
+                    this.tables.add(segments.get(i));
                 }
-            }
-            if (table >= 0) {
-                this.tables.add(segments.get(table));
             }
             for (int column = 0; column < last; column++) {
                 carried.add(segments.get(column));
@@ -352,7 +361,7 @@ final class BigQueryMaskScan {
                     }
                 }
             }
-            if (unnamed || !reads(tables, segments.get(0))) {
+            if (unnamed || (NESTED_IN_ANY_ROW && !reads(tables, segments.get(0)))) {
                 // The first segment may be a column: a row of any table may hold the field.
                 this.tables.add(ANY_ROW);
             }
@@ -388,6 +397,12 @@ final class BigQueryMaskScan {
                 }
                 var text = token.text().toLowerCase(Locale.ROOT);
                 for (var column : columns) {
+                    if (text.contains(column)) {
+                        return true;
+                    }
+                }
+                // A column holding a masked field is masked under its own name as well.
+                for (var column : carried) {
                     if (text.contains(column)) {
                         return true;
                     }
@@ -1249,8 +1264,18 @@ final class BigQueryMaskScan {
                 return false;
             }
             var fields = new ArrayList<String>();
-            for (int j = i + 1; sym(j, ".") && ident(j + 1); j += 2) {
-                fields.add(t.get(j + 1).name());
+            for (int j = i + 1; fieldStep(j) && ident(j + 1); j += 2) {
+                // A quoted name may hold a dot, which a reference cannot tell from nesting.
+                fields.addAll(List.of(t.get(j + 1).name().split("\\.")));
+            }
+            return reachesNestedMask(column, fields);
+        }
+
+        /** The same for a column and the field names written after it, wherever they came from. */
+        private boolean reachesNestedMask(String column, List<String> fields) {
+            var paths = nested.get(column);
+            if (paths == null) {
+                return false;
             }
             for (var path : paths) {
                 int shared = Math.min(fields.size(), path.size());
@@ -1259,6 +1284,11 @@ final class BigQueryMaskScan {
                 }
             }
             return false;
+        }
+
+        /** Whether the token at {@code j} steps from a column, or a field, into a field of it. */
+        private boolean fieldStep(int j) {
+            return sym(j, ".") || (COLON_PATHS && sym(j, ":"));
         }
 
         // ---- expressions ------------------------------------------------------------------------
@@ -1318,9 +1348,13 @@ final class BigQueryMaskScan {
             }
             if (DOUBLE_QUOTED_NAMES && tok.type() == Type.STRING && tok.text().length() > 2
                     && tok.text().startsWith("\"")) {
-                var hit = tainted.get(
-                        tok.text().substring(1, tok.text().length() - 1).toLowerCase(Locale.ROOT));
-                return hit == null ? null : hit.sources();
+                var name = tok.text().substring(1, tok.text().length() - 1)
+                        .toLowerCase(Locale.ROOT);
+                var hit = tainted.get(name);
+                if (hit != null) {
+                    return hit.sources();
+                }
+                return reachesNestedMask(name, i) ? Set.of(name) : null;
             }
             if (!tok.ident()) {
                 return null;
@@ -1343,7 +1377,8 @@ final class BigQueryMaskScan {
             if (!sym(i - 1, ".") && aliases.get(tok.name()) != null) {
                 found = add(found, aliases.get(tok.name()).sources());
             }
-            if (found == null && reachesNestedMask(tok.name(), i) && !(raw && tablePosition(i))) {
+            if (found == null && reachesNestedMask(tok.name(), i)) {
+                // Also where the word before it is FROM: TRIM(BOTH FROM profile) reads a column.
                 found = Set.of(tok.name());
             }
             if (found == null && rows.contains(tok.name()) && !sym(i - 1, ".") && !sym(i + 1, ".")
@@ -1369,7 +1404,8 @@ final class BigQueryMaskScan {
                 return wholeRow();
             }
             Set<String> found = null;
-            for (var name : names) {
+            for (int n = 0; n < names.size(); n++) {
+                var name = names.get(n);
                 var hit = tainted.get(name);
                 if (hit != null) {
                     found = add(found, hit.sources());
@@ -1377,6 +1413,10 @@ final class BigQueryMaskScan {
                 var alias = aliases.get(name);
                 if (alias != null) {
                     found = add(found, alias.sources());
+                }
+                if (reachesNestedMask(name, names.subList(n + 1, names.size()))) {
+                    // A column that holds a masked field, or a field of it on the way there.
+                    found = add(found, Set.of(name));
                 }
             }
             if (found == null && names.size() == 1 && rows.contains(names.get(0))) {
@@ -1613,8 +1653,8 @@ final class BigQueryMaskScan {
                     }
                     i = close[i + 1] + 1;
                 } else {
-                    if (itemSensitive && tok.ident()
-                            && !(tok.type() == Type.WORD && FROM_WORDS.contains(tok.upper()))) {
+                    if (itemSensitive && tok.ident() && (aliasWord(i)
+                            || !(tok.type() == Type.WORD && FROM_WORDS.contains(tok.upper())))) {
                         // The alias of a source that can hold a masked value.
                         addRow(tok);
                     }
@@ -1656,6 +1696,25 @@ final class BigQueryMaskScan {
             }
             itemSensitive = false;
             return i;
+        }
+
+        /**
+         * Whether the FROM-list keyword at {@code i} is used as a table's alias: written after
+         * {@code AS}, or a word that is only a keyword in front of a bracket, which the caller has
+         * ruled out, or in front of words that are not there.
+         */
+        private boolean aliasWord(int i) {
+            var tok = t.get(i);
+            if (word(i - 1, "AS")) {
+                return !tok.word("OF");
+            }
+            if (BRACKETED_FROM_WORDS.contains(tok.upper())) {
+                return true;
+            }
+            if (tok.word("VERSION") || tok.word("TIMESTAMP")) {
+                return !(word(i + 1, "AS") && word(i + 2, "OF"));
+            }
+            return tok.word("OFFSET") && !word(i - 1, "WITH");
         }
 
         /** Whether a table of this name can hold a masked column. */
@@ -1734,7 +1793,7 @@ final class BigQueryMaskScan {
                         maskAll = true;
                     }
                 }
-                if (NESTED_REFERENCES) {
+                if (ROW_ARRAY_SOURCES) {
                     // An array of the row, not a table: its elements are no row of a table.
                     itemSensitive = false;
                     return end;
