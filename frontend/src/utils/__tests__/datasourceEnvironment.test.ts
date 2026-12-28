@@ -3,7 +3,6 @@ import type { TFunction } from 'i18next';
 import {
   ENVIRONMENT_NOT_SET,
   datasourceEnvironmentOptions,
-  toEnvironmentCreate,
   toEnvironmentFormValue,
   toEnvironmentUpdate,
 } from '../datasourceEnvironment';
@@ -34,11 +33,5 @@ describe('datasourceEnvironment helpers (#865)', () => {
       clear_environment: true,
     });
     expect(toEnvironmentUpdate(undefined)).toEqual({ environment: null, clear_environment: true });
-  });
-
-  it('omits the environment from a create body when not set', () => {
-    expect(toEnvironmentCreate('TEST')).toBe('TEST');
-    expect(toEnvironmentCreate(ENVIRONMENT_NOT_SET)).toBeUndefined();
-    expect(toEnvironmentCreate(undefined)).toBeUndefined();
   });
 });

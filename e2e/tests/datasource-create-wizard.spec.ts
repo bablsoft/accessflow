@@ -1,6 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { login } from '../helpers/login';
-
+import {
+  apiBase,
+  createReviewPlanViaApi,
+  createUserViaApi,
+  deleteDatasource,
+  deleteReviewPlanViaApi,
+  loginViaApi,
+} from '../helpers/datasources';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
 
 // The e2e docker-compose stack reaches its own Postgres container as
 // `postgres:5432` over the e2e-network bridge. The `accessflow` user owns the
@@ -11,7 +18,7 @@ const TARGET_DATABASE = 'accessflow';
 const TARGET_USERNAME = 'accessflow';
 const TARGET_PASSWORD = 'accessflow';
 
-// Happy-path coverage for the four-step datasource creation wizard. Drives the
+// Happy-path coverage for the five-step datasource creation wizard. Drives the
 // real backend + a real Postgres (the same container the control-plane uses,
 // reachable as `postgres:5432` on the compose network).
 //
@@ -21,7 +28,22 @@ const TARGET_PASSWORD = 'accessflow';
 // Test — the bare `postgres:18` image in `docker-compose.e2e.yml` has no TLS
 // configured, so VERIFY_FULL would fail the JDBC handshake. Provisioning TLS
 // on the dockerized Postgres is out of scope for this issue.
-test('admin creates a PostgreSQL datasource through the wizard', async ({ page }) => {
+test('admin creates a PostgreSQL datasource through the wizard', async ({ page, request }) => {
+  // The Access step picks a review plan and grants one analyst, so both must exist first.
+  const stamp = Date.now();
+  const analystEmail = `e2e-wizard-analyst-${stamp}@accessflow.test`;
+  const analystPassword = 'AnalystPassword!123';
+  const adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+  await createUserViaApi(request, adminToken, {
+    email: analystEmail,
+    password: analystPassword,
+    display_name: 'Wizard Analyst',
+    role: 'ANALYST',
+  });
+  const plan = await createReviewPlanViaApi(request, adminToken, {
+    name: `E2E Wizard Plan ${stamp}`,
+  });
+
   await login(page);
 
   // ── 1. Land on the datasource list and open the wizard ──────────────────────────
@@ -63,7 +85,7 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page }
   // The datasource name is timestamped so re-running the spec against an
   // already-seeded stack (without `stack:down -v` in between) doesn't trip the
   // (org_id, name) uniqueness constraint.
-  const datasourceName = `Compose Postgres ${Date.now()}`;
+  const datasourceName = `Compose Postgres ${stamp}`;
   await page.locator('#name').fill(datasourceName);
   await page.locator('#host').fill(TARGET_HOST);
   await page.locator('#database_name').fill(TARGET_DATABASE);
@@ -102,11 +124,52 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page }
   await nextButton.click();
 
   // The settings form is pre-filled from the persisted datasource; submit as-is.
-  await page.getByRole('button', { name: 'Save and finish' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
 
-  // ── 6. Land on the settings page with a success toast ───────────────────────────
+  // ── 6. Access step — pick the plan and grant the analyst before finishing (#1443) ──
+  await expect(page.getByText('No review plan selected.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Nobody has been granted access yet.', { exact: false })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Review plan' }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: plan.name }).click();
+  await expect(page.getByText('No review plan selected.', { exact: false })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Grant access' }).click();
+  const grantDialog = page.getByRole('dialog').filter({ hasText: 'Grant datasource access' });
+  const userCombobox = grantDialog.getByRole('combobox', { name: 'User' });
+  await userCombobox.click();
+  await userCombobox.fill(analystEmail);
+  await page.locator('.ant-select-item-option').filter({ hasText: analystEmail }).click();
+  await grantDialog.getByRole('button', { name: 'Grant access' }).click();
+  await expect(page.locator('.ant-table-row').filter({ hasText: analystEmail })).toHaveCount(1);
+  await expect(page.getByText('Nobody has been granted access yet.', { exact: false })).toHaveCount(0);
+
+  const [finishResponse] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && /\/api\/v1\/datasources\/[0-9a-f-]{36}$/.test(r.url()),
+      { timeout: 15_000 },
+    ),
+    page.getByRole('button', { name: 'Save and finish' }).click(),
+  ]);
+  expect(finishResponse.status()).toBe(200);
+  const saved = (await finishResponse.json()) as { id: string; review_plan_id?: string };
+  expect(saved.review_plan_id).toBe(plan.id);
+
+  // ── 7. Land on the settings page with a success toast and the grant in place ────
   await page.waitForURL(/\/datasources\/[0-9a-f-]{36}\/settings$/, { timeout: 15_000 });
   await expect(page.getByText('Datasource created')).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Permissions · 1$/ })).toBeVisible();
+
+  const analystToken = await loginViaApi(request, analystEmail, analystPassword);
+  const visible = await request.get(`${apiBase()}/api/v1/datasources?size=100`, {
+    headers: { Authorization: `Bearer ${analystToken}` },
+  });
+  expect(visible.status()).toBe(200);
+  expect(((await visible.json()) as { content: { id: string }[] }).content.map((d) => d.id)).toEqual([
+    saved.id,
+  ]);
+
+  await deleteDatasource(request, adminToken, saved.id);
+  await deleteReviewPlanViaApi(request, adminToken, plan.id);
 });
 
 // The same database, described by one connection string instead of six fields (#1442). `fill` plus

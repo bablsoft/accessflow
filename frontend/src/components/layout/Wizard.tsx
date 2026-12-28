@@ -31,7 +31,7 @@ export function WizardSteps<K extends string>({
   onOpen,
 }: WizardStepsProps<K>) {
   const { t } = useTranslation();
-  // Four step titles do not fit a phone; name the current one and count the rest.
+  // The step titles do not fit a phone; name the current one and count the rest.
   const compact = useMediaQuery('(max-width: 720px)');
   const index = steps.findIndex((step) => step.key === current);
   if (compact) {

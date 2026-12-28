@@ -31,8 +31,8 @@ import {
   connectionTestFailure,
   datasourceCreateErrorMessage,
 } from '@/utils/apiErrors';
-import { supportsBytesCap } from '@/utils/bytesCap';
-import { toEnvironmentCreate } from '@/utils/datasourceEnvironment';
+import { supportsBytesCap, toBytesCapUpdate } from '@/utils/bytesCap';
+import { toEnvironmentUpdate } from '@/utils/datasourceEnvironment';
 import { useWizardStep } from '@/hooks/useWizardStep';
 import type {
   ConnectionTestFailure,
@@ -57,6 +57,10 @@ import {
   type SettingsFormValues,
 } from '@/components/datasources/wizard/SettingsStep';
 import {
+  AccessStep,
+  type AccessFormValues,
+} from '@/components/datasources/wizard/AccessStep';
+import {
   toCreateInput,
   toUpdateInput,
   type ConnectionFormValues,
@@ -68,10 +72,11 @@ import {
 } from '@/components/datasources/wizard/connectionFailure';
 import { engineFlags } from '@/components/datasources/wizard/engineFlags';
 
-type StepKey = 'type' | 'connection' | 'test' | 'settings';
-const STEP_KEYS: readonly StepKey[] = ['type', 'connection', 'test', 'settings'];
+type StepKey = 'type' | 'connection' | 'test' | 'settings' | 'access';
+const STEP_KEYS: readonly StepKey[] = ['type', 'connection', 'test', 'settings', 'access'];
 const CONNECTION_FORM_ID = 'datasource-wizard-connection';
 const SETTINGS_FORM_ID = 'datasource-wizard-settings';
+const ACCESS_FORM_ID = 'datasource-wizard-access';
 
 interface SaveError {
   text: string;
@@ -87,31 +92,33 @@ export default function DatasourceCreateWizardPage() {
   const [selectedType, setSelectedType] = useState<DatasourceTypeOption | null>(null);
   const [connectionForm] = Form.useForm<ConnectionFormValues>();
   const [settingsForm] = Form.useForm<SettingsFormValues>();
+  const [accessForm] = Form.useForm<AccessFormValues>();
   const [createdDatasource, setCreatedDatasource] = useState<Datasource | null>(null);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [testFailure, setTestFailure] = useState<ConnectionTestFailure | null>(null);
   const [focusField, setFocusField] = useState<ConnectionFailureField | null>(null);
   const [connectionDirty, setConnectionDirty] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [accessDirty, setAccessDirty] = useState(false);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [stringOutcome, setStringOutcome] = useState<ConnectionStringOutcome | null>(null);
   const filledByString = useRef<ConnectionStringField[]>([]);
-  const dirty = connectionDirty || settingsDirty;
+  const dirty = connectionDirty || settingsDirty || accessDirty;
 
-  // The database type is fixed once the datasource exists, so that step closes behind it.
+  // The database type is fixed once the datasource exists, so that step closes behind it. The last
+  // step finishes the wizard, so it stays closed while the configuration has unsaved edits.
   const canShow = useCallback(
     (key: StepKey) => {
       if (key === 'type') return !createdDatasource;
       if (key === 'connection') return !!selectedType;
+      if (key === 'access') return !!createdDatasource && !settingsDirty;
       return !!createdDatasource;
     },
-    [createdDatasource, selectedType],
+    [createdDatasource, selectedType, settingsDirty],
   );
-  const [currentStep, goToStep] = useWizardStep(
-    STEP_KEYS,
-    createdDatasource ? 'connection' : 'type',
-    canShow,
-  );
+  let fallbackStep: StepKey = 'type';
+  if (createdDatasource) fallbackStep = settingsDirty ? 'settings' : 'connection';
+  const [currentStep, goToStep] = useWizardStep(STEP_KEYS, fallbackStep, canShow);
   const openStep = useCallback(
     (key: StepKey, field: ConnectionFailureField | null = null) => {
       setSaveError(null);
@@ -235,32 +242,51 @@ export default function DatasourceCreateWizardPage() {
       const input: UpdateDatasourceInput = {
         connection_pool_size: values.connection_pool_size,
         max_rows_per_query: values.max_rows_per_query,
-        review_plan_id: values.review_plan_id ?? null,
-        require_review_reads: values.require_review_reads,
-        require_review_writes: values.require_review_writes,
+        ...toEnvironmentUpdate(values.environment),
         ai_analysis_enabled: values.ai_analysis_enabled,
         text_to_sql_enabled: values.text_to_sql_enabled,
         ai_config_id:
           values.ai_analysis_enabled || values.text_to_sql_enabled ? values.ai_config_id : null,
       };
-      // A freshly created row has no environment yet, so "not set" needs no clear flag (#865).
-      const environment = toEnvironmentCreate(values.environment);
-      if (environment) {
-        input.environment = environment;
-      }
       if (!values.ai_analysis_enabled && !values.text_to_sql_enabled) {
         input.clear_ai_config = true;
       }
       // Bytes-scanned cap (#941): warehouse engines only, and never sent elsewhere.
       if (supportsBytesCap(createdDatasource.db_type)) {
-        if (typeof values.max_bytes_scanned_per_query === 'number') {
-          input.max_bytes_scanned_per_query = values.max_bytes_scanned_per_query;
-        }
+        Object.assign(
+          input,
+          toBytesCapUpdate(
+            values.max_bytes_scanned_per_query,
+            createdDatasource.max_bytes_scanned_per_query,
+          ),
+        );
         if (values.bytes_cap_missing_estimate) {
           input.bytes_cap_missing_estimate = values.bytes_cap_missing_estimate;
         }
       }
       return updateDatasource(createdDatasource.id, input);
+    },
+    onMutate: () => setSaveError(null),
+    onSuccess: (saved) => {
+      setCreatedDatasource(saved);
+      setSettingsDirty(false);
+      queryClient.setQueryData(datasourceKeys.detail(saved.id), saved);
+      queryClient.invalidateQueries({ queryKey: datasourceKeys.lists() });
+      openStep('access');
+    },
+    onError: reportSaveError,
+  });
+
+  const persistAccess = useMutation({
+    mutationFn: async (values: AccessFormValues) => {
+      if (!createdDatasource) {
+        throw new Error('No persisted datasource id');
+      }
+      return updateDatasource(createdDatasource.id, {
+        review_plan_id: values.review_plan_id ?? null,
+        require_review_reads: values.require_review_reads,
+        require_review_writes: values.require_review_writes,
+      });
     },
     onMutate: () => setSaveError(null),
     onSuccess: (saved) => {
@@ -277,6 +303,7 @@ export default function DatasourceCreateWizardPage() {
     flushSync(() => {
       setConnectionDirty(false);
       setSettingsDirty(false);
+      setAccessDirty(false);
     });
     navigate(to);
   };
@@ -308,16 +335,19 @@ export default function DatasourceCreateWizardPage() {
     { key: 'connection', title: t('datasources.create.step_connection') },
     { key: 'test', title: t('datasources.create.step_test'), optional: true },
     { key: 'settings', title: t('datasources.create.step_settings') },
+    { key: 'access', title: t('datasources.create.step_access') },
   ];
 
   const previousStep: StepKey | null =
-    currentStep === 'settings'
-      ? 'test'
-      : currentStep === 'test'
-        ? 'connection'
-        : currentStep === 'connection' && !createdDatasource
-          ? 'type'
-          : null;
+    currentStep === 'access'
+      ? 'settings'
+      : currentStep === 'settings'
+        ? 'test'
+        : currentStep === 'test'
+          ? 'connection'
+          : currentStep === 'connection' && !createdDatasource
+            ? 'type'
+            : null;
 
   const flags = selectedType ? engineFlags(selectedType) : null;
   const fieldToFix =
@@ -349,6 +379,7 @@ export default function DatasourceCreateWizardPage() {
   return (
     <WizardLayout
       stepKey={currentStep}
+      width={currentStep === 'access' ? 'full' : 'form'}
       header={
         <PageHeader
           docsAnchor="cfg-datasources"
@@ -419,6 +450,16 @@ export default function DatasourceCreateWizardPage() {
                   htmlType="submit"
                   form={SETTINGS_FORM_ID}
                   loading={persistSettings.isPending}
+                >
+                  {t('datasources.create.save_and_continue')}
+                </Button>
+              )}
+              {currentStep === 'access' && (
+                <Button
+                  type="primary"
+                  htmlType="submit"
+                  form={ACCESS_FORM_ID}
+                  loading={persistAccess.isPending}
                 >
                   {t('datasources.create.save_and_finish')}
                 </Button>
@@ -518,6 +559,21 @@ export default function DatasourceCreateWizardPage() {
             createdDatasource={createdDatasource}
             onFinish={(values) => persistSettings.mutate(values)}
             onValuesChange={() => setSettingsDirty(true)}
+          />
+        </WizardStep>
+      )}
+      {currentStep === 'access' && createdDatasource && (
+        <WizardStep
+          title={t('datasources.create.step_access')}
+          description={t('datasources.create.access_step_subtitle')}
+        >
+          {errorAlert}
+          <AccessStep
+            form={accessForm}
+            formId={ACCESS_FORM_ID}
+            createdDatasource={createdDatasource}
+            onFinish={(values) => persistAccess.mutate(values)}
+            onValuesChange={() => setAccessDirty(true)}
           />
         </WizardStep>
       )}

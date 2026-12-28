@@ -5,13 +5,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { useAuthStore } from '@/store/authStore';
 import type {
   ConnectionTestResult,
   Datasource,
   DatasourceTypesResponse,
 } from '@/types/api';
 
-// These tests walk four steps with async form validation in between; the default 1s wait is
+// These tests walk several steps with async form validation in between; the default 1s wait is
 // too tight on a loaded CI runner.
 configure({ asyncUtilTimeout: 5000 });
 
@@ -30,6 +31,7 @@ const updateDatasource = vi.fn();
 const testConnection = vi.fn();
 const getDatasourceTypes = vi.fn();
 const getSecretProviders = vi.fn();
+const listPermissions = vi.fn();
 
 vi.mock('@/api/datasources', () => ({
   createDatasource: (...args: unknown[]) => createDatasource(...args),
@@ -37,11 +39,16 @@ vi.mock('@/api/datasources', () => ({
   testConnection: (...args: unknown[]) => testConnection(...args),
   getDatasourceTypes: (...args: unknown[]) => getDatasourceTypes(...args),
   getSecretProviders: () => getSecretProviders(),
+  listPermissions: (...args: unknown[]) => listPermissions(...args),
+  listGroupPermissions: () => Promise.resolve([]),
   datasourceKeys: {
     all: ['datasources'] as const,
     lists: () => ['datasources', 'list'] as const,
     detail: (id: string) => ['datasources', 'detail', id] as const,
     types: () => ['datasources', 'types'] as const,
+    permissions: (id: string) => ['datasources', 'detail', id, 'permissions'] as const,
+    groupPermissions: (id: string) =>
+      ['datasources', 'detail', id, 'permissions', 'groups'] as const,
     secretProviders: () => ['datasources', 'secret-providers'] as const,
   },
 }));
@@ -59,7 +66,7 @@ vi.mock('@/api/admin', () => ({
 }));
 
 vi.mock('@/api/reviewPlans', () => ({
-  listReviewPlans: () => Promise.resolve([]),
+  listReviewPlans: () => Promise.resolve([{ id: 'plan-1', name: 'Two approvers' }]),
   reviewPlanKeys: {
     all: ['reviewPlans'] as const,
     lists: () => ['reviewPlans', 'list'] as const,
@@ -223,6 +230,9 @@ describe('DatasourceCreateWizardPage', () => {
     navigateMock.mockReset();
     getDatasourceTypes.mockResolvedValue(typesResponse);
     getSecretProviders.mockResolvedValue({ providers: [] });
+    listPermissions.mockReset();
+    listPermissions.mockResolvedValue([]);
+    useAuthStore.setState({ user: null, accessToken: null });
   });
 
   it('shows secret-reference help for enabled providers and rejects disabled ones', async () => {
@@ -686,7 +696,7 @@ describe('DatasourceCreateWizardPage', () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/datasources'));
   });
 
-  it('settings step PUTs and navigates to /datasources/:id/settings', async () => {
+  it('saves the configuration, then the review policy, then opens the settings page', async () => {
     createDatasource.mockResolvedValueOnce(baseDatasource);
     const testOk: ConnectionTestResult = {
       ok: true,
@@ -721,7 +731,7 @@ describe('DatasourceCreateWizardPage', () => {
 
     await screen.findByLabelText('Connection pool size');
     fireEvent.click(
-      screen.getByRole('button', { name: 'Save and finish' }),
+      screen.getByRole('button', { name: 'Save and continue' }),
     );
 
     await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(1));
@@ -730,12 +740,25 @@ describe('DatasourceCreateWizardPage', () => {
       expect.objectContaining({
         connection_pool_size: 10,
         max_rows_per_query: 10_000,
-        require_review_writes: true,
-        require_review_reads: false,
         ai_analysis_enabled: false,
         clear_ai_config: true,
       }),
     );
+    expect(updateDatasource.mock.calls[0]?.[1]).not.toHaveProperty('review_plan_id');
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(await screen.findByLabelText('Review plan'));
+    fireEvent.click(await screen.findByText('Two approvers'));
+    fireEvent.click(screen.getByLabelText('Require review for reads'));
+    updateDatasource.mockResolvedValueOnce(baseDatasource);
+    fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
+
+    await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(2));
+    expect(updateDatasource).toHaveBeenLastCalledWith('ds-1', {
+      review_plan_id: 'plan-1',
+      require_review_reads: true,
+      require_review_writes: true,
+    });
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith('/datasources/ds-1/settings'),
     );
@@ -771,7 +794,7 @@ describe('DatasourceCreateWizardPage', () => {
     fireEvent.change(screen.getByLabelText('Max bytes scanned per query'), {
       target: { value: '3' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
     await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(1));
     expect(updateDatasource).toHaveBeenCalledWith(
@@ -796,7 +819,7 @@ describe('DatasourceCreateWizardPage', () => {
     await reachSettingsStep();
 
     expect(screen.queryByLabelText('Max bytes scanned per query')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
     await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(1));
     const body = updateDatasource.mock.calls[0]![1] as Record<string, unknown>;
@@ -824,6 +847,120 @@ describe('DatasourceCreateWizardPage', () => {
 
     const nextBtn = screen.getByRole('button', { name: 'Next' });
     expect(nextBtn).toBeDisabled();
+  });
+
+  describe('the Access step (#1443)', () => {
+    async function openSettings(saved: Datasource = baseDatasource) {
+      createDatasource.mockResolvedValueOnce(saved);
+      testConnection.mockResolvedValueOnce({ ok: true, latency_ms: 5, message: null });
+      render(wrap(<DatasourceCreateWizardPage />));
+      fireEvent.click(await screen.findByText('PostgreSQL'));
+      await screen.findByLabelText('Name');
+      await fillConnectionAndSubmit('Save and test');
+      await reachSettingsStep();
+    }
+
+    async function openAccess(saved: Datasource = baseDatasource) {
+      await openSettings(saved);
+      updateDatasource.mockResolvedValueOnce(saved);
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+      await screen.findByLabelText('Review plan');
+    }
+
+    it('is the fifth step', async () => {
+      await openSettings();
+      const titles = [...document.querySelectorAll('.ant-steps-item-title')].map(
+        (node) => node.textContent,
+      );
+      expect(titles).toEqual([
+        'Database type',
+        'Connection details',
+        'Connection test',
+        'Configuration',
+        'Access',
+      ]);
+    });
+
+    it('finishes without a review plan', async () => {
+      await openAccess();
+      updateDatasource.mockResolvedValueOnce(baseDatasource);
+      fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
+
+      await waitFor(() =>
+        expect(navigateMock).toHaveBeenCalledWith('/datasources/ds-1/settings'),
+      );
+      expect(updateDatasource).toHaveBeenLastCalledWith('ds-1', {
+        review_plan_id: null,
+        require_review_reads: false,
+        require_review_writes: true,
+      });
+    });
+
+    it('stays on the step and shows why when the save fails', async () => {
+      await openAccess();
+      updateDatasource.mockRejectedValueOnce(new Error('boom'));
+      fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
+
+      expect(await screen.findByText('boom')).toBeInTheDocument();
+      expect(navigateMock).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Review plan')).toBeInTheDocument();
+    });
+
+    it('goes back to the configuration that was saved', async () => {
+      await openAccess({ ...baseDatasource, max_rows_per_query: 777 });
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      expect(await screen.findByLabelText('Max rows per query')).toHaveValue('777');
+    });
+
+    it('asks before discarding an unsaved review choice', async () => {
+      await openAccess();
+      fireEvent.click(screen.getByLabelText('Require review for reads'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect((await screen.findAllByText('Leave the wizard?')).length).toBeGreaterThan(0);
+      expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it('stays closed while the configuration has unsaved edits', async () => {
+      await openAccess();
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      const access = () =>
+        [...document.querySelectorAll('.ant-steps-item')].find((node) =>
+          node.textContent?.includes('Access'),
+        );
+      const rows = await screen.findByLabelText('Max rows per query');
+      expect(access()).toHaveAttribute('role', 'button');
+
+      fireEvent.change(rows, { target: { value: '5' } });
+      await waitFor(() => expect(access()).not.toHaveAttribute('role', 'button'));
+    });
+
+    it('clears an environment and a bytes cap that a first save had set', async () => {
+      const stored: Datasource = {
+        ...baseDatasource,
+        db_type: 'BIGQUERY',
+        environment: 'PRODUCTION',
+        max_bytes_scanned_per_query: 2_000_000_000,
+      };
+      await openAccess(stored);
+      fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+      fireEvent.change(await screen.findByLabelText('Max bytes scanned per query'), {
+        target: { value: '' },
+      });
+      fireEvent.mouseDown(screen.getByLabelText('Environment'));
+      fireEvent.click(await screen.findByText(/^Not set/));
+      updateDatasource.mockResolvedValueOnce(stored);
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+
+      await waitFor(() => expect(updateDatasource).toHaveBeenCalledTimes(2));
+      expect(updateDatasource).toHaveBeenLastCalledWith(
+        'ds-1',
+        expect.objectContaining({
+          environment: null,
+          clear_environment: true,
+          clear_max_bytes_scanned_per_query: true,
+        }),
+      );
+    });
   });
 
   describe('pasting a connection string (#1442)', () => {
