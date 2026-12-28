@@ -240,4 +240,130 @@ class SnowflakeResultMapperTest {
         assertThat(result.rows().get(0)).containsExactly(1, "plain");
         assertThat(result.columns()).allSatisfy(c -> assertThat(c.restricted()).isFalse());
     }
+
+    // ---- a field inside the column's value --------------------------------------------------------
+
+    /** One row of one column called PROFILE, of the given type, holding {@code value}. */
+    private static ResultSet profile(String typeName, Object value) throws SQLException {
+        var metaData = mock(ResultSetMetaData.class);
+        when(metaData.getColumnCount()).thenReturn(1);
+        when(metaData.getColumnLabel(1)).thenReturn("PROFILE");
+        when(metaData.getColumnType(1)).thenReturn(Types.VARCHAR);
+        when(metaData.getColumnTypeName(1)).thenReturn(typeName);
+        var resultSet = mock(ResultSet.class);
+        when(resultSet.getMetaData()).thenReturn(metaData);
+        when(resultSet.next()).thenReturn(true, false);
+        when(resultSet.getObject(1)).thenReturn(value);
+        return resultSet;
+    }
+
+    private Object profileCell(String typeName, Object value, List<String> restricted,
+                               List<ColumnMaskDirective> masks) throws SQLException {
+        return mapper.materialize(profile(typeName, value), 10, CLOCK.instant(), CLOCK,
+                restricted, masks).rows().get(0).get(0);
+    }
+
+    @Test
+    void aReferenceThatGoesOnPastTheColumnMasksTheFieldInsideItsValue() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("DB.PUBLIC.USERS.\"PROFILE\".ssn",
+                MaskingStrategy.FULL, Map.of(), policyId));
+        var result = mapper.materialize(
+                profile("VARIANT", "{\n  \"name\": \"Ann\",\n  \"ssn\": \"123-45-6789\"\n}"),
+                10, CLOCK.instant(), CLOCK, List.of(), masks);
+
+        assertThat(result.rows().get(0)).containsExactly("{\"name\":\"Ann\",\"ssn\":\"***\"}");
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aRestrictedEntryMayNameAFieldToo() throws SQLException {
+        assertThat(profileCell("VARIANT", "{\"ssn\":\"1\",\"n\":2}", List.of("users.profile.ssn"),
+                List.of())).isEqualTo("{\"ssn\":\"***\",\"n\":2}");
+    }
+
+    @Test
+    void aMaskOnTheColumnItselfWinsOverOneOnAFieldOfIt() throws SQLException {
+        var masks = List.of(
+                new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.PARTIAL, Map.of(),
+                        UUID.randomUUID()),
+                new ColumnMaskDirective("users.profile", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()));
+        assertThat(profileCell("VARIANT", "{\"ssn\":\"1\"}", List.of(), masks))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+    }
+
+    @Test
+    void everyFieldMaskOnAColumnIsApplied() throws SQLException {
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var masks = List.of(
+                new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.FULL, Map.of(), first),
+                new ColumnMaskDirective("profile.card.number", MaskingStrategy.FULL, Map.of(),
+                        second),
+                new ColumnMaskDirective("users.profile.absent", MaskingStrategy.FULL, Map.of(),
+                        UUID.randomUUID()));
+        var result = mapper.materialize(
+                profile("OBJECT", "{\"ssn\":\"1\",\"card\":{\"number\":\"4\",\"kind\":\"v\"}}"),
+                10, CLOCK.instant(), CLOCK, List.of(), masks);
+
+        assertThat(result.rows().get(0)).containsExactly(
+                "{\"ssn\":\"***\",\"card\":{\"number\":\"***\",\"kind\":\"v\"}}");
+        // The policy whose field is not in the value masked nothing and is not reported.
+        assertThat(result.appliedMaskingPolicyIds()).containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void aValueWithoutTheFieldIsLeftAloneAndTheColumnIsNotFlagged() throws SQLException {
+        var masks = List.of(new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.FULL,
+                Map.of(), UUID.randomUUID()));
+        for (Object value : new Object[] {"{\"name\":\"Ann\"}", "plain text", "", 42, true,
+                java.sql.Timestamp.from(CLOCK.instant()), new byte[] {1}}) {
+            var result = mapper.materialize(profile("VARIANT", value), 10, CLOCK.instant(), CLOCK,
+                    List.of(), masks);
+            assertThat(result.rows().get(0).get(0)).isSameAs(value);
+            assertThat(result.columns().get(0).restricted()).isFalse();
+            assertThat(result.appliedMaskingPolicyIds()).isEmpty();
+        }
+        assertThat(profileCell("VARIANT", null, List.of(), masks)).isNull();
+    }
+
+    @Test
+    void aValueThePathCannotBeFollowedThroughIsMaskedWhole() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.profile.ssn", MaskingStrategy.PARTIAL,
+                Map.of(), policyId));
+        // Not strict JSON, an object the driver did not render as text, and a structured column
+        // whose text opens no document.
+        assertThat(profileCell("VARIANT", "{ssn: 1}", List.of(), masks))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(profileCell("OBJECT", Map.of("ssn", "1"), List.of(), masks))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(profileCell("OBJECT", "ssn=1", List.of(), masks))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(profileCell("ARRAY", "ssn=1", List.of(), masks))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+        // A VARIANT built by PARSE_XML prints as markup; a text column holding markup is no document.
+        assertThat(profileCell("VARIANT", "<profile><ssn>1</ssn></profile>", List.of(), masks))
+                .isEqualTo(ColumnMasker.FULL_MASK);
+        assertThat(profileCell("VARCHAR", "<p>ssn</p>", List.of(), masks)).isEqualTo("<p>ssn</p>");
+        var result = mapper.materialize(profile("VARIANT", "{ssn: 1}"), 10, CLOCK.instant(), CLOCK,
+                List.of(), masks);
+        assertThat(result.columns().get(0).restricted()).isTrue();
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
+
+    @Test
+    void aColumnTheStatementRenamesKeepsTheMaskOnItsField() throws SQLException {
+        var policyId = UUID.randomUUID();
+        var masks = List.of(new ColumnMaskDirective("users.details.ssn", MaskingStrategy.FULL,
+                Map.of(), policyId));
+        var plan = plan("SELECT details AS profile FROM users", List.of(), masks);
+        var result = mapper.materialize(profile("VARIANT", "{\"ssn\":\"1\"}"), 10, CLOCK.instant(),
+                CLOCK, List.of(), masks, plan);
+
+        assertThat(result.rows().get(0)).containsExactly("{\"ssn\":\"***\"}");
+        assertThat(result.appliedMaskingPolicyIds()).containsExactly(policyId);
+    }
 }

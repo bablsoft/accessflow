@@ -352,4 +352,66 @@ class SnowflakeMaskScanTest {
         }
         assertThat(read(sql.toString(), "X40")).containsExactly("ssn");
     }
+
+    // ---- nested fields -------------------------------------------------------------------------
+
+    private static List<String> nested(String sql, String... labels) {
+        var plan = SnowflakeMaskScan.plan(PARSER.parseStatement(sql),
+                List.of("public.orders.profile.ssn"), List.of());
+        return read(plan, labels);
+    }
+
+    @Test
+    void aColumnHoldingAMaskedFieldCarriesItsNestedMaskUnderAnAlias() {
+        assertThat(nested("SELECT profile AS p, id FROM orders", "P", "ID"))
+                .containsExactly("profile", "-");
+        assertThat(nested("SELECT o.profile AS p FROM orders o", "P")).containsExactly("profile");
+        // The mapper masks a result column called profile whatever table it comes from.
+        assertThat(nested("SELECT profile AS p FROM customers", "P")).containsExactly("profile");
+    }
+
+    @Test
+    void aFieldReadOutOfTheColumnIsMaskedUnlessItsPathLeavesTheMaskedOne() {
+        assertThat(nested("SELECT profile:ssn AS x, profile:city AS c FROM orders", "X", "C"))
+                .containsExactly("***", "-");
+        assertThat(nested("SELECT o.profile:ssn::string AS x, o.profile:city::string AS c "
+                + "FROM orders o", "X", "C")).containsExactly("***", "-");
+        assertThat(nested("SELECT profile['city'] AS x, GET(profile, 'city') AS y FROM orders",
+                "X", "Y")).containsExactly("***", "***");
+        assertThat(nested("SELECT TO_JSON(profile) AS j FROM orders", "J")).containsExactly("***");
+    }
+
+    @Test
+    void aWholeRowIsMaskedOnlyForATableTheReferenceNames() {
+        assertThat(nested("SELECT OBJECT_CONSTRUCT(*) AS o FROM orders", "O"))
+                .containsExactly("***");
+        assertThat(nested("SELECT OBJECT_CONSTRUCT(*) AS o FROM customers", "O"))
+                .containsExactly("-");
+    }
+
+    @Test
+    void aColumnCalledLikeAnotherTableTheStatementReadsStillHoldsItsMaskedField() {
+        // orders.profile.ssn beside a table called profile: both readings are masked.
+        assertThat(nested("SELECT TO_JSON(o.profile) AS j, o.id FROM orders o "
+                + "JOIN profile p ON p.id = o.id", "J", "ID")).containsExactly("***", "-");
+        assertThat(nested("SELECT o.profile AS x, p.ssn AS y FROM orders o "
+                + "JOIN profile p ON p.id = o.id", "X", "Y")).containsExactly("profile", "ssn");
+    }
+
+    @Test
+    void aQuotedFieldNameHoldingADotIsReadAsAPath() {
+        var plan = SnowflakeMaskScan.plan(PARSER.parseStatement(
+                        "SELECT upper(doc:\"a.b\") AS x, upper(doc:\"a.x\") AS y FROM orders"),
+                List.of("orders.doc.a.b.c"), List.of());
+        assertThat(read(plan, "X", "Y")).containsExactly("***", "-");
+    }
+
+    @Test
+    void aStatementThatOnlyNamesAColumnHoldingAMaskedFieldIsScanned() {
+        // Nothing in it is called ssn, and customers is no table of the reference.
+        var statement = PARSER.parseStatement("SELECT profile AS p FROM customers");
+        var plan = SnowflakeMaskScan.plan(statement, List.of("public.orders.profile.ssn"),
+                List.of());
+        assertThat(plan).isNotSameAs(Plan.NONE);
+    }
 }

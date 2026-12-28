@@ -13,8 +13,8 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-bigquery-1.0.12-all.jar",
-    "fileName": "accessflow-engine-bigquery-1.0.12-all.jar",
-    "sha256": "4e1e193839062b3b478de53828668423ea0c06b3ed912a8a381f59e72f7b3781"
+    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-bigquery-1.0.13-all.jar",
+    "fileName": "accessflow-engine-bigquery-1.0.13-all.jar",
+    "sha256": "4820252ac8781fb515e46795f46da052724620b358157d52c03469cc4a2cd76c"
   }
 }

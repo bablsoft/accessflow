@@ -175,6 +175,22 @@ Databricks specifics:
   follows a masked column through the statement; a string in `IDENTIFIER('…')` is read part by
   part (`'profile.ssn'` is a field of `profile`), whichever way it is quoted, and one that is
   not a plain dotted name counts as any column of the row.
+- **Masking a field inside a column** (`1.0.14`) — a reference may go on into a `STRUCT`, `MAP`,
+  `ARRAY` or `VARIANT` column: `users.profile.ssn` masks the `ssn` field of the value in
+  `profile` and leaves the rest of it. The `JSON_ARRAY` format delivers such a value as text;
+  `DatabricksJsonPathMasker` follows the path through it as JSON (key names without case, an
+  array standing for its elements) and writes it back. Text that opens a document but is not
+  strict JSON, and a `STRUCT` / `MAP` / `ARRAY` value in any other form, becomes `***`. Nothing
+  in a reference says whether `profile` is a table or a column, so both readings are masked, and
+  a column reached only through a path is reported as masked when a value was changed. In the
+  statement the column keeps the mask under an alias, `profile.ssn AS x` keeps the policy's
+  strategy and `profile.name` is left alone; `profile['…']`, `to_json(profile)`, `explode` over
+  it and anything else computed from it is `***`. **Write the table in the reference**: a whole
+  row (`to_json(struct(*))`, `SELECT u FROM users u`) and a column renamed by a column list are
+  masked only for a table the reference names. Only JSON is followed.
+- **Table aliases** (`1.0.14`) — an alias spelled like a word of the `FROM` clause (`version`,
+  `timestamp`, `percent`, `seed`, …) is the row it names, so `to_json(struct(version.*))` over a
+  masked table is `***`; earlier versions returned that row unmasked.
 - **Dry-run (AF-445 / AF-634)** — `dryRun` submits the governed statement (row security spliced,
   named `:afp_n` parameters riding along) behind an engine-synthesized `EXPLAIN COST` prefix
   through the same submit/poll path — planned by Catalyst, never executed, no `row_limit`. The
