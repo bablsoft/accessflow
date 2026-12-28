@@ -1,0 +1,60 @@
+package com.bablsoft.accessflow.audit.internal;
+
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+
+/**
+ * Finds {@code audit_log} without the {@code search_path}. A bare name resolves through the
+ * path, where a schema named after the connecting role stands before the migrated one, so the
+ * name alone does not say which relation a statement reaches. The table is found by what only
+ * the audit role can give it: an ordinary, permanent table that the writer's own role owns.
+ * Asked on the writer's connection, whose settings the general role cannot change.
+ */
+@Component
+class AuditTable {
+
+    private static final String FIND = "select n.nspname, c.oid::pg_catalog.int8 "
+            + "from pg_catalog.pg_class c "
+            + "join pg_catalog.pg_namespace n on n.oid = c.relnamespace "
+            + "join pg_catalog.pg_roles r on r.oid = c.relowner "
+            + "where c.relname = 'audit_log' and c.relkind = 'r' and c.relpersistence = 'p' "
+            + "and r.rolname = session_user";
+
+    private final JdbcTemplate auditJdbcTemplate;
+    private volatile String qualifiedName;
+
+    AuditTable(@Qualifier("auditJdbcTemplate") JdbcTemplate auditJdbcTemplate) {
+        this.auditJdbcTemplate = auditJdbcTemplate;
+    }
+
+    /** The table's name with its schema, quoted, for the writer's statements. */
+    String qualifiedName() {
+        var name = qualifiedName;
+        if (name == null) {
+            name = '"' + find().schema().replace("\"", "\"\"") + "\".audit_log";
+            qualifiedName = name;
+        }
+        return name;
+    }
+
+    /** Whether {@code oid} is the table: what a reader's bare {@code audit_log} resolved to. */
+    boolean is(Long oid) {
+        return oid != null && oid == find().oid();
+    }
+
+    private Found find() {
+        List<Found> found = auditJdbcTemplate.query(FIND,
+                (rs, rowNum) -> new Found(rs.getString(1), rs.getLong(2)));
+        if (found.size() != 1) {
+            throw new IllegalStateException("Expected one audit_log table owned by the audit role, found "
+                    + found.size());
+        }
+        return found.getFirst();
+    }
+
+    private record Found(String schema, long oid) {
+    }
+}

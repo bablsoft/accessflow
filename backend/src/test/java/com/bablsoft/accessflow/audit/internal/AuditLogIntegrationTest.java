@@ -864,4 +864,61 @@ class AuditLogIntegrationTest {
         assertThat(result.ok()).isTrue();
         assertThat(result.rowsChecked()).isZero();
     }
+
+    // The writer names the table with its schema. A table of the same name that the writer's bare
+    // name would reach first, and that the audit role does not own, gets nothing.
+    @Test
+    void recordWritesToTheAuditTableWhenAnotherOfItsNameStandsFirstForTheWriter() {
+        record(0);
+        jdbcTemplate.execute("CREATE SCHEMA accessflow_audit");
+        try {
+            jdbcTemplate.execute("CREATE TABLE accessflow_audit.audit_log (LIKE public.audit_log INCLUDING DEFAULTS)");
+            jdbcTemplate.execute("GRANT USAGE ON SCHEMA accessflow_audit TO accessflow_audit");
+            jdbcTemplate.execute("GRANT SELECT, INSERT ON accessflow_audit.audit_log TO accessflow_audit");
+
+            record(1);
+
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM accessflow_audit.audit_log", Long.class))
+                    .isZero();
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM public.audit_log WHERE organization_id = ?", Long.class, organizationId))
+                    .isEqualTo(2);
+            var result = auditLogService.verify(organizationId, null, null);
+            assertThat(result.ok()).isTrue();
+            assertThat(result.rowsChecked()).isEqualTo(2);
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA accessflow_audit CASCADE");
+        }
+    }
+
+    // A reader's bare name can lead to another relation than the table. The rows it returns are
+    // then not the audit log's, whatever chain they form.
+    @Test
+    void verifyDoesNotVouchForRowsReadFromAnotherRelationOfTheSameName() {
+        record(0);
+        record(1);
+
+        var result = new TransactionTemplate(transactionManager).execute(status -> {
+            status.setRollbackOnly();
+            jdbcTemplate.execute("CREATE TEMP VIEW audit_log AS SELECT * FROM public.audit_log");
+            return auditLogService.verify(organizationId, null, null);
+        });
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadReason()).isEqualTo("not_the_audit_table");
+        assertThat(result.firstBadRowId()).isNull();
+        assertThat(result.rowsChecked()).isZero();
+        assertThat(auditLogService.verify(organizationId, null, null).ok()).isTrue();
+    }
+
+    @Test
+    void theSweepFailsWhenTheReadersNameLeadsToAnotherRelation() {
+        record(0);
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).execute(status -> {
+            status.setRollbackOnly();
+            jdbcTemplate.execute("CREATE TEMP VIEW audit_log AS SELECT * FROM public.audit_log");
+            return auditLogService.verifyAllOrganizations();
+        })).isInstanceOf(AuditChainUnverifiableException.class);
+    }
 }

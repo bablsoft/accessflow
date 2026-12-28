@@ -13,8 +13,9 @@ import java.util.UUID;
  * stable, machine-readable string describing which invariant failed ({@code current_hash_mismatch},
  * {@code previous_hash_mismatch}, {@code anchor_has_previous}, or {@code null_hash_in_chain}).
  *
- * <p>One failure names no row: {@code row_security_enabled}. Row-level security is switched on
- * for the table, so the verifier cannot know which rows it was shown and checks none.
+ * <p>Two failures name no row, because the verifier checks none: {@code row_security_enabled},
+ * where it cannot know which rows it was shown, and {@code not_the_audit_table}, where the name
+ * it read by led to another relation than the table the audit writer writes.
  */
 public record AuditLogVerificationResult(
         boolean ok,

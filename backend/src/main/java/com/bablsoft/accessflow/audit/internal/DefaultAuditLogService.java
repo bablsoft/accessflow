@@ -48,6 +48,7 @@ class DefaultAuditLogService implements AuditLogService {
     static final String REASON_PREVIOUS_HASH_MISMATCH = "previous_hash_mismatch";
     static final String REASON_CURRENT_HASH_MISMATCH = "current_hash_mismatch";
     static final String REASON_ROW_SECURITY_ENABLED = "row_security_enabled";
+    static final String REASON_NOT_THE_AUDIT_TABLE = "not_the_audit_table";
 
     private final AuditLogRepository repository;
     private final ObjectMapper objectMapper;
@@ -55,6 +56,7 @@ class DefaultAuditLogService implements AuditLogService {
     private final JdbcTemplate auditJdbcTemplate;
     private final TransactionTemplate auditTransactionTemplate;
     private final List<AuditMetadataContributor> contributors;
+    private final AuditTable auditTable;
 
     // ObjectProvider, not List: a bare collection parameter demands at least one candidate bean,
     // which an audit-only slice (or a deployment with no contributor) does not have.
@@ -63,13 +65,15 @@ class DefaultAuditLogService implements AuditLogService {
                            AuditChainHasher hasher,
                            @Qualifier("auditJdbcTemplate") JdbcTemplate auditJdbcTemplate,
                            @Qualifier("auditTransactionTemplate") TransactionTemplate auditTransactionTemplate,
-                           ObjectProvider<AuditMetadataContributor> contributors) {
+                           ObjectProvider<AuditMetadataContributor> contributors,
+                           AuditTable auditTable) {
         this.repository = repository;
         this.objectMapper = objectMapper;
         this.hasher = hasher;
         this.auditJdbcTemplate = auditJdbcTemplate;
         this.auditTransactionTemplate = auditTransactionTemplate;
         this.contributors = contributors.orderedStream().toList();
+        this.auditTable = auditTable;
     }
 
     @Override
@@ -79,6 +83,8 @@ class DefaultAuditLogService implements AuditLogService {
         var id = UUID.randomUUID();
         var metadataJson = serializeMetadata(mergeContributed(entry.metadata()));
         var ipAddress = printedIpAddress(entry, id);
+        // Named with its schema: a bare name goes wherever the connection's search_path leads.
+        var table = auditTable.qualifiedName();
 
         auditTransactionTemplate.executeWithoutResult(status -> {
             // pg_advisory_xact_lock returns void — wrap in a ResultSetExtractor so the
@@ -104,7 +110,7 @@ class DefaultAuditLogService implements AuditLogService {
                     .truncatedTo(ChronoUnit.MICROS);
 
             byte[] prevHash = auditJdbcTemplate.query(
-                    "SELECT current_hash FROM audit_log WHERE organization_id = ? "
+                    "SELECT current_hash FROM " + table + " WHERE organization_id = ? "
                             + "ORDER BY created_at DESC, id DESC LIMIT 1",
                     (ResultSetExtractor<byte[]>) rs -> rs.next() ? rs.getBytes(1) : null,
                     orgId);
@@ -125,7 +131,7 @@ class DefaultAuditLogService implements AuditLogService {
 
             auditJdbcTemplate.update(con -> {
                 var ps = con.prepareStatement(
-                        "INSERT INTO audit_log "
+                        "INSERT INTO " + table + " "
                                 + "(id, organization_id, actor_id, action, resource_type, resource_id, "
                                 + " metadata, ip_address, user_agent, created_at, previous_hash, current_hash) "
                                 + "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::inet, ?, ?, ?, ?)");
@@ -205,6 +211,11 @@ class DefaultAuditLogService implements AuditLogService {
         // Under row-level security a policy can show this read other rows than it shows the next
         // statement, so the chain it was shown proves nothing. Asked after the read and in its
         // transaction: the read's lock on the table keeps it from being switched off in between.
+        // The rows were read by the table's bare name. If that name led this connection to another
+        // relation than the one the writer writes, they are not the audit log's rows.
+        if (!auditTable.is(repository.findReadRelationOid())) {
+            return AuditLogVerificationResult.fail(0, null, null, REASON_NOT_THE_AUDIT_TABLE);
+        }
         if (repository.isRowSecurityEnabled()) {
             return AuditLogVerificationResult.fail(0, null, null, REASON_ROW_SECURITY_ENABLED);
         }
@@ -256,6 +267,10 @@ class DefaultAuditLogService implements AuditLogService {
         var organizationIds = repository.findDistinctOrganizationIds();
         // The list is read from the same table under the same policies, so it may be short or
         // empty, and then there is no outcome per organization to give.
+        if (!auditTable.is(repository.findReadRelationOid())) {
+            throw new AuditChainUnverifiableException(
+                    "The name audit_log does not lead to the audit table, so the audit chain cannot be verified");
+        }
         if (repository.isRowSecurityEnabled()) {
             throw new AuditChainUnverifiableException(
                     "Row-level security is switched on for audit_log, so the audit chain cannot be verified");

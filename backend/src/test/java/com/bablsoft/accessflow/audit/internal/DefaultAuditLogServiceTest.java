@@ -57,9 +57,10 @@ class DefaultAuditLogServiceTest {
     private final PlatformTransactionManager auditTxManager = mock(PlatformTransactionManager.class);
     private final TransactionTemplate auditTransactionTemplate = new TransactionTemplate(auditTxManager);
     private final List<AuditMetadataContributor> contributors = new ArrayList<>();
+    private final AuditTable auditTable = mock(AuditTable.class);
     private final DefaultAuditLogService service = new DefaultAuditLogService(
             repository, objectMapper, hasher, auditJdbcTemplate, auditTransactionTemplate,
-            provider(contributors));
+            provider(contributors), auditTable);
 
     private final UUID organizationId = UUID.randomUUID();
     private final UUID actorId = UUID.randomUUID();
@@ -75,6 +76,8 @@ class DefaultAuditLogServiceTest {
         when(auditJdbcTemplate.query(any(String.class), any(ResultSetExtractor.class)))
                 .thenReturn(java.time.Instant.parse("2026-01-01T00:00:00Z"));
         when(auditJdbcTemplate.update(any(PreparedStatementCreator.class))).thenReturn(1);
+        when(auditTable.qualifiedName()).thenReturn("audit_log");
+        when(auditTable.is(any())).thenReturn(true);
     }
 
     @SuppressWarnings("unchecked")
@@ -88,7 +91,7 @@ class DefaultAuditLogServiceTest {
 
     private DefaultAuditLogService contributorService(AuditMetadataContributor... beans) {
         return new DefaultAuditLogService(repository, objectMapper, hasher, auditJdbcTemplate,
-                auditTransactionTemplate, provider(List.of(beans)));
+                auditTransactionTemplate, provider(List.of(beans)), auditTable);
     }
 
     /** The JSON the captured insert bound at index 7. */
@@ -652,4 +655,41 @@ class DefaultAuditLogServiceTest {
 
     @SuppressWarnings("unused")
     private static long unusedLong() { return anyLong(); }
+
+    @Test
+    void recordNamesTheTableWithTheSchemaTheAuditTableGives() {
+        when(auditTable.qualifiedName()).thenReturn("\"public\".audit_log");
+
+        service.record(new AuditEntry(AuditAction.USER_LOGIN, AuditResourceType.USER, null,
+                organizationId, null, Map.of(), null, null));
+
+        verify(auditJdbcTemplate).query(
+                eq("SELECT current_hash FROM \"public\".audit_log WHERE organization_id = ? "
+                        + "ORDER BY created_at DESC, id DESC LIMIT 1"),
+                any(ResultSetExtractor.class), any(Object[].class));
+    }
+
+    @Test
+    void verifyDoesNotVouchForRowsReadFromAnotherRelation() {
+        when(repository.findForVerification(any())).thenReturn(List.of());
+        when(repository.findReadRelationOid()).thenReturn(42L);
+        when(auditTable.is(42L)).thenReturn(false);
+
+        var result = service.verify(organizationId, null, null);
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.firstBadReason()).isEqualTo("not_the_audit_table");
+        assertThat(result.firstBadRowId()).isNull();
+        assertThat(result.rowsChecked()).isZero();
+    }
+
+    @Test
+    void theSweepFailsWhenTheNameLeadsToAnotherRelation() {
+        when(repository.findDistinctOrganizationIds()).thenReturn(List.of(organizationId));
+        when(repository.findReadRelationOid()).thenReturn(42L);
+        when(auditTable.is(42L)).thenReturn(false);
+
+        assertThatThrownBy(service::verifyAllOrganizations)
+                .isInstanceOf(AuditChainUnverifiableException.class);
+    }
 }
