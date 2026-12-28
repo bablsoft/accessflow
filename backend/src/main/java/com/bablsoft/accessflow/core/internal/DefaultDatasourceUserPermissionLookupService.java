@@ -69,6 +69,25 @@ class DefaultDatasourceUserPermissionLookupService implements DatasourceUserPerm
 
     @Override
     @Transactional(readOnly = true)
+    public List<DatasourcePermissionContribution> findContributionsForUser(UUID userId) {
+        var now = Instant.now();
+        var contributions = new ArrayList<DatasourcePermissionContribution>();
+        permissionRepository.findAllByUser_Id(userId).stream()
+                .filter(p -> isActive(p.getExpiresAt(), now))
+                .map(DefaultDatasourceUserPermissionLookupService::toContribution)
+                .forEach(contributions::add);
+        var groupIds = membershipRepository.findGroupIdsForUser(userId);
+        if (!groupIds.isEmpty()) {
+            groupPermissionRepository.findAllWithGroupByGroupIdIn(groupIds).stream()
+                    .filter(p -> isActive(p.getExpiresAt(), now))
+                    .map(p -> toContribution(p, userId))
+                    .forEach(contributions::add);
+        }
+        return contributions;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<DatasourcePermissionContribution> findContributionsForDatasource(UUID datasourceId) {
         var now = Instant.now();
         var contributions = new ArrayList<DatasourcePermissionContribution>();

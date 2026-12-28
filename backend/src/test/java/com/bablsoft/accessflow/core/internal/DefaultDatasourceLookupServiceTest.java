@@ -167,10 +167,12 @@ class DefaultDatasourceLookupServiceTest {
         a.setId(UUID.randomUUID());
         a.setOrganization(org);
         a.setName("Zeta");
+        a.setDbType(DbType.MONGODB);
         var b = new DatasourceEntity();
         b.setId(UUID.randomUUID());
         b.setOrganization(org);
         b.setName("alpha");
+        b.setDbType(DbType.POSTGRESQL);
         when(datasourceRepository.findAllByOrganization_IdAndActiveTrue(organizationId))
                 .thenReturn(List.of(a, b));
 
@@ -178,6 +180,8 @@ class DefaultDatasourceLookupServiceTest {
 
         assertThat(refs).extracting(DatasourceRef::name)
                 .containsExactly("alpha", "Zeta");
+        assertThat(refs).extracting(DatasourceRef::dbType)
+                .containsExactly(DbType.POSTGRESQL, DbType.MONGODB);
     }
 
     @Test

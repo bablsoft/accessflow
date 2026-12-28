@@ -51,6 +51,16 @@ public interface DatasourceUserPermissionLookupService {
     List<DatasourcePermissionContribution> findContributions(UUID userId, UUID datasourceId);
 
     /**
+     * Every unexpired contribution of one user, across datasources (#1448) — their direct rows plus
+     * every row of each group they belong to, in a fixed number of queries.
+     *
+     * <p>Input of the self-service access view ("what can I use"). Not merged: group by datasource
+     * and pass each set to {@link #mergeContributions}. Datasource liveness and organization are not
+     * checked here — the caller decides what an inactive datasource means for its question.
+     */
+    List<DatasourcePermissionContribution> findContributionsForUser(UUID userId);
+
+    /**
      * Every unexpired contribution on a datasource, for every user who has one (AF-859) — the
      * direct rows plus each group row expanded across that group's members.
      *
