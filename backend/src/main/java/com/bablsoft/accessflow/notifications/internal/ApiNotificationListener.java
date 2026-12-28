@@ -12,7 +12,6 @@ import com.bablsoft.accessflow.apigov.events.ApiSchemaDriftDetectedEvent;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import lombok.RequiredArgsConstructor;
-import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -28,7 +27,8 @@ import java.time.ZoneOffset;
  * an approved/executed/failed request alerts the submitter (break-glass executions alert admins);
  * a repeated OAuth2 token-fetch failure alerts org admins (the connector is effectively down), as do
  * a stored schema revision with drift findings and a connector flipping to UNHEALTHY (#895).
- * Delivery is best-effort and never blocks the request flow.
+ * Delivery is best-effort and never blocks the request flow. No handler opens a transaction; see
+ * {@link NotificationListener}.
  */
 @Component
 @RequiredArgsConstructor
@@ -36,12 +36,14 @@ class ApiNotificationListener {
 
     private final NotificationDispatcher dispatcher;
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReadyForReview(ApiRequestReadyForReviewEvent event) {
         dispatcher.dispatchApiRequest(NotificationEventType.API_REQUEST_SUBMITTED, event.apiRequestId());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onDecided(ApiRequestDecidedEvent event) {
         var type = mapStatus(event.status());
         if (type != null) {
@@ -49,23 +51,23 @@ class ApiNotificationListener {
         }
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewEscalated(ApiReviewEscalatedEvent event) {
         dispatcher.dispatchApiRequest(NotificationEventType.REVIEW_ESCALATED, event.apiRequestId());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewNudged(ApiReviewNudgedEvent event) {
         dispatcher.dispatchApiRequest(NotificationEventType.REVIEW_NUDGE, event.apiRequestId());
     }
 
     /**
-     * Not an {@code @ApplicationModuleListener}: the token is fetched while an API call is being
-     * sent, and a call is never sent inside a transaction, where an after-commit listener never
-     * runs — {@code fallbackExecution} runs the handler anyway, off the calling thread. Only a
-     * connection test fetches a token inside a transaction, and then the handler still waits for
-     * the commit. It opens no transaction of its own, so no pooled connection is held while the
-     * channels are delivered to.
+     * The token is fetched while an API call is being sent, and a call is never sent inside a
+     * transaction, where an after-commit listener never runs — {@code fallbackExecution} runs the
+     * handler anyway, off the calling thread. Only a connection test fetches a token inside a
+     * transaction, and then the handler still waits for the commit.
      */
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -74,7 +76,8 @@ class ApiNotificationListener {
                 event.connectorId(), null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onSchemaDriftDetected(ApiSchemaDriftDetectedEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_DRIFT,
                 event.connectorId(), String.valueOf(event.findingCount()),
@@ -82,19 +85,22 @@ class ApiNotificationListener {
                 event.autoAccepted() ? Boolean.TRUE : null);
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onConnectorUnhealthy(ApiConnectorUnhealthyEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_UNHEALTHY,
                 event.connectorId(), event.message());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onConnectorBudgetExceeded(ApiConnectorBudgetExceededEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_BUDGET_EXCEEDED,
                 event.connectorId(), units(event.spendMicros()) + " / " + units(event.budgetMicros()));
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onConnectorSecretStale(ApiConnectorSecretStaleEvent event) {
         dispatcher.dispatchApiConnector(NotificationEventType.API_CONNECTOR_SECRET_STALE,
                 event.connectorId(), rotatedOn(event.credentialsRotatedAt()));

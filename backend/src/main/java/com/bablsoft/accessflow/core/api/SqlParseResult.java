@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.api;
 
 
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -64,6 +65,15 @@ public record SqlParseResult(QueryType type, boolean transactional, List<String>
                              boolean shapesAnalyzed, Set<QueryType> statementTypes,
                              Set<QueryType> filteredWriteTypes) {
 
+    /**
+     * Carried among {@code referencedTables} when the statement reaches data it does not name: a
+     * function that runs SQL text, a graph pattern with no label, a collection given as a value.
+     * It is not a table. A reader that looks a table up in the set has to take it as <em>any</em>
+     * table, or it reads "this statement touches nothing I care about" off a statement that may
+     * touch everything.
+     */
+    public static final String UNNAMED_TABLE = "*";
+
     public SqlParseResult {
         if (statements == null || statements.isEmpty()) {
             throw new IllegalArgumentException("statements must not be empty");
@@ -124,6 +134,11 @@ public record SqlParseResult(QueryType type, boolean transactional, List<String>
 
     public SqlParseResult(QueryType type, String sql) {
         this(type, false, List.of(sql), Set.of(), false, false);
+    }
+
+    /** Whether a set of referenced tables says the statement may reach a table it does not name. */
+    public static boolean reachesUnnamedData(Collection<String> referencedTables) {
+        return referencedTables != null && referencedTables.contains(UNNAMED_TABLE);
     }
 
     public SqlParseResult(QueryType type, boolean transactional, List<String> statements,

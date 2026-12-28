@@ -237,10 +237,9 @@ class NotificationContextBuilder {
      * submitter is unknown/inactive.
      *
      * <p>The name comes from {@code findRef}, which answers an id it cannot find with empty: the
-     * notice then goes out unnamed. {@code DatasourceAdminService.getForAdmin} throws instead,
-     * and inside this listener's transaction a lookup that throws costs the inbox row even when
-     * the exception is caught. {@code findRef} checks no organization; the id is the request's own
-     * datasource, which the lifecycle module checked when the request was submitted.
+     * notice then goes out unnamed, with nothing to catch. {@code findRef} checks no organization;
+     * the id is the request's own datasource, which the lifecycle module checked when the request
+     * was submitted.
      */
     Optional<NotificationContext> buildLifecycleErasure(ErasureRequestApprovedEvent event) {
         var submitter = userQueryService.findById(event.requestedBy())

@@ -59,6 +59,13 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
 - [ ] Frontend `UserNotificationEventType` union + the `notifications.events.*` strings in all
       eight locale JSONs, if the event surfaces in the in-app notification feed.
 - [ ] A `PagerDutyTrigger` mapping and a listener entry if the event should page.
+- [ ] The listener method that hands the event to `NotificationDispatcher` opens no transaction,
+      so it is never an `@ApplicationModuleListener`: `@Async @TransactionalEventListener`, with
+      `fallbackExecution = true` when a publisher of the event holds no transaction.
+      (`QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a synchronous `@EventListener`, which
+      is safe only because their events are never published inside a transaction.)
+      `NotificationHandlerTransactionTest` fails the build for a handler with a transaction and for
+      one that waits for a commit without `@Async`; it cannot see a missing `fallbackExecution`.
 - [ ] Row added to `docs/08-notifications.md`.
 - [ ] Webhook payload shape unchanged — the `X-AccessFlow-Signature` HMAC covers the body, so a
       shape change is a breaking contract change for every subscriber.
@@ -77,13 +84,24 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
   times over, once per locale.
 - **Changing an existing webhook payload's field names** → subscribers verify the HMAC over the
   body; renaming a field breaks them silently at the far end.
-- **Catching an exception from a transactional lookup while building or routing a context** →
-  inside an `@ApplicationModuleListener` the lookup joins the handler's transaction, so the
-  exception marks it rollback-only even when it is caught. The inbox rows `deliver` wrote a moment
-  earlier are lost and the handler ends in `UnexpectedRollbackException`; `ERASURE_APPROVED`
-  reached nobody that way. Use a lookup that answers a miss with an empty `Optional`
-  (`DatasourceLookupService.findRef`, not `DatasourceAdminService.getForAdmin`). `findRef` checks
-  no organization, so give it only an id the owning module has already checked.
+- **Declaring a handler that calls the dispatcher as `@ApplicationModuleListener`** (the default
+  everywhere else) → it wraps the whole delivery in one transaction, and the inbox rows the
+  dispatcher writes join it. An exception that crosses a `@Transactional` method anywhere in the
+  handler, before the write or after it, marks that transaction rollback-only *even when it is
+  caught*: the commit ends in `UnexpectedRollbackException` and the rows are rolled back — as is
+  the link a ticketing channel stored for a ticket it had already opened in Jira or ServiceNow. A
+  system SMTP password that no longer decrypts is enough, and `ERASURE_APPROVED` reached nobody
+  that way. The transaction also holds a pooled connection until the last channel has answered.
+  `REQUIRES_NEW` on the inbox write is not the way out: under a handler-wide transaction it is a
+  second connection per handler, on unbounded virtual threads.
+- **Dropping `@Async` from such a handler** → it runs inline in the publisher's after-commit
+  callback, where the transaction that has just committed is still bound to the thread. Every
+  `@Transactional` write below it joins that transaction and is never committed: no inbox row, no
+  ticket link, and nothing in the log.
+- **Reading a name for the context with a lookup that throws on a miss** → uncaught, the exception
+  skips the whole notice; caught, it is noise. Use a lookup that answers a miss with an empty
+  `Optional` (`DatasourceLookupService.findRef`, not `DatasourceAdminService.getForAdmin`).
+  `findRef` checks no organization, so give it only an id the owning module has already checked.
 - **Putting the secret in the channel config unencrypted** → `smtp_password` and `webhook_secret`
   are AES-256-GCM encrypted before persistence and never returned in GET responses.
 

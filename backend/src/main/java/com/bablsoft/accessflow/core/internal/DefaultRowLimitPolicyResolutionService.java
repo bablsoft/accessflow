@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.core.internal;
 import com.bablsoft.accessflow.core.api.ApplicableRowLimitPolicy;
 import com.bablsoft.accessflow.core.api.AppliedRowLimit;
 import com.bablsoft.accessflow.core.api.RowLimitPolicyResolutionService;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.internal.persistence.entity.RowLimitPolicyEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.RowLimitPolicyRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserGroupMembershipRepository;
@@ -41,11 +42,15 @@ class DefaultRowLimitPolicyResolutionService implements RowLimitPolicyResolution
         }
         var roleName = userRepository.findById(requesterUserId).map(u -> u.roleName()).orElse(null);
         var groupIds = new HashSet<>(membershipRepository.findGroupIdsForUser(requesterUserId));
+        // A statement that reaches a table it does not name may read any of them, and a match
+        // can only lower the cap: every policy on the datasource counts.
+        boolean anyTable = SqlParseResult.reachesUnnamedData(referencedTables);
         Integer lowest = null;
         var winners = new HashSet<UUID>();
         for (var policy : policies) {
             if (!appliesTo(policy, requesterUserId, roleName, groupIds)
-                    || referencedTables.stream().noneMatch(ref -> matches(policy, ref))) {
+                    || (!anyTable
+                    && referencedTables.stream().noneMatch(ref -> matches(policy, ref)))) {
                 continue;
             }
             if (lowest == null || policy.getMaxRows() < lowest) {

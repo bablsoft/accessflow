@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionDescriptor;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
+import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.LocalizationConfigService;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
 import com.bablsoft.accessflow.core.api.PersistAiAnalysisCommand;
@@ -31,13 +32,14 @@ import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.ResolvedColumnMask;
 import com.bablsoft.accessflow.core.api.RiskLevel;
+import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.SupportedLanguage;
 import com.bablsoft.accessflow.core.events.AiAnalysisCompletedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisFailedEvent;
 import com.bablsoft.accessflow.core.events.AiAnalysisSkippedEvent;
 import com.bablsoft.accessflow.core.api.QueryEstimateSnapshot;
 import com.bablsoft.accessflow.proxy.api.QueryCostEstimateService;
-import com.bablsoft.accessflow.proxy.api.SqlParserService;
+import com.bablsoft.accessflow.proxy.api.QueryParser;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -82,7 +84,7 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     private final AiAnalysisLookupService aiAnalysisLookupService;
     private final LocalizationConfigService localizationConfigService;
     private final DataClassificationQueryService dataClassificationQueryService;
-    private final SqlParserService sqlParserService;
+    private final QueryParser queryParser;
     private final ApplicationEventPublisher eventPublisher;
     private final AiRateLimiter aiRateLimiter;
     private final ObservationRegistry observationRegistry;
@@ -117,7 +119,8 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
         var result = strategy.analyze(sql, descriptor.dbType(), schemaContext,
                 costEstimateContext, resolveLanguage(organizationId), aiConfigId);
         return ClassificationRiskBooster.boost(result,
-                ClassificationRiskBooster.bumpFor(referencedClassifications(sql, classificationTags)));
+                ClassificationRiskBooster.bumpFor(referencedClassifications(sql,
+                        descriptor.dbType(), classificationTags)));
     }
 
     @Override
@@ -181,7 +184,8 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
             var analysis = analyzeWithObservation(snapshot, descriptor, schemaContext,
                     costEstimateContext);
             var result = ClassificationRiskBooster.boost(analysis, ClassificationRiskBooster.bumpFor(
-                    referencedClassifications(snapshot.sqlText(), classificationTags)));
+                    referencedClassifications(snapshot.sqlText(), descriptor.dbType(),
+                            classificationTags)));
             var issuesJson = responseParser.issuesAsJson(result.issues());
             var optimizationsJson = responseParser.optimizationsAsJson(result.optimizations());
             var command = new PersistAiAnalysisCommand(
@@ -434,23 +438,31 @@ class DefaultAiAnalyzerService implements AiAnalyzerService {
     }
 
     /**
-     * Resolves the set of classifications carried by tables the query references. Parsing failures
-     * (unparseable SQL) yield an empty set — the bump is best-effort and never blocks analysis.
+     * Resolves the set of classifications carried by tables the query references, read with the
+     * datasource's own parser so an engine's query language is understood too. A statement that
+     * reaches a table it does not name may read any tagged one, so it carries every classification
+     * on the datasource. Parsing failures (unparseable SQL) yield an empty set — the bump is
+     * best-effort and never blocks analysis.
      */
-    private Set<DataClassification> referencedClassifications(String sql,
+    private Set<DataClassification> referencedClassifications(String sql, DbType dbType,
                                                               List<DataClassificationTagView> tags) {
         if (tags.isEmpty()) {
             return Set.of();
         }
         Set<String> referenced;
         try {
-            referenced = sqlParserService.parse(sql).referencedTables();
+            referenced = queryParser.parse(sql, dbType).referencedTables();
         } catch (RuntimeException e) {
             log.debug("Classification risk: could not resolve referenced tables: {}", e.getMessage());
             return Set.of();
         }
         if (referenced == null || referenced.isEmpty()) {
             return Set.of();
+        }
+        if (SqlParseResult.reachesUnnamedData(referenced)) {
+            var all = EnumSet.noneOf(DataClassification.class);
+            tags.forEach(tag -> all.add(tag.classification()));
+            return all;
         }
         var referencedTables = referenced.stream().map(this::lastSegment).collect(Collectors.toSet());
         var result = EnumSet.noneOf(DataClassification.class);
