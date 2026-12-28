@@ -2682,8 +2682,8 @@ it comes, that has four consequences, each closed in one place:
   wraps the strict firewall and throws in its place an exception that says only what was refused:
   *the value of the Authorization header*, never the value, and a header's name only when it is
   an ordinary one (at most 64 letters, digits, hyphens and underscores), which is then not what
-  was refused. It logs the same words at `DEBUG`, the one place that says which header it was:
-  the answer does not. A refused URL is another matter. Its path is where the path of any request
+  was refused. It logs the same words at `DEBUG`, the one line of the log that says which header
+  it was; the answer does not say. A refused URL is another matter. Its path is where the path of any request
   is, in the `http.url` of the request's span and in an access log.
 - **An answer that is not one.** Left to itself, Spring Security answers a refusal through the
   container's error page. `/error` needs authentication here, so a refused request was told
@@ -2691,9 +2691,9 @@ it comes, that has four consequences, each closed in one place:
   `400 REQUEST_REJECTED` itself. `GlobalExceptionHandler` gives the same answer when a header is
   read for a controller, where it had been the catch-all's `500` with the exception logged at
   `ERROR`, and `ScimErrorHandler` gives it in the SCIM envelope. Nothing refuses a request once
-  part of its answer has gone out; if something ever did, `SecurityExceptionHandler` throws, and
-  the container ends the connection where returning would have closed a cut answer as if it were
-  whole.
+  part of its answer has gone out; if a filter ever did, `SecurityExceptionHandler` throws, and
+  the container appends its error page and ends the connection, where returning would have closed
+  a cut answer as if it were whole.
 - **A request refused after it was carried out.** Spring MVC reads `Accept` after a controller
   has returned, to choose the form of the answer, and again while it looks for an exception
   handler. Checked only then, a refused value turned a sign-in that had happened, its
@@ -2723,6 +2723,63 @@ none of the [security headers](#security-headers) below; one refused later carri
 *nothing done* means nothing of what the request asked for: a request that presented an API key
 has by then had the key's `last_used_at` stamped and a slot of its rate limit taken, as any
 request with that key has.
+
+### A request that is malformed in other ways
+
+The same two things, a `500` and an `ERROR` line quoting the client, were what a request got that
+the framework could not take as it came, with no account needed: `GlobalExceptionHandler` had a
+catch-all and no case for these. Each is now answered as the client's error
+([04-api-spec.md → General](04-api-spec.md#general) lists the answers), and at the default log
+level nothing of the request is logged:
+
+- **A body that is no JSON, or holds a value of the wrong kind.** The JSON parser's message quotes
+  the value it could not convert, and an escaped line break in the body arrives in it as a line
+  break: in the default console format, a line of the client's own in the log. `400`.
+- **A multipart body that cannot be parsed.** Spring parses one before it looks for a controller,
+  on any path. A part whose `filename*` names a charset is asked for that charset, and the JDK's
+  exception is the name, line feed included. `400`; which exceptions were in the chain is logged
+  at `DEBUG`, never their messages, because a fault of the server's own (an upload directory that
+  is gone) ends up in the same exception.
+- **A query string or form body Tomcat cannot read as parameters** (`?a=%zz`, more than 1,000
+  parameters). Tomcat's exception quotes the request. It is thrown when the parameters are first
+  read, which the actuator does for every request, so `ApplicationFirewall` turns it into the
+  refusal above (`400 REQUEST_REJECTED`). A body Tomcat found too large is not a refusal and is
+  answered `413`.
+- **A method, a content type or an answer format the endpoint does not have, a missing
+  parameter.** Whatever Spring itself classes as the client's error, by its `ErrorResponse`
+  status or a `@ResponseStatus` on the exception, keeps that status (`405`, `415`, `406`, `400`,
+  `413`) and the headers it prescribes.
+- **A form body sent with `PUT`, `PATCH` or `DELETE`.** Spring's form-content filter read it into
+  parameters ahead of the security filters, on any path, and a body it could not decode was thrown
+  from there: an `ERROR` line of the container's quoting the character, and a `401` through the
+  error page. No endpoint takes such a body, so the filter is off
+  (`spring.mvc.formcontent.filter.enabled=false`).
+- **A Slack callback whose body is no form.** With a query string on the request Spring hands the
+  controller the body as it was sent, and the callback decodes it itself. A body it cannot decode
+  is answered like one with a bad signature (`401`).
+- **A failed single sign-on.** The failure handlers log the provider's message, which on OAuth2 is
+  the `error` and `error_description` of the callback's query and on SAML quotes the posted
+  response. It is logged on one line: control characters and line separators become `?`, and it is
+  cut at 200 characters (`LoggedText`).
+
+What is left as it is:
+
+- **`DEBUG`.** With `org.springframework.web` at `DEBUG`, Spring prints the parser's message for an
+  unreadable body, line break included. Nothing here changes what the framework logs at that
+  level.
+- **A read in a Spring Security filter.** The OAuth2 authorize filter reads a parameter itself and
+  catches whatever that throws: an undecodable query there is logged by that filter at `ERROR`,
+  now without the request's text, and answered through the error page (`401`), as an unknown
+  provider id is. A form body too large on a single sign-on callback goes to the error page the
+  same way.
+- **The `406`.** Spring MVC learns that it cannot write an answer in a form the client accepts
+  only once the controller has returned, so the `406` for `Accept: text/plain` on a `POST` comes
+  after the request was carried out: a sign-in sent that way writes its `USER_LOGIN` row and sets
+  the refresh cookie. Unlike a refused `Accept`, this one passes the firewall, and refusing it
+  earlier would take a `produces` on every mapping.
+
+`MalformedRequestIntegrationTest` holds these answers on a real Tomcat, the `406` included; the
+`413` and the missing parameter are held by `GlobalExceptionHandlerTest`.
 
 ---
 
