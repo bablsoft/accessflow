@@ -5,6 +5,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,7 +22,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -155,6 +159,33 @@ class ApplicationFirewallTest {
         }
     }
 
+    // Tomcat parses the parameters at the first read of one and throws for a query string or a
+    // form body it cannot take, quoting it, line breaks included.
+    @Test
+    void parametersTomcatCannotReadAreRefusedWithoutThem() {
+        var firewalled = firewall.getFirewalledRequest(new UndecodableParameters(
+                new InvalidParameterException("Invalid chunk with a value of [=x\r\n" + MARKER + "] ignored")));
+
+        for (ThrowingCallable read : List.<ThrowingCallable>of(
+                () -> firewalled.getParameter("page"),
+                () -> firewalled.getParameterValues("page"),
+                firewalled::getParameterMap,
+                firewalled::getParameterNames)) {
+            assertRefusedQuietly(read, "The request was rejected: a query string or form body that cannot be "
+                    + "read as parameters is not allowed");
+        }
+    }
+
+    // That is the client asking for more than the server reads, not a request to refuse, and
+    // Tomcat's message for it quotes nothing: it is left for the 413 it stands for.
+    @Test
+    void aBodyTomcatFindsTooLargeIsNotARefusal() {
+        var tooLarge = new InvalidParameterException("too large", HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+        var firewalled = firewall.getFirewalledRequest(new UndecodableParameters(tooLarge));
+
+        assertThatThrownBy(firewalled::getParameterMap).isSameAs(tooLarge);
+    }
+
     @Test
     void whatTheStrictFirewallRefusesOnArrivalIsRefusedWithoutIt() {
         var semicolon = new MockHttpServletRequest("GET", "/api/v1/auth/setup-status;" + MARKER + "=1");
@@ -235,5 +266,39 @@ class ApplicationFirewallTest {
 
     private static MockHttpServletRequest request() {
         return new MockHttpServletRequest("POST", "/api/v1/auth/login");
+    }
+
+    /**
+     * A request whose parameters fail to parse. Tomcat throws at the first read of them and, for
+     * an escape it cannot decode, at that one only; here every read throws, to try each accessor.
+     */
+    private static final class UndecodableParameters extends MockHttpServletRequest {
+
+        private final InvalidParameterException failure;
+
+        private UndecodableParameters(InvalidParameterException failure) {
+            super("POST", "/api/v1/integrations/slack/commands");
+            this.failure = failure;
+        }
+
+        @Override
+        public String getParameter(String name) {
+            throw failure;
+        }
+
+        @Override
+        public String[] getParameterValues(String name) {
+            throw failure;
+        }
+
+        @Override
+        public Map<String, String[]> getParameterMap() {
+            throw failure;
+        }
+
+        @Override
+        public Enumeration<String> getParameterNames() {
+            throw failure;
+        }
     }
 }

@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.security.internal.config;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.web.firewall.FirewalledRequest;
 import org.springframework.security.web.firewall.HttpFirewall;
@@ -16,14 +17,15 @@ import java.util.function.Supplier;
 
 /**
  * The application's HTTP firewall: Spring Security's strict one, which decides what is refused,
- * with two changes to how a refusal comes about. A refusal quotes nothing of the request: the
+ * with three changes to how a refusal comes about. A refusal quotes nothing of the request: the
  * strict firewall's exception quotes the value it refused, a credential when the header is
  * {@code Authorization}, and Spring prints that message at DEBUG and marks it on the request's
  * trace span, so the exception thrown here in its place names at most the header. And the headers
  * Spring MVC reads after a controller has returned are checked when the request arrives: the
  * strict firewall checks a header only when its value is taken, and a value refused that late
  * turned a request that had been carried out into an error answer. A header nothing reads is
- * still never checked.
+ * still never checked. And a query string or form body Tomcat cannot read as parameters is
+ * refused in the same words when they are first read: Tomcat's own exception quotes it.
  */
 @Slf4j
 final class ApplicationFirewall implements HttpFirewall {
@@ -37,6 +39,7 @@ final class ApplicationFirewall implements HttpFirewall {
     private static final Supplier<String> ON_ARRIVAL = () -> "its method, host or URL";
     private static final Supplier<String> HEADER_NAME = () -> "a header name";
     private static final Supplier<String> PARAMETER = () -> "a parameter";
+    private static final Supplier<String> UNREAD = () -> "a query string or form body that cannot be read as parameters";
     private static final int LONGEST_NAME_NAMED = 64;
 
     private final HttpFirewall strict = new StrictHttpFirewall();
@@ -66,10 +69,31 @@ final class ApplicationFirewall implements HttpFirewall {
         try {
             return read.get();
         } catch (RequestRejectedException ex) {
-            var what = refused.get();
-            log.debug("Refused by the HTTP firewall: {} is not allowed", what);
-            // Not chained as the cause: its message is the text this leaves out.
-            throw new RequestRejectedException("The request was rejected: " + what + " is not allowed");
+            throw refusal(refused);
+        }
+    }
+
+    // The exception caught is not chained as the cause: its message is the text this leaves out.
+    private static RequestRejectedException refusal(Supplier<String> refused) {
+        var what = refused.get();
+        log.debug("Refused by the HTTP firewall: {} is not allowed", what);
+        return new RequestRejectedException("The request was rejected: " + what + " is not allowed");
+    }
+
+    /**
+     * A read of the parameters. Tomcat parses them at the first one and throws for what it cannot
+     * take (an escape it cannot decode, more parameters than it allows, a form body it could not
+     * read), quoting the request, line breaks included; that becomes a refusal too. A body it
+     * found too large is not one, and that exception is left for the 413 it stands for.
+     */
+    private static <T> T unquotedParameters(Supplier<T> read) {
+        try {
+            return unquoted(read, PARAMETER);
+        } catch (InvalidParameterException ex) {
+            if (ex.getErrorCode() != HttpServletResponse.SC_BAD_REQUEST) {
+                throw ex;
+            }
+            throw refusal(UNREAD);
         }
     }
 
@@ -144,22 +168,22 @@ final class ApplicationFirewall implements HttpFirewall {
 
         @Override
         public String getParameter(String name) {
-            return unquoted(() -> super.getParameter(name), PARAMETER);
+            return unquotedParameters(() -> super.getParameter(name));
         }
 
         @Override
         public Map<String, String[]> getParameterMap() {
-            return unquoted(() -> super.getParameterMap(), PARAMETER);
+            return unquotedParameters(() -> super.getParameterMap());
         }
 
         @Override
         public Enumeration<String> getParameterNames() {
-            return unquotedElements(unquoted(() -> super.getParameterNames(), PARAMETER), PARAMETER);
+            return unquotedElements(unquotedParameters(() -> super.getParameterNames()), PARAMETER);
         }
 
         @Override
         public String[] getParameterValues(String name) {
-            return unquoted(() -> super.getParameterValues(name), PARAMETER);
+            return unquotedParameters(() -> super.getParameterValues(name));
         }
     }
 }
