@@ -127,7 +127,8 @@ BigQuery specifics:
   GoogleSQL does not compare a `STRING` parameter with a number or a boolean, so the engine reads
   the table's schema (one `tables.get` per statement that binds a value) and sends each value as
   its column's type — `INT64`, `FLOAT64`, `NUMERIC`, `BIGNUMERIC`, `BOOL`; a value that is not one
-  of that type is refused (`error.row_security_bigquery_value_type`). Without
+  of that type is refused (`error.row_security_bigquery_value_type`). A `BYTES` column is
+  compared with the UTF-8 bytes of the text, as `CAST(text AS BYTES)` reads it (`1.0.14`). Without
   `bigquery.tables.get` the values stay text. A policy column that names a nested field
   (`profile.tenant`) is written behind the table's alias, or its own name: GoogleSQL reads the
   first name of a path as a table alias before a column, so `FROM users AS profile` would

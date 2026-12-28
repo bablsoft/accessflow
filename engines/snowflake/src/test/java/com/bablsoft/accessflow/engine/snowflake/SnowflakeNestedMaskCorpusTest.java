@@ -122,6 +122,8 @@ class SnowflakeNestedMaskCorpusTest {
             // Another field of the same name: a masked name is masked wherever it is written.
             shape("SELECT profile:address.ssn AS x FROM users", "X", "*"),
             shape("SELECT settings:theme AS x FROM users", "X", "-"),
+            // A name outside ASCII leaves no path: servers do not agree on how such letters fold.
+            shape("SELECT profile:\"\u017fsn\" AS x FROM users", "X", "*"),
             // A path the scan does not follow is read as reaching the masked field.
             shape("SELECT profile['ssn'] AS x FROM users", "X", "*"),
             shape("SELECT profile['name'] AS x FROM users", "X", "*"),

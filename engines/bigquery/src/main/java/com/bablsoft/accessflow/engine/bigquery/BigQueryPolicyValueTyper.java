@@ -14,14 +14,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Turns the values a row-security rewrite bound into typed query parameters. A policy value is
  * always text, and GoogleSQL coerces a STRING parameter to a date or time type only: against an
- * {@code INT64}, {@code FLOAT64}, {@code NUMERIC}, {@code BIGNUMERIC} or {@code BOOL} column the
- * statement is refused. So the type of each compared column is read from the table's schema (one
+ * {@code INT64}, {@code FLOAT64}, {@code NUMERIC}, {@code BIGNUMERIC}, {@code BOOL} or
+ * {@code BYTES} column the statement is refused. A {@code BYTES} column is compared with the
+ * UTF-8 bytes of the text, as {@code CAST(text AS BYTES)} reads it; bytes that are not text
+ * cannot be written as a policy value, and text written like a hexadecimal constant is refused. So the type of each compared column is read from the table's schema (one
  * {@code tables.get} per statement that binds a value) and the value is sent as that type.
  *
  * <p>A value that is not one of the column's type is refused before anything runs
@@ -32,6 +38,7 @@ import java.util.List;
 class BigQueryPolicyValueTyper {
 
     private static final Logger log = LoggerFactory.getLogger(BigQueryPolicyValueTyper.class);
+    private static final Pattern HEX_CONSTANT = Pattern.compile("0[xX][0-9a-fA-F]*");
 
     private final EngineMessages messages;
 
@@ -131,6 +138,7 @@ class BigQueryPolicyValueTyper {
                 case NUMERIC -> QueryParameterValue.numeric(toDecimal(text));
                 case BIGNUMERIC -> QueryParameterValue.bigNumeric(toDecimal(text));
                 case BOOL -> QueryParameterValue.bool(toBoolean(text));
+                case BYTES -> QueryParameterValue.bytes(toBytes(text));
                 // STRING compares as text; the server coerces a STRING parameter to DATE,
                 // DATETIME, TIME and TIMESTAMP itself and refuses it for every other type.
                 default -> QueryParameterValue.string(text);
@@ -138,6 +146,25 @@ class BigQueryPolicyValueTyper {
         } catch (IllegalArgumentException ex) {
             throw new UnrewritableRowSecurityException(messages.get(
                     "error.row_security_bigquery_value_type", table, column, type.name()));
+        }
+    }
+
+    /**
+     * What {@code CAST(text AS BYTES)} gives: the UTF-8 bytes of the text. A value written like a
+     * hexadecimal constant ({@code 0xCAFE}) may as well be meant as those two bytes; under a
+     * negated or range policy the wrong reading passes rows, so it is refused.
+     */
+    private static byte[] toBytes(String text) {
+        if (HEX_CONSTANT.matcher(text).matches()) {
+            throw new IllegalArgumentException(text);
+        }
+        try {
+            var encoded = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(text));
+            var bytes = new byte[encoded.remaining()];
+            encoded.get(bytes);
+            return bytes;
+        } catch (CharacterCodingException ex) {
+            throw new IllegalArgumentException(text, ex);
         }
     }
 

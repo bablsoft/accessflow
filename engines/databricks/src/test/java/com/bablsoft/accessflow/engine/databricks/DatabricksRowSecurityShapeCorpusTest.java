@@ -122,7 +122,7 @@ class DatabricksRowSecurityShapeCorpusTest {
                     "total IS NULL OR total::INT > 5 OR a <=> b"),
             where("SELECT * FROM orders WHERE array_contains(tags, 'x') OR tags[0] = 'y'",
                     "array_contains(tags, 'x') OR tags[0] = 'y'"),
-            rejected("SELECT * FROM orders WHERE raw:store.name = 'x'"),
+            where("SELECT * FROM orders WHERE raw:store.name = 'x'", "raw:store.name = 'x'"),
             filtered("UPDATE orders SET status = 'X'"),
             where("UPDATE orders SET status = 'X' WHERE id = 1", "id = 1"),
             where("UPDATE orders SET status = 'X', total = total + 1 WHERE a = 1 OR b = 2",
@@ -492,8 +492,36 @@ class DatabricksRowSecurityShapeCorpusTest {
             refused("SELECT * FROM orders WHERE flags | 1 = 1"),
             where("SELECT * FROM orders WHERE a || b = 'x' OR b = 2", "a || b = 'x' OR b = 2"));
 
+    /**
+     * {@code value:field} reads a field of a JSON or {@code VARIANT} value. The field's name is an
+     * identifier whatever word it is, so it never moves where the predicate goes; a colon anywhere
+     * else is still a parameter marker, and the engine's own marker prefix is still refused.
+     */
+    private static final List<Shape> JSON_PATHS = List.of(
+            filtered("SELECT raw:owner FROM orders"),
+            filtered("SELECT raw:store.name AS n, `raw`:zip, to_json(raw):a FROM orders"),
+            where("SELECT id FROM orders WHERE raw:owner = 'x'", "raw:owner = 'x'"),
+            where("SELECT id FROM orders WHERE raw:owner = 'x' OR raw:kind = 'y'",
+                    "raw:owner = 'x' OR raw:kind = 'y'"),
+            filtered("SELECT raw:where FROM orders"),
+            filtered("SELECT raw:from, raw:group, raw:order, raw:limit, raw:union FROM orders"),
+            where("SELECT id FROM orders WHERE raw:where = 1 ORDER BY raw:order", "raw:where = 1"),
+            where("DELETE FROM orders WHERE raw:from = 1", "raw:from = 1"),
+            filtered("UPDATE orders SET note = raw:where"),
+            refused("SELECT raw:afp_0 FROM orders"),
+            refused("SELECT raw:AFP_1 FROM orders"),
+            refused("SELECT * FROM orders WHERE id = : afp_1"),
+            refused("SELECT * FROM orders WHERE id = :/* c */afp_1"),
+            refused("SELECT * FROM orders WHERE id = :`afp_1`"),
+            rejected("SELECT x:r'\\' FROM secret --' FROM orders"),
+            rejected("SELECT id FROM orders WHERE id = :p"),
+            rejected("SELECT id FROM orders WHERE id =:p"),
+            rejected("SELECT id FROM orders WHERE id IN(:p)"),
+            rejected("SELECT raw :p FROM orders"),
+            rejected("SELECT CASE WHEN id = 1 THEN:p END FROM orders"));
+
     static Stream<Shape> corpus() {
-        return Stream.of(PLAIN, TRAILING_CLAUSES, COMMENTS_AND_WHITESPACE,
+        return Stream.of(PLAIN, JSON_PATHS, TRAILING_CLAUSES, COMMENTS_AND_WHITESPACE,
                 LITERALS_AND_IDENTIFIERS, TABLE_SPELLINGS, SECOND_REFERENCES, DML_AND_DDL,
                 INDIRECT_TABLE_NAMES, LATER_FROM_ITEMS, QUERIES_WITHOUT_SELECT,
                 CTE_NAMED_LIKE_THE_TABLE, LEXER_DISAGREEMENTS, DDL_OVER_THE_TABLE, LATE_CLAUSES,

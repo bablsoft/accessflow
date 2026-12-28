@@ -109,8 +109,36 @@ class BigQueryPolicyValueTyperTest {
         assertThat(one("day", "2024-01-02")).isEqualTo(QueryParameterValue.string("2024-01-02"));
         assertThat(one("seen", "2024-01-02T00:00:00Z"))
                 .isEqualTo(QueryParameterValue.string("2024-01-02T00:00:00Z"));
-        // No conversion exists for these; the server refuses the comparison.
-        assertThat(one("raw", "abc")).isEqualTo(QueryParameterValue.string("abc"));
+    }
+
+    /** As {@code CAST(text AS BYTES)} reads it: the UTF-8 bytes of the text. */
+    @Test
+    void aBytesColumnTakesTheBytesOfTheText() {
+        tableHasSchema(SCHEMA);
+
+        assertThat(one("raw", "abc")).isEqualTo(QueryParameterValue.bytes(new byte[] {97, 98, 99}));
+        assertThat(one("raw", "abc").getType()).isEqualTo(StandardSQLTypeName.BYTES);
+        assertThat(one("raw", "\u00e9")).isEqualTo(
+                QueryParameterValue.bytes(new byte[] {(byte) 0xC3, (byte) 0xA9}));
+        assertThat(one("raw", "")).isEqualTo(QueryParameterValue.bytes(new byte[0]));
+    }
+
+    /**
+     * Text written like a hexadecimal constant may be meant as those bytes, and text that is no
+     * UTF-8 has no bytes to compare.
+     */
+    @Test
+    void bytesThatCouldBeReadTwoWaysAreRefused() {
+        tableHasSchema(SCHEMA);
+
+        for (var value : List.of("0xCAFE", "0Xcafe", "0x", "\uD83D")) {
+            assertThatThrownBy(() -> one("raw", value)).as(value)
+                    .isInstanceOf(UnrewritableRowSecurityException.class)
+                    .hasMessageContaining("error.row_security_bigquery_value_type")
+                    .hasMessageContaining("BYTES");
+        }
+        assertThat(one("raw", "0xZZ").getType()).isEqualTo(StandardSQLTypeName.BYTES);
+        assertThat(one("raw", "x0CAFE").getType()).isEqualTo(StandardSQLTypeName.BYTES);
     }
 
     @Test
