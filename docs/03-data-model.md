@@ -68,6 +68,29 @@ an identity provider over SCIM 2.0 (#621).
 
 ---
 
+## user_preferences
+
+One JSON document of UI preferences per user, behind `GET` / `PUT` / `PATCH /me/preferences`
+(#1503, V232; see [04-api-spec.md → Me Preferences](04-api-spec.md#me-preferences-mepreferences)).
+A user who has never written a preference has no row. The UI language is not in it: it stays in
+`users.preferred_language`.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `user_id` | UUID PK, FK → `users` ON DELETE CASCADE |
+| `document` | JSONB NOT NULL DEFAULT `'{}'` — a flat map from namespaced key (`ui.theme`, `dashboard.layout`) to any JSON value. At most 64 keys, 16 KiB per value and 64 KiB in total, enforced by the service. |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()` — the last write |
+
+**The document is opaque UI state.** The server never interprets a value, and nothing outside
+`/me/preferences` reads the document: no authorization, routing, masking or notification decision may
+depend on it. It must never hold a credential, a token, SQL text, result data or any other domain
+data — only ids and UI flags. A new namespace is one more constant in
+`core.api.UserPreferenceNamespace`.
+
+There is no version column. Every write takes a row lock and the last write wins for each key.
+
+---
+
 ## roles
 
 Roles composable from the fixed, code-defined functional-permission catalog (AF-522, V114). The 5

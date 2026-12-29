@@ -7792,6 +7792,89 @@ Available to any authenticated user. Returns the org allow-list plus the caller'
 | `UNSUPPORTED_LANGUAGE` | 400 | Not a recognised BCP-47 code |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | Code is not in the org's `available_languages` |
 
+### Me Preferences (`/me/preferences`)
+
+A small JSON document of UI preferences that follows the user across browsers (#1503). Available to
+any authenticated user, and only for their own document: the user is the caller, there is no user id
+in the path or the body, and there is no admin endpoint. Writes are not audited.
+
+The document is a flat map from key to JSON value. The server checks keys and sizes, and never
+interprets a value. No other endpoint reads the document. Never store a credential, a token, SQL
+text or result data in it.
+
+| Rule | Value |
+|---|---|
+| Key format | `^[a-z][a-z0-9_]{0,31}(\.[a-z][a-zA-Z0-9_]{0,31}){1,2}$` — two or three segments, e.g. `ui.theme`, `lists.queries.hiddenColumns` |
+| Namespace (first segment) | `ui`, `nav`, `dashboard`, `onboarding`, `editor`, `lists`, `search` |
+| Refused key | `ui.language` — the language belongs to [`/me/localization`](#me-localization-melocalization) |
+| Size of one value | at most 16 KiB |
+| Size of the document | at most 64 keys and 64 KiB |
+
+Sizes are the UTF-8 bytes of the serialized JSON. The caps are fixed; there is no setting for them.
+
+#### GET /me/preferences
+
+**Response 200:**
+```json
+{
+  "preferences": {
+    "ui.theme": "dark",
+    "dashboard.layout": { "hidden": ["trends"], "order": ["summary", "backlog"] }
+  },
+  "updated_at": "2026-12-29T12:00:00Z"
+}
+```
+
+For a user who has never written a preference the response is `{ "preferences": {} }`, with no
+`updated_at`. A `null` inside a value is kept and returned. Object members may come back in a
+different order.
+
+#### PUT /me/preferences
+
+Replaces the whole document. An empty map resets the user to the defaults. A key whose value is
+`null` is not stored.
+
+**Request:**
+```json
+{ "preferences": { "ui.theme": "dark" } }
+```
+
+**Response 200** has the same shape as GET.
+
+#### PATCH /me/preferences
+
+Changes only the keys that are named. Each value replaces the stored value of that key as a whole
+(there is no deep merge), `null` removes the key, and every other key stays as it is. The last write
+wins for each key: there is no version and no 409, and two concurrent requests that name different
+keys both take effect.
+
+**Request:**
+```json
+{ "preferences": { "ui.theme": "dark", "nav.sidebar": null } }
+```
+
+**Response 200** has the same shape as GET and holds the resulting document. The document caps apply
+to that result. A request that only removes keys always succeeds, whatever keys it names.
+
+**Errors** for `PUT` and `PATCH`. A refused request changes nothing.
+
+| Code | Status | Cause |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | `preferences` is missing or `null`, or the body is not readable JSON |
+| `USER_PREFERENCE_INVALID` | 400 | A key, a value or the resulting document was refused; see `reason` |
+| `USER_NOT_FOUND` | 404 | The account was deleted while its token was still valid |
+
+`USER_PREFERENCE_INVALID` carries a `reason`, and the refused `key` when a single key is at fault
+(cut to 100 characters):
+
+| `reason` | Cause | `key` |
+|---|---|---|
+| `key_invalid` | The key does not match the format, or is `ui.language` | yes |
+| `namespace_unknown` | The first segment is not a known namespace | yes |
+| `value_invalid` | The value cannot be stored: it contains the character U+0000, an unpaired surrogate, or a number out of range | yes |
+| `value_too_large` | The value is over 16 KiB | yes |
+| `document_too_large` | The resulting document would be over 64 KiB or 64 keys | no |
+
 ### Me Profile (`/me`, `/me/profile`, `/me/password`, `/me/totp/*`)
 
 Self-service profile, password, and TOTP endpoints. Available to any authenticated user — no role check.

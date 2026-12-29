@@ -77,6 +77,7 @@ import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
 import com.bablsoft.accessflow.core.api.UnsupportedLanguageException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
@@ -141,6 +142,7 @@ import java.io.EOFException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.IllegalCharsetNameException;
+import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.time.Instant;
 import java.util.Locale;
@@ -914,6 +916,28 @@ class GlobalExceptionHandler {
         pd.setProperty("timestamp", Instant.now().toString());
         if (ex.code() != null) {
             pd.setProperty("language", ex.code());
+        }
+        return pd;
+    }
+
+    @ExceptionHandler(UserPreferenceInvalidException.class)
+    ProblemDetail handleUserPreferenceInvalid(UserPreferenceInvalidException ex) {
+        var detailKey = switch (ex.reason()) {
+            case KEY_INVALID -> "error.user_preference.key_invalid";
+            case NAMESPACE_UNKNOWN -> "error.user_preference.namespace_unknown";
+            case VALUE_INVALID -> "error.user_preference.value_invalid";
+            case VALUE_TOO_LARGE -> "error.user_preference.value_too_large";
+            case DOCUMENT_TOO_LARGE -> "error.user_preference.document_too_large";
+        };
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, msg(detailKey));
+        pd.setProperty("error", "USER_PREFERENCE_INVALID");
+        pd.setProperty("reason", ex.reason().name().toLowerCase(Locale.ROOT));
+        pd.setProperty("timestamp", Instant.now().toString());
+        if (ex.key() != null) {
+            // A refused key can be any text of any length. The round trip replaces an unpaired
+            // surrogate, which the JSON writer would fail on.
+            var key = ex.key().substring(0, Math.min(ex.key().length(), 100));
+            pd.setProperty("key", new String(key.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
         }
         return pd;
     }
