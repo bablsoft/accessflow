@@ -5864,6 +5864,18 @@ Setup progress imports one lookup interface per module, which does not scale to 
 | `REVIEW_STAGE_APPROVER_SHORTFALL` | same | Eligible approvers of a stage `<` `min_approvals_required` |
 | `REVIEW_STAGE_SELF_APPROVAL_GAP` | same | Eligible approvers of a stage `==` `min_approvals_required` |
 | `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | same | A stage with enough eligible approvers, none of them a person |
+| `DATASOURCE_HIGH_ERROR_RATE` | `proxy/internal/ProxyHealthContributor` | `DatasourceHealthService.snapshot`: at least 10 query requests in 24 h, `errors * 2 >= queries` |
+| `DATASOURCE_REPLICA_DOWN` | same | `ReplicaEndpointHealth.healthy` is false in the same snapshot |
+| `DATASOURCE_ENGINE_UNAVAILABLE` | same | `DriverCatalogService.listConnectors` reports the datasource's connector as `UNAVAILABLE`, or no longer lists it |
+| `NOTIFICATION_NO_ACTIVE_CHANNEL` | `notifications/internal/NotificationHealthContributor` | No active `notification_channels` row and no `system_smtp_config` row |
+| `NOTIFICATION_DELIVERY_FAILING` | same | At least one `NOTIFICATION_DELIVERY_EXHAUSTED` audit row for an active channel in 24 h |
+| `AUDIT_SINK_FAILING` | `audit/internal/AuditSinkHealthContributor` | An enabled sink with `consecutive_failures >= 3` |
+| `SAML_ACTIVE_WITHOUT_CERTIFICATE` | `security/internal/saml/SamlHealthContributor` | `saml_config.active` with a blank `signing_cert_pem` |
+| `SAML_IDP_CERTIFICATE_EXPIRED` / `_EXPIRING` | same | The decrypted `signing_cert_pem` of an active configuration: past its end date or unreadable / 30 days or less left |
+| `SAML_SP_CERTIFICATE_EXPIRED` / `_EXPIRING` | same | The same for the SP certificate in use |
+| `SCIM_ENABLED_WITHOUT_TOKEN` | `scim/internal/ScimHealthContributor` | SCIM is enabled and no `scim_tokens` row has `revoked_at` null |
+| `AI_CONFIG_UNUSABLE` | `ai/internal/AiHealthContributor` | An `ai_config` row that fails `AiConfigUsability.isUsable` |
+| `AI_ANALYSIS_FAILING` | same | `AiAnalysisStatsLookupService.failureCountsSince`: at least 5 analyses in 24 h, `failed * 2 >= total` |
 
 The demo keys are committed deliberately. Only their digests are in Java, and each contributor's test reads the real compose file, so rotating a demo key without updating its digest fails the build.
 
@@ -5887,6 +5899,25 @@ The demo keys are committed deliberately. Only their digests are in Java, and ea
 **Severity.** `DATASOURCE_NO_REVIEW_PLAN` is a warning because such a query can still be decided and does time out ([#1517](#requests-on-a-datasource-with-no-review-plan-1517)). `DATASOURCE_FOREIGN_REVIEW_PLAN` is critical because the review service refuses every reviewer there. Its finding never names the plan or the other organization.
 
 **Cost.** At most seven queries for the findings, whatever the number of datasources, plans or roles; `ConfigurationCheckupIntegrationTest` asserts that the number of statements does not grow with them.
+
+### Module checks (#1464)
+
+Six modules report on the configuration they own, each from data it already has. The thresholds in the table above are constants in the contributor, not configuration. What each check deliberately does, and what it cannot see:
+
+- **Datasources.** Only active ones are checked.
+  - *Network zones.* These three checks read the datasource listing that [network zones](07-security.md#network-zones-1423) narrow, so a caller bound by a zone is not told about a datasource outside it. The review-coverage checks do name it.
+  - *Error rate.* It counts `query_requests` rows created in the last 24 hours in any status, as the [datasource health dashboard](#datasource-health-dashboard-af-365) does. Requests that are waiting, rejected or cancelled count as queries that did not fail, so a datasource where every run fails can still pass.
+  - *Replicas.* The state is the circuit breaker of the node that answers, so another node may disagree. A node that has a connection pool for the replica probes it on a timer and clears the state once the replica answers. A node that never managed to open the pool clears it on its next successful read, so on a quiet datasource the finding can outlast the outage.
+  - *Cache.* The error rate and the replica state come from the health cache, up to 30 seconds old by default (`ACCESSFLOW_PROXY_HEALTH_CACHE_TTL`).
+  - *Engines.* The state is the driver cache directory of the node that answers. A driver or plugin that would be downloaded on first use is fine; only one that cannot be obtained is reported. A datasource on an uploaded driver is skipped, except on an engine-managed type, where the plugin runs the queries whatever driver is attached.
+- **Notifications.** System SMTP silences `NOTIFICATION_NO_ACTIVE_CHANNEL` because the dispatcher sends email through it when there is no email channel. Only the webhook, PagerDuty and ticketing strategies record an exhausted delivery, so a failing Slack or email channel is not reported. The count is one audit-log query per active channel. A finding stays for 24 hours after the last failure, or until the channel is switched off.
+- **Audit sinks.** The finding leaves out `last_error`, which can quote the endpoint. The audit sinks page shows it.
+- **SAML.** Only an active configuration. The contributor reads what is stored and must never call `SamlSpKeyProvider.resolve`, which generates and saves a key pair when there is none. It checks the certificate that provider would use: the one from the environment when both PEMs are set there, otherwise the stored one, and none while either stored half is missing. A certificate that cannot be decrypted or parsed counts as expired. An SP private key that cannot be decrypted is not reported.
+- **SCIM.** SCIM tokens do not expire, so a token that is not revoked is enough. That the IdP still holds it cannot be seen.
+- **OAuth.** A client secret can expire at the provider. AccessFlow does not store when, so no check covers it.
+- **AI.** `failureCountsSince` counts analyses of database queries only, not those of API requests, request groups or deployments. A run stopped by the token budget or the rate limit is a failed analysis and counts. The finding names no configuration, because `ai_analyses` stores the provider and model only.
+
+`areas(orgId)` reports `configured` once a row exists, active or not. `CONNECTORS` has no rows: it is configured when a connector that is not bundled is `READY` on the node that answers.
 
 ---
 

@@ -3,6 +3,9 @@ package com.bablsoft.accessflow.api.internal.web;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.api.internal.ConfigurationCheckStatus;
 import com.bablsoft.accessflow.api.internal.ConfigurationCheckupView;
+import com.bablsoft.accessflow.audit.api.AuditSinkType;
+import com.bablsoft.accessflow.audit.internal.persistence.entity.AuditSinkEntity;
+import com.bablsoft.accessflow.audit.internal.persistence.repo.AuditSinkRepository;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.ConfigurationArea;
 import com.bablsoft.accessflow.core.api.ConfigurationAreaState;
@@ -14,6 +17,7 @@ import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceReadReplicaEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceReviewerEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
@@ -33,6 +37,10 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.RolePermissionRepo
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserGroupRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserGroupMembershipRepository;
+import com.bablsoft.accessflow.scim.internal.persistence.entity.ScimConfigEntity;
+import com.bablsoft.accessflow.scim.internal.persistence.entity.ScimTokenEntity;
+import com.bablsoft.accessflow.scim.internal.persistence.repo.ScimConfigRepository;
+import com.bablsoft.accessflow.scim.internal.persistence.repo.ScimTokenRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import org.hibernate.cfg.AvailableSettings;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
@@ -52,6 +60,7 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +68,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -81,6 +91,9 @@ class ConfigurationCheckupIntegrationTest {
     @Autowired DatasourceReviewerRepository datasourceReviewerRepository;
     @Autowired UserGroupRepository userGroupRepository;
     @Autowired UserGroupMembershipRepository userGroupMembershipRepository;
+    @Autowired AuditSinkRepository auditSinkRepository;
+    @Autowired ScimConfigRepository scimConfigRepository;
+    @Autowired ScimTokenRepository scimTokenRepository;
     @Autowired JwtService jwtService;
     @Autowired ObjectMapper objectMapper;
 
@@ -168,12 +181,14 @@ class ConfigurationCheckupIntegrationTest {
     }
 
     /**
-     * Each unit brings its own plan, custom role, reviewer, group and assignment, so a lookup made
-     * per datasource, plan, role or group shows up as more statements in the larger organization.
+     * Each unit brings its own plan, custom role, reviewer, group, assignment and read replica, so a
+     * lookup made per datasource, plan, role or group shows up as more statements in the larger
+     * organization.
      */
     @Test
     void runsTheSameNumberOfStatementsHoweverManyDatasourcesThereAre() {
         var token = tokenFor(UserRoleType.ADMIN);
+        checkup(token); // the first call also caches the caller's role and the organization's network zones
         IntStream.range(0, 2).forEach(i -> governedDatasource());
         var withTwo = statementsOf(token);
 
@@ -182,6 +197,39 @@ class ConfigurationCheckupIntegrationTest {
 
         assertThat(withTwo).as("statements counted").isGreaterThan(5);
         assertThat(withTwelve).isEqualTo(withTwo);
+    }
+
+    @Test
+    void reportsWhatTheModulesFound() {
+        var sink = new AuditSinkEntity();
+        sink.setId(UUID.randomUUID());
+        sink.setOrganizationId(org.getId());
+        sink.setName("siem");
+        sink.setType(AuditSinkType.HTTPS_BATCH);
+        sink.setConsecutiveFailures(3);
+        sink.setNextAttemptAt(Instant.now().plus(1, ChronoUnit.DAYS)); // keeps the drain job off it
+        auditSinkRepository.save(sink);
+        var scim = new ScimConfigEntity();
+        scim.setId(UUID.randomUUID());
+        scim.setOrganizationId(org.getId());
+        scim.setEnabled(true);
+        scimConfigRepository.save(scim);
+        scimToken(Instant.now());
+        var token = tokenFor(UserRoleType.ADMIN);
+
+        var before = checkup(token);
+        assertThat(findingCount(before, ConfigurationCheck.SCIM_ENABLED_WITHOUT_TOKEN)).isEqualTo(1);
+        assertThat(findingCount(before, ConfigurationCheck.NOTIFICATION_NO_ACTIVE_CHANNEL)).isEqualTo(1);
+        assertThat(findingCount(before, ConfigurationCheck.AUDIT_SINK_FAILING)).isEqualTo(1);
+        assertThat(before).bodyJson().extractingPath("$.areas[*].area").asArray()
+                .containsExactlyElementsOf(Stream.of(ConfigurationArea.values())
+                        .filter(area -> area != ConfigurationArea.SYSTEM).map(Enum::name).toList());
+        assertThat(before).bodyJson().extractingPath("$.areas[?(@.configured == true)].area").asArray()
+                .contains("AUDIT_SINKS", "SCIM")
+                .doesNotContain("SAML", "NOTIFICATION_CHANNELS", "AI_CONFIGS");
+
+        scimToken(null);
+        assertThat(findingCount(checkup(token), ConfigurationCheck.SCIM_ENABLED_WITHOUT_TOKEN)).isZero();
     }
 
     @Test
@@ -197,6 +245,28 @@ class ConfigurationCheckupIntegrationTest {
     private static ConfigurationCheckupView.CheckResult failed(ConfigurationCheck check, Map<String, String> args) {
         return new ConfigurationCheckupView.CheckResult(check, ConfigurationCheckStatus.FAILED, 1,
                 List.of(new ConfigurationFinding(check, null, null, args)));
+    }
+
+    private int findingCount(MvcTestResult result, ConfigurationCheck check) {
+        assertThat(result).hasStatus(200);
+        for (var node : objectMapper.readTree(result.getResponse().getContentAsByteArray()).get("checks")) {
+            if (check.name().equals(node.get("code").asString())) {
+                assertThat(node.get("status").asString()).isNotEqualTo("ERROR");
+                return node.get("finding_count").asInt();
+            }
+        }
+        throw new AssertionError("not reported: " + check);
+    }
+
+    private void scimToken(Instant revokedAt) {
+        var token = new ScimTokenEntity();
+        token.setId(UUID.randomUUID());
+        token.setOrganizationId(org.getId());
+        token.setName("token-" + token.getId());
+        token.setTokenPrefix("scim_test");
+        token.setTokenHash("hash-" + token.getId());
+        token.setRevokedAt(revokedAt);
+        scimTokenRepository.save(token);
     }
 
     private int statementsOf(String token) {
@@ -241,6 +311,11 @@ class ConfigurationCheckupIntegrationTest {
         datasource.setUsername("u");
         datasource.setPasswordEncrypted("unused");
         datasource.setReviewPlan(plan);
+        var replica = new DatasourceReadReplicaEntity();
+        replica.setId(UUID.randomUUID());
+        replica.setDatasource(datasource);
+        replica.setJdbcUrl("jdbc:postgresql://replica.invalid:5432/db");
+        datasource.getReadReplicas().add(replica);
         datasourceRepository.save(datasource);
 
         var group = new UserGroupEntity();

@@ -113,10 +113,11 @@ class ReviewCoverageHealthContributorIntegrationTest {
         assertPassed("REVIEW_STAGE_APPROVER_SHORTFALL");
         assertPassed("REVIEW_STAGE_SELF_APPROVAL_GAP");
         assertPassed("REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY");
-        assertThat(checkup().get("areas")).isEqualTo(objectMapper.readTree("""
-                [{ "area": "DATASOURCES", "configured": true },
-                 { "area": "REVIEW_PLANS", "configured": true }]
-                """));
+        assertThat(checkup().get("areas")).contains(
+                objectMapper.readTree("""
+                        { "area": "DATASOURCES", "configured": true }"""),
+                objectMapper.readTree("""
+                        { "area": "REVIEW_PLANS", "configured": true }"""));
     }
 
     @Test
