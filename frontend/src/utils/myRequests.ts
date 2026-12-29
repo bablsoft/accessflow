@@ -10,6 +10,7 @@ import type {
   RequestGroupStatus,
 } from '@/types/api';
 import { queryTypeLabel } from '@/utils/enumLabels';
+import { canExecuteManually } from '@/utils/recurrence';
 import { isResubmittable } from '@/utils/resubmission';
 
 export const MY_REQUEST_KINDS = ['query', 'api', 'deployment', 'group', 'access'] as const;
@@ -36,6 +37,10 @@ interface MyRequestRowBase {
   resubmissionOfId: string | null;
   /** Whether *Edit and resubmit* applies (#1458); only queries and API requests have it. */
   canResubmit: boolean;
+  /** Approved and waiting for the submitter's own *Execute*: nothing else is going to run it. */
+  readyToRun: boolean;
+  /** One run of a recurring series. `GET /queries` lists them; the API request list does not. */
+  occurrence: boolean;
 }
 
 /** One submitted request of any kind. `kind` decides which status vocabulary `status` uses. */
@@ -120,6 +125,12 @@ export function queryToRow(item: QueryListItem, t: TFunction): MyRequestRow {
     detailPath: `/queries/${item.id}`,
     resubmissionOfId: item.resubmission_of_id ?? null,
     canResubmit: isResubmittable(item),
+    readyToRun:
+      item.status === 'APPROVED' &&
+      !item.scheduled_for &&
+      !item.recurring &&
+      !item.recurring_parent_id,
+    occurrence: Boolean(item.recurring_parent_id),
   };
 }
 
@@ -135,6 +146,9 @@ export function apiRequestToRow(item: ApiRequest): MyRequestRow {
     detailPath: `/api-requests/${item.id}`,
     resubmissionOfId: item.resubmission_of_id ?? null,
     canResubmit: isResubmittable(item),
+    // A request held back by a rate limit is retried by the server.
+    readyToRun: canExecuteManually(item) && !item.scheduled_for && !item.throttled_until,
+    occurrence: Boolean(item.recurring_parent_id),
   };
 }
 
@@ -150,6 +164,9 @@ export function deploymentToRow(item: DeploymentRequest): MyRequestRow {
     detailPath: `/deployments/${item.id}`,
     resubmissionOfId: null,
     canResubmit: false,
+    // An approved deployment waits on its pipeline, not on the user.
+    readyToRun: false,
+    occurrence: false,
   };
 }
 
@@ -165,6 +182,8 @@ export function requestGroupToRow(item: RequestGroup, t: TFunction): MyRequestRo
     detailPath: `/request-groups/${item.id}`,
     resubmissionOfId: null,
     canResubmit: false,
+    readyToRun: item.status === 'APPROVED' && !item.scheduled_for,
+    occurrence: false,
   };
 }
 
@@ -186,6 +205,8 @@ export function accessRequestToRow(item: AccessRequest, t: TFunction): MyRequest
     detailPath: '/access-requests',
     resubmissionOfId: null,
     canResubmit: false,
+    readyToRun: false,
+    occurrence: false,
   };
 }
 
@@ -273,4 +294,42 @@ export function filterMyRequests(
       (kinds.length === 0 || kinds.includes(row.kind)) &&
       (statusGroup === null || row.statusGroup === statusGroup),
   );
+}
+
+/** A declined request drops out of the attention list after this many days. */
+export const DECLINED_WINDOW_DAYS = 7;
+/** A request in review for longer than this is listed as waiting a long time. */
+export const WAITING_LONG_HOURS = 24;
+
+const HOUR_MS = 3_600_000;
+
+export interface AttentionItems {
+  declined: MyRequestRow[];
+  readyToRun: MyRequestRow[];
+  waitingLong: MyRequestRow[];
+}
+
+/** The rows that need something from the submitter (#1459), each bucket newest first. */
+export function attentionItems(rows: readonly MyRequestRow[], now: number): AttentionItems {
+  const ageMs = (row: MyRequestRow) => now - createdMs(row);
+  const replacedIds = new Set(rows.map((row) => row.resubmissionOfId));
+  const newestFirst = [...rows].sort((a, b) => createdMs(b) - createdMs(a));
+  return {
+    // A failed run of a series cannot be resubmitted, and a frequent series would fill the bucket.
+    declined: newestFirst.filter(
+      (row) =>
+        row.statusGroup === 'declined' &&
+        !row.occurrence &&
+        ageMs(row) <= DECLINED_WINDOW_DAYS * 24 * HOUR_MS &&
+        !replacedIds.has(row.id),
+    ),
+    readyToRun: newestFirst.filter((row) => row.readyToRun),
+    // Request groups never appear here: they have no reminder the submitter could send.
+    waitingLong: newestFirst.filter(
+      (row) =>
+        row.kind !== 'group' &&
+        row.status === 'PENDING_REVIEW' &&
+        ageMs(row) > WAITING_LONG_HOURS * HOUR_MS,
+    ),
+  };
 }

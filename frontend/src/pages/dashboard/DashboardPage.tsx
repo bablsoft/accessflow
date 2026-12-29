@@ -38,6 +38,7 @@ import { DashboardWidgetCard } from '@/components/dashboard/DashboardWidgetCard'
 import { StatTile, type StatTileTone } from '@/components/dashboard/StatTile';
 import { StatusBreakdown } from '@/components/dashboard/StatusBreakdown';
 import { WidgetError } from '@/components/dashboard/WidgetError';
+import { NeedsAttentionWidget } from '@/components/dashboard/NeedsAttentionWidget';
 import { PendingApprovalsWidget } from '@/components/dashboard/PendingApprovalsWidget';
 import { RecentQueriesWidget } from '@/components/dashboard/RecentQueriesWidget';
 import { TrendsWidget } from '@/components/dashboard/TrendsWidget';
@@ -78,6 +79,9 @@ import { anomalyKeys } from '@/api/anomalies';
 import { deploymentVersionKeys } from '@/api/deploymentVersions';
 import { attestationKeys } from '@/api/attestation';
 import { accessRequestKeys } from '@/api/accessRequests';
+import { apiRequestKeys } from '@/api/apiRequests';
+import { deploymentKeys } from '@/api/deploymentRequests';
+import { queryKeys } from '@/api/queries';
 import { requestGroupKeys } from '@/api/requestGroups';
 import {
   DASHBOARD_WIDGET_IDS,
@@ -105,6 +109,7 @@ import { reviewHubPath } from '@/utils/reviewHubTabs';
 // Each widget is shown only to users holding a permission for which it is meaningful (mirrors
 // the sidebar nav model, AF-522): a non-reviewer never sees the reviewer queue, etc.
 const WIDGET_PERMISSIONS: Record<DashboardWidgetId, Permission[]> = {
+  needsAttention: ['QUERY_SUBMIT_SELECT'],
   pendingApprovals: ['QUERY_REVIEW'],
   attestationsDue: ['ATTESTATION_REVIEW'],
   recentQueries: ['QUERY_SUBMIT_SELECT'],
@@ -297,6 +302,10 @@ export default function DashboardPage() {
     void queryClient.invalidateQueries({ queryKey: attestationKeys.worklist() });
     void queryClient.invalidateQueries({ queryKey: accessRequestKeys.all });
     void queryClient.invalidateQueries({ queryKey: requestGroupKeys.lists() });
+    // Needs your attention reads these three lists besides the two above.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
+    void queryClient.invalidateQueries({ queryKey: apiRequestKeys.lists() });
+    void queryClient.invalidateQueries({ queryKey: deploymentKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: deploymentVersionKeys.lists() });
   };
 
@@ -485,6 +494,8 @@ function renderWidget(id: DashboardWidgetId, summaryQuery: SummaryQueryLike) {
   const error = summaryQuery.isError ? summaryQuery.error : undefined;
   const onRetry = () => void summaryQuery.refetch();
   switch (id) {
+    case 'needsAttention':
+      return <NeedsAttentionWidget />;
     case 'pendingApprovals':
       return (
         <PendingApprovalsWidget

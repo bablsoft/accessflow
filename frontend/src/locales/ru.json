@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "Ожидающие согласования развёртываний"
     },
     "widgets": {
+      "needsAttention": "Требует вашего внимания",
       "pendingApprovals": "Ожидающие согласования",
       "recentQueries": "Мои недавние запросы",
       "trends": "Тренды запросов",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "Ожидающие согласования развёртываний",
       "myDeployments": "Мои недавние развёртывания",
       "deploymentVersions": "Версии сред"
+    },
+    "needs_attention": {
+      "declined": "Отклонённые или с ошибкой",
+      "readyToRun": "Готовы к запуску",
+      "waitingLong": "Ожидают больше суток",
+      "empty": "Сейчас от вас ничего не требуется",
+      "empty_description": "По вашим недавним заявкам.",
+      "footer": "Из ваших недавних заявок:",
+      "view_declined": "Все отклонённые или с ошибкой",
+      "view_all": "Мои заявки"
     },
     "pending": {
       "empty": "Ничего не ожидает вашего рассмотрения",

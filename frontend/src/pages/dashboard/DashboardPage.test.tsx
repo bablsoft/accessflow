@@ -31,6 +31,9 @@ const {
   listAccess,
   listGroups,
   listVersions,
+  listQueries,
+  listApis,
+  listDeployments,
 } = vi.hoisted(() => ({
   fetchSummary: vi.fn(),
   fetchTrends: vi.fn(),
@@ -45,6 +48,9 @@ const {
   listAccess: vi.fn(),
   listGroups: vi.fn(),
   listVersions: vi.fn(),
+  listQueries: vi.fn(),
+  listApis: vi.fn(),
+  listDeployments: vi.fn(),
 }));
 
 vi.mock('@/api/dashboard', () => ({
@@ -88,6 +94,21 @@ vi.mock('@/api/requestGroups', async () => {
   return { ...actual, listRequestGroups: listGroups };
 });
 
+vi.mock('@/api/queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/queries')>()),
+  listQueries,
+}));
+
+vi.mock('@/api/apiRequests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/apiRequests')>()),
+  listApiRequests: listApis,
+}));
+
+vi.mock('@/api/deploymentRequests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/deploymentRequests')>()),
+  listDeploymentRequests: listDeployments,
+}));
+
 vi.mock('@/api/deploymentVersions', async () => {
   const actual =
     await vi.importActual<typeof import('@/api/deploymentVersions')>('@/api/deploymentVersions');
@@ -100,7 +121,8 @@ vi.mock('@/components/charts', async () => {
 });
 
 import { useAuthStore } from '@/store/authStore';
-import { usePreferencesStore } from '@/store/preferencesStore';
+import { DASHBOARD_WIDGET_IDS, usePreferencesStore } from '@/store/preferencesStore';
+import { pageOf, queryItem } from '@/mocks/myRequests';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 
 const { default: DashboardPage } = await import('./DashboardPage');
@@ -297,6 +319,9 @@ describe('DashboardPage', () => {
     listAccess.mockResolvedValue(emptyAccess);
     listGroups.mockResolvedValue(emptyGroups);
     listVersions.mockResolvedValue(emptyVersions);
+    for (const list of [listQueries, listApis, listDeployments]) {
+      list.mockReset().mockResolvedValue(pageOf([]));
+    }
     exportSummary.mockResolvedValue({ blob: new Blob(['x']), filename: 'dashboard-summary.pdf' });
     // jsdom lacks object-URL helpers used by the export download.
     URL.createObjectURL = vi.fn(() => 'blob:x');
@@ -340,6 +365,62 @@ describe('DashboardPage', () => {
     // Bklit chart widgets.
     expect(screen.getByTestId('dashboard-widget-riskMix')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-widget-activityHeatmap')).toBeInTheDocument();
+  });
+
+  describe('needs your attention (#1459)', () => {
+    const widgetIds = () =>
+      [...document.querySelectorAll('.af-dashboard-grid > *')].map((el) =>
+        el.getAttribute('data-testid')?.replace('dashboard-widget-', ''),
+      );
+
+    it('leads a fresh layout, lists a request that needs the user, and collapses', async () => {
+      listQueries.mockResolvedValue(pageOf([queryItem({ status: 'APPROVED' })]));
+      setRole('ANALYST');
+      renderPage();
+      const widget = await screen.findByTestId('dashboard-widget-needsAttention');
+      expect(widgetIds()[0]).toBe('needsAttention');
+      const link = await within(widget).findByText('orders-db');
+      expect(link).toHaveAttribute('href', '/queries/q-1');
+
+      fireEvent.click(within(widget).getByLabelText('Collapse widget'));
+      expect(within(widget).queryByText('orders-db')).not.toBeInTheDocument();
+    });
+
+    it('can be hidden', async () => {
+      renderPage();
+      await screen.findByTestId('dashboard-widget-needsAttention');
+      fireEvent.click(screen.getByRole('button', { name: /customize/i }));
+      const menu = await screen.findByRole('menu');
+      fireEvent.click(within(menu).getByText('Needs your attention'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('dashboard-widget-needsAttention')).not.toBeInTheDocument(),
+      );
+    });
+
+    it('goes last in a layout stored before it shipped, which otherwise stays as it was', async () => {
+      const stored = DASHBOARD_WIDGET_IDS.filter((id) => id !== 'needsAttention').reverse();
+      usePreferencesStore.getState().reorderWidgets(stored);
+      renderPage();
+      await screen.findByTestId('dashboard-widget-needsAttention');
+      expect(widgetIds()).toEqual([...stored, 'needsAttention']);
+    });
+
+    it('is not offered to a user who cannot submit, whose lists are then not read', async () => {
+      setRole('AUDITOR');
+      renderPage();
+      await screen.findByRole('button', { name: /customize/i });
+      expect(screen.queryByTestId('dashboard-widget-needsAttention')).not.toBeInTheDocument();
+      expect(listQueries).not.toHaveBeenCalled();
+    });
+
+    it('is read again by Refresh', async () => {
+      renderPage();
+      await waitFor(() => expect(listDeployments).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+      for (const list of [listQueries, listApis, listDeployments]) {
+        await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+      }
+    });
   });
 
   describe('governance-domain visibility (#926)', () => {

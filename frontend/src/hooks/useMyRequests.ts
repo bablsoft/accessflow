@@ -29,11 +29,23 @@ export interface MyRequestKindError {
   error: unknown;
   /** The kind is being read again; its error stays listed until that read succeeds. */
   retrying: boolean;
+  /**
+   * Whether `recentRows` lacks this kind or may show it out of date. Not so when only *Load older*
+   * failed, nor while a kind that has its newest page is read again: opening another page after a
+   * failed *Load older* does exactly that, and forgets that the failure was an older page's.
+   */
+  affectsRecentRows: boolean;
   retry: () => void;
 }
 
 export interface MyRequests {
   rows: MyRequestRow[];
+  /**
+   * The newest page of each kind, in no order across kinds. Unlike `rows` it is not cut at the
+   * watermark, so one kind's long history never hides another kind's row, and *Load older* does
+   * not change it.
+   */
+  recentRows: MyRequestRow[];
   /** The kinds this organization governs — the ones that are fetched and offered as a filter. */
   kinds: MyRequestKind[];
   /** True until every kind has answered once, successfully or not. */
@@ -66,7 +78,13 @@ function useKind<T>({ enabled, queryKey, fetchPage, toRow }: KindSource<T>) {
     [data, toRow, t],
   );
   // A disabled query still returns what an earlier visit left in the cache.
-  return { query, enabled, rows: enabled ? rows : [], hasNextPage: enabled && query.hasNextPage };
+  return {
+    query,
+    enabled,
+    rows: enabled ? rows : [],
+    recentRows: enabled ? rows.slice(0, data?.pages[0]?.content.length ?? 0) : [],
+    hasNextPage: enabled && query.hasNextPage,
+  };
 }
 
 /**
@@ -124,6 +142,7 @@ export function useMyRequests(): MyRequests {
 
   return {
     rows,
+    recentRows: active.flatMap(({ recentRows }) => recentRows),
     kinds,
     loading: !signedIn || active.some(({ query }) => !query.isFetched),
     hasMore,
@@ -141,6 +160,7 @@ export function useMyRequests(): MyRequests {
         kind,
         error: query.error ?? query.failureReason,
         retrying: query.isFetching,
+        affectsRecentRows: !query.data || !(query.isFetchNextPageError || query.isFetching),
         retry: () => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch()),
       })),
   };

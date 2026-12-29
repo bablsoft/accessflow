@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "Aprobaciones de despliegue pendientes"
     },
     "widgets": {
+      "needsAttention": "Requiere tu atención",
       "pendingApprovals": "Aprobaciones pendientes",
       "recentQueries": "Mis consultas recientes",
       "trends": "Tendencias de consultas",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "Aprobaciones de despliegue pendientes",
       "myDeployments": "Mis despliegues recientes",
       "deploymentVersions": "Versiones por entorno"
+    },
+    "needs_attention": {
+      "declined": "Rechazadas o fallidas",
+      "readyToRun": "Listas para ejecutar",
+      "waitingLong": "En espera desde hace más de un día",
+      "empty": "Ahora mismo no tienes nada pendiente",
+      "empty_description": "Según tus solicitudes recientes.",
+      "footer": "De tus solicitudes recientes:",
+      "view_declined": "Todas las rechazadas o fallidas",
+      "view_all": "Mis solicitudes"
     },
     "pending": {
       "empty": "No hay nada esperando tu revisión",

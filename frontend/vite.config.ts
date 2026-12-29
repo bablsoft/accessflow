@@ -99,6 +99,8 @@ export default defineConfig({
         'src/hooks/useMyRequestReviews.ts',
         'src/pages/requests/MyRequestsPage.tsx',
         'src/components/common/LoadError.tsx',
+        'src/components/common/RequestKindIcon.tsx',
+        'src/components/dashboard/NeedsAttentionWidget.tsx',
         'src/pages/access-requests/MyAccessPage.tsx',
         'src/components/access/MyAccessDetailDrawer.tsx',
         'src/components/access/MyAccessTags.tsx',

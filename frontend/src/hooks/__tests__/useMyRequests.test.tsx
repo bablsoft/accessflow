@@ -105,6 +105,7 @@ describe('useMyRequests (#1457)', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.kinds).toEqual(['query', 'group', 'access']);
     expect(result.current.rows.map((r) => r.kind)).toEqual(['query', 'group', 'access']);
+    expect(result.current.recentRows.map((r) => r.kind)).toEqual(['query', 'group', 'access']);
     expect(mocks.apis).not.toHaveBeenCalled();
     expect(mocks.deployments).not.toHaveBeenCalled();
   });
@@ -113,7 +114,7 @@ describe('useMyRequests (#1457)', () => {
     mocks.apis.mockRejectedValueOnce(new Error('down'));
     const { result } = setup();
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.errors.map((e) => e.kind)).toEqual(['api']);
+    expect(result.current.errors).toMatchObject([{ kind: 'api', affectsRecentRows: true }]);
     expect(result.current.rows.map((r) => r.kind)).toEqual([
       'query',
       'deployment',
@@ -158,9 +159,12 @@ describe('useMyRequests (#1457)', () => {
     // The group (4 min) and access (5 min) rows are older than the oldest loaded query.
     expect(result.current.rows.map((r) => r.id)).toEqual(['a-1', 'q-1', 'd-1']);
     expect(result.current.hasMore).toBe(true);
+    // The newest page of each kind is all there, whatever the watermark hides.
+    expect(result.current.recentRows.map((r) => r.id)).toEqual(['q-1', 'a-1', 'd-1', 'g-1', 'x-1']);
 
     act(() => result.current.loadOlder());
     await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.recentRows.map((r) => r.id)).toEqual(['q-1', 'a-1', 'd-1', 'g-1', 'x-1']);
     expect(result.current.rows.map((r) => r.id)).toEqual(['a-1', 'q-1', 'd-1', 'g-1', 'x-1', 'q-2']);
     expect(mocks.queries).toHaveBeenLastCalledWith({ submitted_by: 'u-1', page: 1, size: 50 });
     expect(mocks.apis).toHaveBeenCalledTimes(1);
@@ -179,7 +183,9 @@ describe('useMyRequests (#1457)', () => {
     const { result } = setup();
     await waitFor(() => expect(result.current.loading).toBe(false));
     act(() => result.current.loadOlder());
-    await waitFor(() => expect(result.current.errors.map((e) => e.kind)).toEqual(['query']));
+    await waitFor(() =>
+      expect(result.current.errors).toMatchObject([{ kind: 'query', affectsRecentRows: false }]),
+    );
     expect(result.current.rows.map((r) => r.id)).toEqual(['a-1', 'q-1', 'd-1']);
     expect(result.current.hasMore).toBe(true);
 

@@ -346,6 +346,7 @@ One newest-first table of the signed-in user's own queries, API requests, deploy
 - **`submitted_by` is always sent** on the four lists that some roles (admins, and reviewers for deployments) may read organization-wide; `GET /access-requests` is the caller's own by definition. A kind whose governance domain is off is neither fetched nor offered as a filter.
 - **No `sort` is sent.** All five endpoints already return `created_at` descending with `id` as the tie-breaker. A `sort` on `GET /queries` would replace that order and drop the tie-breaker, so rows could repeat or go missing between pages.
 - **Watermark.** The kinds are paged separately, so below the oldest loaded row of a kind with more pages there may be rows not fetched yet. `mergeMyRequests` (`utils/myRequests.ts`) shows nothing older than the newest such point; **Load older requests** fetches the next page of every kind that has one. Without the watermark, loading more would insert rows above ones already read. Timestamps are compared as instants, because the server's fractional seconds vary in length.
+- **Recent rows.** The hook also returns `recentRows`: the newest page of each kind, not cut at the watermark and unchanged by *Load older*. The dashboard's *Needs your attention* widget reads these. An error says through `affectsRecentRows` whether they are missing or may be out of date; a failed *Load older* does not affect them.
 - **Waiting on.** `review_progress` is on the detail reads only, so `hooks/useMyRequestReviews.ts` reads the detail of each `PENDING_REVIEW` row **on the visible table page** (20 rows) and of no other row, under the detail page's own keys. It shows the progress (`pendingWho`) and the approvers of the stage now open (`currentApproverNames`), or a *Changes requested* tag for a query whose latest decision asks for changes (`isChangesRequested`, shared with `QueryDetailPage`). The same read supplies `nudge_available_at` for the row's action. A row whose detail shows it was decided in the meantime, access requests and all other rows show a dash.
 - **Row actions** (#1458). A query, API request or deployment in review gets `NudgeReviewersButton`; a query or API request that was rejected, timed out, failed or was cancelled gets *Edit and resubmit* (`canResubmit` on the row). The cell stops the click from reaching the row, also when the button is disabled. A request that another loaded row names in `resubmission_of_id` carries a *Resubmitted* tag beside its status, computed over all loaded rows so that a filter cannot hide it. The newer request may be on a page not loaded yet, in which case the tag is missing.
 - **Filters are in the URL**: `?kind=query,api&status=in_review`. The status filter is by group (`in_review`, `approved`, `done`, `declined`, `cancelled`, `draft`), since the kinds use three status enums; the mapping switches in `utils/myRequests.ts` have no `default`, so a new status fails the typecheck. Unknown values are ignored. Filters apply to the loaded rows, so *Load older requests* stays available when nothing loaded matches.
@@ -706,7 +707,8 @@ column, it alternates half ↔ full) and is labelled with the width it will actu
 Widgets (and their matching stat tiles) are **role-gated** to what the current user can actually use,
 mirroring the sidebar nav model (`WIDGET_PERMISSIONS`), and since #926 additionally **domain-gated**
 through `WIDGET_DOMAIN` — `availableIds` keeps a widget only when the permission check passes *and*
-its governance domain is enabled (a widget with no entry, i.e. the database domain, is always on): **Pending approvals** (`QUERY_REVIEW`),
+its governance domain is enabled (a widget with no entry, i.e. the database domain, is always on): **Needs
+your attention** (`QUERY_SUBMIT_SELECT`, described below), **Pending approvals** (`QUERY_REVIEW`),
 **Attestations due** (`ATTESTATION_REVIEW`, from `/reviews/attestations/items`), **My recent queries**
 / **My access requests** / **My request groups** / trends (any query-submitting role), **AI
 optimization suggestions** (`QUERY_SUBMIT_DML`), **Anomaly alerts** (`ANOMALY_MANAGE`), **My recent
@@ -735,6 +737,34 @@ metric toggle and a 7d/30d/90d range control feeding `?from&to` (range persisted
 (`ActivityHeatmapWidget`, GitHub-style weekly columns over a fixed 90-day horizon), both gated on
 `QUERY_SUBMIT_SELECT`.
 
+**Needs your attention** (`NeedsAttentionWidget`, #1459) is the submitter's to-do list and the first
+widget of the default layout; a user whose browser already stores a layout gets it last. It is
+composed from the `recentRows` of `useMyRequests` — the newest 50 requests of each kind, under the
+query keys of `/my-requests`, so the two share one cache — and it never issues a detail read; `GET /dashboard/summary` knows nothing about it. The pure
+`attentionItems(rows, now)` (`utils/myRequests.ts`) sorts the rows into three buckets:
+
+- **Declined or failed** — status group `declined`, created within `DECLINED_WINDOW_DAYS` (7), and
+  not named by another row's `resubmission_of_id`. The list rows carry no decision time, so a request
+  declined more than seven days after it was created is not listed. The failed runs of a recurring
+  series are left out: they cannot be resubmitted, and a frequent series would fill the bucket.
+- **Ready to run** — an approved query, API request or request group that waits for somebody to press
+  *Execute* (`readyToRun` on the row). Scheduled requests and API requests held back by a rate limit
+  run by themselves, a recurring series and its occurrences can never be executed by hand, and an
+  approved deployment waits on its pipeline. A series that has halted is not reported here.
+- **Waiting more than a day** — a query, API request or deployment in `PENDING_REVIEW` for longer than
+  `WAITING_LONG_HOURS` (24). This is an age test on the list row; whether *Nudge reviewers* is
+  available is the server's answer on the detail page, and the two may differ. A review plan's
+  `approval_timeout_hours` defaults to 24 as well, so such a request times out and moves to
+  *Declined or failed* instead; this bucket fills only under plans that allow a longer review.
+
+Only those 50 newest requests are looked at. `GET /queries` lists every run of a recurring series, so
+a frequent series can push an older request out of the widget's sight. API requests have no WebSocket
+event, so their rows change on *Refresh* or on the next visit.
+
+Each bucket shows its count and its three newest rows; an empty bucket is not rendered. When a kind
+cannot be read, the widget shows the error instead of *Nothing needs you right now*, or above the
+buckets when there are any.
+
 Widget hide/show, collapse, size, and order persist in `preferencesStore.dashboardWidgets`
 (`{ hidden[], order[], collapsed{}, size{} }`, `af-preferences`, persist **version 3**): visibility is
 a deny-list (`hidden`), so a widget shipped after prefs were persisted appears — and can be hidden —
@@ -743,8 +773,8 @@ layout the user never reordered or resized onto the regrouped default order (a c
 kept exactly as it was). The **Customize**
 dropdown stays open across toggles (whole row is the hit target; the checkbox is presentational) and
 carries a **Reset layout** action. The header **Refresh** invalidates every dashboard-related query key
-(dashboard, anomalies-mine, attestation worklist, access requests, request groups, deployment
-versions), and the page
+(dashboard, anomalies-mine, attestation worklist, access requests, the query, API request, deployment
+and request group lists, deployment versions), and the page
 subscribes to `anomaly.detected` / `query.status_changed` / `review.new_request` WebSocket events as
 invalidation hints. A header `Switch` toggles the opt-in weekly email digest (server-persisted via
 `GET`/`PUT /dashboard/digest-subscription`; its tooltip surfaces `last_sent_at`), and an **Export this
