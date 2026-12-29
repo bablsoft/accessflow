@@ -8435,12 +8435,15 @@ The call is read-only. It stores nothing, writes no audit row, sends no notifica
 a connection to a governed database. The response carries codes and arguments, never rendered text:
 the frontend owns the wording.
 
-**Response 200:**
+**Response 200** (abridged to four of the checks):
 ```json
 {
   "evaluated_at": "2026-12-29T09:14:00Z",
-  "summary": { "critical": 1, "warning": 0, "info": 1 },
-  "areas": [],
+  "summary": { "critical": 2, "warning": 0, "info": 1 },
+  "areas": [
+    { "area": "DATASOURCES", "configured": true },
+    { "area": "REVIEW_PLANS", "configured": true }
+  ],
   "checks": [
     {
       "code": "ENCRYPTION_KEY_DEMO",
@@ -8457,6 +8460,20 @@ the frontend owns the wording.
       "status": "PASSED",
       "finding_count": 0,
       "findings": []
+    },
+    {
+      "code": "REVIEW_STAGE_APPROVER_SHORTFALL",
+      "area": "REVIEW_PLANS",
+      "severity": "CRITICAL",
+      "status": "FAILED",
+      "finding_count": 1,
+      "findings": [
+        {
+          "subject_id": "uuid",
+          "subject_name": "Production changes",
+          "args": { "stage": "2", "required": "2", "eligible": "1", "datasource_name": "orders-prod" }
+        }
+      ]
     },
     {
       "code": "UPDATE_AVAILABLE",
@@ -8482,7 +8499,7 @@ the frontend owns the wording.
 |-------|---------|
 | `evaluated_at` | When this response was computed. The server does not cache the response. |
 | `summary` | Number of findings per severity, over checks whose `status` is `FAILED`. Counts the uncapped totals. |
-| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. The three checks below report on no area, so the list is empty for now. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
+| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. `configured` means that at least one row exists, active or not. `DATASOURCES` and `REVIEW_PLANS` are reported today. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
 | `checks[]` | Every check exactly once, ordered by severity (`CRITICAL`, `WARNING`, `INFO`) and then by a fixed order within it. |
 | `checks[].status` | `PASSED` (no finding), `FAILED` (at least one finding) or `ERROR` (the check could not be evaluated; see below). |
 | `checks[].finding_count` | The true number of findings. `0` on an `ERROR` check means unknown. |
@@ -8495,7 +8512,22 @@ the frontend owns the wording.
 |--------|----------|------------|--------|
 | `ENCRYPTION_KEY_DEMO` | `CRITICAL` | `ENCRYPTION_KEY` is the demo key published in the root `docker-compose.yml` | — |
 | `JWT_KEY_DEMO` | `CRITICAL` | `JWT_PRIVATE_KEY` is the demo key published there | — |
+| `DATASOURCE_FOREIGN_REVIEW_PLAN` | `CRITICAL` | An active datasource is still bound to a review plan of another organization, which an earlier release allowed: no reviewer is accepted, so a query that needs approval waits until it times out or is cancelled. The finding names the datasource, never the plan or its organization | — |
+| `REVIEW_PLAN_NO_APPROVER_RULES` | `CRITICAL` | A review plan in use names no approver, so nobody can approve its queries | — |
+| `REVIEW_STAGE_APPROVER_SHORTFALL` | `CRITICAL` | A stage of a review plan in use has fewer eligible approvers than `min_approvals_required`, so a request held to the plan's own approval count cannot pass it | `stage`, `required`, `eligible`, `datasource_name` (optional, see below) |
+| `DATASOURCE_NO_REVIEW_PLAN` | `WARNING` | An active datasource has no review plan: only a `REVIEW_OVERRIDE` holder can decide its queries | — |
+| `REVIEW_STAGE_SELF_APPROVAL_GAP` | `WARNING` | A stage has exactly as many eligible approvers as it requires, so a request that one of them submits cannot collect enough | as above |
+| `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | `WARNING` | A stage has enough eligible approvers, but all of them are service accounts | as above |
 | `UPDATE_AVAILABLE` | `INFO` | [`GET /system/update-status`](#get-systemupdate-status) answers `update_available: true` | `current_version`, `latest_version`, `changelog_url` (omitted when the release manifest has none) |
+
+The subject of a `DATASOURCE_*` finding is the datasource, that of a `REVIEW_*` finding the plan. A
+plan is *in use* when it requires human approval and at least one active datasource is bound to it.
+`datasource_name` is present only when the problem exists inside that datasource's assigned reviewers
+and not for the plan as a whole. One stage can appear under both warnings, and one plan can have
+several findings under the same check (one per stage and datasource), so `subject_id` does not identify
+a finding. A routing policy can set another approval count for a single query; the checks use the
+plan's. Who counts as eligible:
+[docs/05-backend.md → Review coverage](05-backend.md#review-coverage-1463).
 
 `UPDATE_AVAILABLE` reads the cached update status and never waits for it. It is therefore also `PASSED`
 whenever that status is not a clear yes: the update check is switched off, has not finished yet or

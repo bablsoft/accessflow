@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,8 @@ import java.util.UUID;
 public interface DatasourceReviewerRepository extends JpaRepository<DatasourceReviewerEntity, UUID> {
 
     List<DatasourceReviewerEntity> findAllByDatasource_Id(UUID datasourceId);
+
+    List<DatasourceReviewerEntity> findAllByDatasource_IdIn(Collection<UUID> datasourceIds);
 
     boolean existsByDatasource_Id(UUID datasourceId);
 

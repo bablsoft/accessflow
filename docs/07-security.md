@@ -1746,7 +1746,8 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   `deployment.status_changed`. A settings change reaches requests and pushes on other nodes only
   after their 30-second settings cache expires; a collaboration member re-verified just before
   that can stay trusted for up to another 30 seconds. The following still show datasource **names** (not data) from any network: per-user data-budget
-  usage, the grant-usage report, the notification inbox and the audit log. A query resubmitted to
+  usage, the grant-usage report, the notification inbox, the audit log and the configuration
+  checkup (#1463). A query resubmitted to
   another datasource shows its original's id and status, even when the original's datasource is out
   of zone (#1456). None of these runs a
   query or returns its rows. Do not rely on a zone to hide them from a network.
