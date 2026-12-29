@@ -1,0 +1,84 @@
+.af-hub-group {
+  margin-bottom: var(--sp-8);
+}
+.af-hub-group-title {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.af-hub-subgroup {
+  margin-top: var(--sp-4);
+}
+.af-hub-group-title + .af-hub-subgroup {
+  margin-top: 0;
+}
+.af-hub-subgroup-title {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.af-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.af-hub-card {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.af-hub-card .af-surface {
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.af-hub-card:hover .af-surface {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+/* A long status label moves below the title rather than squeezing it to a few letters a line. */
+.af-hub-card .af-surface-header {
+  flex-wrap: wrap;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+/* The width limit keeps a long title on the icon's line. */
+.af-hub-card .af-surface-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: calc(100% - var(--sp-6));
+}
+.af-hub-card .af-surface-body--padded {
+  padding-top: var(--sp-1);
+}
+.af-hub-card-link {
+  color: var(--fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.af-hub-card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+/* The outline belongs on the whole card, which is what the link covers. */
+.af-hub-card-link:focus-visible {
+  outline: none;
+}
+.af-hub-card-link:focus-visible::after {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.af-hub-card-description {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.af-hub-pill-loading {
+  flex: none;
+}

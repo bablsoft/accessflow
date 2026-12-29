@@ -540,6 +540,7 @@ const ROUTES = [
   ['/forgot-password', 'Ask for a password-reset email.', 'the forgotten-password link on the sign-in screen'],
   ['/reset-password/:token', 'Set a new password from the link in that email.', 'the link in the password-reset email'],
   ['/invite/:token', 'Accept an invitation and choose a password.', 'the link in the invitation email'],
+  ['/admin', 'Settings: every configuration page you may open, as searchable cards. Admins also see which areas are configured and which need attention.', 'the Settings link in the sidebar, or the command palette'],
   ['/admin/users', 'Create, deactivate and re-invite users; assign roles and permissions.'],
   ['/admin/groups', 'User groups and the grants attached to them.'],
   ['/admin/groups/:id', 'One group: its members and the permissions it grants them.', 'open a row in Groups'],
@@ -1042,9 +1043,9 @@ const uiVocabularyChunks = addPage({
     },
     {
       anchor: '',
-      title: 'Screens with no menu entry',
-      body: 'These screens are real but have no sidebar entry, so say how they are reached rather'
-        + ` than naming a menu item for them.\n${offMenuLines.join('\n')}`,
+      title: 'Screens outside the menu sections',
+      body: 'These screens are real but sit in no section of the sidebar menu, so say how each one'
+        + ` is reached, as given beside it, rather than giving a menu path.\n${offMenuLines.join('\n')}`,
     },
   ],
 });
@@ -1083,7 +1084,7 @@ const quickReference = [
   'Buttons and fields on the main screens (quote these labels verbatim)',
   ...controlLines,
   '',
-  'Screens with no menu entry',
+  'Screens outside the menu sections',
   ...offMenuLines,
   '',
   // Titles only, no URLs: the model emits [n] citation indices and the server resolves them to

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-29",
+      "dateModified": "2026-12-30",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/users-roles/",
       "image": "https://accessflow.io/og-image.png",
@@ -227,6 +227,7 @@
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Users & roles</p>
+            <a href="#cfg-settings-hub">Settings page</a>
             <a href="#cfg-organizations">Organizations & quotas</a>
             <a href="#cfg-job-monitoring">Scheduled jobs</a>
             <a href="#cfg-languages">Languages & localization</a>
@@ -278,8 +279,42 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Users, roles & organizations.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-29">29 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-30">30 December 2026</time></p>
         </header>
+
+<section class="docs-section">
+<h2 id="cfg-settings-hub">Settings page</h2>
+          <p>
+            <strong>What it is.</strong> One page that lists every configuration page you are allowed
+            to open, as cards. Each card says in one line what the page is for, so you can find the
+            right one without opening every section of the sidebar.
+          </p>
+          <p>
+            <strong>Use it.</strong> Click <strong>Settings</strong> in the sidebar, or open
+            <code>/admin</code>. Type in the search box to narrow the cards by name, description or
+            section; for example, <em>sign in</em> finds SAML and OAuth providers. The same
+            page is in the search you open with <strong>Ctrl+K</strong> (<strong>⌘K</strong> on a Mac).
+          </p>
+          <p>
+            <strong>Read the labels.</strong> If your role can see setup progress, as the Admin role can,
+            you also see a label on the cards AccessFlow can check: datasources, connectors, review
+            plans, AI configurations, notifications, audit sinks, SAML and SCIM.
+          </p>
+          <ul>
+            <li><em>Configured</em>: something is set up there, and no check reported a problem.</li>
+            <li><em>Not configured</em>: nothing is set up there yet. That is fine for features you
+              do not use. Connectors show this until you install one yourself; the drivers that come
+              with AccessFlow work without it.</li>
+            <li><em>Needs attention</em>: something there is broken, risky or missing, such as a
+              review plan with too few approvers, a certificate that is about to expire, or no way to
+              send notifications.</li>
+          </ul>
+          <p>
+            <strong>Good to know.</strong> The page gives nobody extra access. It shows the same
+            configuration pages as your sidebar, so two people with different roles see different
+            cards. If your role includes no configuration pages, the Settings link is not shown.
+          </p>
+        </section>
 
 <section class="docs-section">
 <h2 id="cfg-organizations">Organizations &amp; quotas</h2>

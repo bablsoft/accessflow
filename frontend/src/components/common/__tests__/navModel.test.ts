@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthUser } from '@/api/auth';
-import { activeNavEntry, flattenNav, visibleNavGroups, type NavGroup } from '../navModel';
+import {
+  activeNavEntry,
+  flattenNav,
+  hubGroups,
+  isSettingsHub,
+  visibleNavGroups,
+  type NavGroup,
+} from '../navModel';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   id: 'u',
@@ -57,6 +64,25 @@ describe('visibleNavGroups', () => {
     const ids = flattenNav(visible).map((e) => e.item.id);
     expect(ids).toContain('orgs');
     expect(ids).not.toContain('api');
+  });
+});
+
+describe('settings hub scope (#1465)', () => {
+  it('leaves out only the general and workflow groups, so a new group joins by itself', () => {
+    const all = [
+      ...groups,
+      { id: 'workflow', items: groups[0]!.items },
+      { id: 'brand-new', items: groups[0]!.items },
+    ];
+    const visible = visibleNavGroups(all, user({ platform_admin: true }));
+    expect(hubGroups(visible).map((g) => g.id)).toEqual(['work', 'platform', 'brand-new']);
+  });
+
+  it('tells the hub apart from the pages below it', () => {
+    expect(isSettingsHub('/admin')).toBe(true);
+    expect(isSettingsHub('/admin/')).toBe(true);
+    expect(isSettingsHub('/admin/users')).toBe(false);
+    expect(isSettingsHub('/administrators')).toBe(false);
   });
 });
 

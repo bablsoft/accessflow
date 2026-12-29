@@ -19,6 +19,8 @@ test.describe('sidebar navigation', () => {
     // AntD folds the icon's aria-label into the accessible name, and Playwright matches `name`
     // as a substring, so "Dashboard" would also pick up "dashboard Datasource health".
     await expect(page.locator('a.af-sidebar-item[href="/dashboard"]')).toBeVisible();
+    // So does the settings hub (#1465), the one configuration link that needs no expanding.
+    await expect(page.locator('a.af-sidebar-item[href="/admin"]')).toBeVisible();
   });
 
   test('expanding a sub-section reveals its links and survives a reload', async ({ page }) => {

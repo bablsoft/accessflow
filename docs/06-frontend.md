@@ -135,6 +135,7 @@ accessflow-ui/
 │   │   ├── useWebSocket.ts         # Typed `subscribe` wrapper for components
 │   │   ├── useSchemaIntrospect.ts  # Fetch and cache datasource schema
 │   │   ├── useAiAnalysis.ts        # Debounced AI analysis calls from editor
+│   │   ├── useConfigurationCheckup.ts # Configuration checkup, sent only with SETUP_PROGRESS_VIEW (#1465)
 │   │   ├── useDebouncedValue.ts    # Trailing-edge debounce of a value (#865)
 │   │   ├── useSqlReviewLint.ts     # Debounced live SQL review evaluation for the editor (#865)
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
@@ -203,6 +204,7 @@ accessflow-ui/
 │   │       ├── NotificationsPage.tsx
 │   │       ├── SamlConfigPage.tsx    # SAML 2.0 SSO configuration
 │   │       ├── ScimConfigPage.tsx    # SCIM 2.0 provisioning config + bearer tokens (#621)
+│   │       ├── hub/                  # SettingsHubPage at /admin + settingsHub.ts (descriptions, status, search) — #1465
 │   │       ├── service-accounts/     # ServiceAccountsPage (list + create) and ServiceAccountSettingsPage (six tabs) — #875
 │   │       ├── LangfuseConfigPage.tsx # Langfuse tracing + prompt management
 │   │       ├── HelpAgentConfigPage.tsx # In-app help chat agent settings + corpus status (AF-906)
@@ -664,6 +666,31 @@ and **Who has access** (either permission, so an auditor lands on the reverse in
 
 Home routing is permission-driven since AF-522: `homePathForUser` (`utils/homePath.ts`) sends an auditor-shaped user (holds `COMPLIANCE_REPORT_VIEW`, lacks `QUERY_SUBMIT_SELECT`) to `/admin/auditor`; everyone else lands on `/dashboard` (AF-498), and `AuthGuard` bounces a permission-mismatch to that same home.
 
+### SettingsHubPage *(any authenticated user)* — #1465
+
+`/admin` (`pages/admin/hub/SettingsHubPage.tsx`, lazy-loaded): every configuration page the user may
+open, as cards. It has no route guard of its own and **grants nothing** — every card links to a route
+that keeps its own `AuthGuard`.
+
+- **Derived, never listed.** The cards are `hubGroups(visibleNavGroups(buildNavGroups(t), user))`:
+  the sidebar's own tree minus the `general` and `workflow` groups, so permission and
+  governance-domain filtering are exactly the sidebar's, and a new group joins the hub by itself.
+- **Descriptions** live in `HUB_DESCRIPTION_KEYS` (`pages/admin/hub/settingsHub.ts`), keyed by nav
+  item id, and not in the `GROUPS` literal, which the help-corpus generator parses as data. **A new
+  sidebar entry in a covered group needs a line there** plus `admin.hub.descriptions.*` in all eight
+  locales; `settingsHub.test.ts` fails without it.
+- **Status pills** come from `GET /admin/configuration-checkup` through
+  `hooks/useConfigurationCheckup.ts` (`configurationCheckupKeys.current()`, `staleTime` 60 s). The
+  query is disabled without `SETUP_PROGRESS_VIEW`, so nobody else sends the request. `AREA_NAV_ID`
+  maps a checkup area to its card; `cardStatus` shows *Needs attention* for a `FAILED` critical or
+  warning check, otherwise the area's `configured` flag, and no pill where the checkup reports no
+  area (most cards, and an area whose reporter failed). A check that ended in `ERROR` changes
+  nothing by itself, so a reported area keeps its state. The cards render at once; only the pills
+  wait. Opening the page always asks again (`refetchOnMount: 'always'`) and shows the previous
+  answer meanwhile, so an admin returning from the page they just fixed sees the new state. A failed request keeps the cards and shows `LoadError` above them.
+- **Search** (`filterHub`) matches label, description, group and sub-section label; a heading match
+  keeps everything under it.
+
 ### DashboardPage *(any authenticated user)* — AF-498
 
 The personalized home at `/dashboard` (lazy-loaded; nav entry in the unlabelled group at the very top
@@ -1007,9 +1034,11 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   crumb is plain text with `aria-current="page"`; on a page below it (a detail or settings page)
   it is a link back. Routes the menu does not list show no trail. The group and sub-section crumbs
   are hidden at ≤ 900px.
+  On the settings hub (`/admin`), which is not in the tree, the page title is the only crumb.
 - **Command palette** (`components/command/CommandPalette.tsx`, `cmdk`). Opened by the trigger or
   `⌘K` / `Ctrl+K` (handled in `AppLayout`). It searches every destination the user can see —
-  the same permission- and domain-filtered tree the sidebar renders — and lists recently visited
+  the same permission- and domain-filtered tree the sidebar renders, plus the settings hub when it
+  has cards for them — and lists recently visited
   destinations (`preferencesStore.navRecent`, newest first, capped at six), a few actions (new
   query, switch theme, profile) and the five most recent queries (fetched only while open, and
   only with `QUERY_SUBMIT_SELECT`). It replaces the earlier decision to ship no global search.
@@ -1017,7 +1046,7 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   (`idle` / `connecting` / `open` / `reconnecting`); the dot is hidden while idle and pulses amber
   while reconnecting.
 
-**Pinned pages.** Every sidebar entry outside the top group has a pin button; pinned destinations
+**Pinned pages.** Every sidebar entry outside the top group, except the Settings link, has a pin button; pinned destinations
 (`preferencesStore.navPinned`, in pin order) render as a *Pinned* group under the top group and as
 their own block on the icon rail. Between 721px and 1024px the sidebar is always the icon rail.
 The active entry's highlight is a shared-layout element (`layoutId`), so it slides between entries;
@@ -1636,6 +1665,7 @@ for deployment recipes (Docker Compose, Helm).
 /datasources/new                    → DatasourceCreateWizardPage
 /datasources/:id/settings           → DatasourceSettingsPage
 
+/admin                              → SettingsHubPage (lazy; any authenticated — cards for every configuration page the user's own menu offers, #1465)
 /admin/users                        → UsersPage
 /admin/roles                        → RolesPage (lazy; custom roles + permission-matrix editor — AF-522)
 /admin/groups                       → GroupsListPage (lazy; user groups — AF-353)
@@ -1747,8 +1777,12 @@ failed run's error in an expandable row. Read-only: there are no mutations.
 
 Behaviour:
 
+- **The Settings link (#1465)** goes to the settings hub, `/admin`. It is `settingsNavItem(t)`, declared
+  beside the `GROUPS` literal rather than in it, and renders above the first group the hub covers —
+  only when `hubGroups(...)` is non-empty. It cannot be pinned, and it is active only on `/admin`
+  itself, never on the `/admin/…` pages below it.
 - **Default closed.** Every sub-section starts collapsed; expanding is opt-in. A first login
-  shows a short nav of group headings and the two generic entries, and the user opens the
+  shows a short nav of group headings, the entries of the top group and the Settings link, and the user opens the
   sections they work in.
 - **Persisted.** Expanded sub-section ids live in `preferencesStore.navExpandedSubgroups`
   (`toggleNavSubgroup`), persisted under `af-preferences`. It is an **allow-list** of ids, so a
