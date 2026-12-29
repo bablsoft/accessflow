@@ -19,7 +19,13 @@ type ReviewDetail = QueryDetail | ApiRequest | DeploymentRequest | RequestGroup;
 export type MyRequestReview =
   | { state: 'loading' }
   | { state: 'error' }
-  | { state: 'ready'; progress: ReviewProgress | null; changesRequested: boolean };
+  | {
+      state: 'ready';
+      progress: ReviewProgress | null;
+      changesRequested: boolean;
+      /** When the submitter may next nudge; null where there is no nudge (request groups). */
+      nudgeAvailableAt: string | null;
+    };
 
 function detailQuery(
   kind: ReviewedKind,
@@ -67,6 +73,8 @@ export function useMyRequestReviews(
                 progress: result.data.review_progress ?? null,
                 changesRequested:
                   'review_decisions' in result.data && isChangesRequested(result.data),
+                nudgeAvailableAt:
+                  ('nudge_available_at' in result.data && result.data.nudge_available_at) || null,
               },
             ],
           ];

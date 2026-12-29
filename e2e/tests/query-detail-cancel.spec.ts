@@ -248,10 +248,14 @@ test.describe.serial('query detail page — view + submitter cancel (AF-266)', (
       // through `enumLabels.ts` so they render the translated "Admin" string,
       // not the raw enum value.
       await dialog.getByLabel('Role').click();
-      await adminPage
+      const adminOption = adminPage
         .locator('.ant-select-item-option')
-        .filter({ hasText: /^Admin$/ })
-        .click();
+        .filter({ hasText: /^Admin$/ });
+      // AntD opens the popup off-screen and then moves it. A click before that
+      // makes Playwright scroll the virtual list, which removes this option once
+      // other specs have added enough custom roles.
+      await expect(adminOption).toBeInViewport();
+      await adminOption.click();
 
       await dialog.getByRole('button', { name: 'Send invitation' }).click();
       await expect(adminPage.getByText('Invitation email sent')).toBeVisible({

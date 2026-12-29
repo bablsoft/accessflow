@@ -15,6 +15,11 @@
     "approve": "Aprobar",
     "reject": "Rechazar",
     "duplicate": "Duplicar",
+    "nudge_reviewers": "Recordar a los revisores",
+    "nudge_reviewers_aria": "Recordar a los revisores: {{name}}",
+    "nudge_reviewers_available_in": "Disponible en {{duration}}",
+    "nudge_reviewers_success": "Se envió un recordatorio a los revisores",
+    "nudge_reviewers_error": "No se pudo enviar el recordatorio a los revisores",
     "add": "Añadir",
     "invite": "Invitar usuario",
     "sign_out": "Cerrar sesión",
@@ -4500,6 +4505,26 @@
       "RULE_INVALID": "La regla de recurrencia ya no se puede leer"
     }
   },
+  "resubmission": {
+    "edit_and_resubmit": "Editar y volver a enviar",
+    "edit_and_resubmit_aria": "Editar y volver a enviar: {{name}}",
+    "cancel_and_edit": "Cancelar y editar",
+    "cancel_and_edit_confirm_title": "¿Cancelar esta consulta y editarla?",
+    "cancel_and_edit_confirm_body": "La consulta sale de la cola de revisión. Después se abre el editor con una copia para que la modifiques y la envíes de nuevo.",
+    "loading": "Cargando la solicitud anterior…",
+    "banner_title": "Estás volviendo a enviar una solicitud anterior",
+    "banner_hint": "La nueva solicitud quedará vinculada a ella. Cierra este aviso para enviarla sin el vínculo.",
+    "view_original": "Ver la original",
+    "view_original_aria": "Ver la original (se abre en una pestaña nueva)",
+    "dismiss": "Quitar el vínculo con la original",
+    "datasource_unavailable": "La fuente de datos original, {{name}}, ya no está disponible para ti. Comprueba cuál está seleccionada antes de enviar.",
+    "connector_unavailable": "El conector original, {{name}}, ya no está disponible para ti, así que no se rellenó nada.",
+    "unavailable_title": "Esa solicitud no se cargó para volver a enviarla",
+    "unavailable_body": "Solo quien envió una solicitud puede volver a enviarla, y solo después de que se haya rechazado, cancelado, caducado o fallado.",
+    "load_failed": "No se pudo cargar la solicitud anterior.",
+    "link_of": "Reenvío de",
+    "link_as": "Reenviada como"
+  },
   "myRequests": {
     "title": "Mis solicitudes",
     "subtitle": "Tus consultas, solicitudes de API, despliegues, grupos de solicitudes y solicitudes de acceso, lo más reciente primero",
@@ -4508,6 +4533,8 @@
     "col_status": "Estado",
     "col_waiting_on": "Esperando a",
     "col_created": "Creada",
+    "col_actions": "Acciones",
+    "resubmitted": "Reenviada",
     "kind": {
       "query": "Consulta",
       "api": "Solicitud de API",

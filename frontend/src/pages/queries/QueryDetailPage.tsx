@@ -33,6 +33,8 @@ import { DetailCard } from '@/components/common/DetailCard';
 import { ApprovalTimeline, type TimelineStage } from '@/components/review/ApprovalTimeline';
 import { CostEstimatePanel } from '@/components/review/CostEstimatePanel';
 import { ApprovalPredictionPanel } from '@/components/review/ApprovalPredictionPanel';
+import { NudgeReviewersButton } from '@/components/review/NudgeReviewersButton';
+import { ResubmissionLinks } from '@/components/review/ResubmissionLinks';
 import { SqlReviewFindingList } from '@/components/review/SqlReviewFindingList';
 import { ShipsInDeploymentCallout } from '@/components/queries/ShipsInDeploymentCallout';
 import { countBlockingFindings } from '@/utils/sqlReview';
@@ -73,6 +75,7 @@ import {
 import { apiErrorMessage, queryCancelErrorMessage, queryReplayErrorMessage, reviewErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { pendingAiPoll } from '@/utils/pendingAiPoll';
+import { isResubmittable } from '@/utils/resubmission';
 import { isChangesRequested } from '@/utils/reviewApprovers';
 import { userDisplay } from '@/utils/userDisplay';
 import type { LinkedTicketRef, QueryDetail, QueryOccurrence } from '@/types/api';
@@ -301,6 +304,8 @@ export function QueryDetailPage() {
     (submitterId === user.id || hasPermission(user, 'QUERY_ADMIN'));
   // Replay is offered once a query has executed; its immutable snapshot exists from then on.
   const canReplay = query.status === 'EXECUTED';
+  const isSubmitter = submitterId === user.id;
+  const editAndResubmit = () => navigate(`/editor?resubmit=${query.id}`);
   const replayTargets = (replayDatasources?.content ?? []).filter(
     (d) => d.active && d.id !== query.datasource.id && d.db_type === query.db_type,
   );
@@ -384,6 +389,20 @@ export function QueryDetailPage() {
         when: timeAgo(latestDecision.decided_at),
         comment: latestDecision.comment ?? '',
       }),
+      // A request in review cannot be changed, so acting on the comment means cancelling it first.
+      action: isSubmitter ? (
+        <Popconfirm
+          title={t('resubmission.cancel_and_edit_confirm_title')}
+          description={t('resubmission.cancel_and_edit_confirm_body')}
+          okText={t('resubmission.cancel_and_edit')}
+          cancelText={t('common.back')}
+          onConfirm={() => cancelMutation.mutate(undefined, { onSuccess: editAndResubmit })}
+        >
+          <Button size="small" icon={<EditOutlined />} loading={cancelMutation.isPending}>
+            {t('resubmission.cancel_and_edit')}
+          </Button>
+        </Popconfirm>
+      ) : undefined,
     });
   }
   if (aiFailed) {
@@ -575,6 +594,16 @@ export function QueryDetailPage() {
             >
               {t('common.duplicate')}
             </Button>
+            {isSubmitter && isResubmittable(query) && (
+              <Button icon={<EditOutlined />} onClick={editAndResubmit}>
+                {t('resubmission.edit_and_resubmit')}
+              </Button>
+            )}
+            <NudgeReviewersButton
+              kind="query"
+              id={query.id}
+              availableAt={query.nudge_available_at}
+            />
             {canCancel && (
               <Popconfirm
                 title={
@@ -687,6 +716,7 @@ export function QueryDetailPage() {
               />
             </>
           )}
+          <ResubmissionLinks request={query} pathFor={(target) => `/queries/${target}`} />
         </div>
         <div className="qd-main">
           {banners.map((n) => (

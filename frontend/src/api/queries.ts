@@ -100,6 +100,11 @@ export async function cancelQuery(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/cancel`);
 }
 
+/** Reminds the people a review waits on (#1455); submitter only, at most once per cooldown. */
+export async function nudgeQuery(id: string): Promise<void> {
+  await apiClient.post(`${BASE}/${id}/nudge`);
+}
+
 export async function reanalyzeQuery(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/reanalyze`);
 }

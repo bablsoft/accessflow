@@ -108,6 +108,12 @@ describe('api/queries', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/queries/q-1/cancel');
   });
 
+  it('nudgeQuery POSTs /api/v1/queries/{id}/nudge', async () => {
+    post.mockResolvedValueOnce({ data: undefined });
+    await queriesApi.nudgeQuery('q-1');
+    expect(post).toHaveBeenCalledWith('/api/v1/queries/q-1/nudge');
+  });
+
   it('executeQuery POSTs /api/v1/queries/{id}/execute', async () => {
     post.mockResolvedValueOnce({
       data: { id: 'q-1', status: 'EXECUTED', rows_affected: 42, duration_ms: 100 },

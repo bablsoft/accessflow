@@ -15,6 +15,11 @@
     "approve": "Approuver",
     "reject": "Rejeter",
     "duplicate": "Dupliquer",
+    "nudge_reviewers": "Relancer les réviseurs",
+    "nudge_reviewers_aria": "Relancer les réviseurs : {{name}}",
+    "nudge_reviewers_available_in": "Disponible dans {{duration}}",
+    "nudge_reviewers_success": "Les réviseurs ont été relancés",
+    "nudge_reviewers_error": "Les réviseurs n'ont pas pu être relancés",
     "add": "Ajouter",
     "invite": "Inviter un utilisateur",
     "sign_out": "Se déconnecter",
@@ -4500,6 +4505,26 @@
       "RULE_INVALID": "La règle de récurrence n’est plus lisible"
     }
   },
+  "resubmission": {
+    "edit_and_resubmit": "Modifier et soumettre à nouveau",
+    "edit_and_resubmit_aria": "Modifier et soumettre à nouveau : {{name}}",
+    "cancel_and_edit": "Annuler et modifier",
+    "cancel_and_edit_confirm_title": "Annuler cette requête et la modifier ?",
+    "cancel_and_edit_confirm_body": "La requête quitte la file de revue. L'éditeur s'ouvre ensuite avec une copie que vous pouvez modifier et soumettre à nouveau.",
+    "loading": "Chargement de la demande précédente…",
+    "banner_title": "Vous soumettez à nouveau une demande précédente",
+    "banner_hint": "La nouvelle demande y sera liée. Fermez cet avis pour la soumettre sans ce lien.",
+    "view_original": "Voir l'original",
+    "view_original_aria": "Voir l'original (s'ouvre dans un nouvel onglet)",
+    "dismiss": "Supprimer le lien vers l'original",
+    "datasource_unavailable": "La source de données d'origine, {{name}}, n'est plus à votre disposition. Vérifiez celle qui est sélectionnée avant de soumettre.",
+    "connector_unavailable": "Le connecteur d'origine, {{name}}, n'est plus à votre disposition ; rien n'a donc été prérempli.",
+    "unavailable_title": "Cette demande n'a pas été chargée pour une nouvelle soumission",
+    "unavailable_body": "Seule la personne qui a soumis une demande peut la soumettre à nouveau, et seulement après son rejet, son annulation, son expiration ou son échec.",
+    "load_failed": "La demande précédente n'a pas pu être chargée.",
+    "link_of": "Nouvelle soumission de",
+    "link_as": "Soumise à nouveau sous"
+  },
   "myRequests": {
     "title": "Mes demandes",
     "subtitle": "Tes requêtes, demandes d'API, déploiements, groupes de demandes et demandes d'accès, du plus récent au plus ancien",
@@ -4508,6 +4533,8 @@
     "col_status": "Statut",
     "col_waiting_on": "En attente de",
     "col_created": "Créée",
+    "col_actions": "Actions",
+    "resubmitted": "Soumise à nouveau",
     "kind": {
       "query": "Requête",
       "api": "Demande d'API",

@@ -15,6 +15,11 @@
     "approve": "Genehmigen",
     "reject": "Ablehnen",
     "duplicate": "Duplizieren",
+    "nudge_reviewers": "Prüfer erinnern",
+    "nudge_reviewers_aria": "Prüfer erinnern: {{name}}",
+    "nudge_reviewers_available_in": "Verfügbar in {{duration}}",
+    "nudge_reviewers_success": "Die Prüfer wurden erinnert",
+    "nudge_reviewers_error": "Die Prüfer konnten nicht erinnert werden",
     "add": "Hinzufügen",
     "invite": "Benutzer einladen",
     "sign_out": "Abmelden",
@@ -4500,6 +4505,26 @@
       "RULE_INVALID": "Die Wiederholungsregel kann nicht mehr gelesen werden"
     }
   },
+  "resubmission": {
+    "edit_and_resubmit": "Bearbeiten und erneut einreichen",
+    "edit_and_resubmit_aria": "Bearbeiten und erneut einreichen: {{name}}",
+    "cancel_and_edit": "Abbrechen und bearbeiten",
+    "cancel_and_edit_confirm_title": "Diese Abfrage abbrechen und bearbeiten?",
+    "cancel_and_edit_confirm_body": "Die Abfrage verlässt die Prüfwarteschlange. Danach öffnet sich der Editor mit einer Kopie, die Sie ändern und erneut einreichen können.",
+    "loading": "Frühere Anfrage wird geladen…",
+    "banner_title": "Sie reichen eine frühere Anfrage erneut ein",
+    "banner_hint": "Die neue Anfrage wird mit ihr verknüpft. Schließen Sie diesen Hinweis, um ohne Verknüpfung einzureichen.",
+    "view_original": "Original anzeigen",
+    "view_original_aria": "Original anzeigen (wird in einem neuen Tab geöffnet)",
+    "dismiss": "Verknüpfung zum Original entfernen",
+    "datasource_unavailable": "Die ursprüngliche Datenquelle {{name}} steht Ihnen nicht mehr zur Verfügung. Prüfen Sie vor dem Einreichen, welche ausgewählt ist.",
+    "connector_unavailable": "Der ursprüngliche Connector {{name}} steht Ihnen nicht mehr zur Verfügung, daher wurde nichts ausgefüllt.",
+    "unavailable_title": "Diese Anfrage wurde nicht zum erneuten Einreichen geladen",
+    "unavailable_body": "Nur wer eine Anfrage eingereicht hat, kann sie erneut einreichen, und nur nachdem sie abgelehnt oder abgebrochen wurde, abgelaufen oder fehlgeschlagen ist.",
+    "load_failed": "Die frühere Anfrage konnte nicht geladen werden.",
+    "link_of": "Erneute Einreichung von",
+    "link_as": "Erneut eingereicht als"
+  },
   "myRequests": {
     "title": "Meine Anfragen",
     "subtitle": "Deine Abfragen, API-Anfragen, Deployments, Anfragegruppen und Zugriffsanfragen, das Neueste zuerst",
@@ -4508,6 +4533,8 @@
     "col_status": "Status",
     "col_waiting_on": "Wartet auf",
     "col_created": "Erstellt",
+    "col_actions": "Aktionen",
+    "resubmitted": "Erneut eingereicht",
     "kind": {
       "query": "Abfrage",
       "api": "API-Anfrage",

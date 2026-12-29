@@ -15,6 +15,11 @@
     "approve": "批准",
     "reject": "拒绝",
     "duplicate": "复制",
+    "nudge_reviewers": "提醒审核人",
+    "nudge_reviewers_aria": "提醒审核人：{{name}}",
+    "nudge_reviewers_available_in": "{{duration}} 后可用",
+    "nudge_reviewers_success": "已提醒审核人",
+    "nudge_reviewers_error": "无法提醒审核人",
     "add": "添加",
     "invite": "邀请用户",
     "sign_out": "退出登录",
@@ -4500,6 +4505,26 @@
       "RULE_INVALID": "无法再读取周期规则"
     }
   },
+  "resubmission": {
+    "edit_and_resubmit": "编辑并重新提交",
+    "edit_and_resubmit_aria": "编辑并重新提交：{{name}}",
+    "cancel_and_edit": "取消并编辑",
+    "cancel_and_edit_confirm_title": "取消此查询并进行编辑？",
+    "cancel_and_edit_confirm_body": "该查询将离开审核队列。随后编辑器会打开它的副本，供您修改并重新提交。",
+    "loading": "正在加载先前的请求…",
+    "banner_title": "您正在重新提交先前的请求",
+    "banner_hint": "新请求将与其关联。关闭此提示即可在不关联的情况下提交。",
+    "view_original": "查看原始请求",
+    "view_original_aria": "查看原始请求（在新标签页中打开）",
+    "dismiss": "移除与原始请求的关联",
+    "datasource_unavailable": "您已无法使用原始数据源 {{name}}。提交前请确认当前选择的数据源。",
+    "connector_unavailable": "您已无法使用原始连接器 {{name}}，因此未填充任何内容。",
+    "unavailable_title": "未加载该请求以重新提交",
+    "unavailable_body": "只有提交人本人可以重新提交请求，且仅限于请求被拒绝、已取消、已超时或失败之后。",
+    "load_failed": "无法加载先前的请求。",
+    "link_of": "重新提交自",
+    "link_as": "已重新提交为"
+  },
   "myRequests": {
     "title": "我的请求",
     "subtitle": "你的查询、API 请求、部署、请求组和访问申请，按时间从新到旧排列",
@@ -4508,6 +4533,8 @@
     "col_status": "状态",
     "col_waiting_on": "等待",
     "col_created": "创建时间",
+    "col_actions": "操作",
+    "resubmitted": "已重新提交",
     "kind": {
       "query": "查询",
       "api": "API 请求",

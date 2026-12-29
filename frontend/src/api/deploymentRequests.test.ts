@@ -95,6 +95,12 @@ describe('api/deploymentRequests', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/deployment-requests/d-1/cancel');
   });
 
+  it('nudges the reviewers of a deployment request', async () => {
+    post.mockResolvedValue({ data: undefined });
+    await api.nudgeDeploymentRequest('d-1');
+    expect(post).toHaveBeenCalledWith('/api/v1/deployment-requests/d-1/nudge');
+  });
+
   it('fetches the gate status by request id', async () => {
     get.mockResolvedValue({
       data: { request_id: 'd-1', status: 'APPROVED', releasable: true, frozen: false },
