@@ -2314,15 +2314,31 @@ The Topbar replaces the standalone logout button with an Ant `Dropdown` whose me
 
 ## Progressive Web App & Web Push (AF-444)
 
-The app is an installable PWA with an offline-capable review-queue shell and one-tap push approvals.
+The app is an installable PWA with one-tap push approvals. Its shell also starts without a network,
+but nothing else works offline: the review queue and every decision need the server.
 
 - **Build & service worker.** `vite-plugin-pwa` runs in `injectManifest` mode: we own the service
   worker source at [`src/sw.ts`](../frontend/src/sw.ts) (so the push / notificationclick handlers are
-  hand-written), while Workbox injects the precache manifest for the offline shell. `src/sw.ts` is a
+  hand-written), while Workbox injects the precache manifest for the app shell. `src/sw.ts` is a
   `ServiceWorkerGlobalScope` file excluded from the app `tsconfig`/ESLint (it is bundled by
-  vite-plugin-pwa's esbuild). The SW precaches the app shell, serves cached `index.html` for
-  navigations when offline, renders the push notification with **Approve** / **Reject** actions, and on
+  vite-plugin-pwa's esbuild); its fetch, install and activate handlers are covered by
+  `src/sw.test.ts`. The SW renders the push notification with **Approve** / **Reject** actions, and on
   `notificationclick` deep-links to `/reviews/{id}/decide?action=…`.
+- **Offline shell.** On install the SW stores the page (`/`) and the hashed JS / CSS under `/assets/`.
+  A reload without a network then starts the app, and `BootGate` shows its "Could not reach the
+  AccessFlow server" screen with a **Retry** button (`e2e/tests/offline-reload.spec.ts`).
+  - Page loads go to the network first; the stored page is used only when that request fails.
+  - A hashed asset is served from the cache first, because its content never changes under the same
+    name. Only a JS or CSS answer is stored under such a name.
+  - The page is stored only when every asset it names belongs to the SW's own release. During a rollout
+    it can still come from the previous one.
+  - The install never fails over a missing file, because Web Push needs the SW. What it missed is
+    stored when a later page load brings it.
+  - Everything else is left to the browser and never stored: `/api/**` (also when opened as a page,
+    as in a single sign-on redirect), `/runtime-config.js`, fonts, icons and other origins. Do not add
+    a file with a fixed name to the cache-first set: it would go stale.
+  - The cache name holds the revision of `index.html`, so every release that changes an asset gets its
+    own cache, and activating the new SW deletes the older ones.
 - **Manifest & icons.** Generated from the plugin `manifest` option (`manifest.webmanifest`,
   `display: standalone`, `start_url: /reviews`), with a maskable SVG icon at `public/pwa-icon.svg`.
 - **Registration.** `main.tsx` registers `/sw.js` manually (production only) — never via an inline

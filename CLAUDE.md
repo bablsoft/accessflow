@@ -575,7 +575,7 @@ For all frontend dependencies, pin to the **latest stable** version available on
 | @codemirror/merge | 6.x | Side-by-side Git-style diff for saved-query version history (AF-442) |
 | @codemirror/lint | 6.x | One diagnostics surface for live deterministic SQL review findings and AI issues — lint gutter + hover tooltips, pushed by `setDiagnostics` without rebuilding the view (#865) |
 | yjs + y-codemirror.next + y-protocols | 13.x / 0.3.x / 1.x | CRDT collaborative editing of a query in review — shared doc, remote cursors, awareness (AF-441) |
-| vite-plugin-pwa | 1.x | PWA build — `injectManifest` mode; Workbox precaches the offline review-queue shell, custom `src/sw.ts` owns the push / notificationclick handlers (AF-444) |
+| vite-plugin-pwa | 1.x | PWA build — `injectManifest` mode; Workbox injects the precache list, custom `src/sw.ts` serves the page and the hashed assets offline (never `/api/**` or `/runtime-config.js`) and owns the push / notificationclick handlers (AF-444) |
 | cmdk | 1.x | Command palette (`components/command/`) — Ctrl/Cmd+K search over the permission-filtered nav tree |
 | motion | 14.x | App-level animation through `src/motion/` (`LazyMotion`, `m` from `motion/react-m`); also used by the vendored charts |
 | @fontsource-variable/geist + geist-mono | 5.x | Self-hosted Geist — the app makes no font-CDN request |
