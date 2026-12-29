@@ -33,6 +33,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -96,7 +98,7 @@ class RoutingDataSourceResolverTest {
     void recordsAcquireObservationWithQueryTypeAndSuccessOutcome() throws SQLException {
         givenReplicas();
 
-        resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(meterRegistry.get("accessflow.datasource.acquire")
                 .tags("query_type", "SELECT", "outcome", "success")
@@ -105,7 +107,7 @@ class RoutingDataSourceResolverTest {
 
     @Test
     void nonSelectAlwaysUsesPrimary() throws SQLException {
-        var connection = resolver.acquire(datasourceId, QueryType.INSERT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.INSERT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(primaryConnection);
         verify(poolManager, never()).replicaEndpoints(datasourceId);
@@ -116,7 +118,7 @@ class RoutingDataSourceResolverTest {
     void selectWithoutReplicaUsesPrimary() throws SQLException {
         givenReplicas();
 
-        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(primaryConnection);
         verify(auditLogService, never()).record(any());
@@ -127,7 +129,7 @@ class RoutingDataSourceResolverTest {
         givenReplicas(endpointA);
         when(poolManager.resolveReplica(datasourceId, endpointA)).thenReturn(replicaPoolA);
 
-        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(replicaConnectionA);
         verify(poolManager, never()).resolve(datasourceId);
@@ -140,9 +142,9 @@ class RoutingDataSourceResolverTest {
         when(poolManager.resolveReplica(datasourceId, endpointA)).thenReturn(replicaPoolA);
         when(poolManager.resolveReplica(datasourceId, endpointB)).thenReturn(replicaPoolB);
 
-        var first = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
-        var second = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
-        var third = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var first = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
+        var second = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
+        var third = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(first).isSameAs(replicaConnectionA);
         assertThat(second).isSameAs(replicaConnectionB);
@@ -157,9 +159,9 @@ class RoutingDataSourceResolverTest {
         when(poolManager.resolveReplica(datasourceId, endpointB)).thenReturn(replicaPoolB);
         when(replicaPoolA.getConnection()).thenThrow(new SQLException("conn refused"));
 
-        var first = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var first = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
         // Endpoint A is now DOWN — the next SELECT must not try it again.
-        var second = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var second = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(first).isSameAs(replicaConnectionB);
         assertThat(second).isSameAs(replicaConnectionB);
@@ -177,7 +179,7 @@ class RoutingDataSourceResolverTest {
         when(replicaPoolB.getConnection()).thenThrow(new SQLException("b gone"));
         when(lookupService.findById(datasourceId)).thenReturn(Optional.of(activeDescriptor()));
 
-        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(primaryConnection);
         var captor = ArgumentCaptor.forClass(AuditEntry.class);
@@ -202,8 +204,8 @@ class RoutingDataSourceResolverTest {
         when(replicaPoolA.getConnection()).thenThrow(new SQLException("gone"));
         when(lookupService.findById(datasourceId)).thenReturn(Optional.of(activeDescriptor()));
 
-        resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL); // fails + audits, opens circuit
-        var second = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL); // circuit open: no attempt
+        resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30); // fails + audits, opens circuit
+        var second = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30); // circuit open: no attempt
 
         assertThat(second).isSameAs(primaryConnection);
         verify(replicaPoolA, times(1)).getConnection();
@@ -217,7 +219,7 @@ class RoutingDataSourceResolverTest {
                 new PoolInitializationException("pool init failed", new RuntimeException()));
         when(lookupService.findById(datasourceId)).thenReturn(Optional.of(activeDescriptor()));
 
-        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(primaryConnection);
         verify(auditLogService, times(1)).record(any());
@@ -231,7 +233,7 @@ class RoutingDataSourceResolverTest {
         when(primaryPool.getConnection()).thenThrow(new SQLException("primary gone"));
         when(lookupService.findById(datasourceId)).thenReturn(Optional.of(activeDescriptor()));
 
-        assertThatThrownBy(() -> resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL))
+        assertThatThrownBy(() -> resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("primary gone");
         verify(auditLogService, times(1)).record(any());
@@ -245,7 +247,7 @@ class RoutingDataSourceResolverTest {
         when(lookupService.findById(datasourceId)).thenReturn(Optional.of(activeDescriptor()));
         when(auditLogService.record(any())).thenThrow(new RuntimeException("audit broken"));
 
-        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(primaryConnection);
     }
@@ -259,7 +261,7 @@ class RoutingDataSourceResolverTest {
         assertThat(healthRegistry.isCandidate(datasourceId, endpointA)).isFalse();
         healthRegistry.recordSuccess(datasourceId, endpointA); // simulate prober recovery
 
-        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL);
+        var connection = resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 30);
 
         assertThat(connection).isSameAs(replicaConnectionA);
         assertThat(healthRegistry.isHealthy(datasourceId, endpointA)).isTrue();
@@ -270,7 +272,7 @@ class RoutingDataSourceResolverTest {
         var reset = mock(java.sql.PreparedStatement.class);
         when(primaryConnection.prepareStatement(PooledSessionReset.POSTGRES_RESET)).thenReturn(reset);
 
-        var connection = resolver.acquire(datasourceId, QueryType.UPDATE, DbType.POSTGRESQL);
+        var connection = resolver.acquire(datasourceId, QueryType.UPDATE, DbType.POSTGRESQL, 30);
 
         assertThat(connection).isSameAs(primaryConnection);
         verify(reset).execute();
@@ -282,9 +284,44 @@ class RoutingDataSourceResolverTest {
         when(primaryConnection.prepareStatement(PooledSessionReset.POSTGRES_RESET)).thenReturn(reset);
         when(reset.execute()).thenThrow(new SQLException("reset refused"));
 
-        assertThatThrownBy(() -> resolver.acquire(datasourceId, QueryType.UPDATE, DbType.POSTGRESQL))
+        assertThatThrownBy(() -> resolver.acquire(datasourceId, QueryType.UPDATE, DbType.POSTGRESQL, 30))
                 .isInstanceOf(SQLException.class).hasMessage("reset refused");
         verify(primaryConnection).close();
+    }
+
+    @Test
+    void theWaitForTheTargetIsBoundedBeforeTheSessionReset() throws SQLException {
+        var reset = mock(java.sql.PreparedStatement.class);
+        when(primaryConnection.prepareStatement(PooledSessionReset.POSTGRES_RESET)).thenReturn(reset);
+
+        resolver.acquire(datasourceId, QueryType.UPDATE, DbType.POSTGRESQL, 5);
+
+        var order = inOrder(primaryConnection, reset);
+        order.verify(primaryConnection).setNetworkTimeout(any(), eq(35_000));
+        order.verify(reset).setQueryTimeout(5);
+        order.verify(reset).execute();
+    }
+
+    @Test
+    void theWaitForAReplicaIsBounded() throws SQLException {
+        givenReplicas(endpointA);
+        when(poolManager.resolveReplica(datasourceId, endpointA)).thenReturn(replicaPoolA);
+
+        resolver.acquire(datasourceId, QueryType.SELECT, DbType.MYSQL, 5);
+
+        verify(replicaConnectionA).setNetworkTimeout(any(), eq(35_000));
+    }
+
+    @Test
+    void aDriverWithoutNetworkTimeoutsStillGetsItsSessionReset() throws SQLException {
+        var reset = mock(java.sql.PreparedStatement.class);
+        when(primaryConnection.prepareStatement(PooledSessionReset.POSTGRES_RESET)).thenReturn(reset);
+        when(primaryConnection.getNetworkTimeout()).thenThrow(new AbstractMethodError());
+
+        var connection = resolver.acquire(datasourceId, QueryType.UPDATE, DbType.POSTGRESQL, 5);
+
+        assertThat(connection).isSameAs(primaryConnection);
+        verify(reset).execute();
     }
 
     private DatasourceConnectionDescriptor activeDescriptor() {

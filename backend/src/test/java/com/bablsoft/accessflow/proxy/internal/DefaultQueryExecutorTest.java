@@ -419,6 +419,16 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void aDryRunStopsWaitingForAnAnswerSomeTimeAfterItsTimeout() throws SQLException {
+        executor.dryRun(new QueryExecutionRequest(datasourceId, "SELECT 1", QueryType.SELECT,
+                null, Duration.ofSeconds(5)));
+
+        var order = org.mockito.Mockito.inOrder(connection, dryRunPlanner);
+        order.verify(connection).setNetworkTimeout(any(), eq(35_000));
+        order.verify(dryRunPlanner).plan(any());
+    }
+
+    @Test
     void aShorterNetworkTimeoutOfTheConnectionIsKept() throws SQLException {
         when(connection.getNetworkTimeout()).thenReturn(5_000);
 

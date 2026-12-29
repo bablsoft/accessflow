@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +50,12 @@ class RoutingDataSourceResolver {
 
     private static final Logger log = LoggerFactory.getLogger(RoutingDataSourceResolver.class);
 
+    /**
+     * How long past the statement timeout a connection may stay silent. The statement timeout is
+     * enforced by asking the server to cancel, which cannot work once the server is out of reach.
+     */
+    private static final Duration NETWORK_TIMEOUT_GRACE = Duration.ofSeconds(30);
+
     private final DatasourceConnectionPoolManager poolManager;
     private final ReplicaHealthRegistry healthRegistry;
     private final DatasourceLookupService datasourceLookupService;
@@ -65,14 +72,18 @@ class RoutingDataSourceResolver {
      * connection is handed over with its session reset ({@link PooledSessionReset}); one that cannot
      * be reset is closed and the failure propagates, so no statement runs in a session another
      * statement left behind.
+     *
+     * <p>The wait for the target is bounded before the reset, so the bound covers the reset and
+     * everything the caller runs on the connection.
      */
-    Connection acquire(UUID datasourceId, QueryType queryType, DbType dbType) throws SQLException {
+    Connection acquire(UUID datasourceId, QueryType queryType, DbType dbType, int timeoutSeconds)
+            throws SQLException {
         Observation observation = Observation.createNotStarted("accessflow.datasource.acquire", observationRegistry)
                 .lowCardinalityKeyValue("query_type", queryType.name())
                 .start();
         try (Observation.Scope ignored = observation.openScope()) {
             Connection connection = doAcquire(datasourceId, queryType);
-            resetOrClose(connection, dbType);
+            prepareOrClose(connection, dbType, timeoutSeconds);
             observation.lowCardinalityKeyValue("outcome", "success");
             return connection;
         } catch (SQLException | RuntimeException ex) {
@@ -84,9 +95,11 @@ class RoutingDataSourceResolver {
         }
     }
 
-    private void resetOrClose(Connection connection, DbType dbType) throws SQLException {
+    private void prepareOrClose(Connection connection, DbType dbType, int timeoutSeconds)
+            throws SQLException {
         try {
-            sessionReset.apply(connection, dbType);
+            boundNetworkWait(connection, timeoutSeconds);
+            sessionReset.apply(connection, dbType, timeoutSeconds);
         } catch (SQLException | RuntimeException ex) {
             try {
                 connection.close();
@@ -94,6 +107,24 @@ class RoutingDataSourceResolver {
                 ex.addSuppressed(closeEx);
             }
             throw ex;
+        }
+    }
+
+    /**
+     * Ends the wait for an answer that never comes, which then fails like any lost connection. The
+     * pool restores the connection's own value when it is returned; a shorter one is kept. This is
+     * best effort: a driver that cannot do it, or predates it (JDBC 4.1), still runs the statement.
+     */
+    private static void boundNetworkWait(Connection connection, int timeoutSeconds) {
+        int millis = (int) Math.min(Integer.MAX_VALUE,
+                Duration.ofSeconds(timeoutSeconds).plus(NETWORK_TIMEOUT_GRACE).toMillis());
+        try {
+            int current = connection.getNetworkTimeout();
+            if (current <= 0 || current > millis) {
+                connection.setNetworkTimeout(Runnable::run, millis);
+            }
+        } catch (SQLException | UnsupportedOperationException | AbstractMethodError ex) {
+            log.debug("The driver has no network timeout: {}", ex.getMessage());
         }
     }
 
