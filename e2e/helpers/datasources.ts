@@ -13,7 +13,10 @@ export function apiBase(): string {
   return process.env.E2E_API_BASE ?? DEFAULT_API_BASE;
 }
 
-function mailcrabBase(): string {
+// Resolve the Mailcrab HTTP/JSON API. The compose files publish it on port 1080; set
+// E2E_MAILCRAB_BASE when your stack maps it elsewhere. Never hardcode the address in a
+// spec: port 1080 may belong to another stack, and purgeMailcrab would empty its mailbox.
+export function mailcrabBase(): string {
   return process.env.E2E_MAILCRAB_BASE ?? DEFAULT_MAILCRAB_BASE;
 }
 
@@ -1199,8 +1202,7 @@ export async function purgeMailcrab(request: APIRequestContext): Promise<void> {
 
 // Polls Mailcrab for the most recent email addressed to `recipient` and
 // extracts the one-time invitation token from the `/invite/{token}` URL in
-// the body. Mirrors the inline implementation in tests/query-detail-cancel.spec.ts
-// so future specs can reuse it.
+// the body.
 export async function waitForInviteToken(
   request: APIRequestContext,
   recipient: string,

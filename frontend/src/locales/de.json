@@ -4124,7 +4124,7 @@
       "NETWORK_ZONE_MANAGE": "Netzwerkzonen verwalten",
       "SMTP_CONFIGURE": "SMTP konfigurieren",
       "LOCALIZATION_CONFIGURE": "Lokalisierung konfigurieren",
-      "SETUP_PROGRESS_VIEW": "Setup-Fortschritt und Governance-Bereiche ansehen & ändern",
+      "SETUP_PROGRESS_VIEW": "Setup-Fortschritt und Governance-Bereiche ansehen & ändern; Konfigurationsprüfung ansehen",
       "EXPORT_POLICY_MANAGE": "Exportrichtlinien verwalten",
       "ROW_LIMIT_POLICY_MANAGE": "Zeilenlimit-Richtlinien verwalten",
       "DEPLOYMENT_PIPELINE_MANAGE": "Deployment-Pipelines verwalten",

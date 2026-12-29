@@ -4223,6 +4223,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `DELETE` | `/admin/slack-app-config` | Delete the Slack app configuration *(ADMIN only)* |
 | `POST` | `/admin/slack-app-config/test` | Post a test message to the default channel via the bot token *(ADMIN only)* |
 | `GET` | `/admin/setup-progress` | Onboarding progress for the caller's organization *(ADMIN only)* |
+| `GET` | `/admin/configuration-checkup` | Read-only checks for broken or risky configuration (#1462) *(`SETUP_PROGRESS_VIEW`)* |
 | `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses (#926) *(ADMIN only)* |
 | `PUT` | `/admin/governance-domains` | Replace both governance-domain flags for the caller's organization (#926) *(ADMIN only)* |
 | `GET` | `/admin/governance-presets` | Quick-start governance presets, previewed for the caller's organization (#1434) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
@@ -8424,6 +8425,87 @@ The frontend additionally hides a governed domain's step from an admin who lacks
 
 **Response 401:** Not authenticated.
 **Response 403:** Caller is not an `ADMIN`.
+
+### GET /admin/configuration-checkup
+
+Runs every configuration check on demand and reports what is broken or risky (#1462, epic #1461).
+Gated on `SETUP_PROGRESS_VIEW`; no new permission was minted. The organization comes from the JWT.
+
+The call is read-only. It stores nothing, writes no audit row, sends no notification, and never opens
+a connection to a governed database. The response carries codes and arguments, never rendered text:
+the frontend owns the wording.
+
+**Response 200:**
+```json
+{
+  "evaluated_at": "2026-12-29T09:14:00Z",
+  "summary": { "critical": 1, "warning": 0, "info": 1 },
+  "areas": [],
+  "checks": [
+    {
+      "code": "ENCRYPTION_KEY_DEMO",
+      "area": "SYSTEM",
+      "severity": "CRITICAL",
+      "status": "FAILED",
+      "finding_count": 1,
+      "findings": [{ "args": {} }]
+    },
+    {
+      "code": "JWT_KEY_DEMO",
+      "area": "SYSTEM",
+      "severity": "CRITICAL",
+      "status": "PASSED",
+      "finding_count": 0,
+      "findings": []
+    },
+    {
+      "code": "UPDATE_AVAILABLE",
+      "area": "SYSTEM",
+      "severity": "INFO",
+      "status": "FAILED",
+      "finding_count": 1,
+      "findings": [
+        {
+          "args": {
+            "current_version": "2.10.0",
+            "latest_version": "2.11.0",
+            "changelog_url": "https://accessflow.io/changelog/#v2-11-0"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `evaluated_at` | When this response was computed. The server does not cache the response. |
+| `summary` | Number of findings per severity, over checks whose `status` is `FAILED`. Counts the uncapped totals. |
+| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. The three checks below report on no area, so the list is empty for now. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
+| `checks[]` | Every check exactly once, ordered by severity (`CRITICAL`, `WARNING`, `INFO`) and then by a fixed order within it. |
+| `checks[].status` | `PASSED` (no finding), `FAILED` (at least one finding) or `ERROR` (the check could not be evaluated; see below). |
+| `checks[].finding_count` | The true number of findings. `0` on an `ERROR` check means unknown. |
+| `checks[].findings[]` | At most 25 findings. `subject_id` and `subject_name` name the affected object and are omitted for an install-level finding. `args` is a map of strings, `{}` when there are none. |
+
+`area` is one of `SYSTEM`, `DATASOURCES`, `CONNECTORS`, `REVIEW_PLANS`, `AI_CONFIGS`,
+`NOTIFICATION_CHANNELS`, `AUDIT_SINKS`, `SAML`, `SCIM`.
+
+| `code` | Severity | Fails when | `args` |
+|--------|----------|------------|--------|
+| `ENCRYPTION_KEY_DEMO` | `CRITICAL` | `ENCRYPTION_KEY` is the demo key published in the root `docker-compose.yml` | — |
+| `JWT_KEY_DEMO` | `CRITICAL` | `JWT_PRIVATE_KEY` is the demo key published there | — |
+| `UPDATE_AVAILABLE` | `INFO` | [`GET /system/update-status`](#get-systemupdate-status) answers `update_available: true` | `current_version`, `latest_version`, `changelog_url` (omitted when the release manifest has none) |
+
+`UPDATE_AVAILABLE` reads the cached update status and never waits for it. It is therefore also `PASSED`
+whenever that status is not a clear yes: the update check is switched off, has not finished yet or
+failed, the build metadata is missing, or the running build is a pre-release. Like any other read of
+that status, the call may start its background refresh.
+
+One failing check owner never fails the response. Its checks are reported as `ERROR` with no findings,
+its areas are left out, the reason goes to the server log, and every other check still reports.
+
+**Response 401:** Not authenticated. **Response 403:** Caller lacks `SETUP_PROGRESS_VIEW`.
 
 ### GET /admin/governance-domains
 
