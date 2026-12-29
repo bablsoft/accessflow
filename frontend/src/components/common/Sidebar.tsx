@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   EditOutlined,
+  EyeOutlined,
   BranchesOutlined,
   DiffOutlined,
   ThunderboltOutlined,
@@ -154,6 +155,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
           id: 'workflow-access-lifecycle',
           label: t('nav.sub_access_lifecycle'),
           items: [
+            { id: 'my-access', to: '/my-access', label: t('nav.my_access'), icon: <EyeOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
             { id: 'request-access', to: '/access-requests', label: t('nav.request_access'), icon: <KeyOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
             { id: 'request-erasure', to: '/lifecycle/erasure', label: t('nav.request_erasure'), icon: <FieldTimeOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
             { id: 'erasure-review', to: '/lifecycle/erasure-reviews', label: t('nav.erasure_review'), icon: <FileProtectOutlined />, permissions: ['ERASURE_REVIEW'] },

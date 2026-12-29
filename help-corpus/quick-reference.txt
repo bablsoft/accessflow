@@ -67,6 +67,7 @@ Where things are in the app
     Schema drift · /schema-drift · needs SCHEMA_CHANGE_MANAGE — Schema differences per environment against its baseline.
 
   Workflow → Access & lifecycle
+    My access · /my-access · needs QUERY_SUBMIT_SELECT — Own access: what the user can do on each datasource, where it comes from, when it ends, and which other datasources they can request.
     Request access · /access-requests · needs QUERY_SUBMIT_SELECT — Ask for access to a datasource, or track a request already made.
     Request erasure · /lifecycle/erasure · needs QUERY_SUBMIT_SELECT — Right-to-erasure requests over personal data.
     Erasure review · /lifecycle/erasure-reviews · needs ERASURE_REVIEW — Review queue for erasure requests.

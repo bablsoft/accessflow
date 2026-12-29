@@ -35,6 +35,10 @@ describe('routeLabel', () => {
     expect(routeLabelKey('/admin/privileged-access')).toBe('nav.privileged_access');
   });
 
+  it('maps the self-service access page to its sidebar label (#1451)', () => {
+    expect(routeLabelKey('/my-access')).toBe('nav.my_access');
+  });
+
   it('does not match a route that merely starts with the same characters', () => {
     expect(routeLabelKey('/queries-archive')).toBeNull();
   });

@@ -56,4 +56,16 @@ test.describe('sidebar navigation', () => {
     await expect(page.getByRole('heading', { name: 'API call templates' })).toBeVisible();
     await expect(page.locator('a.af-sidebar-item[href="/api-call-templates"]')).toHaveClass(/active/);
   });
+
+  test('the Access & lifecycle sub-section leads to My access (#1451)', async ({ page }) => {
+    await login(page);
+    await expandNavSection(page, 'Workflow', 'Access & lifecycle');
+    await page.locator('a.af-sidebar-item[href="/my-access"]').click();
+    await page.waitForURL('**/my-access', { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'My access', exact: true })).toBeVisible();
+    await expect(page.locator('a.af-sidebar-item[href="/my-access"]')).toHaveClass(/active/);
+    await expect(page.locator('a.af-sidebar-item[href="/access-requests"]')).not.toHaveClass(
+      /active/,
+    );
+  });
 });

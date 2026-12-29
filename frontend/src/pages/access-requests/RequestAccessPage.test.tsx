@@ -482,6 +482,14 @@ describe('RequestAccessPage — prefill from the URL (#1450)', () => {
     expect(screen.getByRole('checkbox', { name: 'DDL' })).not.toBeChecked();
   });
 
+  it('links to the My access page (#1451)', () => {
+    render(wrap(<RequestAccessPage />));
+    expect(screen.getByRole('link', { name: 'See my access' })).toHaveAttribute(
+      'href',
+      '/my-access',
+    );
+  });
+
   it('does not count an untouched prefill as unsaved changes', async () => {
     getMyDatasourceAccess.mockResolvedValue(timeBoxedGrant);
     render(

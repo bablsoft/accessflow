@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import i18n from '@/i18n';
 import {
   accessGrantStatusLabel,
+  myAccessSourceLabel,
   API_CALL_TEMPLATE_CHANGE_TYPES,
   API_CALL_TEMPLATE_VISIBILITIES,
   API_PAGINATION_SOURCES,
@@ -364,5 +365,25 @@ describe('post-deployment verification enum labels (#1027)', () => {
     expect(verificationSampleSourceLabel(t, 'PIPELINE')).toBe('Pipeline');
     expect(verificationStatusLabel(t, 'FAILED')).toBe('failed');
     expect(verificationComparatorLabel(t, 'LT')).toBe('<');
+  });
+});
+
+describe('myAccessSourceLabel (#1451)', () => {
+  const grant = { can_read: true, can_write: false, can_ddl: false, can_break_glass: false };
+
+  it('names a group, a temporary grant and a direct grant', () => {
+    expect(myAccessSourceLabel(t, { kind: 'GROUP', group_name: 'analysts', ...grant })).toBe(
+      'Group: analysts',
+    );
+    expect(myAccessSourceLabel(t, { kind: 'DIRECT', access_request_id: 'r-1', ...grant })).toBe(
+      'Temporary',
+    );
+    expect(myAccessSourceLabel(t, { kind: 'DIRECT', ...grant })).toBe('Direct');
+  });
+
+  it('calls a direct grant with an expiry direct when no access request created it', () => {
+    expect(
+      myAccessSourceLabel(t, { kind: 'DIRECT', expires_at: '2026-10-01T12:00:00Z', ...grant }),
+    ).toBe('Direct');
   });
 });

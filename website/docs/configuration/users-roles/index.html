@@ -661,6 +661,18 @@
             changes the permission instead. Access that comes through a group is left as it is
             in both cases.
           </p>
+          <p>
+            <strong>My access</strong>, in the sidebar next to <strong>Request access</strong>,
+            shows each person their own access: every datasource they have been given access to,
+            whether they can read, write or change its structure, and when that ends. It also says
+            where the access comes from: a direct grant, a group, or an approved request (shown as
+            <em>Temporary</em>). <strong>Details</strong> lists the tables they can use on one
+            datasource, what is denied, which columns are masked, which tables are filtered to
+            some of the rows, and the row limits. A second list names the other datasources they
+            can request. API connections and emergency access are not shown. Administrators can
+            query every datasource without a grant, so the page tells them that its list is not
+            the limit of what they can query. Everyone sees only their own access here.
+          </p>
           <figure class="docs-figure">
             <picture>
               <source srcset="/images/docs/access-requests-queue-light.webp" media="(prefers-color-scheme: light)" />

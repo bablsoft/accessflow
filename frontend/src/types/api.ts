@@ -1361,6 +1361,12 @@ export interface MyDatasourceAccess {
   sources: MyAccessSource[];
 }
 
+export interface MyAccessOverview {
+  /** The caller's role skips the per-datasource grant check, so the grants listed are not consulted. */
+  query_admin: boolean;
+  datasources: MyDatasourceAccess[];
+}
+
 export interface MyDatasourceAccessDetail extends MyDatasourceAccess {
   allowed_schemas: MyAccessScope;
   allowed_tables: MyAccessScope;
