@@ -406,7 +406,7 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
-    void everyPathStopsWaitingForAnAnswerSomeTimeAfterTheStatementTimeout() throws SQLException {
+    void aStatementStopsWaitingForAnAnswerSomeTimeAfterItsTimeout() throws SQLException {
         var rs = emptyResultSet();
         when(statement.executeQuery()).thenReturn(rs);
 
@@ -432,6 +432,37 @@ class DefaultQueryExecutorTest {
         when(statement.getLargeUpdateCount()).thenReturn(1L);
         when(connection.getNetworkTimeout())
                 .thenThrow(new java.sql.SQLFeatureNotSupportedException("no"));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    @Test
+    void aDriverThatCannotReadItsNetworkTimeoutStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        when(connection.getNetworkTimeout()).thenThrow(new SQLException("Method not supported"));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    @Test
+    void aDriverThatCannotSetItsNetworkTimeoutStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        doThrow(new SQLException("Method not supported"))
+                .when(connection).setNetworkTimeout(any(), eq(60_000));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    @Test
+    void aDriverOlderThanNetworkTimeoutsStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        when(connection.getNetworkTimeout()).thenThrow(new AbstractMethodError());
 
         var result = (UpdateExecutionResult) executor.execute(update());
 

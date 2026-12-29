@@ -519,10 +519,10 @@ class DefaultQueryExecutor implements QueryExecutor {
 
     /**
      * Ends the wait for an answer that never comes, which then fails like any lost connection. The
-     * pool restores the connection's own value when it is returned; a shorter one is kept.
+     * pool restores the connection's own value when it is returned; a shorter one is kept. This is
+     * best effort: a driver that cannot do it, or predates it (JDBC 4.1), still runs the statement.
      */
-    private static void boundNetworkWait(Connection connection, Duration effectiveTimeout)
-            throws SQLException {
+    private static void boundNetworkWait(Connection connection, Duration effectiveTimeout) {
         int millis = (int) Math.min(Integer.MAX_VALUE,
                 Duration.ofSeconds(toTimeoutSeconds(effectiveTimeout))
                         .plus(NETWORK_TIMEOUT_GRACE).toMillis());
@@ -531,7 +531,7 @@ class DefaultQueryExecutor implements QueryExecutor {
             if (current <= 0 || current > millis) {
                 connection.setNetworkTimeout(Runnable::run, millis);
             }
-        } catch (UnsupportedOperationException | SQLFeatureNotSupportedException ex) {
+        } catch (SQLException | UnsupportedOperationException | AbstractMethodError ex) {
             log.debug("The driver has no network timeout: {}", ex.getMessage());
         }
     }
