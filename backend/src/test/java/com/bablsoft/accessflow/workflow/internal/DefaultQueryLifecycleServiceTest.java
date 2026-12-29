@@ -1394,6 +1394,24 @@ class DefaultQueryLifecycleServiceTest {
     }
 
     @Test
+    void executeAuditsAnUnknownOutcomeWhoseDriverErrorHasNoMessage() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenThrow(QueryExecutionFailedException.outcomeUnknown(
+                "whether it ran is unknown", null, "08S01", 0, new RuntimeException("cause")));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, atLeastOnce()).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata())
+                .containsEntry("outcome_unknown", true)
+                .containsEntry("sql_state", "08S01")
+                .doesNotContainKey("driver_error");
+    }
+
+    @Test
     void executeOmitsSqlStateWhenExecutionFailedExceptionHasNoSqlState() {
         when(queryRequestLookupService.findById(queryId))
                 .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.SELECT)));

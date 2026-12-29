@@ -896,7 +896,11 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         failureMetadata.put("query_type", query.queryType().name());
         if (outcomeUnknown(ex)) {
             failureMetadata.put("outcome_unknown", true);
-            failureMetadata.put("driver_error", ((QueryExecutionFailedException) ex).detail());
+            // An audit entry takes no null values, and a driver may give no message.
+            var driverError = ((QueryExecutionFailedException) ex).detail();
+            if (driverError != null) {
+                failureMetadata.put("driver_error", driverError);
+            }
         }
         if (ex instanceof QueryExecutionFailedException qef && qef.sqlState() != null) {
             failureMetadata.put("sql_state", qef.sqlState());
