@@ -8480,12 +8480,12 @@ the frontend owns the wording.
 
 | Field | Meaning |
 |-------|---------|
-| `evaluated_at` | When this response was computed. Nothing is cached on the server. |
+| `evaluated_at` | When this response was computed. The server does not cache the response. |
 | `summary` | Number of findings per severity, over checks whose `status` is `FAILED`. Counts the uncapped totals. |
-| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. An area nobody reports on is absent; the install checks report none. |
+| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. The three checks below report on no area, so the list is empty for now. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
 | `checks[]` | Every check exactly once, ordered by severity (`CRITICAL`, `WARNING`, `INFO`) and then by a fixed order within it. |
 | `checks[].status` | `PASSED` (no finding), `FAILED` (at least one finding) or `ERROR` (the check could not be evaluated; see below). |
-| `checks[].finding_count` | The true number of findings. |
+| `checks[].finding_count` | The true number of findings. `0` on an `ERROR` check means unknown. |
 | `checks[].findings[]` | At most 25 findings. `subject_id` and `subject_name` name the affected object and are omitted for an install-level finding. `args` is a map of strings, `{}` when there are none. |
 
 `area` is one of `SYSTEM`, `DATASOURCES`, `CONNECTORS`, `REVIEW_PLANS`, `AI_CONFIGS`,
@@ -8495,13 +8495,15 @@ the frontend owns the wording.
 |--------|----------|------------|--------|
 | `ENCRYPTION_KEY_DEMO` | `CRITICAL` | `ENCRYPTION_KEY` is the demo key published in the root `docker-compose.yml` | — |
 | `JWT_KEY_DEMO` | `CRITICAL` | `JWT_PRIVATE_KEY` is the demo key published there | — |
-| `UPDATE_AVAILABLE` | `INFO` | [`GET /system/update-status`](#get-systemupdate-status) knows of a newer stable release | `current_version`, `latest_version`, `changelog_url` (omitted when the release manifest has none) |
+| `UPDATE_AVAILABLE` | `INFO` | [`GET /system/update-status`](#get-systemupdate-status) answers `update_available: true` | `current_version`, `latest_version`, `changelog_url` (omitted when the release manifest has none) |
 
-`UPDATE_AVAILABLE` reads the cached update status, so it is also `PASSED` while no newer release is
-*known*: the update check is switched off, has not finished yet, or failed.
+`UPDATE_AVAILABLE` reads the cached update status and never waits for it. It is therefore also `PASSED`
+whenever that status is not a clear yes: the update check is switched off, has not finished yet or
+failed, the build metadata is missing, or the running build is a pre-release. Like any other read of
+that status, the call may start its background refresh.
 
 One failing check owner never fails the response. Its checks are reported as `ERROR` with no findings,
-the reason goes to the server log, and every other check still reports.
+its areas are left out, the reason goes to the server log, and every other check still reports.
 
 **Response 401:** Not authenticated. **Response 403:** Caller lacks `SETUP_PROGRESS_VIEW`.
 

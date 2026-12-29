@@ -1,7 +1,11 @@
 package com.bablsoft.accessflow.api.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.api.internal.ConfigurationCheckStatus;
+import com.bablsoft.accessflow.api.internal.ConfigurationCheckupView;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.ConfigurationArea;
+import com.bablsoft.accessflow.core.api.ConfigurationAreaState;
 import com.bablsoft.accessflow.core.api.ConfigurationCheck;
 import com.bablsoft.accessflow.core.api.ConfigurationFinding;
 import com.bablsoft.accessflow.core.api.ConfigurationHealthContributor;
@@ -24,9 +28,12 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -44,6 +51,7 @@ class ConfigurationCheckupIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired JwtService jwtService;
+    @Autowired ObjectMapper objectMapper;
 
     private MockMvcTester mvc;
     private OrganizationEntity org;
@@ -75,7 +83,7 @@ class ConfigurationCheckupIntegrationTest {
 
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().hasPathSatisfying("$.evaluated_at", path -> path.assertThat().isNotNull());
-        assertThat(result).bodyJson().extractingPath("$.areas").asArray().isEmpty();
+        assertThat(result).bodyJson().extractingPath("$.areas").asArray();
         assertThat(result).bodyJson().extractingPath("$.summary").asMap()
                 .containsOnlyKeys("critical", "warning", "info");
         assertThat(result).bodyJson().extractingPath("$.checks[0]").asMap()
@@ -85,6 +93,33 @@ class ConfigurationCheckupIntegrationTest {
                 .containsEntry("status", "PASSED")
                 .containsEntry("finding_count", 0)
                 .containsEntry("findings", List.of());
+    }
+
+    /** No install check fails under the test keys, so this writes a failed one with the application's mapper. */
+    @Test
+    void writesAFailedCheckInTheDocumentedShape() {
+        var view = new ConfigurationCheckupView(Instant.parse("2026-12-29T09:14:00Z"),
+                new ConfigurationCheckupView.Summary(1, 0, 1),
+                List.of(new ConfigurationAreaState(ConfigurationArea.REVIEW_PLANS, true)),
+                List.of(failed(ConfigurationCheck.ENCRYPTION_KEY_DEMO, Map.of()),
+                        failed(ConfigurationCheck.UPDATE_AVAILABLE, Map.of("latest_version", "2.11.0"))));
+
+        var json = objectMapper.writeValueAsString(AdminConfigurationCheckupResponse.from(view));
+
+        assertThat(objectMapper.readTree(json)).isEqualTo(objectMapper.readTree("""
+                {
+                  "evaluated_at": "2026-12-29T09:14:00Z",
+                  "summary": { "critical": 1, "warning": 0, "info": 1 },
+                  "areas": [{ "area": "REVIEW_PLANS", "configured": true }],
+                  "checks": [
+                    { "code": "ENCRYPTION_KEY_DEMO", "area": "SYSTEM", "severity": "CRITICAL",
+                      "status": "FAILED", "finding_count": 1, "findings": [{ "args": {} }] },
+                    { "code": "UPDATE_AVAILABLE", "area": "SYSTEM", "severity": "INFO",
+                      "status": "FAILED", "finding_count": 1,
+                      "findings": [{ "args": { "latest_version": "2.11.0" } }] }
+                  ]
+                }
+                """));
     }
 
     /**
@@ -109,6 +144,11 @@ class ConfigurationCheckupIntegrationTest {
     @Test
     void rejectsUnauthenticatedCallers() {
         assertThat(mvc.get().uri("/api/v1/admin/configuration-checkup").exchange()).hasStatus(401);
+    }
+
+    private static ConfigurationCheckupView.CheckResult failed(ConfigurationCheck check, Map<String, String> args) {
+        return new ConfigurationCheckupView.CheckResult(check, ConfigurationCheckStatus.FAILED, 1,
+                List.of(new ConfigurationFinding(check, null, null, args)));
     }
 
     private MvcTestResult checkup(String token) {

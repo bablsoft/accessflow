@@ -14,6 +14,9 @@ import java.util.UUID;
 /**
  * Reports a newer release from the cached update status. Until one is known (the update check is
  * switched off, has not finished yet, or failed) there is nothing to report and the check passes.
+ *
+ * <p>Reading a stale status makes {@link UpdateCheckService} refresh it in the background, as it does
+ * for every reader. The checkup never waits for that.
  */
 @Component
 @RequiredArgsConstructor

@@ -5843,13 +5843,13 @@ Also in `api/` (#1462, epic #1461). `GET /api/v1/admin/configuration-checkup` li
 
 Setup progress imports one lookup interface per module, which does not scale to every module. The checkup turns that around: each module reports on the configuration it owns, and `api` only collects.
 
-- `core/api/ConfigurationHealthContributor` — the extension point, discovered as Spring beans by type. A contributor declares its `checks()`, returns `findings(orgId)`, and may report which `areas(orgId)` are set up at all. `api` therefore depends on none of the contributing modules.
+- `core/api/ConfigurationHealthContributor` — the extension point, discovered as Spring beans by type. A contributor declares its `checks()`, returns `findings(orgId)`, and may report which `areas(orgId)` are set up at all. `api` therefore gains no dependency when a module starts to contribute.
 - `core/api/ConfigurationCheck` — the closed catalog of checks, each with an area and a severity. Exactly one contributor owns each value: two owners stop the application at startup, and `ConfigurationCheckupIntegrationTest` fails for a value nobody owns.
 - `api/internal/DefaultConfigurationCheckupService` — orders the checks, caps the findings at 25 per check while keeping the true count, and drops findings for a check the contributor did not declare.
 
-**Rules for a contributor.** Read-only and cheap, because nothing caches the result. Never connect to a governed database, never call out. No secrets in the finding arguments: every `SETUP_PROGRESS_VIEW` holder reads them.
+**Rules for a contributor.** Read-only and cheap, because nothing caches the result. Never connect to a governed database, and never make or wait for an outbound call. (`UpdateHealthContributor` only reads a cached status; reading it may start that cache's own background refresh, as every other reader does.) No secrets in the finding arguments: every `SETUP_PROGRESS_VIEW` holder reads them.
 
-**One failure stays contained.** A contributor that throws has its own checks reported as `ERROR`, and the rest still report. That is why the service is **not** `@Transactional`, and must not become so: a contributor that joined its transaction and threw would mark it rollback-only, and the commit would then answer 500 although the exception was caught. A contributor that needs a transaction opens its own.
+**One failure stays contained.** A contributor that throws has its own checks reported as `ERROR` and its areas left out, and the rest still report. That is why the service is **not** `@Transactional`, and must not become so: a contributor that joined its transaction and threw would mark it rollback-only, and the commit would then answer 500 although the exception was caught. A contributor that needs a transaction opens its own.
 
 | Check | Contributor | How it decides |
 |---|---|---|
