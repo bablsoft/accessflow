@@ -139,6 +139,7 @@ accessflow-ui/
 │   │   ├── useDebouncedValue.ts    # Trailing-edge debounce of a value (#865)
 │   │   ├── useSqlReviewLint.ts     # Debounced live SQL review evaluation for the editor (#865)
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
+│   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
 │   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
 │   │   ├── useMyRequestReviews.ts  # Who each visible in-review row is waiting on (#1457)
@@ -212,7 +213,8 @@ accessflow-ui/
 │   │
 │   ├── store/
 │   │   ├── authStore.ts             # Current user, JWT, login/logout actions
-│   │   └── preferencesStore.ts      # Theme, sidebar collapse, collapsed nav sub-sections (AF-837), language, dashboard widget layout + trends range (AF-498; hidden[]/order[]/collapsed{}/size{}), help chat drawer open + active session id (AF-906); persist v2
+│   │   ├── preferencesSync.ts       # Pure: which preference keys sync, their codecs, and the merge with the server's document (#1504)
+│   │   └── preferencesStore.ts      # Theme, sidebar collapse, collapsed nav sub-sections (AF-837), language, dashboard widget layout + trends range (AF-498; hidden[]/order[]/collapsed{}/size{}), help chat drawer open + active session id (AF-906), sync bookkeeping (#1504); persist v3
 │   │
 │   ├── types/
 │   │   ├── api.ts                   # All API response/request types
@@ -794,7 +796,8 @@ cannot be read, the widget shows the error instead of *Nothing needs you right n
 buckets when there are any.
 
 Widget hide/show, collapse, size, and order persist in `preferencesStore.dashboardWidgets`
-(`{ hidden[], order[], collapsed{}, size{} }`, `af-preferences`, persist **version 3**): visibility is
+(`{ hidden[], order[], collapsed{}, size{} }`, `af-preferences`, persist **version 3**) and follow the
+user to other browsers (see [Preference sync](#preference-sync-1504)): visibility is
 a deny-list (`hidden`), so a widget shipped after prefs were persisted appears — and can be hidden —
 without migration; `migratePreferences` converts the v0 `visible[]` allow-list and, for v3, moves a
 layout the user never reordered or resized onto the regrouped default order (a customised layout is
@@ -861,7 +864,9 @@ Each pending step renders a primary "Set up" button plus a quieter "Skip" afford
 State lives in `preferencesStore`:
 
 - `setupProgressCollapsed` — collapse/expand state of the checklist body.
-- `setupProgressSkipped: SetupStepId[]` — the IDs the admin marked skipped (`review_plans`, `datasources`, `ai_provider`, `api_connectors`, `deployment_pipelines`). Persisted to `localStorage` via Zustand `persist`, so the choice survives reloads but is intentionally per-browser (not per-org) since skipping is a UX nudge, not a policy.
+- `setupProgressSkipped: SetupStepId[]` — the IDs the admin marked skipped (`review_plans`, `datasources`, `ai_provider`, `api_connectors`, `deployment_pipelines`).
+
+Both follow the admin to other browsers (see [Preference sync](#preference-sync-1504)). They are per user, not per organization, since skipping is a UX nudge, not a policy.
 
 The relevant mutations (create datasource, create review plan, save AI config, create API connector, create deployment pipeline) invalidate `setupProgressKeys.current()` on success so the widget reacts immediately when an admin completes a step the real way.
 
@@ -1409,7 +1414,7 @@ The drawer / save modal / load modal / detail drawer / diff view each ship a Vit
 - Both themes carry WCAG AA contrast on the `--fg-*` text tiers (`--fg`, `--fg-muted`, `--fg-subtle`, `--fg-faint`) against `--bg`. Components must read text colour via these tokens — never hardcode hex.
 - The `<Avatar />` component picks its OKLCH lightness from `--avatar-bg-l` / `--avatar-fg-l` so initials remain legible in dark mode against the hue-rotated background. When introducing similar dynamic-colour components, follow the same token-layered pattern rather than branching on `theme` at runtime.
 - Status / risk colours go through `src/utils/statusColors.ts` and `src/utils/riskColors.ts` — single source of truth, already covered by tests.
-- Dark mode follows `prefers-color-scheme`; user preference lives in `preferencesStore` (Zustand), not `localStorage` directly.
+- The first theme in a new browser comes from `prefers-color-scheme`, read once; it does not follow a later change of the system setting. The theme lives in `preferencesStore` (Zustand), not `localStorage` directly, and follows the user to other browsers (see [Preference sync](#preference-sync-1504)).
 
 ---
 
@@ -1465,12 +1470,73 @@ state left by one user must never run as, or show for, the next one on the same 
 | A token refresh still in flight | Its result counts only while the access token it started from is still the one in `authStore`. After a logout or a new sign-in, a late success does not sign anyone in, and a late failure neither signs the new user out nor shows "Session expired" |
 | An open `modal.confirm` | `SessionConfirmCloser` (`components/auth/`) closes it. Confirms render in `<AntdApp>`, above the signed-in tree, so they do not go away with the page. Toasts are left alone, because "Session expired" must survive the redirect |
 | The help chat drawer and its conversation id | `authStore` calls `preferencesStore.resetHelpChat()` on every user change, through a store subscription |
+| The theme, sidebar, dashboard layout and checklist state | The same subscription resets them to their defaults when they belong to another user (`claimOwner`), before that user's own values arrive. After a sign-out they stay, so the sign-in page keeps the theme |
 
 - A token refresh for the same user and `patchUser` trigger none of this.
 - The resend check covers one request. Code that waits for one request and then sends another, or
   writes to a store, must compare the user id itself before the second step (`useHelpChat`'s
   `askQuestion`): by then the second request would carry the next user's token.
 - New per-user state in a Zustand store must be reset in the same `authStore` subscription.
+
+### Preference sync (#1504)
+
+Some preferences follow the user to any browser. `preferencesStore` stays what components read, and
+the server's document ([`/me/preferences`](04-api-spec.md#me-preferences-mepreferences)) is its
+replica. Apart from the language, which `/me/localization` owns, this is the only server data a store
+may mirror. It may because only this user changes these values, the theme must paint before the
+network answers, and a change must survive being offline. A query cache can do neither of those last
+two things. No component reads the document.
+
+| Preference key | Store fields | Value |
+|---|---|---|
+| `ui.theme` | `theme` | `"light"` / `"dark"` |
+| `nav.sidebar` | `sidebarCollapsed`, `navExpandedSubgroups`, `navPinned` | `{ collapsed, expanded, pinned }` |
+| `dashboard.layout` | `dashboardWidgets` | `{ hidden, order, collapsed, size }` |
+| `dashboard.trends_range` | `dashboardTrendsRange` | `"7d"` / `"30d"` / `"90d"` |
+| `onboarding.setup` | `setupProgressCollapsed`, `setupProgressSkipped` | `{ collapsed, skipped }` |
+
+These fields are never part of the document: `language` (it follows the user too, through
+`/me/localization`), `editorPanelWidths` (pixels of one screen), `navRecent` (it would be a write per
+navigation), and `helpChatOpen` / `activeHelpSessionId` (state of one visit, not even kept in
+`localStorage`).
+
+`store/preferencesSync.ts` holds the rules, without React; `hooks/usePreferencesSync.ts`, mounted
+once in `AppLayout`, does the work.
+
+- **Reading.** The document is fetched after sign-in, when the tab becomes visible again, and when the
+  connection returns. The local values paint first. Then, per key: a value changed here and not yet
+  stored wins, else the server's value is applied, else the local one stays. A value of an unexpected
+  shape is ignored, and so is one that a `PATCH` replaced while the document was on its way.
+- **Writing.** A change marks its key in `syncDirty`, and 800 ms after the last change one `PATCH`
+  sends every marked key. The last write wins for each key.
+- **Failures are silent.** After a network or server error the keys stay marked, also across a reload,
+  and go out when the connection returns, after the next fetch, or with the next change. A 400
+  is not retried: the key it names, or every key sent when it names none (the document was too
+  large), loses its mark, with one console warning. The value stays on screen until the next fetch
+  brings the server's older one, if there is one.
+- **Owner stamp.** `syncOwner` is the user the local values belong to, set by `authStore` at sign-in.
+  Nothing is sent unless it is the signed-in user. When someone else signs in, the synced fields go
+  back to their defaults first. A browser with no stamp keeps its setup for the first user who signs
+  in, and the first successful read (`syncAdopted`) uploads the keys that the server lacks and that
+  differ from the defaults, so a setup from before the sync is kept. Defaults are never uploaded:
+  stored from a new browser, they would replace the setup of an older one that signs in later. The
+  layout counts as a default when it is the one an older release stored, without the widgets added
+  since (`isUntouched`).
+- **Limits.** Two windows open side by side do not update each other until one is hidden and shown
+  again. There is no push. Two tabs also share one `localStorage` entry, and each writes its whole
+  state to it. A change that one tab could not send yet is lost if another tab writes and the first
+  is then closed or reloaded. When someone else signs in to the browser, the previous user's unsent
+  changes are discarded, and so is a setup from before the sync that no read has adopted yet. A stored
+  theme does not say who chose it, so at the first read one taken from the system setting is uploaded
+  too if that setting has changed since.
+
+To sync another field, add it to `SyncedPreferences` and add a row to `SYNCED_KEYS`. The first segment
+of its key must be a namespace the server knows. A browser whose `syncAdopted` is already set does not
+upload a new key until the user changes it, so a field that existed before it synced needs a way to
+be adopted. A later change of a value's shape must keep `parse` accepting the old one, because an
+older client on another device still writes it. Code that writes synced fields to the store on the
+server's behalf must also set a new `syncDirty` array: that is how the hook tells such a write from a
+user's change.
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 
@@ -1785,9 +1851,10 @@ Behaviour:
   shows a short nav of group headings, the entries of the top group and the Settings link, and the user opens the
   sections they work in.
 - **Persisted.** Expanded sub-section ids live in `preferencesStore.navExpandedSubgroups`
-  (`toggleNavSubgroup`), persisted under `af-preferences`. It is an **allow-list** of ids, so a
+  (`toggleNavSubgroup`), persisted under `af-preferences` and synced to the user's other browsers
+  ([Preference sync](#preference-sync-1504)). It is an **allow-list** of ids, so a
   sub-section added later starts collapsed like every other, and an older payload that predates
-  the key falls back to `[]` through zustand's shallow merge. Persist `version` is **2**: the
+  the key falls back to `[]` through zustand's shallow merge. The
   v1 → v2 migration drops the retired `navCollapsedSubgroups` deny-list without inverting it —
   everyone starts fully collapsed once.
 - **Active route always visible.** A sub-section containing the active route renders open

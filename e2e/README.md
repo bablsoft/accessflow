@@ -17,8 +17,9 @@ without volumes re-seeds it):
 
 ## Running locally
 
-Requirements: Node 24, Docker (with Compose v2), and Playwright browsers
-(installed on first run).
+Requirements: Node 24, Docker (with Compose v2, and 8 GB of memory for its VM on
+Docker Desktop — the frontend image build alone peaks above 2.5 GB), and Playwright
+browsers (installed on first run).
 
 ```bash
 cd e2e
@@ -600,6 +601,11 @@ Log in through `helpers/login.ts` (`login(page)` / `login(page, email,
 password)`) — it authenticates via the API and boots the SPA off the refresh
 cookie, skipping the /login form. Only specs whose subject *is* the login or
 credential flow drive the real form.
+
+UI preferences follow a user between browser contexts, so `login` keeps the shared
+admin's out of the server: a sidebar section opened by one such spec does not
+appear in another. Signing in through the /login form is not isolated this way.
+`preferences-sync.spec.ts` covers the real thing with a user of its own.
 
 If you need a fresh database between specs, tear the stack down and bring it
 back up between runs. Prefer a fresh database (`npm run stack:down &&

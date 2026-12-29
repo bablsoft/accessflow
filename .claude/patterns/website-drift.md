@@ -139,4 +139,5 @@ file expires — if that test starts failing, the fix is to extend the expiry, n
 
 Screenshots are regenerated with the Playwright capture script at `e2e/screenshots/capture.ts`
 (run via `npx -y tsx`), not with browser preview tools; theme is selected through the
-`af-preferences` localStorage key.
+`af-preferences` localStorage key, with `ui.theme` in its `syncDirty` list so the preference sync
+keeps it (#1504).
