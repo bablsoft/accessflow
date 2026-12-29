@@ -4157,7 +4157,7 @@
       "NETWORK_ZONE_MANAGE": "네트워크 존 관리",
       "SMTP_CONFIGURE": "SMTP 구성",
       "LOCALIZATION_CONFIGURE": "현지화 구성",
-      "SETUP_PROGRESS_VIEW": "설정 진행 상황 및 거버넌스 도메인 보기·변경",
+      "SETUP_PROGRESS_VIEW": "설정 진행 상황 및 거버넌스 도메인 보기·변경, 구성 점검 보기",
       "EXPORT_POLICY_MANAGE": "내보내기 정책 관리",
       "ROW_LIMIT_POLICY_MANAGE": "행 제한 정책 관리",
       "DEPLOYMENT_PIPELINE_MANAGE": "배포 파이프라인 관리",

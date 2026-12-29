@@ -4119,7 +4119,7 @@
       "NETWORK_ZONE_MANAGE": "管理网络区域",
       "SMTP_CONFIGURE": "配置 SMTP",
       "LOCALIZATION_CONFIGURE": "配置本地化",
-      "SETUP_PROGRESS_VIEW": "查看并修改设置进度和治理域",
+      "SETUP_PROGRESS_VIEW": "查看并修改设置进度和治理域；查看配置检查",
       "EXPORT_POLICY_MANAGE": "管理导出策略",
       "ROW_LIMIT_POLICY_MANAGE": "管理行数限制策略",
       "DEPLOYMENT_PIPELINE_MANAGE": "管理部署流水线",
