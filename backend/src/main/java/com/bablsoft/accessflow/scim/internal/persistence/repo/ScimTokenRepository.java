@@ -15,5 +15,7 @@ public interface ScimTokenRepository extends JpaRepository<ScimTokenEntity, UUID
 
     Optional<ScimTokenEntity> findByOrganizationIdAndId(UUID organizationId, UUID id);
 
+    boolean existsByOrganizationIdAndRevokedAtIsNull(UUID organizationId);
+
     boolean existsByOrganizationIdAndName(UUID organizationId, String name);
 }

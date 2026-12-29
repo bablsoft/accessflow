@@ -8437,7 +8437,7 @@ The call is read-only. It stores nothing, writes no audit row, sends no notifica
 a connection to a governed database. The response carries codes and arguments, never rendered text:
 the frontend owns the wording.
 
-**Response 200** (abridged to four of the checks):
+**Response 200** (abridged to four of the checks and two of the areas):
 ```json
 {
   "evaluated_at": "2026-12-29T09:14:00Z",
@@ -8501,7 +8501,7 @@ the frontend owns the wording.
 |-------|---------|
 | `evaluated_at` | When this response was computed. The server does not cache the response. |
 | `summary` | Number of findings per severity, over checks whose `status` is `FAILED`. Counts the uncapped totals. |
-| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. `configured` means that at least one row exists, active or not. `DATASOURCES` and `REVIEW_PLANS` are reported today. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
+| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. `configured` means that at least one row exists, active or not; for `CONNECTORS`, that at least one connector that is not built in is installed on the node that answers. Every area except `SYSTEM` is reported. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
 | `checks[]` | Every check exactly once, ordered by severity (`CRITICAL`, `WARNING`, `INFO`) and then by a fixed order within it. |
 | `checks[].status` | `PASSED` (no finding), `FAILED` (at least one finding) or `ERROR` (the check could not be evaluated; see below). |
 | `checks[].finding_count` | The true number of findings. `0` on an `ERROR` check means unknown. |
@@ -8517,13 +8517,32 @@ the frontend owns the wording.
 | `DATASOURCE_FOREIGN_REVIEW_PLAN` | `CRITICAL` | An active datasource is still bound to a review plan of another organization, which an earlier release allowed: no reviewer is accepted, so a query that needs approval waits until it times out or is cancelled. The finding names the datasource, never the plan or its organization | — |
 | `REVIEW_PLAN_NO_APPROVER_RULES` | `CRITICAL` | A review plan in use names no approver, so nobody can approve its queries | — |
 | `REVIEW_STAGE_APPROVER_SHORTFALL` | `CRITICAL` | A stage of a review plan in use has fewer eligible approvers than `min_approvals_required`, so a request held to the plan's own approval count cannot pass it | `stage`, `required`, `eligible`, `datasource_name` (optional, see below) |
+| `DATASOURCE_ENGINE_UNAVAILABLE` | `CRITICAL` | An active datasource needs a driver or engine plugin that is neither installed nor downloadable: offline mode is on, the driver cache cannot be written, or the connector is no longer in the catalog. A connector that would be downloaded on first use passes, and a datasource on an uploaded driver is not checked. The area is `CONNECTORS` | `connector` (its display name, or its id when the catalog no longer has it) |
+| `SAML_ACTIVE_WITHOUT_CERTIFICATE` | `CRITICAL` | SAML is active and no IdP signing certificate is stored, so SAML sign-in is unavailable | — |
+| `SAML_IDP_CERTIFICATE_EXPIRED` | `CRITICAL` | SAML is active and the IdP signing certificate has expired or cannot be read | `expires_at` (omitted when it cannot be read) |
+| `SAML_SP_CERTIFICATE_EXPIRED` | `CRITICAL` | The same for the certificate AccessFlow signs its SAML requests with | as above |
 | `DATASOURCE_NO_REVIEW_PLAN` | `WARNING` | An active datasource has no review plan: only a `REVIEW_OVERRIDE` holder can decide its queries | — |
 | `REVIEW_STAGE_SELF_APPROVAL_GAP` | `WARNING` | A stage has exactly as many eligible approvers as it requires, so a request that one of them submits cannot collect enough | as above |
 | `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | `WARNING` | A stage has enough eligible approvers, but all of them are service accounts | as above |
+| `DATASOURCE_HIGH_ERROR_RATE` | `WARNING` | An active datasource had at least 10 queries in the last 24 hours and at least half of them failed | `queries`, `errors` |
+| `DATASOURCE_REPLICA_DOWN` | `WARNING` | The node that answers has taken a read replica of an active datasource out of rotation. One finding per replica | `replica` (host and port, never credentials) |
+| `NOTIFICATION_NO_ACTIVE_CHANNEL` | `WARNING` | No notification channel is active and no system SMTP is configured, so people are notified only inside AccessFlow | — |
+| `NOTIFICATION_DELIVERY_FAILING` | `WARNING` | An active channel gave up on at least one delivery in the last 24 hours. Webhook, PagerDuty, ServiceNow and Jira channels only: no other type records it | `failures` |
+| `AUDIT_SINK_FAILING` | `WARNING` | An enabled audit sink has failed at least 3 times in a row | `consecutive_failures` |
+| `SAML_IDP_CERTIFICATE_EXPIRING` | `WARNING` | SAML is active and the IdP signing certificate expires within 30 days | `expires_at` |
+| `SAML_SP_CERTIFICATE_EXPIRING` | `WARNING` | The same for the certificate AccessFlow signs its SAML requests with | `expires_at` |
+| `SCIM_ENABLED_WITHOUT_TOKEN` | `WARNING` | SCIM is enabled and every token is revoked, or there is none, so the IdP cannot authenticate | — |
+| `AI_CONFIG_UNUSABLE` | `WARNING` | An AI configuration cannot run an analysis: its provider needs an API key and none is stored, or the provider has no chat model | — |
+| `AI_ANALYSIS_FAILING` | `WARNING` | At least 5 AI query analyses ran in the last 24 hours and at least half of them failed | `analyses`, `failures` |
 | `UPDATE_AVAILABLE` | `INFO` | [`GET /system/update-status`](#get-systemupdate-status) answers `update_available: true` | `current_version`, `latest_version`, `changelog_url` (omitted when the release manifest has none) |
 
 The subject of a `DATASOURCE_*` finding is the datasource, that of a `REVIEW_*` finding the plan. A
-plan is *in use* when it requires human approval and at least one active datasource is bound to it.
+`NOTIFICATION_DELIVERY_FAILING`, `AUDIT_SINK_FAILING` or `AI_CONFIG_UNUSABLE` finding names the channel,
+sink or configuration; the other notification, SAML, SCIM and AI findings have no subject. `expires_at`
+is an ISO-8601 instant. How each check decides, and what it cannot see:
+[docs/05-backend.md → Module checks](05-backend.md#module-checks-1464).
+
+A plan is *in use* when it requires human approval and at least one active datasource is bound to it.
 `datasource_name` is present only when the problem exists inside that datasource's assigned reviewers
 and not for the plan as a whole. One stage can appear under both warnings, and one plan can have
 several findings under the same check (one per stage and datasource), so `subject_id` does not identify
