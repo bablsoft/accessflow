@@ -16,12 +16,12 @@ public enum ConfigurationCheck {
     JWT_KEY_DEMO(ConfigurationArea.SYSTEM, ConfigurationSeverity.CRITICAL),
     /**
      * An active datasource bound to a review plan of another organization, left by an earlier release.
-     * No reviewer is accepted there, so a query that needs approval can only time out.
+     * No reviewer is accepted there.
      */
     DATASOURCE_FOREIGN_REVIEW_PLAN(ConfigurationArea.DATASOURCES, ConfigurationSeverity.CRITICAL),
     /** A plan in use that requires human approval and names no approver. */
     REVIEW_PLAN_NO_APPROVER_RULES(ConfigurationArea.REVIEW_PLANS, ConfigurationSeverity.CRITICAL),
-    /** A stage with fewer eligible approvers than approvals required: no request can pass it. */
+    /** A stage with fewer eligible approvers than the plan requires approvals. */
     REVIEW_STAGE_APPROVER_SHORTFALL(ConfigurationArea.REVIEW_PLANS, ConfigurationSeverity.CRITICAL),
     /**
      * An active datasource with no review plan. A warning, not critical: a holder of

@@ -103,6 +103,16 @@ class ReviewCoverageCalculatorTest {
         assertThat(coverage(List.of(), 1, NO_SCOPE, alice)).isEmpty();
     }
 
+    /** What ReviewStages does with a stored 0: it waits at the last stage, for one approval. */
+    @Test
+    void aCountBelowOneStillNeedsOneApprovalAtTheLastStage() {
+        var rules = List.of(roleRule("ADMIN", 1), userRule(alice, 2));
+
+        assertThat(coverage(rules, 0, NO_SCOPE, alice)).containsExactly(new StageCoverage(2, 1, 1, 0));
+        assertThat(coverage(rules, 0, NO_SCOPE, bob)).containsExactly(new StageCoverage(2, 1, 0, 0));
+        assertThat(coverage(List.of(), 0, NO_SCOPE, alice)).isEmpty();
+    }
+
     @Test
     void fewerThanRequiredIsAShortfallOnly() {
         assertProblems(new StageCoverage(1, 2, 1, 0), true, false, false);

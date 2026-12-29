@@ -3216,7 +3216,7 @@ The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW`
 
 Plan-less requests are never escalated, and never nudged on a schedule — `ReviewEscalationJob` reads the plan's settings. The submitter can still [nudge by hand](#review-escalation-and-nudges-622) (#1455); that reminder goes to the same people as `QUERY_SUBMITTED`, over the same channels.
 
-**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. Code that reads a datasource's plan must therefore not assume the two organizations match.
+**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. The configuration checkup reports such a datasource as `DATASOURCE_FOREIGN_REVIEW_PLAN` ([Review coverage](#review-coverage-1463)). Code that reads a datasource's plan must therefore not assume the two organizations match.
 
 The `GET /queries/{id}` response surfaces the active plan via `review_plan_name` and `approval_timeout_hours` so clients can render the timeout reason on the detail page (and, for queries still in `PENDING_REVIEW`, an "auto-rejects in N hours" hint).
 
@@ -5858,7 +5858,7 @@ Setup progress imports one lookup interface per module, which does not scale to 
 | `UPDATE_AVAILABLE` | `api/internal/UpdateHealthContributor` | The cached status behind `GET /system/update-status` |
 | `DATASOURCE_NO_REVIEW_PLAN` | `core/internal/ReviewCoverageHealthContributor` | An active datasource with `review_plan_id` null |
 | `DATASOURCE_FOREIGN_REVIEW_PLAN` | same | An active datasource whose plan is not one of the organization's own |
-| `REVIEW_PLAN_NO_APPROVER_RULES` | same | A plan in use without a `review_plan_approvers` row |
+| `REVIEW_PLAN_NO_APPROVER_RULES` | same | A plan in use (see [Review coverage](#review-coverage-1463)) without a `review_plan_approvers` row |
 | `REVIEW_STAGE_APPROVER_SHORTFALL` | same | Eligible approvers of a stage `<` `min_approvals_required` |
 | `REVIEW_STAGE_SELF_APPROVAL_GAP` | same | Eligible approvers of a stage `==` `min_approvals_required` |
 | `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | same | A stage with enough eligible approvers, none of them a person |
@@ -5867,24 +5867,24 @@ The demo keys are committed deliberately. Only their digests are in Java, and ea
 
 ### Review coverage (#1463)
 
-`ReviewCoverageHealthContributor` finds review setups in which a database query cannot be approved. It only reports; it changes nothing about who may review. The counting is in the pure `ReviewCoverageCalculator`.
+`ReviewCoverageHealthContributor` finds review setups in which a database query cannot be approved, or only under conditions an administrator may not expect. It only reports; it changes nothing about who may review. The counting is in the pure `ReviewCoverageCalculator`.
 
 **Who counts as an eligible approver** mirrors `DefaultReviewService`. A user counts, once per stage, when they:
 
 1. are active and belong to the organization;
 2. hold `QUERY_REVIEW`;
 3. match a rule of the stage, by user id or by effective role name (ignoring case);
-4. are among the datasource's assigned reviewers, when it has any. An assignment to an empty group therefore leaves nobody.
+4. are among the datasource's assigned reviewers, when it has any. A datasource whose only assignment is an empty group therefore has nobody.
 
-`min_approvals_required` applies to each stage on its own. Change `DefaultReviewService` or `DefaultReviewerEligibilityService` and this check must follow.
+`min_approvals_required` applies to each stage on its own. A stored value below 1, which only the bootstrap configuration accepts, counts as one approval at the last stage, because that is what the review service then waits for. Change `DefaultReviewService` or `DefaultReviewerEligibilityService` and this check must follow.
 
-**What is evaluated.** Every plan that requires human approval and is bound to an active datasource: once as a whole, then once for each of those datasources that has assigned reviewers. A problem already reported for the plan is not repeated for a datasource.
+**What is evaluated.** Every plan *in use*, meaning that it requires human approval and at least one active datasource is bound to it: once as a whole, then once for each of those datasources that has assigned reviewers. A problem already reported for the plan is not repeated for a datasource.
 
-**What is ignored:** out-of-office delegations (temporary), a routing policy or decision hook that raises the approval count for one query, plans with `requires_human_approval=false` (a guard such as a SQL review `BLOCK` can still send a query of such a plan to review), and request groups, access requests, API connectors and deployment pipelines.
+**What is ignored:** out-of-office delegations (temporary), a routing policy or decision hook that changes the approval count for one query (a `REQUIRE_APPROVALS` policy sets an absolute number, so it can also let a query pass a stage reported here), a ticket resolution that decides a query without a reviewer, the ban on the person a service account submits for (#874), plans with `requires_human_approval=false` (a guard such as a SQL review `BLOCK` can still send a query of such a plan to review), and request groups, access requests, API connectors and deployment pipelines.
 
 **Severity.** `DATASOURCE_NO_REVIEW_PLAN` is a warning because such a query can still be decided and does time out ([#1517](#requests-on-a-datasource-with-no-review-plan-1517)). `DATASOURCE_FOREIGN_REVIEW_PLAN` is critical because the review service refuses every reviewer there. Its finding never names the plan or the other organization.
 
-**Cost.** At most seven queries for the findings, whatever the number of datasources, plans or roles; `ConfigurationCheckupIntegrationTest` counts the statements.
+**Cost.** At most seven queries for the findings, whatever the number of datasources, plans or roles; `ConfigurationCheckupIntegrationTest` asserts that the number of statements does not grow with them.
 
 ---
 

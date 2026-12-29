@@ -35,9 +35,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Reports review setups in which a database query cannot be approved (#1463): a datasource without
- * a usable review plan, and a plan stage too few people can approve. It only reports; who may
- * review is decided by the review service and is not affected.
+ * Reports review setups in which some or all database queries cannot be approved (#1463): a
+ * datasource without a usable review plan, and a plan stage with too few or just enough approvers.
+ * It only reports; who may review is decided by the review service and is not affected.
  *
  * <p>Everything is loaded once per call and evaluated in memory, so the number of queries does not
  * grow with the number of datasources or plans.

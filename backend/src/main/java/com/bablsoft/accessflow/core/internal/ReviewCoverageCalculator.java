@@ -31,12 +31,12 @@ final class ReviewCoverageCalculator {
             return eligibleHumans + eligibleServiceAccounts;
         }
 
-        /** Too few approvers: no request can pass the stage. */
+        /** Too few approvers for the plan's approval count. */
         boolean isShort() {
             return eligible() < required;
         }
 
-        /** Just enough approvers: a request one of them submits cannot pass the stage. */
+        /** Just enough approvers: one short for a request that one of them submits. */
         boolean hasSelfApprovalGap() {
             return eligible() == required;
         }
@@ -50,6 +50,9 @@ final class ReviewCoverageCalculator {
     /**
      * One entry per distinct stage, in stage order.
      *
+     * <p>A stored count below 1 (only the bootstrap configuration accepts one) makes the review
+     * service skip to the last stage and still wait for one approval there, so that is all this counts.
+     *
      * @param required  approvals needed at each stage
      * @param reviewers ids of the users who hold {@code QUERY_REVIEW}
      * @param scope     the datasource's assigned reviewers, or empty when it has no assignment
@@ -61,10 +64,11 @@ final class ReviewCoverageCalculator {
                 .filter(candidate -> reviewers.contains(candidate.userId()))
                 .filter(candidate -> scope.map(ids -> ids.contains(candidate.userId())).orElse(true))
                 .toList();
-        return rules.stream()
-                .map(ApproverRule::stage)
-                .distinct()
-                .sorted()
+        var stages = rules.stream().map(ApproverRule::stage).distinct().sorted().toList();
+        if (required < 1 && !stages.isEmpty()) {
+            return List.of(stageCoverage(stages.getLast(), rules, 1, pool));
+        }
+        return stages.stream()
                 .map(stage -> stageCoverage(stage, rules, required, pool))
                 .toList();
     }
