@@ -106,7 +106,8 @@ test.describe.serial('attestation campaigns (AF-384)', () => {
 - **Assuming a button's accessible name is its visible label** → AntD icon buttons expose the
   *icon's* `aria-label`; match with a regex, not an exact string.
 - **Running the main stack while the local dev app is up** → both bind host port 5173. Free the
-  port or set `E2E_BASE_URL` / `E2E_API_BASE`. This trap is called out at the top of
+  port, or remap the stack's ports and set `E2E_BASE_URL` / `E2E_API_BASE` /
+  `E2E_MAILCRAB_BASE`. This trap is called out at the top of
   `attestation-campaign.spec.ts:1`.
 - **Sending a request body that omits a boolean** → an *absent* (not merely null) primitive
   `boolean` record param 500s under Jackson 3's `FAIL_ON_NULL_FOR_PRIMITIVES`. Send every boolean
