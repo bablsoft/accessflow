@@ -95,7 +95,7 @@ export async function getApiRequest(id: string): Promise<ApiRequest> {
 
 /**
  * Submitter only (#1456): anyone else, admins included, gets a 404. Values may hold credentials, so
- * a query on this must set `gcTime: 0`: sign-out does not clear the query cache.
+ * a query on this must set `gcTime: 0` rather than keep them cached after the editor closes.
  */
 export async function getApiRequestComposition(id: string): Promise<StoredApiRequestComposition> {
   const { data } = await apiClient.get<StoredApiRequestComposition>(`${BASE}/${id}/composition`);
@@ -121,6 +121,11 @@ export async function submitApiRequest(input: SubmitApiRequestInput): Promise<Ap
 
 export async function cancelApiRequest(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/cancel`);
+}
+
+/** Reminds the people a review waits on (#1455); submitter only, at most once per cooldown. */
+export async function nudgeApiRequest(id: string): Promise<void> {
+  await apiClient.post(`${BASE}/${id}/nudge`);
 }
 
 export async function executeApiRequest(id: string): Promise<ApiRequest> {

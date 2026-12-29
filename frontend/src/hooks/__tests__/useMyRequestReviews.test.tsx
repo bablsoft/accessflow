@@ -79,7 +79,7 @@ describe('useMyRequestReviews (#1457)', () => {
       requestGroupToRow(groupItem(pending), t),
     ]);
     expect(result.current.get('query:q-1')).toEqual({ state: 'loading' });
-    const ready = { state: 'ready', progress, changesRequested: false };
+    const ready = { state: 'ready', progress, changesRequested: false, nudgeAvailableAt: null };
     await waitFor(() => expect(result.current.get('query:q-1')).toEqual(ready));
     await waitFor(() => expect(result.current.get('api:a-1')).toEqual(ready));
     await waitFor(() => expect(result.current.get('deployment:d-1')).toEqual(ready));
@@ -116,6 +116,17 @@ describe('useMyRequestReviews (#1457)', () => {
     const { result } = setup([queryToRow(queryItem(pending), t)]);
     await waitFor(() =>
       expect(result.current.get('query:q-1')).toMatchObject({ changesRequested: true }),
+    );
+  });
+
+  it('passes on when the reviewers may be nudged', async () => {
+    const nudge_available_at = '2026-12-29T12:00:00Z';
+    mocks.deployment.mockResolvedValue({ ...pending, nudge_available_at });
+    const { result } = setup([deploymentToRow(deploymentItem(pending))]);
+    await waitFor(() =>
+      expect(result.current.get('deployment:d-1')).toMatchObject({
+        nudgeAvailableAt: nudge_available_at,
+      }),
     );
   });
 

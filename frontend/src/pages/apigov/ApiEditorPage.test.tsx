@@ -1,14 +1,29 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import dayjs, { type Dayjs } from 'dayjs';
-import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Link, MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
-import type { ApiCallTemplate, ApiConnector, PaginatedResponse } from '@/types/api';
+import type {
+  ApiCallTemplate,
+  ApiConnector,
+  ApiRequest,
+  PaginatedResponse,
+  StoredApiRequestComposition,
+} from '@/types/api';
+import { useAuthStore } from '@/store/authStore';
 import '@/i18n';
 
-const { listApiConnectorsMock, submitApiRequestMock, getApiCallTemplateMock } = vi.hoisted(() => ({
+const {
+  listApiConnectorsMock,
+  submitApiRequestMock,
+  getApiCallTemplateMock,
+  getApiRequestMock,
+  getCompositionMock,
+} = vi.hoisted(() => ({
+  getApiRequestMock: vi.fn(),
+  getCompositionMock: vi.fn(),
   listApiConnectorsMock: vi.fn(),
   submitApiRequestMock: vi.fn(),
   getApiCallTemplateMock: vi.fn(),
@@ -23,11 +38,15 @@ vi.mock('@/api/apiConnectors', () => ({
   },
 }));
 
-vi.mock('@/api/apiRequests', () => ({
+vi.mock('@/api/apiRequests', async () => ({
+  apiRequestKeys: (
+    await vi.importActual<typeof import('@/api/apiRequests')>('@/api/apiRequests')
+  ).apiRequestKeys,
+  getApiRequest: getApiRequestMock,
+  getApiRequestComposition: getCompositionMock,
   analyzeApiCall: vi.fn(),
   generateApiCall: vi.fn(),
   submitApiRequest: submitApiRequestMock,
-  apiRequestKeys: { lists: () => ['api-requests', 'list'] as const },
 }));
 
 vi.mock('@/api/apiCallTemplates', async () => {
@@ -314,5 +333,235 @@ describe('ApiEditorPage — templates and recurrence (#981)', () => {
     open();
     fireEvent.click(await screen.findByText('Call templates'));
     expect(navigateMock).toHaveBeenCalledWith('/api-call-templates');
+  });
+});
+
+describe('ApiEditorPage — edit and resubmit (#1458)', () => {
+  const original = {
+    id: 'r-old',
+    connector_id: 'conn-1',
+    connector_name: 'Petstore',
+    submitted_by: 'u-me',
+    status: 'REJECTED',
+    verb: 'POST',
+    request_path: '/pets',
+    decisions: [
+      {
+        id: 'd-1',
+        reviewer_id: 'u-2',
+        reviewer: { id: 'u-2', email: 'rev@example.com', display_name: 'Rita' },
+        decision: 'REJECTED',
+        comment: 'use the staging tenant',
+        stage: 1,
+        decided_at: '2026-12-01T10:00:00Z',
+      },
+    ],
+  } as unknown as ApiRequest;
+  const composition: StoredApiRequestComposition = {
+    connector_id: 'conn-1',
+    operation_id: 'createPet',
+    verb: 'POST',
+    request_path: '/pets',
+    request_headers: { 'X-Tenant': 'acme' },
+    query_params: { dry: '1' },
+    body_type: 'RAW',
+    request_content_type: 'application/json',
+    request_body: '{"name":"Rex"}',
+    form_fields: [],
+    variable_overrides: { nonce: 'n-1' },
+    justification: 'ticket-42',
+  };
+  const open = (url = '/api-editor?resubmit=r-old', client = newClient()) =>
+    render(
+      wrap(
+        <>
+          <ApiEditorPage />
+          <Link to="/api-editor">blank</Link>
+          <Link to="/api-editor?resubmit=r-old">resubmit</Link>
+          <Link to="/api-editor?template=t-1">template</Link>
+        </>,
+        url,
+        client,
+      ),
+    );
+  const path = () => screen.findByLabelText('Path');
+  const submitted = async () => {
+    fireEvent.click(screen.getByText('Submit for review').closest('button')!);
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    return submitApiRequestMock.mock.calls[0]![0] as Record<string, unknown>;
+  };
+
+  beforeEach(() => {
+    submitApiRequestMock.mockReset().mockResolvedValue({ id: 'r-new' });
+    listApiConnectorsMock.mockReset().mockResolvedValue(pageOf([baseConnector]));
+    getApiRequestMock.mockReset().mockResolvedValue(original);
+    getCompositionMock.mockReset().mockResolvedValue(composition);
+    getApiCallTemplateMock.mockReset();
+    useAuthStore.setState({ user: { id: 'u-me', permissions: [] } as never, accessToken: 't' });
+  });
+
+  it('fills the stored call in and links the new request to the old one', async () => {
+    open('/api-editor?resubmit=r-old&template=t-1');
+    expect(await path()).toHaveValue('/pets');
+    const banner = screen.getByTestId('resubmission-banner');
+    expect(banner).toHaveTextContent('Rejected · Rita');
+    expect(banner).toHaveTextContent('use the staging tenant');
+    expect(getApiCallTemplateMock).not.toHaveBeenCalled();
+    expect(await submitted()).toMatchObject({
+      connector_id: 'conn-1',
+      operation_id: 'createPet',
+      verb: 'POST',
+      request_path: '/pets',
+      request_headers: { 'X-Tenant': 'acme' },
+      query_params: { dry: '1' },
+      request_body: '{"name":"Rex"}',
+      variable_overrides: { nonce: 'n-1' },
+      justification: 'ticket-42',
+      resubmission_of: 'r-old',
+    });
+  });
+
+  it('marks the original as out of date after the submission: it now names its replacement', async () => {
+    const client = newClient();
+    open(undefined, client);
+    await path();
+    const isOutOfDate = () =>
+      client.getQueryState(['api-requests', 'detail', 'r-old'])?.isInvalidated;
+    expect(isOutOfDate()).toBe(false);
+    await submitted();
+    await waitFor(() => expect(isOutOfDate()).toBe(true));
+    expect(getCompositionMock).toHaveBeenCalledOnce();
+  });
+
+  describe('when the connection drops and comes back', () => {
+    // TanStack Query reads every active query again at that point.
+    const reconnect = async (client: QueryClient) => {
+      await act(async () => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+    };
+    afterEach(() => onlineManager.setOnline(true));
+
+    it('keeps what was typed after a first read that failed', async () => {
+      getApiRequestMock.mockRejectedValueOnce(new Error('Network Error'));
+      const client = newClient();
+      open(undefined, client);
+      fireEvent.change(await path(), { target: { value: '/typed' } });
+      await reconnect(client);
+      expect(await path()).toHaveValue('/typed');
+      expect(screen.getByTestId('resubmission-unavailable')).toBeInTheDocument();
+      expect(getCompositionMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps what was typed when the connector becomes available', async () => {
+      getApiRequestMock.mockResolvedValue({ ...original, connector_id: 'conn-9' });
+      const client = newClient();
+      open(undefined, client);
+      fireEvent.change(await path(), { target: { value: '/typed' } });
+      listApiConnectorsMock.mockResolvedValue(
+        pageOf([baseConnector, { ...baseConnector, id: 'conn-9' }]),
+      );
+      await reconnect(client);
+      expect(listApiConnectorsMock).toHaveBeenCalledTimes(2);
+      expect(await path()).toHaveValue('/typed');
+      expect(getCompositionMock).not.toHaveBeenCalled();
+    });
+
+    it('does not read the stored call again, nor report a failure', async () => {
+      const client = newClient();
+      open(undefined, client);
+      fireEvent.change(await path(), { target: { value: '/typed' } });
+      getApiRequestMock.mockRejectedValue(new Error('Network Error'));
+      getCompositionMock.mockRejectedValue(new Error('Network Error'));
+      await reconnect(client);
+      expect(await path()).toHaveValue('/typed');
+      expect(getCompositionMock).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId('resubmission-unavailable')).toBeNull();
+      expect(await submitted()).toMatchObject({ resubmission_of: 'r-old' });
+    });
+  });
+
+  it('drops the link, and only the link, when the banner is dismissed', async () => {
+    open();
+    await path();
+    fireEvent.click(screen.getByLabelText('Remove the link to the original'));
+    expect(screen.queryByTestId('resubmission-banner')).toBeNull();
+    const input = await submitted();
+    expect(input).toMatchObject({ request_headers: { 'X-Tenant': 'acme' } });
+    expect(input).not.toHaveProperty('resubmission_of');
+  });
+
+  it('keeps the stored call out of the cache once the editor is open', async () => {
+    const client = newClient();
+    open(undefined, client);
+    await path();
+    await waitFor(() =>
+      expect(
+        client.getQueryCache().find({ queryKey: ['api-requests', 'detail', 'r-old', 'composition'] }),
+      ).toBeUndefined(),
+    );
+  });
+
+  it('fills nothing in, and says why, when the connector is no longer available', async () => {
+    getApiRequestMock.mockResolvedValue({ ...original, connector_id: 'conn-9' });
+    open();
+    expect(await path()).toHaveValue('');
+    expect(screen.getByTestId('resubmission-banner')).toHaveTextContent(
+      'The original connector, Petstore, is no longer available to you, so nothing was filled in.',
+    );
+    expect(getCompositionMock).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Partial<ApiRequest>]>([
+    ["someone else's request", { submitted_by: 'u-other' }],
+    ['a request still in review', { status: 'PENDING_REVIEW' }],
+    ['a run of a recurring series', { status: 'FAILED', recurring_parent_id: 'r-series' }],
+  ])('neither reads nor fills in the call for %s', async (_name, overrides) => {
+    getApiRequestMock.mockResolvedValue({ ...original, ...overrides });
+    open();
+    expect(await path()).toHaveValue('');
+    expect(screen.getByTestId('resubmission-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('resubmission-banner')).toBeNull();
+    expect(getCompositionMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the request', getApiRequestMock],
+    ['its stored call', getCompositionMock],
+  ])('opens a blank editor with the reason when %s cannot be read', async (_name, read) => {
+    read.mockRejectedValue(new Error('API request not found'));
+    open();
+    expect(await path()).toHaveValue('');
+    expect(screen.getByTestId('resubmission-unavailable')).toHaveTextContent(
+      'API request not found',
+    );
+  });
+
+  it('opens a resubmission or a template again on the way back from the blank editor', async () => {
+    getApiCallTemplateMock.mockResolvedValue({
+      id: 't-1',
+      name: 'Create pet',
+      connector_id: 'conn-1',
+      verb: 'POST',
+      request_path: '/from-template',
+    });
+    // The app's own default: a copy younger than this is not read again by itself.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+    });
+    open('/api-editor?resubmit=r-old', client);
+    await path();
+    for (const [link, value] of [
+      ['blank', ''],
+      ['resubmit', '/pets'],
+      ['template', '/from-template'],
+      ['blank', ''],
+      ['template', '/from-template'],
+    ] as const) {
+      fireEvent.click(screen.getByText(link));
+      await waitFor(() => expect(screen.getByLabelText('Path')).toHaveValue(value));
+    }
   });
 });

@@ -94,7 +94,12 @@ describe('row mappers', () => {
       statusGroup: 'done',
       detailPath: '/queries/q-1',
       resubmissionOfId: 'q-0',
+      canResubmit: false,
     });
+    expect(queryToRow(queryItem({ status: 'REJECTED' }), t).canResubmit).toBe(true);
+    expect(
+      queryToRow(queryItem({ status: 'FAILED', recurring_parent_id: 'q-s' }), t).canResubmit,
+    ).toBe(false);
     expect(queryToRow(queryItem(), t).resubmissionOfId).toBeNull();
   });
 
@@ -105,7 +110,9 @@ describe('row mappers', () => {
       subtitle: 'Billing API',
       detailPath: '/api-requests/a-1',
       resubmissionOfId: 'a-0',
+      canResubmit: false,
     });
+    expect(apiRequestToRow(apiRequestItem({ status: 'TIMED_OUT' })).canResubmit).toBe(true);
     expect(apiRequestToRow(apiRequestItem({ connector_name: null })).subtitle).toBe('');
   });
 

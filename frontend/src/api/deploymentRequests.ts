@@ -51,6 +51,11 @@ export async function cancelDeploymentRequest(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/cancel`);
 }
 
+/** Reminds the people a review waits on (#1455); submitter only, at most once per cooldown. */
+export async function nudgeDeploymentRequest(id: string): Promise<void> {
+  await apiClient.post(`${BASE}/${id}/nudge`);
+}
+
 export async function getDeploymentGate(requestId: string): Promise<DeploymentGateStatus> {
   const { data } = await apiClient.get<DeploymentGateStatus>('/api/v1/deployment-gate', {
     params: { request_id: requestId },
