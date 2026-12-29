@@ -118,9 +118,12 @@ class MePreferencesControllerIntegrationTest {
         assertThat(stored(alice)).isEqualTo(expected);
     }
 
-    static Stream<Arguments> refusals() {
-        var tooManyKeys = IntStream.range(0, 65).mapToObj(i -> "\"ui.k" + i + "\":1")
+    private static String tooManyKeys() {
+        return IntStream.range(0, 65).mapToObj(i -> "\"ui.k" + i + "\":1")
                 .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    static Stream<Arguments> refusals() {
         return Stream.of(
                 arguments("{\"theme\":1}", "key_invalid", "theme"),
                 arguments("{\"ui.language\":\"de\"}", "key_invalid", "ui.language"),
@@ -129,7 +132,7 @@ class MePreferencesControllerIntegrationTest {
                 arguments("{\"ui.x\":\"\\ud83d\"}", "value_invalid", "ui.x"),
                 arguments("{\"ui.x\":1e400}", "value_invalid", "ui.x"),
                 arguments("{\"ui.x\":\"" + "a".repeat(16 * 1024) + "\"}", "value_too_large", "ui.x"),
-                arguments(tooManyKeys, "document_too_large", null));
+                arguments(tooManyKeys(), "document_too_large", null));
     }
 
     @ParameterizedTest
@@ -149,11 +152,22 @@ class MePreferencesControllerIntegrationTest {
         }
     }
 
+    // The document caps are checked after the row was created: only a rollback takes it away again.
     @Test
     void aRefusedFirstPatchLeavesNoRow() {
-        assertThat(send(HttpMethod.PATCH, alice, "{\"ui.x\":1,\"theme\":1}")).hasStatus(400);
+        assertThat(send(HttpMethod.PATCH, alice, tooManyKeys())).hasStatus(400);
 
         assertThat(preferenceRepository.findById(alice.getId())).isEmpty();
+    }
+
+    @Test
+    void aStoredDocumentIsNoLargerThanItWasMeasured() {
+        var numbers = IntStream.range(0, 50).mapToObj(i -> "1e308").collect(Collectors.joining(",", "[", "]"));
+        assertThat(send(HttpMethod.PUT, alice, "{\"ui.a\":" + numbers + ",\"ui.b\":" + numbers
+                + ",\"ui.c\":" + numbers + ",\"ui.d\":" + numbers + "}")).hasStatus(200);
+
+        assertThat(send(HttpMethod.PATCH, alice, "{\"ui.theme\":\"dark\"}")).hasStatus(200);
+        assertThat(send(HttpMethod.PATCH, alice, "{\"ui.e\":[" + "1e308,".repeat(1999) + "1]}")).hasStatus(400);
     }
 
     @Test

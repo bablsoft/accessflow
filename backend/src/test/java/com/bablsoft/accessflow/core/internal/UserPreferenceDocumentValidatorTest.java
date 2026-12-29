@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,8 @@ class UserPreferenceDocumentValidatorTest {
     private static final String SEGMENT_32 = "a".repeat(32);
 
     private final UserPreferenceDocumentValidator validator =
-            new UserPreferenceDocumentValidator(JsonMapper.builder().build());
+            new UserPreferenceDocumentValidator(DefaultUserPreferenceService.documentMapper(
+                    JsonMapper.builder().build()));
 
     @ParameterizedTest
     @EnumSource(UserPreferenceNamespace.class)
@@ -106,6 +108,12 @@ class UserPreferenceDocumentValidatorTest {
     void measuresAValueInBytesNotCharacters() {
         accepts("ui.x", "é".repeat(8 * 1024 - 1));
         refuses("ui.x", "é".repeat(8 * 1024), Reason.VALUE_TOO_LARGE);
+    }
+
+    @Test
+    void measuresANumberInTheDigitsTheDatabaseKeeps() {
+        accepts("ui.x", Collections.nCopies(50, 1e308));
+        refuses("ui.x", Collections.nCopies(2000, 1e308), Reason.VALUE_TOO_LARGE);
     }
 
     @Test

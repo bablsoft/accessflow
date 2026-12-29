@@ -78,7 +78,7 @@ A user who has never written a preference has no row. The UI language is not in 
 | Column | Type / Notes |
 |--------|-------------|
 | `user_id` | UUID PK, FK → `users` ON DELETE CASCADE |
-| `document` | JSONB NOT NULL DEFAULT `'{}'` — a flat map from namespaced key (`ui.theme`, `dashboard.layout`) to any JSON value. At most 64 keys, 16 KiB per value and 64 KiB in total, enforced by the service. |
+| `document` | JSONB NOT NULL DEFAULT `'{}'` — a flat map from namespaced key (`ui.theme`, `dashboard.layout`) to any JSON value but `null`. At most 64 keys, 16 KiB per value and 64 KiB in total, enforced by the service. |
 | `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()` — the last write |
 
 **The document is opaque UI state.** The server never interprets a value, and nothing outside
@@ -87,7 +87,8 @@ depend on it. It must never hold a credential, a token, SQL text, result data or
 data — only ids and UI flags. A new namespace is one more constant in
 `core.api.UserPreferenceNamespace`.
 
-There is no version column. Every write takes a row lock and the last write wins for each key.
+There is no version column. Every write takes a row lock. With `PATCH` the last write wins for each
+key; `PUT` replaces the whole document, including keys another client has just written.
 
 ---
 

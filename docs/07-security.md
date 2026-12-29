@@ -2807,7 +2807,7 @@ What follows from it:
 - All production deployments must run behind TLS termination (nginx ingress or load balancer).
 - The Spring Boot backend sets `server.ssl.enabled=false` by default — TLS is handled at the ingress layer.
 - `HttpOnly; Secure; SameSite=Strict` cookies for refresh tokens prevent CSRF and XSS token theft.
-- CORS is configured to allow only the configured frontend origin (`accessflow.cors.allowed-origin` env var).
+- CORS is configured to allow only the configured frontend origin (`accessflow.cors.allowed-origin`, env var `CORS_ALLOWED_ORIGIN`).
   The allowed methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`.
 
 ---

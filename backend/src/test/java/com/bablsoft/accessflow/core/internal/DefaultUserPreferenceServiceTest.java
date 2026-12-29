@@ -206,6 +206,15 @@ class DefaultUserPreferenceServiceTest {
     }
 
     @Test
+    void numbersAreStoredWithoutAnExponent() {
+        var entity = locked("{}");
+
+        service.patchPreferences(userId, mapOf("ui.x", List.of(1e21, 1.5, 1.0, 1e-7, 7)));
+
+        assertThat(entity.getDocument()).isEqualTo("{\"ui.x\":[1000000000000000000000,1.5,1.0,0.00000010,7]}");
+    }
+
+    @Test
     void everyWriteMakesSureThereIsARowAndThenLocksIt() {
         locked("{}");
 

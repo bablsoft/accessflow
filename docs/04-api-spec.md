@@ -7810,7 +7810,8 @@ text or result data in it.
 | Size of one value | at most 16 KiB |
 | Size of the document | at most 64 keys and 64 KiB |
 
-Sizes are the UTF-8 bytes of the serialized JSON. The caps are fixed; there is no setting for them.
+Sizes are the UTF-8 bytes of the serialized JSON, with numbers written out in full (`1e21` counts as
+22 digits). The caps are fixed; there is no setting for them.
 
 #### GET /me/preferences
 
@@ -7831,8 +7832,8 @@ different order.
 
 #### PUT /me/preferences
 
-Replaces the whole document. An empty map resets the user to the defaults. A key whose value is
-`null` is not stored.
+Replaces the whole document. An empty map resets the user to the defaults. An entry whose
+value is `null` is ignored, whatever its key.
 
 **Request:**
 ```json
@@ -7854,15 +7855,16 @@ keys both take effect.
 ```
 
 **Response 200** has the same shape as GET and holds the resulting document. The document caps apply
-to that result. A request that only removes keys always succeeds, whatever keys it names.
+to that result. A request that only removes keys is never refused for its keys or for the size of the
+document.
 
 **Errors** for `PUT` and `PATCH`. A refused request changes nothing.
 
 | Code | Status | Cause |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | `preferences` is missing or `null`, or the body is not readable JSON |
+| `VALIDATION_ERROR` | 400 | `preferences` is missing, `null` or not an object, or the body is not readable JSON |
 | `USER_PREFERENCE_INVALID` | 400 | A key, a value or the resulting document was refused; see `reason` |
-| `USER_NOT_FOUND` | 404 | The account was deleted while its token was still valid |
+| `USER_NOT_FOUND` | 404 | The caller's `users` row no longer exists. Deactivating an account does not delete the row |
 
 `USER_PREFERENCE_INVALID` carries a `reason`, and the refused `key` when a single key is at fault
 (cut to 100 characters):
@@ -12358,6 +12360,7 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `USER_NOTIFICATION_NOT_FOUND` | 404 | `UserNotificationNotFoundException` | The notification id does not belong to the authenticated caller. |
 | `UNSUPPORTED_LANGUAGE` | 400 | `UnsupportedLanguageException` | A BCP-47 code in a localization request is not one of the eight supported languages. Body includes `language`. |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | `LanguageNotInAllowedListException` | User attempted to pick a language that is not in the org's `available_languages`. Body includes `language`. |
+| `USER_PREFERENCE_INVALID` | 400 | `UserPreferenceInvalidException` | A key, a value or the resulting document was refused by [`/me/preferences`](#me-preferences-mepreferences). Body includes `reason`, and `key` when a single key is at fault. |
 | `ILLEGAL_LOCALIZATION_CONFIG` | 400 | `IllegalLocalizationConfigException` | Empty `available_languages`, or `default_language` not in `available_languages`. |
 | `API_KEY_NOT_FOUND` | 404 | `ApiKeyNotFoundException` | Unknown API key id, or the key is owned by another user. |
 | `API_KEY_DUPLICATE_NAME` | 409 | `ApiKeyDuplicateNameException` | The caller already has an API key with the requested name. |

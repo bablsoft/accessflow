@@ -13,9 +13,14 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.module.SimpleModule;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
@@ -46,13 +51,29 @@ class DefaultUserPreferenceService implements UserPreferenceService {
         this.localizationConfigService = localizationConfigService;
         this.userPreferenceRepository = userPreferenceRepository;
         this.clock = clock;
-        // The application's mapper leaves nulls out of maps too, which would change a stored value.
-        this.documentMapper = objectMapper.rebuild()
+        this.documentMapper = documentMapper(objectMapper);
+        this.documentValidator = new UserPreferenceDocumentValidator(documentMapper);
+    }
+
+    /**
+     * The mapper a document is written and measured with. The application's own leaves nulls out of
+     * maps too, which would change a stored value. Numbers are written without an exponent, as
+     * {@code jsonb} keeps them: measured as {@code 1.0E308}, a value within its cap would come back
+     * as 309 digits.
+     */
+    static ObjectMapper documentMapper(ObjectMapper objectMapper) {
+        var plainNumbers = new SimpleModule().addSerializer(Double.class, new ValueSerializer<>() {
+            @Override
+            public void serialize(Double number, JsonGenerator generator, SerializationContext context) {
+                generator.writeNumber(BigDecimal.valueOf(number).toPlainString());
+            }
+        });
+        return objectMapper.rebuild()
                 .changeDefaultPropertyInclusion(inclusion -> inclusion
                         .withValueInclusion(JsonInclude.Include.ALWAYS)
                         .withContentInclusion(JsonInclude.Include.ALWAYS))
+                .addModule(plainNumbers)
                 .build();
-        this.documentValidator = new UserPreferenceDocumentValidator(documentMapper);
     }
 
     @Override
