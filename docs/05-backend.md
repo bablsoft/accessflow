@@ -5856,8 +5856,35 @@ Setup progress imports one lookup interface per module, which does not scale to 
 | `ENCRYPTION_KEY_DEMO` | `core/internal/EncryptionKeyHealthContributor` | SHA-256 of the decoded key against the digest of the demo key in the root `docker-compose.yml` |
 | `JWT_KEY_DEMO` | `security/internal/JwtKeyHealthContributor` | SHA-256 of the encoded public key against the digest of the demo key there |
 | `UPDATE_AVAILABLE` | `api/internal/UpdateHealthContributor` | The cached status behind `GET /system/update-status` |
+| `DATASOURCE_NO_REVIEW_PLAN` | `core/internal/ReviewCoverageHealthContributor` | An active datasource with `review_plan_id` null |
+| `DATASOURCE_FOREIGN_REVIEW_PLAN` | same | An active datasource whose plan is not one of the organization's own |
+| `REVIEW_PLAN_NO_APPROVER_RULES` | same | A plan in use without a `review_plan_approvers` row |
+| `REVIEW_STAGE_APPROVER_SHORTFALL` | same | Eligible approvers of a stage `<` `min_approvals_required` |
+| `REVIEW_STAGE_SELF_APPROVAL_GAP` | same | Eligible approvers of a stage `==` `min_approvals_required` |
+| `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | same | A stage with enough eligible approvers, none of them a person |
 
 The demo keys are committed deliberately. Only their digests are in Java, and each contributor's test reads the real compose file, so rotating a demo key without updating its digest fails the build.
+
+### Review coverage (#1463)
+
+`ReviewCoverageHealthContributor` finds review setups in which a database query cannot be approved. It only reports; it changes nothing about who may review. The counting is in the pure `ReviewCoverageCalculator`.
+
+**Who counts as an eligible approver** mirrors `DefaultReviewService`. A user counts, once per stage, when they:
+
+1. are active and belong to the organization;
+2. hold `QUERY_REVIEW`;
+3. match a rule of the stage, by user id or by effective role name (ignoring case);
+4. are among the datasource's assigned reviewers, when it has any. An assignment to an empty group therefore leaves nobody.
+
+`min_approvals_required` applies to each stage on its own. Change `DefaultReviewService` or `DefaultReviewerEligibilityService` and this check must follow.
+
+**What is evaluated.** Every plan that requires human approval and is bound to an active datasource: once as a whole, then once for each of those datasources that has assigned reviewers. A problem already reported for the plan is not repeated for a datasource.
+
+**What is ignored:** out-of-office delegations (temporary), a routing policy or decision hook that raises the approval count for one query, plans with `requires_human_approval=false` (a guard such as a SQL review `BLOCK` can still send a query of such a plan to review), and request groups, access requests, API connectors and deployment pipelines.
+
+**Severity.** `DATASOURCE_NO_REVIEW_PLAN` is a warning because such a query can still be decided and does time out ([#1517](#requests-on-a-datasource-with-no-review-plan-1517)). `DATASOURCE_FOREIGN_REVIEW_PLAN` is critical because the review service refuses every reviewer there. Its finding never names the plan or the other organization.
+
+**Cost.** At most seven queries for the findings, whatever the number of datasources, plans or roles; `ConfigurationCheckupIntegrationTest` counts the statements.
 
 ---
 
