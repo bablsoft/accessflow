@@ -17,8 +17,9 @@ without volumes re-seeds it):
 
 ## Running locally
 
-Requirements: Node 24, Docker (with Compose v2), and Playwright browsers
-(installed on first run).
+Requirements: Node 24, Docker (with Compose v2, and 8 GB of memory for its VM on
+Docker Desktop — the frontend image build alone peaks above 2.5 GB), and Playwright
+browsers (installed on first run).
 
 ```bash
 cd e2e
