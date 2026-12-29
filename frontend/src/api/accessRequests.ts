@@ -25,6 +25,9 @@ export interface MyAccessRequestsFilters {
 export const accessRequestKeys = {
   all: ['access-requests'] as const,
   mine: (filters: MyAccessRequestsFilters) => ['access-requests', 'mine', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `mine`'s key. */
+  infiniteMine: (filters: MyAccessRequestsFilters) =>
+    ['access-requests', 'mine', 'infinite', filters] as const,
   datasources: () => ['access-requests', 'datasources'] as const,
   schema: (datasourceId: string) =>
     ['access-requests', 'datasources', datasourceId, 'schema'] as const,

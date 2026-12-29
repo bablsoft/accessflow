@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { App as AntdApp } from 'antd';
+import { SessionConfirmCloser } from '@/components/auth/SessionConfirmCloser';
+import { SessionQueryProvider } from '@/components/auth/SessionQueryProvider';
 import { AuthGuard } from '@/components/common/AuthGuard';
 import { MessageBridgeBinder } from '@/components/common/MessageBridgeBinder';
 import { NavigationBridgeBinder } from '@/components/common/NavigationBridgeBinder';
@@ -33,6 +35,9 @@ import {
 import { REVIEW_HUB_PERMISSIONS } from '@/utils/reviewHubTabs';
 const PushDecidePage = lazy(() => import('@/pages/reviews/PushDecidePage'));
 import { RequestAccessPage } from '@/pages/access-requests/RequestAccessPage';
+const MyRequestsPage = lazy(() =>
+  import('@/pages/requests/MyRequestsPage').then((m) => ({ default: m.MyRequestsPage })),
+);
 const MyAccessPage = lazy(() =>
   import('@/pages/access-requests/MyAccessPage').then((m) => ({ default: m.MyAccessPage })),
 );
@@ -168,6 +173,7 @@ export function App() {
     <AntdApp>
       <MessageBridgeBinder />
       <NavigationBridgeBinder />
+      <SessionConfirmCloser />
       <Routes>
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/login" element={<LoginPage />} />
@@ -214,7 +220,9 @@ export function App() {
         <Route
           element={
             <AuthGuard>
-              <AppLayout />
+              <SessionQueryProvider>
+                <AppLayout />
+              </SessionQueryProvider>
             </AuthGuard>
           }
         >
@@ -453,6 +461,14 @@ export function App() {
             }
           />
           <Route path="/access-requests" element={<RequestAccessPage />} />
+          <Route
+            path="/my-requests"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <MyRequestsPage />
+              </Suspense>
+            }
+          />
           <Route path="/queries" element={<QueryListPage />} />
           <Route path="/queries/:id" element={<QueryDetailPage />} />
           <Route

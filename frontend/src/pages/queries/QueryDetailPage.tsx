@@ -73,6 +73,7 @@ import {
 import { apiErrorMessage, queryCancelErrorMessage, queryReplayErrorMessage, reviewErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { pendingAiPoll } from '@/utils/pendingAiPoll';
+import { isChangesRequested } from '@/utils/reviewApprovers';
 import { userDisplay } from '@/utils/userDisplay';
 import type { LinkedTicketRef, QueryDetail, QueryOccurrence } from '@/types/api';
 import { QueryDiffCard } from './QueryDiffCard';
@@ -231,10 +232,7 @@ export function QueryDetailPage() {
     const decisions = query?.review_decisions ?? [];
     return decisions.length > 0 ? decisions[decisions.length - 1] : null;
   }, [query]);
-  const changesRequested =
-    !!query &&
-    query.status === 'PENDING_REVIEW' &&
-    latestDecision?.decision === 'REQUESTED_CHANGES';
+  const changesRequested = !!query && isChangesRequested(query);
 
   const stages: TimelineStage[] = useMemo(() => {
     if (!query) return [];

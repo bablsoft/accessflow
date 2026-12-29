@@ -109,6 +109,7 @@
     "anomalies": "이상 징후",
     "break_glass": "긴급 액세스 로그",
     "dashboard": "대시보드",
+    "myRequests": "내 요청",
     "attestation": "접근 권한 재인증",
     "attestation_reviews": "재인증 검토",
     "apiConnectors": "API 커넥터",
@@ -4537,6 +4538,62 @@
       "RULE_INVALID": "반복 규칙을 더 이상 읽을 수 없습니다"
     }
   },
+  "myRequests": {
+    "title": "내 요청",
+    "subtitle": "내 쿼리, API 요청, 배포, 요청 그룹, 액세스 요청을 최신순으로 표시합니다",
+    "col_kind": "유형",
+    "col_request": "요청",
+    "col_status": "상태",
+    "col_waiting_on": "대기 대상",
+    "col_created": "생성일",
+    "kind": {
+      "query": "쿼리",
+      "api": "API 요청",
+      "deployment": "배포",
+      "group": "요청 그룹",
+      "access": "액세스 요청"
+    },
+    "filter_kind": "유형으로 필터링",
+    "filter_kind_all": "모든 유형",
+    "filter_status": "상태로 필터링",
+    "filter_status_all": "모든 상태",
+    "status_group": {
+      "in_review": "검토 중",
+      "approved": "승인됨",
+      "done": "완료됨",
+      "declined": "거부 또는 실패",
+      "cancelled": "취소됨",
+      "draft": "초안"
+    },
+    "count_one": "요청 {{count}}개",
+    "count_other": "요청 {{count}}개",
+    "count_so_far": "지금까지 찾은 요청: {{count}}개",
+    "load_older": "이전 요청 불러오기",
+    "empty_title": "아직 제출한 항목이 없습니다",
+    "empty_description": "내 쿼리, API 호출, 배포, 요청 그룹, 액세스 요청이 여기에 표시됩니다.",
+    "empty_action": "SQL 편집기 열기",
+    "empty_loaded_title": "지금까지 불러온 요청 중 일치하는 항목이 없습니다",
+    "empty_loaded_description": "더 오래된 요청이 있습니다. 계속 찾으려면 불러오세요.",
+    "empty_filtered_title": "이 필터와 일치하는 요청이 없습니다",
+    "empty_partial_title": "표시할 요청이 없습니다",
+    "waiting_on_failed": "불러오지 못했습니다",
+    "changes_requested": "변경 요청됨",
+    "load_failed": {
+      "query": "내 쿼리를 불러오지 못했습니다.",
+      "api": "내 API 요청을 불러오지 못했습니다.",
+      "deployment": "내 배포를 불러오지 못했습니다.",
+      "group": "내 요청 그룹을 불러오지 못했습니다.",
+      "access": "내 액세스 요청을 불러오지 못했습니다."
+    },
+    "full_lists": "전체 목록:",
+    "all_of": {
+      "query": "모든 쿼리",
+      "api": "모든 API 요청",
+      "deployment": "모든 배포",
+      "group": "모든 요청 그룹",
+      "access": "모든 액세스 요청"
+    }
+  },
   "myAccess": {
     "title": "내 액세스",
     "subtitle": "각 데이터소스에서 할 수 있는 작업, 액세스의 출처, 종료 시점을 확인합니다",
@@ -4600,7 +4657,7 @@
       "justification_placeholder": "이 액세스가 필요한 이유는 무엇인가요?",
       "submit": "요청 제출",
       "submit_success": "액세스 요청을 제출했습니다",
-      "my_requests": "내 요청",
+      "my_requests": "내 액세스 요청",
       "new_heading": "새 액세스 요청",
       "active_title": "현재 요청",
       "awaiting_approval": "승인 대기 중",

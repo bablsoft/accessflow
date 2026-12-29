@@ -1,9 +1,11 @@
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
-import type { PendingReviewProgress, ReviewProgress } from '@/types/api';
+import type { PendingReviewProgress, QueryDetail, ReviewProgress } from '@/types/api';
 import {
+  currentApproverNames,
   decidedApprover,
   decisionWho,
+  isChangesRequested,
   pendingApprovers,
   pendingWho,
   queueApproverNames,
@@ -238,5 +240,58 @@ describe('withoutComment', () => {
       decidedApprover({ id: 'b', reviewer: carol, decision: 'REJECTED', comment: 'no' }, t),
     ];
     expect(withoutComment(rows, 'b').map((r) => r.comment)).toEqual(['ok', null]);
+  });
+});
+
+describe('currentApproverNames (#1457)', () => {
+  it('names the open stage only, never a completed or a later one', () => {
+    const stage = (n: number, state: 'COMPLETED' | 'CURRENT' | 'UPCOMING', role: string) => ({
+      stage: n,
+      approvals_granted: 0,
+      state,
+      pending_approvers: [{ role }],
+    });
+    const names = currentApproverNames(
+      progress({
+        current_stage: 2,
+        stages: [
+          stage(1, 'COMPLETED', 'ANALYST'),
+          {
+            ...stage(2, 'CURRENT', 'REVIEWER'),
+            pending_approvers: [{ user: bob }, { role: 'REVIEWER' }],
+          },
+          stage(3, 'UPCOMING', 'ADMIN'),
+        ],
+      }),
+      t,
+    );
+    expect(names).toEqual(['Bob', expect.stringContaining('timeline_any_role')]);
+    expect(names[1]).toContain('REVIEWER');
+  });
+
+  it('is empty without progress', () => {
+    expect(currentApproverNames(null, t)).toEqual([]);
+    expect(currentApproverNames(undefined, t)).toEqual([]);
+  });
+});
+
+describe('isChangesRequested', () => {
+  const decision = (value: 'APPROVED' | 'REQUESTED_CHANGES') =>
+    ({ id: value, decision: value }) as QueryDetail['review_decisions'][number];
+
+  it('goes by the latest decision of a query still in review', () => {
+    const asked = [decision('APPROVED'), decision('REQUESTED_CHANGES')];
+    expect(isChangesRequested({ status: 'PENDING_REVIEW', review_decisions: asked })).toBe(true);
+    expect(isChangesRequested({ status: 'REJECTED', review_decisions: asked })).toBe(false);
+    expect(
+      isChangesRequested({
+        status: 'PENDING_REVIEW',
+        review_decisions: [decision('REQUESTED_CHANGES'), decision('APPROVED')],
+      }),
+    ).toBe(false);
+  });
+
+  it('is false without decisions', () => {
+    expect(isChangesRequested({ status: 'PENDING_REVIEW', review_decisions: [] })).toBe(false);
   });
 });

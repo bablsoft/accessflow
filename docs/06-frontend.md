@@ -44,6 +44,7 @@ accessflow-ui/
 ├── src/
 │   ├── api/                        # Axios client instances, one per domain
 │   │   ├── client.ts               # Base Axios instance with JWT + blob-error-body interceptors
+│   │   ├── queryClient.ts          # createQueryClient — the TanStack Query defaults
 │   │   ├── queries.ts              # Query request API calls
 │   │   ├── datasources.ts          # Datasource API calls
 │   │   ├── datasourceTypes.ts      # GET /datasources/types — wizard metadata
@@ -107,7 +108,7 @@ accessflow-ui/
 │   │   │   └── AuditDetailDrawer.tsx # Slide-in detail for single event
 │   │   │
 │   │   ├── layout/                  # Page, PageBody, FilterBar, DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
-│   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares
+│   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user; SessionConfirmCloser — closes open confirms when that user changes
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree
 │   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
@@ -135,6 +136,8 @@ accessflow-ui/
 │   │   ├── useSqlReviewLint.ts     # Debounced live SQL review evaluation for the editor (#865)
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
+│   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
+│   │   ├── useMyRequestReviews.ts  # Who each visible in-review row is waiting on (#1457)
 │   │   └── useCurrentUser.ts       # Auth state, role checks
 │   │
 │   ├── theme/
@@ -161,6 +164,9 @@ accessflow-ui/
 │   │   ├── queries/
 │   │   │   ├── QueryListPage.tsx     # Paginated query history (with CSV export)
 │   │   │   └── QueryDetailPage.tsx   # Full detail view for a single query
+│   │   │
+│   │   ├── requests/
+│   │   │   └── MyRequestsPage.tsx    # Everything the caller submitted, across the five request kinds (#1457)
 │   │   │
 │   │   ├── reviews/
 │   │   │   ├── ReviewHubPage.tsx     # Unified review queue — one tab per request kind (#772)
@@ -326,6 +332,19 @@ Available to users holding `QUERY_REVIEW`:
 - On `QueryDetailPage` the review decision panel is the first card of the side column (`.qd-decision`), so it is on screen without scrolling past the SQL, analysis and results.
 - `QueryDetailPage` is **results-first**: once a query has run (`EXECUTED` or `FAILED`) its outcome is the card directly under the SQL, and the cards that led up to the run — Justification, AI analysis, Cost estimate, SQL review findings — start collapsed below it. Before that they render open, in the same order, because a reviewer still needs them. See [QueryDetailPage](#querydetailpage) → *Layout*.
 
+### MyRequestsPage (`/my-requests`)
+
+One newest-first table of the signed-in user's own queries, API requests, deployments, request groups and access requests, with status, age since creation and, for a request in review, who it is waiting on (#1457). Lazy-loaded, no route guard; the sidebar entry sits after *Dashboard* and needs `QUERY_SUBMIT_SELECT`. The full list page of each governed kind is linked under the table.
+
+- **No endpoint of its own.** `hooks/useMyRequests.ts` runs one `useInfiniteQuery` (pages of 50) per kind over the existing readers. Its keys (`infiniteList(filters)`, `accessRequestKeys.infiniteMine(filters)`) sit under each domain's existing list prefix, so every invalidation of those lists refreshes this page too. Infinite data has another shape than a single page, so it must never share the `list(filters)` key.
+- **`submitted_by` is always sent** on the four lists that some roles (admins, and reviewers for deployments) may read organization-wide; `GET /access-requests` is the caller's own by definition. A kind whose governance domain is off is neither fetched nor offered as a filter.
+- **No `sort` is sent.** All five endpoints already return `created_at` descending with `id` as the tie-breaker. A `sort` on `GET /queries` would replace that order and drop the tie-breaker, so rows could repeat or go missing between pages.
+- **Watermark.** The kinds are paged separately, so below the oldest loaded row of a kind with more pages there may be rows not fetched yet. `mergeMyRequests` (`utils/myRequests.ts`) shows nothing older than the newest such point; **Load older requests** fetches the next page of every kind that has one. Without the watermark, loading more would insert rows above ones already read. Timestamps are compared as instants, because the server's fractional seconds vary in length.
+- **Waiting on.** `review_progress` is on the detail reads only, so `hooks/useMyRequestReviews.ts` reads the detail of each `PENDING_REVIEW` row **on the visible table page** (20 rows) and of no other row, under the detail page's own keys. It shows the progress (`pendingWho`) and the approvers of the stage now open (`currentApproverNames`), or a *Changes requested* tag for a query whose latest decision asks for changes (`isChangesRequested`, shared with `QueryDetailPage`). A row whose detail shows it was decided in the meantime, access requests and all other rows show a dash.
+- **Filters are in the URL**: `?kind=query,api&status=in_review`. The status filter is by group (`in_review`, `approved`, `done`, `declined`, `cancelled`, `draft`), since the kinds use three status enums; the mapping switches in `utils/myRequests.ts` have no `default`, so a new status fails the typecheck. Unknown values are ignored. Filters apply to the loaded rows, so *Load older requests* stays available when nothing loaded matches.
+- **Failures are per kind.** A kind that fails shows the server's message with **Retry** (`components/common/LoadError.tsx`, shared with My access) and the others still render. The error stays, with a busy button, while the kind is read again. The *nothing submitted yet* and *no matches* texts are not shown while a kind they speak for has failed.
+- **Refresh** is a button because the server pushes no event for API requests.
+
 ### RequestAccessPage (`/access-requests`)
 
 Available to any authenticated user (AF-378, AF-567). A form (`api/accessRequests.ts` + TanStack Query) to request temporary, scoped access to a datasource **or an API connection**:
@@ -336,7 +355,7 @@ Available to any authenticated user (AF-378, AF-567). A form (`api/accessRequest
 - The schema/table dropdowns are populated by `GET /api/v1/access-requests/datasources/{id}/schema` (AF-389) — a JIT-scoped, non-permission-gated introspection so even a requester with no grant can scope the request; tables are filtered to the selected schemas. Tag mode still allows free-text entry when introspection is unavailable, and the selections clear when the datasource changes. The page is a full-height flex column with its own scroll region (header fixed, body scrolls).
 - **URL prefill** (#1450) — every in-context entry point (the editor's refusal alert, its schema-tree link and its empty state, and the buttons on [My access](#myaccesspage-my-access)) links here through `buildRequestAccessUrl` in the pure `pages/access-requests/accessRequestPrefill.ts`, and the page reads the link once with `parsePrefill` (lazy `useState` initialiser), so builder and parser cannot drift. Parameters: `datasource_id` **or** `connector_id` (UUIDs; the datasource wins if both are sent), `capabilities` (`read` / `write` / `ddl`), `schemas`, `tables`, `operations`, and `reason` (`denied` | `browse`). Lists are comma-separated with each item percent-encoded on its own, so a name may contain a comma. Unknown values are dropped and the lists are capped at the backend `@Size` limits (50 schemas, 200 tables, 200 operations); a connector link drops `ddl`, schemas and tables. **The URL carries identifiers and names only — never SQL or other free text**; the justification starts from a `t()` template (`access.request.stub_denied` / `stub_denied_tables` / `stub_browse`) that the user edits. A prefilled id that is not in the requestable list is ignored silently and the form opens with its defaults; a requestable list that could not be loaded is not silent — the form shows `access.request.resources_load_failed` with **Retry** (the prefill is not re-applied after a retry). While a prefill is being resolved the form is a `Skeleton`, because Ant Design reads `initialValues` only at mount; `initialValues` do not fire `onValuesChange`, so an untouched prefill never trips `UnsavedChangesGuard`. After a successful submit the form is reset to blank explicitly and the query string is removed. The form is named `access-request` (field ids `access-request_<field>`).
 - **Current grant** (#1450) — for the selected datasource the page loads `GET /me/access/datasources/{id}` (`api/myAccess.ts`, `myAccessKeys.datasource(id)`, `retry: false` — a 404 means "no grant" and shows nothing). An approved request **replaces** the caller's time-boxed direct grant, so `mergeWithCurrentGrant` unions that grant's capabilities and its own allow-list entries (the entries whose `source_indexes` include the `DIRECT` source) into the request, and an info `Alert` (`access.request.replaces_current`, `role="status"`) says so; if that grant contributes no entry to either list the request stays unrestricted and the notice switches to `access.request.replaces_current_all_tables`, which tells the user to leave Schemas and Tables empty — naming a table there would trade "every table" for that one. The response cannot say whether the direct grant itself is open or another grant opens the lists (enforcement empties a list for every grant once one grant leaves it open), so both cases are treated as open: the caller already reaches every table either way. So an **untouched** merged request never narrows the table scope; a user can still narrow it by editing, which is their call. The replacing grant expires at *now + the requested duration*, so `durationCovering` raises the form's duration to the shortest option that outlasts the replaced grant (the longest option, 7 days, when none does — the notice says the new access may end sooner). The replacing grant never carries `can_break_glass`; that is `AccessGrantMaterializer`'s rule and the form cannot change it. Group grants are not consulted and not touched. Picking another datasource takes back what the merge filled in for the previous one — the capabilities it ticked (`carriedCapabilities`) and an unedited refusal stub — and keeps what the user ticked or wrote. A connector prefill has no such merge or notice, although a connector approval also replaces a time-boxed connector permission: no entry point builds a connector link yet. The merge runs for a URL prefill and again when the user picks a datasource by hand (`queryClient.query` in the `Select`'s `onChange`, not an effect). When `jit_requestable` is `false` — a direct grant with no expiry — a warning `Alert` (`access.request.standing_grant`) explains that a reviewer cannot approve the request; Submit stays enabled, because the backend accepts the request and a client-only block would break validation parity. Any other failure of the lookup shows `access.request.current_access_unknown`.
-- The page surfaces the requester's status first, then the form. At the top, an active-request highlight card shows the single most relevant request — the newest one still `PENDING` (an "Awaiting approval" note) or an `APPROVED` grant that hasn't expired (with a remaining-TTL chip refreshed on a 1-minute tick). Below it, a "My requests" table lists all of the caller's requests with a resource cell (kind tag + datasource/connector name), an `AccessStatusPill`, a remaining-TTL chip for active grants (via `utils/accessTtl.ts`), an operations-count tag on operation-scoped connector requests, and a Cancel action on `PENDING` rows (`DELETE /api/v1/access-requests/{id}`). The new-request form sits below the table under a "New access request" heading.
+- The page surfaces the requester's status first, then the form. At the top, an active-request highlight card shows the single most relevant request — the newest one still `PENDING` (an "Awaiting approval" note) or an `APPROVED` grant that hasn't expired (with a remaining-TTL chip refreshed on a 1-minute tick). Below it, a "My access requests" table lists all of the caller's access requests with a resource cell (kind tag + datasource/connector name), an `AccessStatusPill`, a remaining-TTL chip for active grants (via `utils/accessTtl.ts`), an operations-count tag on operation-scoped connector requests, and a Cancel action on `PENDING` rows (`DELETE /api/v1/access-requests/{id}`). The new-request form sits below the table under a "New access request" heading.
 
 ### MyAccessPage (`/my-access`)
 
@@ -850,7 +869,8 @@ stays usable while a question is in flight.
 `useHelpChat` owns the server state: availability, the active conversation
 (`helpChatKeys.session(id)`), and an ask `useMutation` that appends the user's question optimistically
 and rolls it back if the call fails. The conversation *id* is UI state and lives in
-`preferencesStore` (`activeHelpSessionId`, alongside `helpChatOpen`) — never the messages themselves.
+`preferencesStore` (`activeHelpSessionId`, alongside `helpChatOpen`; both reset when the signed-in
+user changes) — never the messages themselves.
 A session is opened lazily on the first question, so browsing the panel leaves no empty transcript
 behind, and errors surface the server's own localized `detail` through `showApiError`.
 
@@ -1333,6 +1353,50 @@ interface AuthStore {
 }
 ```
 
+### Query cache per signed-in user
+
+Query keys do not name the user (`['localization', 'me']`), so a TanStack Query cache must never
+outlive the session that filled it. `SessionQueryProvider` (`components/auth/SessionQueryProvider.tsx`)
+wraps `AppLayout` in `App.tsx`, inside `AuthGuard`, and gives every signed-in user a `QueryClient` of
+their own, keyed by the user id in `authStore`:
+
+| What happens | The cache |
+|---|---|
+| Logout, a failed token refresh, or `authStore.clear()` (after a password change) | Dropped: `AuthGuard` unmounts the signed-in tree and its client with it |
+| A refresh answers with a **different** user (another tab signed in as someone else, and the tabs share the refresh cookie) | Dropped: the signed-in tree is mounted again with a new client, so the open page reloads its data and loses its unsaved state |
+| A refresh for the same user, `patchUser`, or a display-name change | Kept, and nothing is mounted again |
+
+- **Do not replace this with `queryClient.clear()` on a shared client.** A request of the previous
+  user that finishes late would still write its answer (`setQueryData` in `onSuccess`) into the next
+  user's cache.
+- A mutation's `onSuccess` also runs after its page is gone. One that writes to `authStore` must
+  check that the same user is still signed in, and use `patchUser`, never `setSession` with a token
+  it captured earlier (`DisplayNameForm`).
+- The client in `main.tsx` serves the pages outside `AppLayout` (sign-in, setup, invitation, password
+  reset). Do not read per-user data on them. The one authenticated read there is the setup wizard's
+  governance-preset step, which runs once, before the first administrator reaches the app.
+- Always take the client from `useQueryClient()`. A module-level reference would bypass the isolation.
+- Both clients come from `createQueryClient()` (`api/queryClient.ts`), which holds the defaults
+  (`staleTime` 30 s, no refetch on window focus).
+
+### Nothing carries over to the next signed-in user
+
+The query cache is one of several things that could outlive a session. An action or a piece of UI
+state left by one user must never run as, or show for, the next one on the same tab:
+
+| What is left over | What happens to it |
+|---|---|
+| A request that met a `401` | `api/client.ts` notes the user id when it sends a request. It resends only while that user is still signed in; otherwise the request rejects with its own `401`. If the user already changed when the `401` arrives, no refresh is started either |
+| A token refresh still in flight | Its result counts only while the access token it started from is still the one in `authStore`. After a logout or a new sign-in, a late success does not sign anyone in, and a late failure neither signs the new user out nor shows "Session expired" |
+| An open `modal.confirm` | `SessionConfirmCloser` (`components/auth/`) closes it. Confirms render in `<AntdApp>`, above the signed-in tree, so they do not go away with the page. Toasts are left alone, because "Session expired" must survive the redirect |
+| The help chat drawer and its conversation id | `authStore` calls `preferencesStore.resetHelpChat()` on every user change, through a store subscription |
+
+- A token refresh for the same user and `patchUser` trigger none of this.
+- The resend check covers one request. Code that waits for one request and then sends another, or
+  writes to a store, must compare the user id itself before the second step (`useHelpChat`'s
+  `askQuestion`): by then the second request would carry the next user's token.
+- New per-user state in a Zustand store must be reset in the same `authStore` subscription.
+
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 
 Every failing-request toast must surface the backend's RFC 9457 `ProblemDetail.detail` rather than a
@@ -1390,6 +1454,7 @@ useEffect(() =>
 | `review.new_request`   | `['reviews','pending']`                                                     |
 | `review.decision_made` | `['reviews','pending']` and `['queries','detail',query_id]`                 |
 | `notification.created` | `['notifications','list']` and `['notifications','unread-count']`           |
+| `access_request.status_changed` | `['access-requests']` (#1457)                       |
 | `anomaly.detected`     | `['anomalies','list']` and `['anomalies','badge',datasource_id]` (UBA — AF-383) |
 
 #### Reconnection
@@ -1497,6 +1562,7 @@ for deployment recipes (Docker Compose, Helm).
 
 /dashboard                          → DashboardPage (lazy; default post-login home for non-auditor roles, AF-498)
 /editor                             → QueryEditorPage
+/my-requests                        → MyRequestsPage (lazy; everything the caller submitted, across the five request kinds — #1457)
 /my-access                          → MyAccessPage (lazy; own access per datasource + what else can be requested — #1451)
 /queries                            → QueryListPage  (header **Export CSV** button hits `GET /queries/export.csv` with the active server-side filters — `status`, `datasource_id`, `submitted_by`, `from`, `to`, `query_type`. Client-only filters on the page, namely the free-text search and risk-level select, are not sent because the backend has no equivalent filter; this matches the behaviour of the list endpoint itself. The mutation downloads via a temporary `<a>` element and shows a warning toast when the response carries `X-AccessFlow-Export-Truncated: true`.)
 /queries/:id                        → QueryDetailPage
@@ -1602,7 +1668,7 @@ still gates each entry.
 
 | Group | Sub-section | Routes |
 |---|---|---|
-| *(no heading)* | *(none)* | `/dashboard`, `/reviews` (the unified review queue — any of `QUERY_REVIEW` / `API_REQUEST_REVIEW` / `DEPLOYMENT_REVIEW`; the pending badge sums every queue the viewer may work, #772) |
+| *(no heading)* | *(none)* | `/dashboard`, `/my-requests`, `/reviews` (the unified review queue — any of `QUERY_REVIEW` / `API_REQUEST_REVIEW` / `DEPLOYMENT_REVIEW`; the pending badge sums every queue the viewer may work, #772) |
 | `WORKFLOW` | **Database** | `/editor`, `/queries` |
 | | **API** *(domain `apis`)* | `/api-editor`, `/api-call-templates`, `/api-requests` |
 | | **Deployments** *(domain `deployments`)* | `/deployments`, `/deployment-versions`, `/deployment-metrics` |
@@ -2129,7 +2195,7 @@ the backend `UpsertSlackAppConfigRequest` constraints.
 
 The Axios response interceptor in `api/client.ts` skips the auto-refresh path for `/auth/*` URLs so the `TOTP_REQUIRED` 401 reaches the LoginPage component without being absorbed.
 
-When the refresh attempt **itself** fails (the cookie is gone or revoked, the server replies 401 on `/auth/refresh`), the interceptor clears the auth store, surfaces an `auth.session_expired` toast via the `messageBridge`, and navigates to `/login` via the `navigationBridge`. Both bridges are module-level handles bound from inside `<AntdApp>` — `MessageBridgeBinder` wires `App.useApp().message`, and `NavigationBridgeBinder` wires React Router's `useNavigate()`. The redirect is a soft SPA navigation (no full page reload), so the AntD message portal survives across the route change and the toast remains visible on `/login`. If the navigation bridge hasn't bound yet (e.g. before the React tree mounts), the interceptor falls back to `window.location.assign('/login')`. The end-to-end failure path is covered by `e2e/tests/auth-session-expiry.spec.ts`.
+When the refresh attempt **itself** fails (the cookie is gone or revoked, the server replies 401 on `/auth/refresh`), the interceptor clears the auth store, surfaces an `auth.session_expired` toast via the `messageBridge`, and navigates to `/login` via the `navigationBridge`. Both bridges are module-level handles bound from inside `<AntdApp>` — `MessageBridgeBinder` wires `App.useApp().message`, and `NavigationBridgeBinder` wires React Router's `useNavigate()`. None of this runs when the session the refresh started from is already gone (see "Nothing carries over to the next signed-in user"). The redirect is a soft SPA navigation (no full page reload), so the AntD message portal survives across the route change and the toast remains visible on `/login`. If the navigation bridge hasn't bound yet (e.g. before the React tree mounts), the interceptor falls back to `window.location.assign('/login')`. The end-to-end failure path is covered by `e2e/tests/auth-session-expiry.spec.ts`.
 
 The Topbar replaces the standalone logout button with an Ant `Dropdown` whose menu items are **Profile settings** (`/profile`) and **Sign out**. On narrow viewports the display-name pill collapses to the icon via `topbar.css`.
 

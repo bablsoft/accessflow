@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Space } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { LoadError } from '@/components/common/LoadError';
 import { MyAccessDetailDrawer } from '@/components/access/MyAccessDetailDrawer';
 import { CapabilityTags, ExpiryTag } from '@/components/access/MyAccessTags';
 import {
@@ -16,39 +17,12 @@ import {
 } from '@/api/accessRequests';
 import { getMyAccess, myAccessKeys } from '@/api/myAccess';
 import type { MyDatasourceAccess, RequestableDatasource } from '@/types/api';
-import { apiErrorMessage } from '@/utils/apiErrors';
 import { dbTypeLabel, myAccessSourceLabel } from '@/utils/enumLabels';
 import { someAccessEndsSooner } from '@/utils/myAccess';
 import { buildRequestAccessUrl } from './accessRequestPrefill';
 
 const PENDING_FILTERS = { status: 'PENDING', size: 50 } as const;
 const PAGE_SIZE = 20;
-
-function LoadError({
-  title,
-  query,
-  testId,
-}: {
-  title: string;
-  query: Pick<UseQueryResult, 'refetch' | 'error'>;
-  testId: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Alert
-      type="error"
-      showIcon
-      data-testid={testId}
-      title={title}
-      description={apiErrorMessage(query.error, () => '')}
-      action={
-        <Button size="small" onClick={() => void query.refetch()}>
-          {t('common.retry')}
-        </Button>
-      }
-    />
-  );
-}
 
 /** The caller's own access, and what else they can ask for (#1451). Reads nothing admin-scoped. */
 export function MyAccessPage() {
@@ -189,7 +163,8 @@ export function MyAccessPage() {
           {overview.isLoadingError ? (
             <LoadError
               title={t('myAccess.load_failed')}
-              query={overview}
+              error={overview.error}
+              onRetry={() => void overview.refetch()}
               testId="my-access-error"
             />
           ) : held?.length === 0 ? (
@@ -243,7 +218,8 @@ export function MyAccessPage() {
             {requestable.isLoadingError ? (
               <LoadError
                 title={t('myAccess.available_load_failed')}
-                query={requestable}
+                error={requestable.error}
+                onRetry={() => void requestable.refetch()}
                 testId="my-access-available-error"
               />
             ) : (

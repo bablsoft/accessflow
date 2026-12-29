@@ -109,6 +109,7 @@
     "anomalies": "Anomalies",
     "break_glass": "Break-glass log",
     "dashboard": "Dashboard",
+    "myRequests": "My requests",
     "attestation": "Attestation",
     "attestation_reviews": "Attestation reviews",
     "apiConnectors": "API Connectors",
@@ -4537,6 +4538,62 @@
       "RULE_INVALID": "The recurrence rule can no longer be read"
     }
   },
+  "myRequests": {
+    "title": "My requests",
+    "subtitle": "Your queries, API requests, deployments, request groups and access requests, newest first",
+    "col_kind": "Type",
+    "col_request": "Request",
+    "col_status": "Status",
+    "col_waiting_on": "Waiting on",
+    "col_created": "Created",
+    "kind": {
+      "query": "Query",
+      "api": "API request",
+      "deployment": "Deployment",
+      "group": "Request group",
+      "access": "Access request"
+    },
+    "filter_kind": "Filter by type",
+    "filter_kind_all": "All types",
+    "filter_status": "Filter by status",
+    "filter_status_all": "All statuses",
+    "status_group": {
+      "in_review": "In review",
+      "approved": "Approved",
+      "done": "Done",
+      "declined": "Declined or failed",
+      "cancelled": "Cancelled",
+      "draft": "Draft"
+    },
+    "count_one": "{{count}} request",
+    "count_other": "{{count}} requests",
+    "count_so_far": "Found so far: {{count}}",
+    "load_older": "Load older requests",
+    "empty_title": "You have not submitted anything yet",
+    "empty_description": "Your queries, API calls, deployments, request groups and access requests appear here.",
+    "empty_action": "Open the SQL editor",
+    "empty_loaded_title": "No matches among the requests loaded so far",
+    "empty_loaded_description": "There are older requests. Load them to keep looking.",
+    "empty_filtered_title": "No requests match these filters",
+    "empty_partial_title": "No requests to show",
+    "waiting_on_failed": "Could not be loaded",
+    "changes_requested": "Changes requested",
+    "load_failed": {
+      "query": "Your queries could not be loaded.",
+      "api": "Your API requests could not be loaded.",
+      "deployment": "Your deployments could not be loaded.",
+      "group": "Your request groups could not be loaded.",
+      "access": "Your access requests could not be loaded."
+    },
+    "full_lists": "Full lists:",
+    "all_of": {
+      "query": "All queries",
+      "api": "All API requests",
+      "deployment": "All deployments",
+      "group": "All request groups",
+      "access": "All access requests"
+    }
+  },
   "myAccess": {
     "title": "My access",
     "subtitle": "What you can do on each datasource, where that access comes from and when it ends",
@@ -4600,7 +4657,7 @@
       "justification_placeholder": "Why do you need this access?",
       "submit": "Submit request",
       "submit_success": "Access request submitted",
-      "my_requests": "My requests",
+      "my_requests": "My access requests",
       "new_heading": "New access request",
       "active_title": "Your current request",
       "awaiting_approval": "Awaiting approval",

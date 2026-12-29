@@ -50,6 +50,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: () => get().user !== null,
 }));
 
+// A subscription rather than a line in each action, so no way of changing the user can miss it.
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) {
+    usePreferencesStore.getState().resetHelpChat();
+  }
+});
+
 // Exposed for Playwright E2E (e2e/) — already reachable via React DevTools, so no extra surface.
 if (typeof window !== 'undefined') {
   (window as unknown as { __authStore?: typeof useAuthStore }).__authStore = useAuthStore;
