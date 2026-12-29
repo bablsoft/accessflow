@@ -529,6 +529,7 @@ const ROUTES = [
   ['/deployment-versions/:pipelineId', 'The same matrix for one pipeline, plus per-environment history.', 'open a pipeline from Version Matrix'],
   ['/deployment-metrics', 'DORA metrics and approval SLA per environment: deployment frequency, lead time, change failure rate, time to restore, approval latency, timeouts, break-glass.'],
   ['/deployment-metrics/:pipelineId', 'The same metrics for one pipeline.', 'the Metrics button on Deployments, or the Metrics tab of a pipeline'],
+  ['/my-access', 'Own access: what the user can do on each datasource, where it comes from, when it ends, and which other datasources they can request.'],
   ['/access-requests', 'Ask for access to a datasource, or track a request already made.'],
   ['/lifecycle/erasure', 'Right-to-erasure requests over personal data.'],
   ['/lifecycle/erasure-reviews', 'Review queue for erasure requests.'],

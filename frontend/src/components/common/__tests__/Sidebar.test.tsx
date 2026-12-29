@@ -330,6 +330,18 @@ describe('Sidebar — sub-sections (AF-837)', () => {
     ]);
   });
 
+  it('lists My access right before Request access (#1451)', () => {
+    expandAll();
+    const { container } = renderSidebar(readonlyUser);
+    const access = subgroupItems(container, 'workflow-access-lifecycle')!;
+    const labels = [...access.children].map((item) => item.textContent);
+    expect(labels.slice(0, 2)).toEqual(['My access', 'Request access']);
+    expect(within(access).getByRole('link', { name: /My access/ })).toHaveAttribute(
+      'href',
+      '/my-access',
+    );
+  });
+
   it('keeps the header of a sub-section a role has whittled down to one item', () => {
     expandAll();
     const { container } = renderSidebar(readonlyUser);

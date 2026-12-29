@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "d6a985533b3d",
-  "generatedAt": "2026-12-29T08:07:25.097Z",
-  "sourceCommit": "3f4f10b64c35a9061482f70624f8a0f6f22ee3e8",
-  "chunkCount": 690,
-  "sha256": "d6a985533b3dcf0b755ec1cd65ca19ec2cffae116d23f0331ee291d2bea04523",
-  "quickReferenceSha256": "275ec40556dcb071043caad7d8d97d80b776ee8b0a48e367370e5fbdec58142e",
+  "corpusVersion": "da7cab145802",
+  "generatedAt": "2026-12-29T08:43:19.411Z",
+  "sourceCommit": "75383d9c15da557a49505a50c1e3ea54058a0d66",
+  "chunkCount": 691,
+  "sha256": "da7cab145802b2623424d0914c6e4ecf35c6060b8821465f457842285f830c26",
+  "quickReferenceSha256": "3b6d1444daeb0ed10bb480f1764cc0a31ae9b75da12199c21cec24cb8db9276c",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 19,
-      "sha256": "24a80843008cc4e3c53c1c9ef507901af403818a1a99783304898b31bb6f6926"
+      "sha256": "77a3520bb9fb9cccce64c5cc551ffae8b524a9f65c1a01bb0ceb71429298203a"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -309,7 +309,7 @@
       "url": "https://accessflow.io/docs/guides/team/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "508a39dea8d7fe74d0f1d8dd8331cfe7e2ccd80f37a73a43b9215c35e802917c"
+      "sha256": "00c06be7f88ea4ae63f5f034ed5501417bb76fa070d4130c01dbd587d9b477e6"
     },
     {
       "path": "website/docs/guides/terraform/index.html",
@@ -428,8 +428,8 @@
       "title": "Finding your way around the AccessFlow interface",
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
-      "chunks": 9,
-      "sha256": "fe0ed480500e55ecabe7bdc860a201fd62363de1c79dde6e6049737ce43efe13"
+      "chunks": 10,
+      "sha256": "6c99380ddf4fea45dd98a67f830482f8fe6458490dfbcb991408e8a667b2756b"
     }
   ]
 }

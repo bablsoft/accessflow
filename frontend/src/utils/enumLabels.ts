@@ -5,6 +5,7 @@ import type {
   GovernancePresetKey,
   GovernancePresetSkipReason,
   AccessGrantStatus,
+  MyAccessSource,
   SqlReviewTestDialect,
   SqlRuleConditionOperand,
   SqlRuleQueryType,
@@ -512,6 +513,12 @@ export const QUERY_SHAPES: readonly QueryShape[] = [
   'AGGREGATE',
   'WINDOW_FUNCTION',
 ] as const;
+
+/** Where a grant comes from, in the caller's own terms: an approved request is "Temporary". */
+export const myAccessSourceLabel = (t: TFunction, source: MyAccessSource): string => {
+  if (source.kind === 'GROUP') return t('myAccess.source_group', { name: source.group_name ?? '' });
+  return source.access_request_id ? t('myAccess.source_temporary') : t('myAccess.source_direct');
+};
 
 export const queryShapeLabel = (t: TFunction, v: QueryShape): string =>
   t(`enums.query_shape.${v}` as const);

@@ -3,7 +3,7 @@ import axios from 'axios';
 import { Alert, App, Button, Card, Checkbox, Form, Input, Popconfirm, Segmented, Select, Skeleton, Space, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -408,7 +408,11 @@ export function RequestAccessPage() {
 
   return (
     <Page>
-      <PageHeader title={t('access.request.title')} subtitle={t('access.request.subtitle')} />
+      <PageHeader
+        title={t('access.request.title')}
+        subtitle={t('access.request.subtitle')}
+        actions={<Link to="/my-access">{t('access.request.see_my_access')}</Link>}
+      />
 
       <PageBody>
         {activeRequest && (

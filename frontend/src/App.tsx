@@ -33,6 +33,9 @@ import {
 import { REVIEW_HUB_PERMISSIONS } from '@/utils/reviewHubTabs';
 const PushDecidePage = lazy(() => import('@/pages/reviews/PushDecidePage'));
 import { RequestAccessPage } from '@/pages/access-requests/RequestAccessPage';
+const MyAccessPage = lazy(() =>
+  import('@/pages/access-requests/MyAccessPage').then((m) => ({ default: m.MyAccessPage })),
+);
 import { AccessRequestsQueuePage } from '@/pages/access-requests/AccessRequestsQueuePage';
 import { DatasourceListPage } from '@/pages/datasources/DatasourceListPage';
 import { DatasourceSettingsPage } from '@/pages/datasources/DatasourceSettingsPage';
@@ -439,6 +442,14 @@ export function App() {
                   <SchemaDriftPage />
                 </Suspense>
               </AuthGuard>
+            }
+          />
+          <Route
+            path="/my-access"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <MyAccessPage />
+              </Suspense>
             }
           />
           <Route path="/access-requests" element={<RequestAccessPage />} />
