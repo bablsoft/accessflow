@@ -10,6 +10,7 @@ import type {
   RequestGroupStatus,
 } from '@/types/api';
 import { queryTypeLabel } from '@/utils/enumLabels';
+import { isResubmittable } from '@/utils/resubmission';
 
 export const MY_REQUEST_KINDS = ['query', 'api', 'deployment', 'group', 'access'] as const;
 export type MyRequestKind = (typeof MY_REQUEST_KINDS)[number];
@@ -33,6 +34,8 @@ interface MyRequestRowBase {
   detailPath: string;
   /** The declined request this one replaces (#1456); only queries and API requests have one. */
   resubmissionOfId: string | null;
+  /** Whether *Edit and resubmit* applies (#1458); only queries and API requests have it. */
+  canResubmit: boolean;
 }
 
 /** One submitted request of any kind. `kind` decides which status vocabulary `status` uses. */
@@ -116,6 +119,7 @@ export function queryToRow(item: QueryListItem, t: TFunction): MyRequestRow {
     createdAt: item.created_at,
     detailPath: `/queries/${item.id}`,
     resubmissionOfId: item.resubmission_of_id ?? null,
+    canResubmit: isResubmittable(item),
   };
 }
 
@@ -130,6 +134,7 @@ export function apiRequestToRow(item: ApiRequest): MyRequestRow {
     createdAt: item.created_at,
     detailPath: `/api-requests/${item.id}`,
     resubmissionOfId: item.resubmission_of_id ?? null,
+    canResubmit: isResubmittable(item),
   };
 }
 
@@ -144,6 +149,7 @@ export function deploymentToRow(item: DeploymentRequest): MyRequestRow {
     createdAt: item.created_at,
     detailPath: `/deployments/${item.id}`,
     resubmissionOfId: null,
+    canResubmit: false,
   };
 }
 
@@ -158,6 +164,7 @@ export function requestGroupToRow(item: RequestGroup, t: TFunction): MyRequestRo
     createdAt: item.created_at,
     detailPath: `/request-groups/${item.id}`,
     resubmissionOfId: null,
+    canResubmit: false,
   };
 }
 
@@ -178,6 +185,7 @@ export function accessRequestToRow(item: AccessRequest, t: TFunction): MyRequest
     // Access requests have no detail page; the list is where they are tracked and cancelled.
     detailPath: '/access-requests',
     resubmissionOfId: null,
+    canResubmit: false,
   };
 }
 

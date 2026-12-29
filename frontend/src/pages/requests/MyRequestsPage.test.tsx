@@ -23,12 +23,15 @@ const mocks = vi.hoisted(() => ({
   groups: vi.fn(),
   access: vi.fn(),
   getQuery: vi.fn(),
+  getGroup: vi.fn(),
+  nudgeQuery: vi.fn(),
 }));
 
 vi.mock('@/api/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/queries')>()),
   listQueries: mocks.queries,
   getQuery: mocks.getQuery,
+  nudgeQuery: mocks.nudgeQuery,
 }));
 vi.mock('@/api/apiRequests', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/apiRequests')>()),
@@ -41,6 +44,7 @@ vi.mock('@/api/deploymentRequests', async (importOriginal) => ({
 vi.mock('@/api/requestGroups', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/requestGroups')>()),
   listRequestGroups: mocks.groups,
+  getRequestGroup: mocks.getGroup,
 }));
 vi.mock('@/api/accessRequests', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/accessRequests')>()),
@@ -310,6 +314,84 @@ describe('MyRequestsPage (#1457)', () => {
     expect(screen.getByText('All queries')).toHaveAttribute('href', '/queries');
     expect(screen.getByText('All access requests')).toHaveAttribute('href', '/access-requests');
     expect(screen.queryByText('All API requests')).not.toBeInTheDocument();
+  });
+
+  describe('row actions (#1458)', () => {
+    const inReview = { status: 'PENDING_REVIEW', review_decisions: [] };
+
+    it('nudges the reviewers of a request in review without opening it', async () => {
+      mocks.queries.mockResolvedValue(pageOf([queryItem({ status: 'PENDING_REVIEW' })]));
+      mocks.getQuery.mockResolvedValue({ ...inReview, nudge_available_at: '2026-01-01T00:00:00Z' });
+      mocks.nudgeQuery.mockReset().mockResolvedValue(undefined);
+      renderPage();
+      fireEvent.click(await screen.findByLabelText('Nudge reviewers: orders-db'));
+      expect(await screen.findByText('The reviewers have been reminded')).toBeInTheDocument();
+      expect(mocks.nudgeQuery.mock.calls).toEqual([['q-1']]);
+      expect(location()).toBe('/my-requests');
+    });
+
+    it('does not open the row when the button is still disabled', async () => {
+      mocks.queries.mockResolvedValue(pageOf([queryItem({ status: 'PENDING_REVIEW' })]));
+      mocks.getQuery.mockResolvedValue({ ...inReview, nudge_available_at: '2999-01-01T00:00:00Z' });
+      renderPage();
+      const nudge = await screen.findByLabelText('Nudge reviewers: orders-db');
+      expect(nudge).toBeDisabled();
+      // What the browser delivers for a click on a disabled button: the event of its wrapper.
+      fireEvent.click(nudge.parentElement!);
+      expect(location()).toBe('/my-requests');
+    });
+
+    it('offers no nudge where the server gives none, nor for a request group', async () => {
+      mocks.queries.mockResolvedValue(pageOf([queryItem({ status: 'PENDING_REVIEW' })]));
+      mocks.getQuery.mockResolvedValue(inReview);
+      mocks.groups.mockResolvedValue(pageOf([groupItem({ status: 'PENDING_REVIEW' })]));
+      mocks.getGroup.mockReset().mockResolvedValue(inReview);
+      renderPage();
+      await waitFor(() => expect(screen.getAllByText('awaiting reviewer')).toHaveLength(2));
+      expect(screen.queryByText('Nudge reviewers')).toBeNull();
+    });
+
+    it('opens the editor of the kind with the declined request', async () => {
+      mocks.queries.mockResolvedValue(pageOf([queryItem({ status: 'CANCELLED' })]));
+      mocks.apis.mockResolvedValue(pageOf([apiRequestItem({ status: 'REJECTED' })]));
+      mocks.deployments.mockResolvedValue(pageOf([deploymentItem({ status: 'REJECTED' })]));
+      const { unmount } = renderPage();
+      await screen.findByText('orders-db');
+      expect(within(rowOf('payments')).queryByText('Edit and resubmit')).toBeNull();
+      fireEvent.click(screen.getByLabelText('Edit and resubmit: orders-db'));
+      expect(location()).toBe('/editor?resubmit=q-1');
+      unmount();
+
+      renderPage();
+      fireEvent.click(await screen.findByLabelText('Edit and resubmit: POST /refunds'));
+      expect(location()).toBe('/api-editor?resubmit=a-1');
+    });
+
+    it('offers no resubmission for one run of a recurring series', async () => {
+      mocks.queries.mockResolvedValue(
+        pageOf([queryItem({ status: 'FAILED', recurring_parent_id: 'q-series' })]),
+      );
+      renderPage();
+      await screen.findByText('orders-db');
+      expect(screen.queryByText('Edit and resubmit')).toBeNull();
+    });
+
+    it('tags a declined request that was resubmitted, even when the newer one is filtered out', async () => {
+      mocks.queries.mockResolvedValue(
+        pageOf([
+          queryItem({
+            id: 'q-2',
+            datasource: { id: 'd', name: 'newer' },
+            resubmission_of_id: 'q-1',
+          }),
+          queryItem({ status: 'REJECTED', created_at: minutesAgo(9) }),
+        ]),
+      );
+      renderPage('/my-requests?status=declined');
+      await screen.findByText('orders-db');
+      expect(screen.queryByText('newer')).toBeNull();
+      expect(within(rowOf('orders-db')).getByText('Resubmitted')).toBeInTheDocument();
+    });
   });
 
   describe('with nothing submitted', () => {

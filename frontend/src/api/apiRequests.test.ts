@@ -98,7 +98,7 @@ describe('api/apiRequests', () => {
     expect(get).toHaveBeenCalledWith('/api/v1/api-requests/r-1/composition');
   });
 
-  it('gets, submits, cancels and executes a request', async () => {
+  it('gets, submits, cancels, nudges and executes a request', async () => {
     get.mockResolvedValue({ data: { id: 'r-1' } });
     post.mockResolvedValue({ data: { id: 'r-1' } });
     expect(await api.getApiRequest('r-1')).toEqual({ id: 'r-1' });
@@ -108,6 +108,8 @@ describe('api/apiRequests', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/api-requests', input);
     await api.cancelApiRequest('r-1');
     expect(post).toHaveBeenCalledWith('/api/v1/api-requests/r-1/cancel');
+    await api.nudgeApiRequest('r-1');
+    expect(post).toHaveBeenCalledWith('/api/v1/api-requests/r-1/nudge');
     await api.executeApiRequest('r-1');
     expect(post).toHaveBeenCalledWith('/api/v1/api-requests/r-1/execute');
   });

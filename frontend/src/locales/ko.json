@@ -15,6 +15,11 @@
     "approve": "승인",
     "reject": "거부",
     "duplicate": "복제",
+    "nudge_reviewers": "검토자에게 알림 보내기",
+    "nudge_reviewers_aria": "검토자에게 알림 보내기: {{name}}",
+    "nudge_reviewers_available_in": "{{duration}} 후 사용 가능",
+    "nudge_reviewers_success": "검토자에게 알림을 보냈습니다",
+    "nudge_reviewers_error": "검토자에게 알림을 보내지 못했습니다",
     "add": "추가",
     "create": "생성",
     "remove": "제거",
@@ -4538,6 +4543,26 @@
       "RULE_INVALID": "반복 규칙을 더 이상 읽을 수 없습니다"
     }
   },
+  "resubmission": {
+    "edit_and_resubmit": "수정 후 다시 제출",
+    "edit_and_resubmit_aria": "수정 후 다시 제출: {{name}}",
+    "cancel_and_edit": "취소하고 수정",
+    "cancel_and_edit_confirm_title": "이 쿼리를 취소하고 수정할까요?",
+    "cancel_and_edit_confirm_body": "쿼리가 검토 대기열에서 제거됩니다. 그런 다음 수정해서 다시 제출할 수 있도록 사본이 편집기에 열립니다.",
+    "loading": "이전 요청을 불러오는 중…",
+    "banner_title": "이전 요청을 다시 제출하는 중입니다",
+    "banner_hint": "새 요청이 이전 요청에 연결됩니다. 연결 없이 제출하려면 이 알림을 닫으세요.",
+    "view_original": "원본 보기",
+    "view_original_aria": "원본 보기(새 탭에서 열림)",
+    "dismiss": "원본 연결 제거",
+    "datasource_unavailable": "원본 데이터 소스 {{name}}을(를) 더 이상 사용할 수 없습니다. 제출하기 전에 선택된 데이터 소스를 확인하세요.",
+    "connector_unavailable": "원본 커넥터 {{name}}을(를) 더 이상 사용할 수 없어 아무것도 채워지지 않았습니다.",
+    "unavailable_title": "다시 제출할 요청을 불러오지 않았습니다",
+    "unavailable_body": "요청은 제출한 사람만 다시 제출할 수 있으며, 거부, 취소, 시간 초과 또는 실패한 경우에만 가능합니다.",
+    "load_failed": "이전 요청을 불러오지 못했습니다.",
+    "link_of": "원본 요청",
+    "link_as": "다시 제출된 요청"
+  },
   "myRequests": {
     "title": "내 요청",
     "subtitle": "내 쿼리, API 요청, 배포, 요청 그룹, 액세스 요청을 최신순으로 표시합니다",
@@ -4546,6 +4571,8 @@
     "col_status": "상태",
     "col_waiting_on": "대기 대상",
     "col_created": "생성일",
+    "col_actions": "작업",
+    "resubmitted": "다시 제출됨",
     "kind": {
       "query": "쿼리",
       "api": "API 요청",

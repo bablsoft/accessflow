@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-28",
+      "dateModified": "2026-12-29",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -279,7 +279,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-28">28 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-29">29 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -537,9 +537,9 @@ APPROVED → FAILED (execution error)</pre>
           <p>
             <strong>Reminders sent by the submitter.</strong> Someone waiting for a decision can also
             remind the reviewers of their own query, API request or deployment, even when the plan
-            has no reminder schedule. For now this is available through the API only:
-            <code>POST /api/v1/queries/&#123;id&#125;/nudge</code>, and the same path under
-            <code>api-requests</code> and <code>deployment-requests</code>. By default each
+            has no reminder schedule. The <strong>Nudge reviewers</strong> button is on the page of
+            the request and on the <strong>My requests</strong> page in the main menu. It stays
+            disabled until the next reminder is allowed, and says how long that is. By default each
             request allows one reminder every four hours, counted from the submission or the last
             reminder, including scheduled ones. Set
             <code>ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN</code> to change the wait.

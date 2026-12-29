@@ -15,6 +15,11 @@
     "approve": "Approve",
     "reject": "Reject",
     "duplicate": "Duplicate",
+    "nudge_reviewers": "Nudge reviewers",
+    "nudge_reviewers_aria": "Nudge reviewers: {{name}}",
+    "nudge_reviewers_available_in": "Available in {{duration}}",
+    "nudge_reviewers_success": "The reviewers have been reminded",
+    "nudge_reviewers_error": "The reviewers could not be reminded",
     "add": "Add",
     "create": "Create",
     "remove": "Remove",
@@ -4538,6 +4543,26 @@
       "RULE_INVALID": "The recurrence rule can no longer be read"
     }
   },
+  "resubmission": {
+    "edit_and_resubmit": "Edit and resubmit",
+    "edit_and_resubmit_aria": "Edit and resubmit: {{name}}",
+    "cancel_and_edit": "Cancel and edit",
+    "cancel_and_edit_confirm_title": "Cancel this query and edit it?",
+    "cancel_and_edit_confirm_body": "The query leaves the review queue. The editor then opens with a copy of it for you to change and submit again.",
+    "loading": "Loading the earlier request…",
+    "banner_title": "You are resubmitting an earlier request",
+    "banner_hint": "The new request will link to it. Close this notice to submit without the link.",
+    "view_original": "View the original",
+    "view_original_aria": "View the original (opens in a new tab)",
+    "dismiss": "Remove the link to the original",
+    "datasource_unavailable": "The original datasource, {{name}}, is no longer available to you. Check which one is selected before you submit.",
+    "connector_unavailable": "The original connector, {{name}}, is no longer available to you, so nothing was filled in.",
+    "unavailable_title": "That request was not loaded for resubmission",
+    "unavailable_body": "Only the person who submitted a request can resubmit it, and only after it was rejected, cancelled, timed out or failed.",
+    "load_failed": "The earlier request could not be loaded.",
+    "link_of": "Resubmission of",
+    "link_as": "Resubmitted as"
+  },
   "myRequests": {
     "title": "My requests",
     "subtitle": "Your queries, API requests, deployments, request groups and access requests, newest first",
@@ -4546,6 +4571,8 @@
     "col_status": "Status",
     "col_waiting_on": "Waiting on",
     "col_created": "Created",
+    "col_actions": "Actions",
+    "resubmitted": "Resubmitted",
     "kind": {
       "query": "Query",
       "api": "API request",

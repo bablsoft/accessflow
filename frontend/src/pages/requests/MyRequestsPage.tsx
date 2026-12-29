@@ -5,6 +5,7 @@ import {
   ApiOutlined,
   BlockOutlined,
   ConsoleSqlOutlined,
+  EditOutlined,
   KeyOutlined,
   ReloadOutlined,
   RocketOutlined,
@@ -22,6 +23,7 @@ import { LoadError } from '@/components/common/LoadError';
 import { PageHeader } from '@/components/common/PageHeader';
 import { RequestGroupStatusPill } from '@/components/common/RequestGroupStatusPill';
 import { StatusPill } from '@/components/common/StatusPill';
+import { NudgeReviewersButton } from '@/components/review/NudgeReviewersButton';
 import { DataTable, FilterBar, Page, PageBody, StatusTag } from '@/components/layout';
 import { useMyRequestReviews, type MyRequestReview } from '@/hooks/useMyRequestReviews';
 import { useMyRequests } from '@/hooks/useMyRequests';
@@ -97,6 +99,35 @@ function WaitingOn({ review }: { review: MyRequestReview | undefined }) {
   );
 }
 
+/** The one thing the submitter can do about this row from here, if anything. */
+function RowAction({ row, review }: { row: MyRequestRow; review: MyRequestReview | undefined }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  if (row.canResubmit) {
+    const editor = row.kind === 'api' ? '/api-editor' : '/editor';
+    return (
+      <Button
+        size="small"
+        icon={<EditOutlined />}
+        aria-label={t('resubmission.edit_and_resubmit_aria', { name: row.title })}
+        onClick={() => navigate(`${editor}?resubmit=${row.id}`)}
+      >
+        {t('resubmission.edit_and_resubmit')}
+      </Button>
+    );
+  }
+  if (review?.state !== 'ready' || row.kind === 'group' || row.kind === 'access') return null;
+  return (
+    <NudgeReviewersButton
+      kind={row.kind}
+      id={row.id}
+      availableAt={review.nudgeAvailableAt}
+      size="small"
+      requestName={row.title}
+    />
+  );
+}
+
 /** Everything the signed-in user submitted, across the five request kinds (#1457). */
 export function MyRequestsPage() {
   const { t } = useTranslation();
@@ -113,6 +144,8 @@ export function MyRequestsPage() {
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
   const visibleRows = rows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
   const reviews = useMyRequestReviews(visibleRows);
+  // From every loaded row: the filters may hide the newer request that replaced this one.
+  const replacedIds = new Set(requests.rows.map((row) => row.resubmissionOfId));
 
   const isFiltered = filters.kinds.length > 0 || filters.statusGroup !== null;
   const setFilters = (next: MyRequestFilters) => {
@@ -159,7 +192,14 @@ export function MyRequestsPage() {
       title: t('myRequests.col_status'),
       key: 'status',
       width: 170,
-      render: (_v, row) => <RowStatus row={row} />,
+      render: (_v, row) => (
+        <span className="u-inline-flex u-items-center u-gap-2 u-wrap">
+          <RowStatus row={row} />
+          {replacedIds.has(row.id) && (
+            <StatusTag size="sm">{t('myRequests.resubmitted')}</StatusTag>
+          )}
+        </span>
+      ),
     },
     {
       title: t('myRequests.col_waiting_on'),
@@ -174,6 +214,16 @@ export function MyRequestsPage() {
         <span className="muted u-nowrap" title={fmtDate(createdAt)}>
           {timeAgo(createdAt)}
         </span>
+      ),
+    },
+    {
+      title: t('myRequests.col_actions'),
+      key: 'actions',
+      render: (_v, row) => (
+        // The row itself opens the request, and a disabled button lets the click through to it.
+        <div onClick={(e) => e.stopPropagation()}>
+          <RowAction row={row} review={reviews.get(myRequestRowKey(row))} />
+        </div>
       ),
     },
   ];

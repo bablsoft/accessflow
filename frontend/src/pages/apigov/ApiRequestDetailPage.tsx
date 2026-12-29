@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { hasPermission } from '@/utils/permissions';
 import { Alert, App, Button, Card, Descriptions, Input, Modal, Skeleton } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { DownloadOutlined, ExperimentOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import {
+  DownloadOutlined,
+  EditOutlined,
+  ExperimentOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +36,9 @@ import {
   submissionReasonLabel,
 } from '@/utils/enumLabels';
 import { ApprovalTimeline, type TimelineStage } from '@/components/review/ApprovalTimeline';
+import { NudgeReviewersButton } from '@/components/review/NudgeReviewersButton';
+import { ResubmissionLinks } from '@/components/review/ResubmissionLinks';
+import { isResubmittable } from '@/utils/resubmission';
 import { decidedApprover, pendingApprovers, pendingWho } from '@/utils/reviewApprovers';
 import { pendingAiPoll } from '@/utils/pendingAiPoll';
 import { userDisplay } from '@/utils/userDisplay';
@@ -168,6 +176,9 @@ export default function ApiRequestDetailPage() {
   const canReplay =
     request != null && REPLAYABLE_STATUSES.has(request.status) && request.submitted_by === user?.id;
 
+  const canResubmit =
+    request != null && request.submitted_by === user?.id && isResubmittable(request);
+
   // A deferred (scheduled) or rate-limit-queued APPROVED request is still cancellable by its
   // submitter (#972) — it has not run yet.
   const cancellableApproved =
@@ -249,6 +260,14 @@ export default function ApiRequestDetailPage() {
         actions={
           <>
             <Button onClick={() => navigate('/api-requests')}>{t('common.back')}</Button>
+            {canResubmit && (
+              <Button
+                icon={<EditOutlined />}
+                onClick={() => navigate(`/api-editor?resubmit=${id}`)}
+              >
+                {t('resubmission.edit_and_resubmit')}
+              </Button>
+            )}
             {canReplay && (
               <Button icon={<ExperimentOutlined />} onClick={() => setReplayOpen(true)}>
                 {t('apiGov.requests.replayButton')}
@@ -397,6 +416,15 @@ export default function ApiRequestDetailPage() {
               />
             </Card>
 
+            {(request.resubmission_of || request.resubmitted_as_id) && (
+              <div className="u-flex u-gap-4 u-wrap">
+                <ResubmissionLinks
+                  request={request}
+                  pathFor={(target) => `/api-requests/${target}`}
+                />
+              </div>
+            )}
+
             <ApiSeriesBanner request={request} />
 
             {(request.status === 'APPROVED' ||
@@ -418,6 +446,11 @@ export default function ApiRequestDetailPage() {
                     </Button>
                   </>
                 )}
+                <NudgeReviewersButton
+                  kind="api"
+                  id={request.id}
+                  availableAt={request.nudge_available_at}
+                />
                 {!canDecide &&
                   (request.status === 'PENDING_AI' ||
                     request.status === 'PENDING_REVIEW' ||
