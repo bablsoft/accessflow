@@ -22,9 +22,7 @@ export function DisplayNameForm({ profile }: DisplayNameFormProps) {
   const queryClient = useQueryClient();
   const [form] = Form.useForm<DisplayNameFormValues>();
   const [error, setError] = useState<{ message: string; traceId?: string } | null>(null);
-  const updateAuthUser = useAuthStore((s) => s.user);
-  const setSession = useAuthStore((s) => s.setSession);
-  const accessToken = useAuthStore((s) => s.accessToken);
+  const userId = useAuthStore((s) => s.user?.id);
 
   useEffect(() => {
     form.setFieldsValue({ display_name: profile.display_name });
@@ -36,13 +34,11 @@ export function DisplayNameForm({ profile }: DisplayNameFormProps) {
     onSuccess: (updated) => {
       setError(null);
       queryClient.invalidateQueries({ queryKey: meKeys.current });
-      // Keep authStore.user in sync so Topbar reflects the new name.
-      if (updateAuthUser && accessToken) {
-        setSession({
-          access_token: accessToken,
-          expires_in: 0,
-          user: { ...updateAuthUser, display_name: updated.display_name },
-        });
+      // Keep authStore.user in sync so Topbar reflects the new name. A save can finish after its
+      // user signed out, so it must not touch whoever is signed in by then.
+      const { user, patchUser } = useAuthStore.getState();
+      if (user && user.id === userId) {
+        patchUser({ display_name: updated.display_name });
       }
       message.success(t('profile.display_name.saved'));
     },

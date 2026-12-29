@@ -81,6 +81,7 @@ export default defineConfig({
       include: [
         'src/utils/**/*.ts',
         'src/theme/**/*.ts',
+        'src/components/auth/SessionQueryProvider.tsx',
         'src/components/common/PageHeader.tsx',
         'src/config/docs.ts',
         'src/config/runtimeConfig.ts',
@@ -132,6 +133,7 @@ export default defineConfig({
         'src/api/organizations.ts',
         'src/api/push.ts',
         'src/api/queries.ts',
+        'src/api/queryClient.ts',
         'src/api/requestGroups.ts',
         'src/api/schemaChange.ts',
         'src/api/reviewPlans.ts',

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { App as AntdApp } from 'antd';
+import { SessionQueryProvider } from '@/components/auth/SessionQueryProvider';
 import { AuthGuard } from '@/components/common/AuthGuard';
 import { MessageBridgeBinder } from '@/components/common/MessageBridgeBinder';
 import { NavigationBridgeBinder } from '@/components/common/NavigationBridgeBinder';
@@ -214,7 +215,9 @@ export function App() {
         <Route
           element={
             <AuthGuard>
-              <AppLayout />
+              <SessionQueryProvider>
+                <AppLayout />
+              </SessionQueryProvider>
             </AuthGuard>
           }
         >
