@@ -44,6 +44,7 @@ accessflow-ui/
 ├── src/
 │   ├── api/                        # Axios client instances, one per domain
 │   │   ├── client.ts               # Base Axios instance with JWT + blob-error-body interceptors
+│   │   ├── queryClient.ts          # createQueryClient — the TanStack Query defaults
 │   │   ├── queries.ts              # Query request API calls
 │   │   ├── datasources.ts          # Datasource API calls
 │   │   ├── datasourceTypes.ts      # GET /datasources/types — wizard metadata
@@ -107,7 +108,7 @@ accessflow-ui/
 │   │   │   └── AuditDetailDrawer.tsx # Slide-in detail for single event
 │   │   │
 │   │   ├── layout/                  # Page, PageBody, FilterBar, DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
-│   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares
+│   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree
 │   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
@@ -1315,6 +1316,32 @@ interface AuthStore {
   refreshToken: () => Promise<void>;
 }
 ```
+
+### Query cache per signed-in user
+
+Query keys do not name the user (`['localization', 'me']`), so a TanStack Query cache must never
+outlive the session that filled it. `SessionQueryProvider` (`components/auth/SessionQueryProvider.tsx`)
+wraps `AppLayout` in `App.tsx`, inside `AuthGuard`, and gives every signed-in user a `QueryClient` of
+their own, keyed by the user id in `authStore`:
+
+| What happens | The cache |
+|---|---|
+| Logout, a failed token refresh, or `authStore.clear()` (after a password change) | Dropped: `AuthGuard` unmounts the signed-in tree and its client with it |
+| A refresh answers with a **different** user (another tab signed in as someone else, and the tabs share the refresh cookie) | Dropped: the signed-in tree is mounted again with a new client, so the open page reloads its data and loses its unsaved state |
+| A refresh for the same user, `patchUser`, or a display-name change | Kept, and nothing is mounted again |
+
+- **Do not replace this with `queryClient.clear()` on a shared client.** A request of the previous
+  user that finishes late would still write its answer (`setQueryData` in `onSuccess`) into the next
+  user's cache.
+- A mutation's `onSuccess` also runs after its page is gone. One that writes to `authStore` must
+  check that the same user is still signed in, and use `patchUser`, never `setSession` with a token
+  it captured earlier (`DisplayNameForm`).
+- The client in `main.tsx` serves the pages outside `AppLayout` (sign-in, setup, invitation, password
+  reset). Do not read per-user data on them. The one authenticated read there is the setup wizard's
+  governance-preset step, which runs once, before the first administrator reaches the app.
+- Always take the client from `useQueryClient()`. A module-level reference would bypass the isolation.
+- Both clients come from `createQueryClient()` (`api/queryClient.ts`), which holds the defaults
+  (`staleTime` 30 s, no refetch on window focus).
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 
