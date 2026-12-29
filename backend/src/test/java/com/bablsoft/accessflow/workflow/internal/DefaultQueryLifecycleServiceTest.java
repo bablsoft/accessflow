@@ -73,6 +73,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -1426,6 +1427,50 @@ class DefaultQueryLifecycleServiceTest {
                 .containsEntry("error", "relation \"does_not_exist\" does not exist")
                 .containsEntry("sql_state", "42P01")
                 .containsEntry("vendor_code", 0);
+    }
+
+    @Test
+    void executeSaysTheOutcomeIsUnknownWhenTheTargetConnectionWasLost() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenThrow(QueryExecutionFailedException.outcomeUnknown(
+                "whether it ran is unknown", "An I/O error occurred", "08006", 0,
+                new RuntimeException("cause")));
+
+        var outcome = service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false));
+
+        assertThat(outcome.status()).isEqualTo(QueryStatus.FAILED);
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getValue().errorMessage()).isEqualTo("whether it ran is unknown");
+
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, atLeastOnce()).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata())
+                .containsEntry("error", "whether it ran is unknown")
+                .containsEntry("outcome_unknown", true)
+                .containsEntry("driver_error", "An I/O error occurred")
+                .containsEntry("sql_state", "08006");
+    }
+
+    @Test
+    void executeAuditsAnUnknownOutcomeWhoseDriverErrorHasNoMessage() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenThrow(QueryExecutionFailedException.outcomeUnknown(
+                "whether it ran is unknown", null, "08S01", 0, new RuntimeException("cause")));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, atLeastOnce()).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata())
+                .containsEntry("outcome_unknown", true)
+                .containsEntry("sql_state", "08S01")
+                .doesNotContainKey("driver_error");
     }
 
     @Test

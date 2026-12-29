@@ -413,6 +413,43 @@ class GroupExecutionServiceTest {
         assertThat(item.getErrorMessage()).isEqualTo("no estimate");
     }
 
+    @Test
+    void theAuditRowOfAMemberSaysWhenItsOutcomeIsUnknown() {
+        var item = queryItem();
+        when(queryExecutor.execute(any())).thenThrow(
+                com.bablsoft.accessflow.core.api.QueryExecutionFailedException.outcomeUnknown(
+                        "whether it ran is unknown", null, "08006", 0, null));
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(item.getStatus()).isEqualTo(RequestGroupItemStatus.FAILED);
+        assertThat(memberAudit(item)).containsEntry("member_status", "FAILED")
+                .containsEntry("outcome_unknown", true);
+    }
+
+    @Test
+    void theAuditRowOfAMemberTheTargetRefusedHasNoUnknownOutcome() {
+        var item = queryItem();
+        when(queryExecutor.execute(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.QueryExecutionFailedException(
+                        "duplicate key", "duplicate key", "23505", 0, null));
+
+        service.execute(group.getId(), null, "manual");
+
+        assertThat(memberAudit(item)).containsEntry("member_status", "FAILED")
+                .doesNotContainKey("outcome_unknown");
+    }
+
+    private java.util.Map<String, Object> memberAudit(RequestGroupItemEntity item) {
+        var audit = org.mockito.ArgumentCaptor.forClass(
+                com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService, org.mockito.Mockito.atLeastOnce()).record(audit.capture());
+        return audit.getAllValues().stream()
+                .map(com.bablsoft.accessflow.audit.api.AuditEntry::metadata)
+                .filter(metadata -> item.getId().toString().equals(metadata.get("item_id")))
+                .findFirst().orElseThrow();
+    }
+
     /** A member must not hard-delete, show deleted rows or skip pseudonymization. */
     @Test
     void aQueryMemberRunsUnderTheDatasourcesLifecyclePolicies() {

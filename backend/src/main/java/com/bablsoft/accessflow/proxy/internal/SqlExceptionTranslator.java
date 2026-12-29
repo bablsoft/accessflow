@@ -8,6 +8,8 @@ import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Component;
 
 import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
 import java.sql.SQLTimeoutException;
 import java.time.Duration;
 import java.util.Locale;
@@ -56,6 +58,29 @@ class SqlExceptionTranslator {
                 ex.getSQLState(),
                 ex.getErrorCode(),
                 ex);
+    }
+
+    /**
+     * Translates the failure of a write that was already sent, or of its commit. When the
+     * connection was lost there was no answer, so whether the change was applied is unknown; any
+     * other failure is the server's answer.
+     */
+    QueryExecutionException translateSentWrite(SQLException ex, Duration configuredTimeout,
+                                               Locale locale, boolean hidesValues) {
+        var translated = translate(ex, configuredTimeout, locale, hidesValues);
+        if (translated instanceof QueryExecutionFailedException failed && isConnectionLost(ex)) {
+            return QueryExecutionFailedException.outcomeUnknown(
+                    messageSource.getMessage("error.query_execution_outcome_unknown", null, locale),
+                    failed.detail(), failed.sqlState(), failed.vendorCode(), ex);
+        }
+        return translated;
+    }
+
+    /** SQLState class 08 is "connection exception"; some drivers only say so by exception type. */
+    private static boolean isConnectionLost(SQLException ex) {
+        return (ex.getSQLState() != null && ex.getSQLState().startsWith("08"))
+                || ex instanceof SQLRecoverableException
+                || ex instanceof SQLNonTransientConnectionException;
     }
 
     /**
