@@ -38,12 +38,14 @@ import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -72,6 +74,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class DefaultApiRequestService implements ApiRequestService {
 
     // A submitter overriding dozens of variables is not a real use case; the cap keeps the
@@ -98,6 +101,7 @@ public class DefaultApiRequestService implements ApiRequestService {
     private final MessageSource messageSource;
     private final Clock clock;
     private final PlatformTransactionManager transactionManager;
+    private final ManualNudgePolicy manualNudgePolicy;
 
     /**
      * Break-glass commits the request and its retro-review before the call goes out, so neither can be
@@ -254,7 +258,9 @@ public class DefaultApiRequestService implements ApiRequestService {
         if (!ApiRequestVisibility.canView(entity, userId, callerPermissions)) {
             throw new ApiRequestNotFoundException(id);
         }
-        return toDetailView(entity);
+        return buildView(entity, true, manualNudgePolicy.availableAtFor(userId,
+                entity.getSubmittedBy(), entity.getStatus(), entity.getCreatedAt(),
+                entity.getLastNudgedAt()));
     }
 
     @Override
@@ -304,6 +310,22 @@ public class DefaultApiRequestService implements ApiRequestService {
         stateService.apply(entity, QueryStatus.CANCELLED);
         recordAudit(AuditAction.API_REQUEST_CANCELLED, entity, command.userId(), command.ipAddress(),
                 command.userAgent(), submitter ? Map.of() : Map.of("cancelled_by_reviewer", true));
+    }
+
+    // Not transactional: in one persistence context the state service's locked re-read would conflict
+    // with the entity read here, and the later of two simultaneous nudges would get a 500, not a 429.
+    @Override
+    public void nudge(NudgeCommand command) {
+        var entity = require(command.id(), command.organizationId());
+        if (!ApiRequestVisibility.canView(entity, command.userId(), command.callerPermissions())) {
+            throw new ApiRequestNotFoundException(command.id());
+        }
+        if (!entity.getSubmittedBy().equals(command.userId())) {
+            throw new ApiRequestPermissionException("Only the submitter can nudge the reviewers");
+        }
+        stateService.markNudgedBySubmitter(command.id(), clock.instant()).orThrow();
+        recordAudit(AuditAction.API_REQUEST_REVIEW_NUDGED, entity, command.userId(),
+                command.ipAddress(), command.userAgent(), Map.of("trigger", "manual"));
     }
 
     // Not transactional: a transaction here would hold a database connection for the whole upstream run.
@@ -409,8 +431,9 @@ public class DefaultApiRequestService implements ApiRequestService {
         try {
             auditLogService.record(new AuditEntry(action, AuditResourceType.API_REQUEST, entity.getId(),
                     entity.getOrganizationId(), actorId, metadata, ip, userAgent));
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException ex) {
             // Audit must never fail the request flow.
+            log.error("Audit write failed for {} on API request {}", action, entity.getId(), ex);
         }
     }
 
@@ -421,14 +444,14 @@ public class DefaultApiRequestService implements ApiRequestService {
     }
 
     private ApiRequestView toListView(ApiRequestEntity e) {
-        return buildView(e, false);
+        return buildView(e, false, null);
     }
 
     private ApiRequestView toDetailView(ApiRequestEntity e) {
-        return buildView(e, true);
+        return buildView(e, true, null);
     }
 
-    private ApiRequestView buildView(ApiRequestEntity e, boolean detail) {
+    private ApiRequestView buildView(ApiRequestEntity e, boolean detail, Instant nudgeAvailableAt) {
         var connectorName = connectorRepository.findById(e.getConnectorId())
                 .map(ApiConnectorEntity::getName).orElse(null);
         var submitterEmail = userQueryService.findById(e.getSubmittedBy())
@@ -461,7 +484,7 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
                 e.getCostMicros(), reviewProgress, e.getRecurrenceRule(), e.getRecurrenceUntil(),
                 e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId(),
-                e.getPagesFetched(), e.getPaginationStopReason());
+                e.getPagesFetched(), e.getPaginationStopReason(), nudgeAvailableAt);
     }
 
     private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {

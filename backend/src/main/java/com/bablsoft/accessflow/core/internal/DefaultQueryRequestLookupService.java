@@ -388,7 +388,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                         ? new QueryDetailView.BytesScannedCapDetail(entity.getBytesScannedCap(),
                                 entity.getBytesScannedCapSource(),
                                 entity.getBytesScannedCapOutcome())
-                        : null);
+                        : null,
+                entity.getLastNudgedAt());
     }
 
     private String onBehalfOfEmail(UUID onBehalfOfUserId) {

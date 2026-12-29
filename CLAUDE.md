@@ -426,6 +426,12 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
   `QUERY` member on such a datasource makes the group require review. See
   [docs/05-backend.md](docs/05-backend.md) → "Requests on a datasource with no review plan".
 
+  **A nudge confers nothing (#1455).** `last_nudged_at` is only the reminder cursor and the rate limit
+  of the submitter's manual nudge (`core.api.ManualNudgePolicy`, one rule for queries, API requests
+  and deployments, decided under the row lock). No eligibility, self-approval or decision path may
+  read it, and the API-request and deployment `nudge` services must stay non-transactional. See
+  [docs/05-backend.md](docs/05-backend.md) → "Review escalation and nudges (#622)".
+
   Illegal transitions must throw a domain exception, not silently succeed. **Break-glass /
   emergency access (AF-385):** a distinct submission mode gated by a per-user/per-datasource
   `can_break_glass` permission (required for everyone, including admins). It persists the query as

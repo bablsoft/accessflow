@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.security.internal.web;
 
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
 import com.bablsoft.accessflow.core.api.ConnectionFailureReason;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNameAlreadyExistsException;
@@ -1130,5 +1132,28 @@ class GlobalExceptionHandlerTest {
     private static final class StubController {
         void stub(String body) {
         }
+    }
+
+    @Test
+    void reviewNudgeNotPendingReturns409() {
+        var pd = handler.handleReviewNudgeNotPending(new ReviewNudgeNotPendingException());
+
+        assertThat(pd.getStatus()).isEqualTo(409);
+        assertThat(pd.getDetail()).isEqualTo("error.review_nudge_not_pending");
+        assertThat(pd.getProperties()).containsEntry("error", "REVIEW_NUDGE_NOT_PENDING");
+    }
+
+    @Test
+    void reviewNudgeTooSoonReturns429WithRetryAfterAndTheInstant() {
+        var availableAt = Instant.parse("2026-12-01T12:00:00Z");
+
+        var response = handler.handleReviewNudgeTooSoon(new ReviewNudgeTooSoonException(availableAt, 91));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("91");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getDetail()).isEqualTo("error.review_nudge_too_soon");
+        assertThat(response.getBody().getProperties()).containsEntry("error", "REVIEW_NUDGE_TOO_SOON")
+                .containsEntry("nudge_available_at", "2026-12-01T12:00:00Z");
     }
 }

@@ -1661,6 +1661,8 @@ export interface QueryDetail {
   approved_by_grant: ApprovedByGrant | null;
   review_decisions: ReviewDecisionDetail[];
   review_progress?: ReviewProgress | null;
+  /** When the submitter may next nudge the reviewers (#1455); sent only to them, only in review. */
+  nudge_available_at?: string | null;
   linked_tickets: LinkedTicketRef[];
   scheduled_for: string | null;
   recurrence_rule: string | null;
@@ -4641,6 +4643,8 @@ export interface ApiRequest {
   cost_micros?: number | null;
   /** Approval progress (#1360); present only on the detail of a request in review. */
   review_progress?: ReviewProgress | null;
+  /** Detail endpoint only: when the submitter may next nudge (#1455); sent only to them, only in review. */
+  nudge_available_at?: string | null;
   /** Recurring series (#979): the first four are on the series, the last on each occurrence. */
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
@@ -6168,6 +6172,8 @@ export interface DeploymentRequest {
    * only while `PENDING_REVIEW` — omitted otherwise.
    */
   review_progress?: ReviewProgress | null;
+  /** Detail endpoint only: when the submitter may next nudge (#1455); sent only to them, only in review. */
+  nudge_available_at?: string | null;
   /**
    * Whether *this* viewer may record a decision right now — the same predicate the approve/reject
    * endpoints enforce (not the submitter, still `PENDING_REVIEW`, holds `DEPLOYMENT_REVIEW`, and

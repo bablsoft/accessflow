@@ -3214,7 +3214,7 @@ The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW`
 - **When it ends.** `QueryTimeoutJob` times it out after `accessflow.workflow.default-approval-timeout`, and `QueryTimedOutEvent.approvalTimeoutHours` reports that default. Requests already stuck before the upgrade time out on the first tick once they are older than the default.
 - **Request groups.** `GroupReviewPlanResolver` treats a `QUERY` member on a plan-less datasource as requiring review (one approval), matching the single-query path. Before #1517 such a member was skipped, so a group made only of them was auto-approved. The plan-less member adds no approvers of its own: group eligibility stays the union of the member plans' approvers plus `REVIEW_OVERRIDE`, so in a group that mixes it with a planned member, that member's approvers can approve the whole bundle — the same union rule that already applies between planned members. An `API_CALL` member on a plan-less connector follows apigov's own rule, read through `apigov.api.ApiCallAccessPolicy.reviewNeed`: it requires review (one approval, no approver of its own) when the connector's `require_review_reads` / `require_review_writes` flag for that kind of call is on. Before that lookup existed the resolver read only the plan, so a group of API calls on a plan-less connector was auto-approved whatever the flags said. `REVIEW_OVERRIDE` holders can already decide any group, and `GroupTimeoutJob`'s global timeout ends it otherwise.
 
-Plan-less requests are not escalated or nudged — `ReviewEscalationJob` reads the plan's escalation settings.
+Plan-less requests are never escalated, and never nudged on a schedule — `ReviewEscalationJob` reads the plan's settings. The submitter can still [nudge by hand](#review-escalation-and-nudges-622) (#1455); that reminder goes to the same people as `QUERY_SUBMITTED`, over the same channels.
 
 **A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. Code that reads a datasource's plan must therefore not assume the two organizations match.
 
@@ -3444,6 +3444,27 @@ out to **all active org channels** (a pipeline has no plan-channel binding, and 
 pipeline id would find nothing), so PagerDuty's `REVIEW_STALLED` pages for a stalled deployment
 too. And like API requests they **do not email**: the two templates are query-shaped, so
 `EmailNotificationStrategy` skips them on a deployment context.
+
+**Manual nudges (#1455).** A submitter can send the reminder themselves:
+`POST /queries/{id}/nudge`, `/api-requests/{id}/nudge` and `/deployment-requests/{id}/nudge`. There is
+no new notification and no new column. `core.api.ManualNudgePolicy` holds the one rule (the later of
+the submission and the last reminder, plus `ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN`), and each state
+service applies it in `markNudgedBySubmitter` **under the row lock**, then stamps `last_nudged_at` and
+publishes the event the job publishes. What to keep in mind:
+
+- No `nudge` service method is `@Transactional`, and none may be called inside a transaction. In one
+  persistence context, the locked re-read conflicts with the entity read before the wait, so the
+  second of two simultaneous clicks would fail with a version conflict (500) instead of a 429.
+- A caller who may not read the request gets 404. A reader who did not submit it gets the refusal
+  `cancel` gives, without `cancel`'s exception for reviewers of a recurring series.
+- The scheduled jobs skip a request that was nudged by hand after their scan started, so reviewers do
+  not get two reminders in a row.
+- A plan whose `nudge_interval_hours` is not longer than the cooldown leaves the submitter little or no
+  chance to nudge, because every scheduled reminder starts the cooldown again.
+- A nudge confers nothing. No eligibility, self-approval or decision path may read `last_nudged_at`.
+- A nudge never goes to the human a service account submitted for (`on_behalf_of_user_id`), who may
+  not decide either. For queries, the reviewer half of an escalation leaves them out as well. A query
+  whose datasource has no review plan is waiting on the `REVIEW_OVERRIDE` holders, so they get the nudge.
 
 All four jobs inject `java.time.Clock` rather than calling `Instant.now()`, per
 `.claude/patterns/scheduled-job.md`. `QueryTimeoutJob` and `ScheduledQueryRunJob` predate that rule
@@ -5619,6 +5640,7 @@ Lives in `audit/`. Owns the `audit_log` table (entity + repository) and exposes 
    | `QuerySubmissionController` | `QUERY_SUBMITTED` |
    | `ReviewController` | `QUERY_APPROVED`, `QUERY_REJECTED` |
    | `QueryReadController.cancel` | `QUERY_CANCELLED` |
+   | `QueryReadController.nudge` | `QUERY_REVIEW_NUDGED` |
 
 2. **Asynchronous, from `AuditEventListener`** — for system-driven state transitions where there is no live request thread. Uses Spring Modulith's `@ApplicationModuleListener` (which is `@Async + @Transactional(REQUIRES_NEW) + @TransactionalEventListener(AFTER_COMMIT)`) wherever the publisher holds a transaction — that kind is silently never called for an event published without one. Three handlers have such a publisher and are declared differently: the two secret-reference handlers are plain `@EventListener`s (pool-init-time resolves), and `onNotificationDeliveryExhausted` is `@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`, because a delivery is given up on after its last retry, on the retry scheduler thread, with no transaction (`NotificationListenerIntegrationTest` drives a failing webhook through its retries and fails without the `NOTIFICATION_DELIVERY_EXHAUSTED` row). IP/UA are intentionally null on these rows. Each handler swallows runtime failures to keep the publishing transaction unaffected.
 

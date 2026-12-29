@@ -62,7 +62,9 @@ public record ApiRequestResponse(
         String recurrenceHaltedReason,
         UUID recurringParentId,
         Integer pagesFetched,
-        ApiPaginationStopReason paginationStopReason) {
+        ApiPaginationStopReason paginationStopReason,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else. */
+        Instant nudgeAvailableAt) {
 
     static ApiRequestResponse from(ApiRequestView v) {
         return new ApiRequestResponse(v.id(), v.connectorId(), v.connectorName(), v.submittedBy(),
@@ -79,7 +81,7 @@ public record ApiRequestResponse(
                 ReviewProgress.from(v.reviewProgress()),
                 v.recurrenceRule(), v.recurrenceUntil(), v.recurrenceNextRunAt(),
                 v.recurrenceHaltedReason(), v.recurringParentId(),
-                v.pagesFetched(), v.paginationStopReason());
+                v.pagesFetched(), v.paginationStopReason(), v.nudgeAvailableAt());
     }
 
     /** {@code role} is the role held when deciding (#1368), else the user's role now (#1360). */

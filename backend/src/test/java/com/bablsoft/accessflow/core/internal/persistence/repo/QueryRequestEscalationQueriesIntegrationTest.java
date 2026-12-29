@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.core.internal.persistence.repo;
 
+import java.util.Set;
+import org.springframework.transaction.PlatformTransactionManager;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
+import com.bablsoft.accessflow.ConcurrentNudge;
 import com.bablsoft.accessflow.EscalationFixtures;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +35,8 @@ class QueryRequestEscalationQueriesIntegrationTest {
 
     @Autowired QueryRequestRepository repository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired QueryLifecycleService service;
+    @Autowired PlatformTransactionManager transactionManager;
 
     private UUID organizationId;
     private UUID submitter;
@@ -92,6 +98,21 @@ class QueryRequestEscalationQueriesIntegrationTest {
         var due = pending(datasource, NOW.minusSeconds(90 * 3600), NOW.minusSeconds(3 * 3600));
 
         assertThat(repository.findNudgeDueIds(NOW)).containsExactly(due);
+    }
+
+    /** #1455: a manual nudge moves the cursor the scan reads, and two at once move it only once. */
+    @Test
+    void ofTwoSimultaneousManualNudgesOneIsSentAndTheScanThenSkipsTheRequest() {
+        var request = pending(datasourceWithPlan(null, 2), Instant.now().minusSeconds(90 * 3600), null);
+        assertThat(repository.findNudgeDueIds(Instant.now())).contains(request);
+
+        var outcomes = ConcurrentNudge.race(jdbc, transactionManager, "query_requests", request,
+                () -> service.nudge(new QueryLifecycleService.NudgeQueryCommand(
+                        request, submitter, organizationId, Set.of())));
+
+        assertThat(outcomes).containsExactlyInAnyOrder("sent", "too_soon");
+        assertThat(repository.findById(request).orElseThrow().getLastNudgedAt()).isNotNull();
+        assertThat(repository.findNudgeDueIds(Instant.now())).doesNotContain(request);
     }
 
     @Test

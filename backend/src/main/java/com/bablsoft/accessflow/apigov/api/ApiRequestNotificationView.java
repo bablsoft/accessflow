@@ -12,6 +12,8 @@ public record ApiRequestNotificationView(
         UUID connectorId,
         String connectorName,
         UUID submittedByUserId,
+        /** The human an API-key submitter acted for (#874); null for a human submission. */
+        UUID onBehalfOfUserId,
         String verb,
         String requestPath,
         SubmissionReason submissionReason,

@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
@@ -82,6 +86,7 @@ class DefaultApiRequestServiceTest {
             variableLookupService;
 
     @Mock private MessageSource messageSource;
+    @Mock private ManualNudgePolicy manualNudgePolicy;
     @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private static final Instant NOW = Instant.parse("2026-12-21T09:00:00Z");
@@ -102,7 +107,8 @@ class DefaultApiRequestServiceTest {
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                manualNudgePolicy);
         lenient().when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         lenient().when(userQueryService.findById(any())).thenReturn(Optional.empty());
@@ -565,7 +571,8 @@ class DefaultApiRequestServiceTest {
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                manualNudgePolicy);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         var full = "0123456789ABCDEF"; // 16 chars, longer than the 8-char preview budget
         var e = persisted(QueryStatus.EXECUTED);
@@ -634,7 +641,8 @@ class DefaultApiRequestServiceTest {
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                manualNudgePolicy);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
         when(permissionResolver.resolve(connectorId, userId))
@@ -1137,5 +1145,79 @@ class DefaultApiRequestServiceTest {
         assertThat(view.recurrenceNextRunAt()).isEqualTo(NOW);
         assertThat(view.recurrenceHaltedReason()).isEqualTo("CONNECTOR_INACTIVE");
         assertThat(view.recurringParentId()).isNull();
+    }
+
+    // ── nudge (#1455) ─────────────────────────────────────────────────────────
+
+    private ApiRequestService.NudgeCommand nudge(ApiRequestEntity e, UUID caller, Set<Permission> permissions) {
+        return new ApiRequestService.NudgeCommand(e.getId(), orgId, caller, permissions, "9.9.9.9", "nudge-ua");
+    }
+
+    @Test
+    void nudgeAuditsTheSubmitterOnceTheReminderIsSent() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(stateService.markNudgedBySubmitter(e.getId(), NOW)).thenReturn(ManualNudgeResult.nudged());
+
+        service.nudge(nudge(e, userId, Set.of()));
+
+        var entry = auditEntry();
+        assertThat(entry.action())
+                .isEqualTo(com.bablsoft.accessflow.audit.api.AuditAction.API_REQUEST_REVIEW_NUDGED);
+        assertThat(entry.actorId()).isEqualTo(userId);
+        assertThat(entry.ipAddress()).isEqualTo("9.9.9.9");
+        assertThat(entry.metadata()).containsEntry("trigger", "manual");
+    }
+
+    @Test
+    void aRefusedNudgeIsNotAudited() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(stateService.markNudgedBySubmitter(e.getId(), NOW))
+                .thenReturn(ManualNudgeResult.tooSoon(NOW.plusSeconds(60), NOW))
+                .thenReturn(ManualNudgeResult.notPending());
+
+        assertThatThrownBy(() -> service.nudge(nudge(e, userId, Set.of())))
+                .isInstanceOf(ReviewNudgeTooSoonException.class);
+        assertThatThrownBy(() -> service.nudge(nudge(e, userId, Set.of())))
+                .isInstanceOf(ReviewNudgeNotPendingException.class);
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void nudgeHidesARequestTheCallerCannotRead() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId))
+                .thenReturn(Optional.of(e)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.nudge(nudge(e, UUID.randomUUID(), Set.of())))
+                .isInstanceOf(ApiRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.nudge(nudge(e, userId, Set.of())))
+                .isInstanceOf(ApiRequestNotFoundException.class);
+        verify(stateService, never()).markNudgedBySubmitter(any(), any());
+    }
+
+    @Test
+    void nudgeIsDeniedToAReviewerWhoDidNotSubmitTheRequest() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+
+        assertThatThrownBy(() -> service.nudge(nudge(e, UUID.randomUUID(),
+                Set.of(Permission.API_REQUEST_REVIEW, Permission.QUERY_VIEW_ALL))))
+                .isInstanceOf(ApiRequestPermissionException.class);
+        verify(stateService, never()).markNudgedBySubmitter(any(), any());
+    }
+
+    @Test
+    void getCarriesWhatThePolicySaysForThisCaller() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        e.setCreatedAt(NOW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        lenient().when(connectorRepository.findById(any())).thenReturn(Optional.of(connector()));
+        when(manualNudgePolicy.availableAtFor(userId, userId, QueryStatus.PENDING_REVIEW, NOW, null))
+                .thenReturn(NOW.plusSeconds(60));
+
+        assertThat(service.get(e.getId(), orgId, userId, Set.of()).nudgeAvailableAt())
+                .isEqualTo(NOW.plusSeconds(60));
     }
 }

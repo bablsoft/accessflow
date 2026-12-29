@@ -572,7 +572,7 @@ class QueryDetailResponseTest {
         var response = QueryDetailResponse.from(minimalView(), null, null, List.of(), false,
                 List.of(), null, null, null, new QueryDecisionExplanation(
                         QueryDecisionCause.REVIEW_PLAN_REQUIRES_REVIEW,
-                        List.of(QueryDecisionFactor.NO_REVIEW_PLAN)));
+                        List.of(QueryDecisionFactor.NO_REVIEW_PLAN)), null);
 
         assertThat(response.decisionExplanation()).isEqualTo(
                 new QueryDetailResponse.DecisionExplanationDetail(

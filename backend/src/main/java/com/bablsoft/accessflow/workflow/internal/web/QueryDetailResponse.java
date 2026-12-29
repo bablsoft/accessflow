@@ -81,7 +81,9 @@ public record QueryDetailResponse(
         /** What the external decision hook answered (#945); null when none was consulted. */
         DecisionHookDetail decisionHook,
         /** Why the query was approved, rejected or sent to review (#1449); null when unrecorded. */
-        DecisionExplanationDetail decisionExplanation) {
+        DecisionExplanationDetail decisionExplanation,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else. */
+        Instant nudgeAvailableAt) {
 
     public static QueryDetailResponse from(QueryDetailView view) {
         return from(view, null, null);
@@ -161,10 +163,13 @@ public record QueryDetailResponse(
                                            DecisionHookResultView decisionHook,
                                            ReviewProgress reviewProgress) {
         return from(view, matched, grant, tickets, includeApprovalPrediction, sqlReviewFindings,
-                effectiveSql, decisionHook, reviewProgress, null);
+                effectiveSql, decisionHook, reviewProgress, null, null);
     }
 
-    /** @param explanation why the query was decided as it was (#1449), or null when unrecorded */
+    /**
+     * @param explanation      why the query was decided as it was (#1449), or null when unrecorded
+     * @param nudgeAvailableAt when this caller may next nudge the reviewers (#1455), or null
+     */
     public static QueryDetailResponse from(QueryDetailView view, MatchedRoutingPolicyView matched,
                                            AccessGrantView grant, List<QueryTicketView> tickets,
                                            boolean includeApprovalPrediction,
@@ -172,7 +177,8 @@ public record QueryDetailResponse(
                                            String effectiveSql,
                                            DecisionHookResultView decisionHook,
                                            ReviewProgress reviewProgress,
-                                           QueryDecisionExplanation explanation) {
+                                           QueryDecisionExplanation explanation,
+                                           Instant nudgeAvailableAt) {
         return new QueryDetailResponse(
                 view.id(),
                 new QueryListItem.DatasourceRef(view.datasourceId(), view.datasourceName()),
@@ -219,7 +225,8 @@ public record QueryDetailResponse(
                 view.applicationNameSource(),
                 BytesScannedCapDetail.from(view.bytesScannedCap()),
                 DecisionHookDetail.from(decisionHook),
-                DecisionExplanationDetail.from(explanation));
+                DecisionExplanationDetail.from(explanation),
+                nudgeAvailableAt);
     }
 
     /**

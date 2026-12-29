@@ -1823,6 +1823,7 @@ Synchronous.
 | `GET` | `/queries` | List query requests (filterable by status, datasource, user, date range) |
 | `GET` | `/queries/{id}` | Get full query request details including AI analysis |
 | `POST` | `/queries/{id}/cancel` | Cancel a pending query (submitter only, while `PENDING_AI`, `PENDING_REVIEW`, or `APPROVED` with `scheduled_for` set). For a recurring series (#627, `recurrence_rule` set) the `APPROVED` parent may additionally be cancelled by any holder of `QUERY_REVIEW` in the organization |
+| `POST` | `/queries/{id}/nudge` | Remind the reviewers of your own query in review (submitter only, once per cooldown — #1455). [See below](#post-queriesidnudge--response-204) |
 | `GET` | `/queries/{id}/occurrences` | List the executed occurrences of a recurring query series (#627), newest first, paginated |
 | `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now, or when an earlier run already sent it to the target and its outcome was never recorded (#1398 — the query then moves to `FAILED` on its own) — the statement runs once, so do not retry, read the query's status instead |
 | `POST` | `/queries/{id}/replay` | Replay an executed query's immutable snapshot against a test datasource (`?targetDatasourceId=`), re-entering the full review workflow (AF-449) |
@@ -2468,6 +2469,12 @@ job raised the request, null if never) and `escalation_after_hours` (the plan's 
 null when escalation is off). The frontend renders an escalation banner while the request is still
 `PENDING_REVIEW`.
 
+It also carries `nudge_available_at` (#1455): the first instant at which
+[`POST /queries/{id}/nudge`](#post-queriesidnudge--response-204) is allowed, which may already be in
+the past. It is sent only to the submitter and only while the query is `PENDING_REVIEW`; otherwise
+the key is omitted. `GET /api-requests/{id}` and `GET /deployment-requests/{id}` carry the same
+field under the same rule. The list endpoints never do.
+
 ### POST /queries/{id}/cancel — Response 204
 
 Cancels a query that is still pending AI analysis or human review. The request body is empty.
@@ -2481,6 +2488,41 @@ On success the query transitions to `CANCELLED`, a `QUERY_CANCELLED` audit row i
 - `403 FORBIDDEN` — caller is not the original submitter (nor, for a recurring series, a `QUERY_REVIEW` holder).
 - `404 QUERY_REQUEST_NOT_FOUND` — query does not exist in the caller's organization.
 - `409 QUERY_NOT_CANCELLABLE` — query is no longer in a cancellable state. The response carries the offending `currentStatus` as an extension property. A scheduled `APPROVED` query that has already been sent to the target is not cancellable either (#1398): it may have run, and it moves to `FAILED` on its own if its outcome was not recorded.
+
+### POST /queries/{id}/nudge — Response 204
+
+Sends the reviewers of a query in `PENDING_REVIEW` the same `REVIEW_NUDGE` reminder that the review
+plan's `nudge_interval_hours` sends, because the submitter asked for it (#1455). Request and response
+bodies are empty. It works whether or not the plan has a nudge cadence.
+
+**One reminder per cooldown.** A nudge is allowed once
+`ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN` (default 4 hours) has passed since the later of the
+submission and the last reminder. Manual and scheduled reminders share that clock
+(`last_nudged_at`): a scheduled reminder starts the submitter's cooldown, and a manual one postpones
+the next scheduled one. Two calls at the same moment send one reminder.
+
+**It is only a reminder.** It decides nothing and changes nobody's right to decide. Neither the
+submitter nor the human a service account submitted for receives it.
+
+Authorization: the submitter only. There is no exception for reviewers or admins. On success a
+`QUERY_REVIEW_NUDGED` audit row is written with `trigger: "manual"`.
+
+**Errors:**
+- `401 UNAUTHORIZED` — missing or invalid JWT.
+- `403 FORBIDDEN` — the caller may read the query but did not submit it.
+- `404 QUERY_REQUEST_NOT_FOUND` — the query does not exist in the caller's organization, or the caller may not read it.
+- `409 REVIEW_NUDGE_NOT_PENDING` — the query is not in `PENDING_REVIEW`.
+- `429 REVIEW_NUDGE_TOO_SOON` — the cooldown has not passed. `Retry-After` holds the seconds left, rounded up, and the body names the instant:
+
+```json
+{
+  "status": 429,
+  "detail": "Reviewers were reminded recently, or the request is too new. Try again later",
+  "error": "REVIEW_NUDGE_TOO_SOON",
+  "nudge_available_at": "2026-12-28T14:00:00Z",
+  "timestamp": "2026-12-28T12:30:00Z"
+}
+```
 
 ### GET /queries/{id}/occurrences — Response 200
 
@@ -10191,6 +10233,7 @@ covers exactly what will execute.
 | `GET` | `/api-requests/{id}/occurrences` | The occurrences of a recurring series (#979), newest first, paginated. Readable by whoever may read the series; anyone else gets `404`. [See below](#recurring-api-requests-979). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
 | `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. `409 API_REQUEST_EXECUTION_IN_PROGRESS` once a run has started sending the request. |
+| `POST` | `/api-requests/{id}/nudge` | Remind the reviewers of your own API request in review (`204`, #1455). Same rules, `409 REVIEW_NUDGE_NOT_PENDING` and `429 REVIEW_NUDGE_TOO_SOON` as [`POST /queries/{id}/nudge`](#post-queriesidnudge--response-204). A caller who may read the request but did not submit it gets `403 API_REQUEST_PERMISSION_DENIED`; anyone else `404`. Audited as `API_REQUEST_REVIEW_NUDGED`. The detail read carries `nudge_available_at`. |
 | `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. When the connector has been deactivated since approval, or the submitter's account has (an admin running it for them), nothing is sent: the answer is `200` with the request `FAILED` and an `error_message` saying which. `409 API_REQUEST_EXECUTION_IN_PROGRESS` when another run (a second call, or a job) already sent it or is sending it: nothing is sent and no rate-limit slot is used. A request whose run died answers the same until it moves to `FAILED` on its own. A recurring series and its occurrences are run by the job only and answer `409` (#979). **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. The final URL — after dynamic-variable substitution — is re-checked against the connector's base URL origin: a call that would leave it is never sent, and the request ends `FAILED` with the reason in `error_message` (#1523). |
 | `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `409 AI_ANALYSIS_DISABLED` (the connector has AI analysis off) and `409 AI_NOT_CONFIGURED` (no usable AI configuration is bound — none, a deleted one, or one of another organization); neither takes a rate-limit slot, unless the bound configuration lacks its API key (#580), `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same codes as `/api-requests/analyze`, except `409 AI_ANALYSIS_DISABLED`: text-to-API has its own switch. |
@@ -10706,6 +10749,7 @@ submitter for every downstream rule, including "a submitter can never approve th
 | `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** and, while the request is `PENDING_REVIEW`, **`review_progress`** (#1361) — see below. |
 | `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick, plus any [pipeline-pushed samples](#pipeline-pushed-samples-1331). Not paginated: a window is bounded by `window / sample_interval × checks` scheduled samples plus at most 500 pushed ones. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
 | `POST` | `/deployment-requests/{id}/cancel` | Submitter cancels the request (`204`). Allowed from `PENDING_REVIEW`, or from `APPROVED` while a `scheduledFor` deferral is still in the future. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED` for a non-submitter, `409 DEPLOYMENT_REQUEST_INVALID_STATE` otherwise. |
+| `POST` | `/deployment-requests/{id}/nudge` | Remind the undecided reviewers of your own deployment request in review (`204`, #1455). Same rules, `409 REVIEW_NUDGE_NOT_PENDING` and `429 REVIEW_NUDGE_TOO_SOON` as [`POST /queries/{id}/nudge`](#post-queriesidnudge--response-204). A caller who may read the request but did not submit it gets `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`; anyone else `404`. Audited as `DEPLOYMENT_REVIEW_NUDGED` with `trigger: "manual"`. The detail read carries `nudge_available_at`. |
 
 **`canReview` on the detail response (#770).** A boolean saying whether **the calling viewer** may
 record a decision on this request right now. It is the same predicate

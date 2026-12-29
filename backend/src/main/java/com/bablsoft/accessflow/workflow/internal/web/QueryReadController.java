@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
@@ -22,6 +23,7 @@ import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
 import com.bablsoft.accessflow.workflow.api.QueryReadAccessService;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.CancelQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ExecuteQueryCommand;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.NudgeQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.ReanalyzeQueryCommand;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotService;
 import com.bablsoft.accessflow.workflow.api.QuerySnapshotView;
@@ -57,6 +59,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -86,6 +89,7 @@ class QueryReadController {
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final MessageSource messageSource;
+    private final ManualNudgePolicy manualNudgePolicy;
 
     @GetMapping
     @Operation(summary = "List query requests in the caller's organization")
@@ -189,7 +193,8 @@ class QueryReadController {
     @Operation(summary = "Fetch one query request, including its AI analysis",
             description = "The `approval_prediction` block (AF-645) is omitted for callers without "
                     + "QUERY_REVIEW and for the query's own submitter; every other field is "
-                    + "caller-independent. `review_progress` is present only while the query is "
+                    + "caller-independent, except `nudge_available_at` (#1455): only the submitter "
+                    + "sees it. It and `review_progress` are present only while the query is "
                     + "PENDING_REVIEW.")
     @ApiResponse(responseCode = "200", description = "Query detail")
     @ApiResponse(responseCode = "403", description = "Caller is not the submitter, a reviewer, or an admin")
@@ -230,7 +235,9 @@ class QueryReadController {
         var explanation = queryDecisionExplanationService.findForQuery(id).orElse(null);
         return QueryDetailResponse.from(detail, matchedPolicy, approvingGrant, tickets,
                 includeApprovalPrediction, findings, effectiveSql, decisionHook, reviewProgress,
-                explanation);
+                explanation,
+                manualNudgePolicy.availableAtFor(caller.userId(), detail.submittedByUserId(),
+                        detail.status(), detail.createdAt(), detail.lastNudgedAt()));
     }
 
     @PostMapping("/{id}/cancel")
@@ -272,6 +279,42 @@ class QueryReadController {
                     auditContext.userAgent()));
         } catch (RuntimeException ex) {
             log.error("Audit write failed for QUERY_CANCELLED on query {}", queryId, ex);
+        }
+    }
+
+    @PostMapping("/{id}/nudge")
+    @Operation(summary = "Remind the reviewers of your own query in review",
+            description = "Sends the same reminder as the review plan's nudge cadence, at most once "
+                    + "per cooldown counted from the submission or the last reminder.")
+    @ApiResponse(responseCode = "204", description = "Reviewers reminded")
+    @ApiResponse(responseCode = "403", description = "Caller may read the query but did not submit it")
+    @ApiResponse(responseCode = "404", description = "Query not found, or not readable by the caller")
+    @ApiResponse(responseCode = "409", description = "Query is not in review "
+            + "(REVIEW_NUDGE_NOT_PENDING)")
+    @ApiResponse(responseCode = "429", description = "Cooldown not over (REVIEW_NUDGE_TOO_SOON); "
+            + "see Retry-After and nudge_available_at")
+    ResponseEntity<Void> nudge(@PathVariable UUID id, Authentication authentication,
+                               RequestAuditContext auditContext) {
+        var caller = (JwtClaims) authentication.getPrincipal();
+        queryLifecycleService.nudge(new NudgeQueryCommand(id, caller.userId(),
+                caller.organizationId(), caller.permissions()));
+        recordNudgeAudit(caller, id, auditContext);
+        return ResponseEntity.noContent().build();
+    }
+
+    private void recordNudgeAudit(JwtClaims caller, UUID queryId, RequestAuditContext auditContext) {
+        try {
+            auditLogService.record(new AuditEntry(
+                    AuditAction.QUERY_REVIEW_NUDGED,
+                    AuditResourceType.QUERY_REQUEST,
+                    queryId,
+                    caller.organizationId(),
+                    caller.userId(),
+                    Map.of("trigger", "manual"),
+                    auditContext.ipAddress(),
+                    auditContext.userAgent()));
+        } catch (RuntimeException ex) {
+            log.error("Audit write failed for QUERY_REVIEW_NUDGED on query {}", queryId, ex);
         }
     }
 
