@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "Pending deployment approvals"
     },
     "widgets": {
+      "needsAttention": "Needs your attention",
       "pendingApprovals": "Pending approvals",
       "recentQueries": "My recent queries",
       "trends": "Query trends",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "Pending deployment approvals",
       "myDeployments": "My recent deployments",
       "deploymentVersions": "Environment versions"
+    },
+    "needs_attention": {
+      "declined": "Declined or failed",
+      "readyToRun": "Ready to run",
+      "waitingLong": "Waiting more than a day",
+      "empty": "Nothing needs you right now",
+      "empty_description": "Based on your recent requests.",
+      "footer": "From your recent requests:",
+      "view_declined": "All declined or failed",
+      "view_all": "My requests"
     },
     "pending": {
       "empty": "Nothing awaiting your review",

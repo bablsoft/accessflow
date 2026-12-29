@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "Սպասող տեղակայման հաստատումներ"
     },
     "widgets": {
+      "needsAttention": "Պահանջում է ձեր ուշադրությունը",
       "pendingApprovals": "Սպասող հաստատումներ",
       "recentQueries": "Իմ վերջին հարցումները",
       "trends": "Հարցումների միտումներ",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "Սպասող տեղակայման հաստատումներ",
       "myDeployments": "Իմ վերջին տեղակայումները",
       "deploymentVersions": "Միջավայրերի տարբերակներ"
+    },
+    "needs_attention": {
+      "declined": "Մերժված կամ ձախողված",
+      "readyToRun": "Պատրաստ է գործարկման",
+      "waitingLong": "Սպասում է ավելի քան մեկ օր",
+      "empty": "Այս պահին ձեզնից ոչինչ չի պահանջվում",
+      "empty_description": "Ըստ ձեր վերջին հայտերի։",
+      "footer": "Ձեր վերջին հայտերից՝",
+      "view_declined": "Բոլոր մերժված կամ ձախողվածները",
+      "view_all": "Իմ հայտերը"
     },
     "pending": {
       "empty": "Ձեր ստուգման սպասող ոչինչ չկա",

@@ -13,6 +13,7 @@ import {
   accessRequestToRow,
   accessStatusGroup,
   apiRequestToRow,
+  attentionItems,
   deploymentToRow,
   filterMyRequests,
   mergeMyRequests,
@@ -24,6 +25,7 @@ import {
   requestGroupToRow,
   withMyRequestFilters,
   MY_REQUEST_KINDS,
+  type MyRequestRow,
   type MyRequestStatusGroup,
 } from './myRequests';
 
@@ -264,5 +266,161 @@ describe('filters', () => {
     expect(ids(filterMyRequests(rows, { kinds: ['query'], statusGroup: null }))).toEqual(['q1', 'q2']);
     expect(ids(filterMyRequests(rows, { kinds: [], statusGroup: 'in_review' }))).toEqual(['q1', 'a1']);
     expect(ids(filterMyRequests(rows, { kinds: ['query'], statusGroup: 'in_review' }))).toEqual(['q1']);
+  });
+});
+
+describe('readyToRun', () => {
+  const approved = { status: 'APPROVED' as const };
+
+  it('is set for an approved query, API request and request group nothing else will run', () => {
+    expect(queryToRow(queryItem(approved), t).readyToRun).toBe(true);
+    expect(apiRequestToRow(apiRequestItem(approved)).readyToRun).toBe(true);
+    expect(requestGroupToRow(groupItem(approved), t).readyToRun).toBe(true);
+  });
+
+  it('is not set for what is scheduled, recurring or retried by the server', () => {
+    const scheduled = { ...approved, scheduled_for: minutesAgo(-60) };
+    const rows: Record<string, MyRequestRow> = {
+      'scheduled query': queryToRow(queryItem(scheduled), t),
+      'query series': queryToRow(queryItem({ ...approved, recurring: true }), t),
+      'query occurrence': queryToRow(queryItem({ ...approved, recurring_parent_id: 'q-s' }), t),
+      'scheduled API request': apiRequestToRow(apiRequestItem(scheduled)),
+      'API series': apiRequestToRow(apiRequestItem({ ...approved, recurrence_rule: 'P1D' })),
+      'API occurrence': apiRequestToRow(
+        apiRequestItem({ ...approved, recurring_parent_id: 'a-s' }),
+      ),
+      'throttled API request': apiRequestToRow(
+        apiRequestItem({ ...approved, throttled_until: minutesAgo(-1) }),
+      ),
+      'scheduled group': requestGroupToRow(groupItem(scheduled), t),
+      'running group': requestGroupToRow(groupItem({ status: 'EXECUTING' }), t),
+      deployment: deploymentToRow(deploymentItem(approved)),
+      'access grant': accessRequestToRow(accessItem(approved), t),
+    };
+    for (const [name, row] of Object.entries(rows)) expect(row.readyToRun, name).toBe(false);
+  });
+
+  it('is not set in any other status', () => {
+    for (const status of ['PENDING_REVIEW', 'EXECUTED', 'REJECTED'] as const) {
+      expect(queryToRow(queryItem({ status }), t).readyToRun, status).toBe(false);
+      expect(apiRequestToRow(apiRequestItem({ status })).readyToRun, status).toBe(false);
+      expect(requestGroupToRow(groupItem({ status }), t).readyToRun, status).toBe(false);
+    }
+  });
+});
+
+describe('attentionItems (#1459)', () => {
+  const now = Date.parse(minutesAgo(0));
+  const HOURS = 60;
+  const DAYS = 24 * HOURS;
+
+  it('lists every declined kind and status of the last seven days, newest first', () => {
+    const { declined } = attentionItems(
+      [
+        queryToRow(queryItem({ id: 'rejected', status: 'REJECTED', created_at: minutesAgo(9) }), t),
+        apiRequestToRow(
+          apiRequestItem({ id: 'timed-out', status: 'TIMED_OUT', created_at: minutesAgo(7) }),
+        ),
+        deploymentToRow(
+          deploymentItem({ id: 'failed', status: 'FAILED', created_at: minutesAgo(8) }),
+        ),
+        requestGroupToRow(
+          groupItem({ id: 'partly', status: 'PARTIALLY_EXECUTED', created_at: minutesAgo(5) }),
+          t,
+        ),
+        accessRequestToRow(
+          accessItem({ id: 'access', status: 'REJECTED', created_at: minutesAgo(6) }),
+          t,
+        ),
+        queryToRow(queryItem({ id: 'cancelled', status: 'CANCELLED' }), t),
+        accessRequestToRow(accessItem({ id: 'revoked', status: 'REVOKED' }), t),
+      ],
+      now,
+    );
+    expect(ids(declined)).toEqual(['partly', 'access', 'timed-out', 'failed', 'rejected']);
+  });
+
+  it('drops a declined row once it is more than seven days old', () => {
+    const rejected = (id: string, minutes: number) =>
+      queryToRow(queryItem({ id, status: 'REJECTED', created_at: minutesAgo(minutes) }), t);
+    const { declined } = attentionItems(
+      [rejected('edge', 7 * DAYS), rejected('old', 7 * DAYS + 1)],
+      now,
+    );
+    expect(ids(declined)).toEqual(['edge']);
+  });
+
+  it('drops a declined row that a newer one replaces, but keeps the newer one if declined too', () => {
+    const { declined } = attentionItems(
+      [
+        queryToRow(
+          queryItem({ id: 'second', status: 'REJECTED', resubmission_of_id: 'first' }),
+          t,
+        ),
+        queryToRow(
+          queryItem({ id: 'first', status: 'REJECTED', created_at: minutesAgo(30) }),
+          t,
+        ),
+      ],
+      now,
+    );
+    expect(ids(declined)).toEqual(['second']);
+  });
+
+  it('leaves out the failed runs of a recurring series', () => {
+    const run = { status: 'FAILED' as const, recurring_parent_id: 'series' };
+    const { declined } = attentionItems(
+      [
+        queryToRow(queryItem({ id: 'q-run', ...run }), t),
+        apiRequestToRow(apiRequestItem({ id: 'a-run', ...run })),
+        queryToRow(queryItem({ id: 'q-own', status: 'FAILED' }), t),
+      ],
+      now,
+    );
+    expect(ids(declined)).toEqual(['q-own']);
+  });
+
+  it('lists what is ready to run whatever its age', () => {
+    const { readyToRun } = attentionItems(
+      [
+        queryToRow(
+          queryItem({ id: 'old', status: 'APPROVED', created_at: minutesAgo(90 * DAYS) }),
+          t,
+        ),
+        requestGroupToRow(groupItem({ id: 'new', status: 'APPROVED' }), t),
+        deploymentToRow(deploymentItem({ status: 'APPROVED' })),
+      ],
+      now,
+    );
+    expect(ids(readyToRun)).toEqual(['new', 'old']);
+  });
+
+  it('lists a query, API request or deployment in review for more than 24 hours', () => {
+    const pending = (id: string, minutes: number) => ({
+      id,
+      status: 'PENDING_REVIEW' as const,
+      created_at: minutesAgo(minutes),
+    });
+    const { waitingLong } = attentionItems(
+      [
+        queryToRow(queryItem(pending('q-23h', 23 * HOURS)), t),
+        queryToRow(queryItem(pending('q-24h', 24 * HOURS)), t),
+        queryToRow(queryItem(pending('q-25h', 25 * HOURS)), t),
+        apiRequestToRow(apiRequestItem(pending('a-26h', 26 * HOURS))),
+        deploymentToRow(deploymentItem(pending('d-27h', 27 * HOURS))),
+        requestGroupToRow(groupItem(pending('g-28h', 28 * HOURS)), t),
+        accessRequestToRow(accessItem({ status: 'PENDING', created_at: minutesAgo(2 * DAYS) }), t),
+        queryToRow(
+          queryItem({ id: 'ai', status: 'PENDING_AI', created_at: minutesAgo(2 * DAYS) }),
+          t,
+        ),
+      ],
+      now,
+    );
+    expect(ids(waitingLong)).toEqual(['q-25h', 'a-26h', 'd-27h']);
+  });
+
+  it('finds nothing in no rows', () => {
+    expect(attentionItems([], now)).toEqual({ declined: [], readyToRun: [], waitingLong: [] });
   });
 });

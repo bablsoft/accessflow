@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "Offene Deployment-Freigaben"
     },
     "widgets": {
+      "needsAttention": "Braucht deine Aufmerksamkeit",
       "pendingApprovals": "Ausstehende Genehmigungen",
       "recentQueries": "Meine letzten Abfragen",
       "trends": "Abfragetrends",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "Offene Deployment-Freigaben",
       "myDeployments": "Meine letzten Deployments",
       "deploymentVersions": "Umgebungsversionen"
+    },
+    "needs_attention": {
+      "declined": "Abgelehnt oder fehlgeschlagen",
+      "readyToRun": "Bereit zur Ausführung",
+      "waitingLong": "Wartet seit mehr als einem Tag",
+      "empty": "Im Moment gibt es für dich nichts zu tun",
+      "empty_description": "Ausgehend von deinen letzten Anfragen.",
+      "footer": "Aus deinen letzten Anfragen:",
+      "view_declined": "Alle abgelehnten oder fehlgeschlagenen",
+      "view_all": "Meine Anfragen"
     },
     "pending": {
       "empty": "Nichts wartet auf Ihre Prüfung",

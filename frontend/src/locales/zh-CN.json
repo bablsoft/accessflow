@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "待审批的部署"
     },
     "widgets": {
+      "needsAttention": "需要你处理",
       "pendingApprovals": "待批准",
       "recentQueries": "我最近的查询",
       "trends": "查询趋势",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "待审批的部署",
       "myDeployments": "我最近的部署",
       "deploymentVersions": "环境版本"
+    },
+    "needs_attention": {
+      "declined": "已拒绝或失败",
+      "readyToRun": "可以执行",
+      "waitingLong": "等待超过一天",
+      "empty": "目前没有需要你处理的请求",
+      "empty_description": "基于你最近的请求。",
+      "footer": "来自你最近的请求：",
+      "view_declined": "全部已拒绝或失败",
+      "view_all": "我的请求"
     },
     "pending": {
       "empty": "没有等待您审核的内容",

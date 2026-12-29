@@ -1,15 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Button, Select, Skeleton } from 'antd';
 import type { TableColumnsType } from 'antd';
-import {
-  ApiOutlined,
-  BlockOutlined,
-  ConsoleSqlOutlined,
-  EditOutlined,
-  KeyOutlined,
-  ReloadOutlined,
-  RocketOutlined,
-} from '@ant-design/icons';
+import { EditOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +14,7 @@ import { AccessStatusPill } from '@/components/common/AccessStatusPill';
 import { LoadError } from '@/components/common/LoadError';
 import { PageHeader } from '@/components/common/PageHeader';
 import { RequestGroupStatusPill } from '@/components/common/RequestGroupStatusPill';
+import { RequestKindIcon } from '@/components/common/RequestKindIcon';
 import { StatusPill } from '@/components/common/StatusPill';
 import { NudgeReviewersButton } from '@/components/review/NudgeReviewersButton';
 import { DataTable, FilterBar, Page, PageBody, StatusTag } from '@/components/layout';
@@ -44,14 +37,6 @@ import { hasPermission } from '@/utils/permissions';
 import { currentApproverNames, pendingWho } from '@/utils/reviewApprovers';
 
 const PAGE_SIZE = 20;
-
-const KIND_ICONS: Record<MyRequestKind, ReactNode> = {
-  query: <ConsoleSqlOutlined aria-hidden />,
-  api: <ApiOutlined aria-hidden />,
-  deployment: <RocketOutlined aria-hidden />,
-  group: <BlockOutlined aria-hidden />,
-  access: <KeyOutlined aria-hidden />,
-};
 
 /** The page that lists one kind in full, with that kind's own filters. */
 const KIND_LIST_PATHS: Record<MyRequestKind, string> = {
@@ -173,7 +158,7 @@ export function MyRequestsPage() {
       width: 170,
       render: (kind: MyRequestKind) => (
         <span className="u-inline-flex u-items-center u-gap-2 u-nowrap">
-          {KIND_ICONS[kind]}
+          <RequestKindIcon kind={kind} />
           {t(`myRequests.kind.${kind}`)}
         </span>
       ),

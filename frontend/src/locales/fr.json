@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "Approbations de déploiement en attente"
     },
     "widgets": {
+      "needsAttention": "Requiert ton attention",
       "pendingApprovals": "Approbations en attente",
       "recentQueries": "Mes requêtes récentes",
       "trends": "Tendances des requêtes",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "Approbations de déploiement en attente",
       "myDeployments": "Mes déploiements récents",
       "deploymentVersions": "Versions par environnement"
+    },
+    "needs_attention": {
+      "declined": "Refusées ou échouées",
+      "readyToRun": "Prêtes à exécuter",
+      "waitingLong": "En attente depuis plus d'un jour",
+      "empty": "Rien ne requiert ton attention pour le moment",
+      "empty_description": "D'après tes demandes récentes.",
+      "footer": "Parmi tes demandes récentes :",
+      "view_declined": "Toutes les refusées ou échouées",
+      "view_all": "Mes demandes"
     },
     "pending": {
       "empty": "Rien n'attend votre examen",

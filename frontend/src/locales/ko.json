@@ -5023,6 +5023,7 @@
       "pending_deployment_approvals": "대기 중인 배포 승인"
     },
     "widgets": {
+      "needsAttention": "확인이 필요한 요청",
       "pendingApprovals": "대기 중인 승인",
       "recentQueries": "내 최근 쿼리",
       "trends": "쿼리 추세",
@@ -5039,6 +5040,16 @@
       "pendingDeploymentApprovals": "대기 중인 배포 승인",
       "myDeployments": "내 최근 배포",
       "deploymentVersions": "환경별 버전"
+    },
+    "needs_attention": {
+      "declined": "거부 또는 실패",
+      "readyToRun": "실행 준비 완료",
+      "waitingLong": "하루 넘게 대기 중",
+      "empty": "지금은 처리할 요청이 없습니다",
+      "empty_description": "최근 요청을 기준으로 합니다.",
+      "footer": "최근 요청 기준:",
+      "view_declined": "거부 또는 실패한 요청 모두 보기",
+      "view_all": "내 요청"
     },
     "pending": {
       "empty": "검토를 기다리는 항목이 없습니다",

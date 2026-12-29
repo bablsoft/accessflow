@@ -13,6 +13,7 @@ export type SetupStepId =
 
 /** The customizable widgets on the personalized dashboard (AF-498), in their natural order. */
 export type DashboardWidgetId =
+  | 'needsAttention'
   | 'pendingApprovals'
   | 'attestationsDue'
   | 'recentQueries'
@@ -38,6 +39,7 @@ export type DashboardWidgetId =
  * without a store migration and an existing `hidden`/`order`/`size` survives untouched.
  */
 export const DASHBOARD_WIDGET_IDS: DashboardWidgetId[] = [
+  'needsAttention',
   'pendingApprovals',
   'recentQueries',
   'trends',
@@ -84,6 +86,7 @@ export const DASHBOARD_WIDGET_SIZES: DashboardWidgetSize[] = ['third', 'half', '
 
 /** Grid width each widget gets until the user overrides it. */
 export const DEFAULT_WIDGET_SIZE: Record<DashboardWidgetId, DashboardWidgetSize> = {
+  needsAttention: 'half',
   pendingApprovals: 'half',
   recentQueries: 'half',
   trends: 'wide',
