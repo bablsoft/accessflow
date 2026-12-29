@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { Alert, App, Button, DatePicker, Input, Select, Space } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { apiConnectorKeys, listApiConnectors } from '@/api/apiConnectors';
 import { apiCallTemplateKeys, getApiCallTemplate } from '@/api/apiCallTemplates';
-import { submitApiRequest } from '@/api/apiRequests';
+import { apiRequestKeys, submitApiRequest } from '@/api/apiRequests';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { ApiAuthoringPanel } from '@/components/apigov/ApiAuthoringPanel';
@@ -122,6 +122,7 @@ function ApiEditor({ connectors, template: loaded, templateFailed: failed }: Api
   const recurrenceInvalid = isRecurrenceInvalid(recurrenceMode, recurrenceRule, recurrenceUntil);
   const hasCall = !!value.verb && !!value.requestPath;
 
+  const queryClient = useQueryClient();
   const submitMutation = useMutation({
     mutationFn: () => {
       const parts = compositionToSubmit(value.composition);
@@ -138,6 +139,7 @@ function ApiEditor({ connectors, template: loaded, templateFailed: failed }: Api
       });
     },
     onSuccess: (created) => {
+      void queryClient.invalidateQueries({ queryKey: apiRequestKeys.lists() });
       message.success(t('apiGov.editor.submitted'));
       navigate(`/api-requests/${created.id}`);
     },

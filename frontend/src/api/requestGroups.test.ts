@@ -119,4 +119,10 @@ describe('api/requestGroups', () => {
       { page: 0 },
     ]);
   });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(api.requestGroupKeys.infiniteList(filters)).toEqual(['request-groups', 'list', 'infinite', filters]);
+    expect(api.requestGroupKeys.infiniteList(filters)).not.toEqual(api.requestGroupKeys.list(filters));
+  });
 });

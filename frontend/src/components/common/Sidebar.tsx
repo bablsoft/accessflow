@@ -64,6 +64,7 @@ import {
   ControlOutlined,
   FlagOutlined,
   PushpinOutlined,
+  SendOutlined,
   SnippetsOutlined,
   PushpinFilled,
 } from '@ant-design/icons';
@@ -100,6 +101,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
       id: 'general',
       items: [
         { id: 'dashboard', to: '/dashboard', label: t('nav.dashboard'), icon: <HomeOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
+        { id: 'my-requests', to: '/my-requests', label: t('nav.myRequests'), icon: <SendOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
         { id: 'reviews', to: '/reviews', label: t('nav.reviews'), icon: <InboxOutlined />, permissions: REVIEW_HUB_PERMISSIONS, badge: 'pending' },
       ],
     },

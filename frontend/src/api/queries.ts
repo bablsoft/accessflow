@@ -59,6 +59,8 @@ export const queryKeys = {
   all: ['queries'] as const,
   lists: () => ['queries', 'list'] as const,
   list: (filters: QueryListFilters) => ['queries', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: QueryListFilters) => ['queries', 'list', 'infinite', filters] as const,
   details: () => ['queries', 'detail'] as const,
   detail: (id: string) => ['queries', 'detail', id] as const,
   results: (id: string, page: number, size: number) =>

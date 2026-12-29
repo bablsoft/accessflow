@@ -115,4 +115,10 @@ describe('api/deploymentRequests', () => {
     expect(samples).toHaveLength(1);
     expect(samples[0]?.check_name).toBe('health');
   });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(deploymentKeys.infiniteList(filters)).toEqual(['deployments', 'list', 'infinite', filters]);
+    expect(deploymentKeys.infiniteList(filters)).not.toEqual(deploymentKeys.list(filters));
+  });
 });

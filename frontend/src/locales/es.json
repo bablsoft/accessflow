@@ -109,6 +109,7 @@
     "anomalies": "Anomalías",
     "break_glass": "Registro break-glass",
     "dashboard": "Panel",
+    "myRequests": "Mis solicitudes",
     "attestation": "Atestación",
     "attestation_reviews": "Revisiones de atestación",
     "apiConnectors": "API Connectors",
@@ -4458,6 +4459,62 @@
       "RULE_INVALID": "La regla de recurrencia ya no se puede leer"
     }
   },
+  "myRequests": {
+    "title": "Mis solicitudes",
+    "subtitle": "Tus consultas, solicitudes de API, despliegues, grupos de solicitudes y solicitudes de acceso, lo más reciente primero",
+    "col_kind": "Tipo",
+    "col_request": "Solicitud",
+    "col_status": "Estado",
+    "col_waiting_on": "Esperando a",
+    "col_created": "Creada",
+    "kind": {
+      "query": "Consulta",
+      "api": "Solicitud de API",
+      "deployment": "Despliegue",
+      "group": "Grupo de solicitudes",
+      "access": "Solicitud de acceso"
+    },
+    "filter_kind": "Filtrar por tipo",
+    "filter_kind_all": "Todos los tipos",
+    "filter_status": "Filtrar por estado",
+    "filter_status_all": "Todos los estados",
+    "status_group": {
+      "in_review": "En revisión",
+      "approved": "Aprobada",
+      "done": "Finalizada",
+      "declined": "Rechazada o fallida",
+      "cancelled": "Cancelada",
+      "draft": "Borrador"
+    },
+    "count_one": "{{count}} solicitud",
+    "count_other": "{{count}} solicitudes",
+    "count_so_far": "Encontradas hasta ahora: {{count}}",
+    "load_older": "Cargar solicitudes anteriores",
+    "empty_title": "Aún no has enviado nada",
+    "empty_description": "Aquí aparecen tus consultas, llamadas a API, despliegues, grupos de solicitudes y solicitudes de acceso.",
+    "empty_action": "Abrir el editor SQL",
+    "empty_loaded_title": "Sin coincidencias entre las solicitudes cargadas hasta ahora",
+    "empty_loaded_description": "Hay solicitudes anteriores. Cárgalas para seguir buscando.",
+    "empty_filtered_title": "Ninguna solicitud coincide con estos filtros",
+    "empty_partial_title": "No hay solicitudes que mostrar",
+    "waiting_on_failed": "No se pudo cargar",
+    "changes_requested": "Cambios solicitados",
+    "load_failed": {
+      "query": "No se pudieron cargar tus consultas.",
+      "api": "No se pudieron cargar tus solicitudes de API.",
+      "deployment": "No se pudieron cargar tus despliegues.",
+      "group": "No se pudieron cargar tus grupos de solicitudes.",
+      "access": "No se pudieron cargar tus solicitudes de acceso."
+    },
+    "full_lists": "Listas completas:",
+    "all_of": {
+      "query": "Todas las consultas",
+      "api": "Todas las solicitudes de API",
+      "deployment": "Todos los despliegues",
+      "group": "Todos los grupos de solicitudes",
+      "access": "Todas las solicitudes de acceso"
+    }
+  },
   "myAccess": {
     "title": "Mi acceso",
     "subtitle": "Qué puedes hacer en cada fuente de datos, de dónde viene ese acceso y cuándo termina",
@@ -4521,7 +4578,7 @@
       "justification_placeholder": "¿Por qué necesitas este acceso?",
       "submit": "Enviar solicitud",
       "submit_success": "Solicitud de acceso enviada",
-      "my_requests": "Mis solicitudes",
+      "my_requests": "Mis solicitudes de acceso",
       "new_heading": "Nueva solicitud de acceso",
       "active_title": "Tu solicitud actual",
       "awaiting_approval": "Pendiente de aprobación",

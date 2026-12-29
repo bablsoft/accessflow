@@ -68,4 +68,14 @@ test.describe('sidebar navigation', () => {
       /active/,
     );
   });
+
+  test('My requests sits in the top group, open without expanding anything (#1457)', async ({
+    page,
+  }) => {
+    await login(page);
+    await page.locator('a.af-sidebar-item[href="/my-requests"]').click();
+    await page.waitForURL('**/my-requests', { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'My requests', exact: true })).toBeVisible();
+    await expect(page.locator('a.af-sidebar-item[href="/my-requests"]')).toHaveClass(/active/);
+  });
 });

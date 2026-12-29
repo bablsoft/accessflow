@@ -109,6 +109,7 @@
     "anomalies": "Anomalien",
     "break_glass": "Break-Glass-Protokoll",
     "dashboard": "Dashboard",
+    "myRequests": "Meine Anfragen",
     "attestation": "Attestierung",
     "attestation_reviews": "Attestierungs-Reviews",
     "apiConnectors": "API Connectors",
@@ -4458,6 +4459,62 @@
       "RULE_INVALID": "Die Wiederholungsregel kann nicht mehr gelesen werden"
     }
   },
+  "myRequests": {
+    "title": "Meine Anfragen",
+    "subtitle": "Deine Abfragen, API-Anfragen, Deployments, Anfragegruppen und Zugriffsanfragen, das Neueste zuerst",
+    "col_kind": "Art",
+    "col_request": "Anfrage",
+    "col_status": "Status",
+    "col_waiting_on": "Wartet auf",
+    "col_created": "Erstellt",
+    "kind": {
+      "query": "Abfrage",
+      "api": "API-Anfrage",
+      "deployment": "Deployment",
+      "group": "Anfragegruppe",
+      "access": "Zugriffsanfrage"
+    },
+    "filter_kind": "Nach Art filtern",
+    "filter_kind_all": "Alle Arten",
+    "filter_status": "Nach Status filtern",
+    "filter_status_all": "Alle Status",
+    "status_group": {
+      "in_review": "In Prüfung",
+      "approved": "Genehmigt",
+      "done": "Erledigt",
+      "declined": "Abgelehnt oder fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "draft": "Entwurf"
+    },
+    "count_one": "{{count}} Anfrage",
+    "count_other": "{{count}} Anfragen",
+    "count_so_far": "Bisher gefunden: {{count}}",
+    "load_older": "Ältere Anfragen laden",
+    "empty_title": "Du hast noch nichts eingereicht",
+    "empty_description": "Hier erscheinen deine Abfragen, API-Aufrufe, Deployments, Anfragegruppen und Zugriffsanfragen.",
+    "empty_action": "SQL-Editor öffnen",
+    "empty_loaded_title": "Keine Treffer unter den bisher geladenen Anfragen",
+    "empty_loaded_description": "Es gibt ältere Anfragen. Lade sie, um weiterzusuchen.",
+    "empty_filtered_title": "Keine Anfragen entsprechen diesen Filtern",
+    "empty_partial_title": "Keine Anfragen zum Anzeigen",
+    "waiting_on_failed": "Konnte nicht geladen werden",
+    "changes_requested": "Änderungen angefordert",
+    "load_failed": {
+      "query": "Deine Abfragen konnten nicht geladen werden.",
+      "api": "Deine API-Anfragen konnten nicht geladen werden.",
+      "deployment": "Deine Deployments konnten nicht geladen werden.",
+      "group": "Deine Anfragegruppen konnten nicht geladen werden.",
+      "access": "Deine Zugriffsanfragen konnten nicht geladen werden."
+    },
+    "full_lists": "Vollständige Listen:",
+    "all_of": {
+      "query": "Alle Abfragen",
+      "api": "Alle API-Anfragen",
+      "deployment": "Alle Deployments",
+      "group": "Alle Anfragegruppen",
+      "access": "Alle Zugriffsanfragen"
+    }
+  },
   "myAccess": {
     "title": "Mein Zugriff",
     "subtitle": "Was du auf jeder Datenquelle tun kannst, woher der Zugriff kommt und wann er endet",
@@ -4521,7 +4578,7 @@
       "justification_placeholder": "Warum benötigen Sie diesen Zugriff?",
       "submit": "Anfrage senden",
       "submit_success": "Zugriffsanfrage gesendet",
-      "my_requests": "Meine Anfragen",
+      "my_requests": "Meine Zugriffsanfragen",
       "new_heading": "Neue Zugriffsanfrage",
       "active_title": "Ihre aktuelle Anfrage",
       "awaiting_approval": "Wartet auf Genehmigung",

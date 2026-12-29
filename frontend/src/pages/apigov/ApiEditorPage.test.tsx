@@ -27,6 +27,7 @@ vi.mock('@/api/apiRequests', () => ({
   analyzeApiCall: vi.fn(),
   generateApiCall: vi.fn(),
   submitApiRequest: submitApiRequestMock,
+  apiRequestKeys: { lists: () => ['api-requests', 'list'] as const },
 }));
 
 vi.mock('@/api/apiCallTemplates', async () => {
@@ -125,8 +126,11 @@ function pageOf(content: ApiConnector[]): PaginatedResponse<ApiConnector> {
   };
 }
 
-function wrap(node: ReactNode, url = '/api-editor') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function newClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function wrap(node: ReactNode, url = '/api-editor', client = newClient()) {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
@@ -224,6 +228,16 @@ describe('ApiEditorPage — templates and recurrence (#981)', () => {
       recurrence_rule: null,
       recurrence_until: null,
     });
+  });
+
+  it('marks the API request lists stale once the call is submitted (#1457)', async () => {
+    const client = newClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    render(wrap(<ApiEditorPage />, '/api-editor?template=t-1', client));
+    await screen.findByText('Loaded from template “Create pet”');
+    fireEvent.click(await submitButton());
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/api-requests/r-1'));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['api-requests', 'list'] });
   });
 
   it('leaves the connector open when the reader cannot use the pinned one', async () => {

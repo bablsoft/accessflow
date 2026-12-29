@@ -214,4 +214,10 @@ describe('api/queries', () => {
     expect(queriesApi.queryKeys.list({ status: 'EXECUTED', size: 10 }))
       .toEqual(['queries', 'list', { status: 'EXECUTED', size: 10 }]);
   });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(queriesApi.queryKeys.infiniteList(filters)).toEqual(['queries', 'list', 'infinite', filters]);
+    expect(queriesApi.queryKeys.infiniteList(filters)).not.toEqual(queriesApi.queryKeys.list(filters));
+  });
 });

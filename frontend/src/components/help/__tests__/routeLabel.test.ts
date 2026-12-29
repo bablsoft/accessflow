@@ -39,6 +39,10 @@ describe('routeLabel', () => {
     expect(routeLabelKey('/my-access')).toBe('nav.my_access');
   });
 
+  it('maps the unified request list to its sidebar label (#1457)', () => {
+    expect(routeLabelKey('/my-requests')).toBe('nav.myRequests');
+  });
+
   it('does not match a route that merely starts with the same characters', () => {
     expect(routeLabelKey('/queries-archive')).toBeNull();
   });

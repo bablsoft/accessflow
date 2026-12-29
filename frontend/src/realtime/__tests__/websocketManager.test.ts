@@ -307,6 +307,19 @@ describe('websocketManager', () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ['schema-change', 'sets', 'list'] });
   });
 
+  it("access_request.status_changed refreshes the requester's access requests (#1457)", () => {
+    const { client, spy } = makeQueryClient();
+    websocketManager.bindQueryClient(client);
+    websocketManager.connect('t');
+
+    sock(0).triggerMessage({
+      event: 'access_request.status_changed',
+      timestamp: 'now',
+      data: { access_request_id: 'x-1', old_status: 'PENDING', new_status: 'APPROVED' },
+    });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['access-requests'] });
+  });
+
   it('an API_REQUEST_SUBMITTED notification refreshes the API review queue (#772)', () => {
     const { client, spy } = makeQueryClient();
     websocketManager.bindQueryClient(client);

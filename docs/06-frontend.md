@@ -136,6 +136,8 @@ accessflow-ui/
 │   │   ├── useSqlReviewLint.ts     # Debounced live SQL review evaluation for the editor (#865)
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
+│   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
+│   │   ├── useMyRequestReviews.ts  # Who each visible in-review row is waiting on (#1457)
 │   │   └── useCurrentUser.ts       # Auth state, role checks
 │   │
 │   ├── theme/
@@ -162,6 +164,9 @@ accessflow-ui/
 │   │   ├── queries/
 │   │   │   ├── QueryListPage.tsx     # Paginated query history (with CSV export)
 │   │   │   └── QueryDetailPage.tsx   # Full detail view for a single query
+│   │   │
+│   │   ├── requests/
+│   │   │   └── MyRequestsPage.tsx    # Everything the caller submitted, across the five request kinds (#1457)
 │   │   │
 │   │   ├── reviews/
 │   │   │   ├── ReviewHubPage.tsx     # Unified review queue — one tab per request kind (#772)
@@ -327,6 +332,19 @@ Available to users holding `QUERY_REVIEW`:
 - On `QueryDetailPage` the review decision panel is the first card of the side column (`.qd-decision`), so it is on screen without scrolling past the SQL, analysis and results.
 - `QueryDetailPage` is **results-first**: once a query has run (`EXECUTED` or `FAILED`) its outcome is the card directly under the SQL, and the cards that led up to the run — Justification, AI analysis, Cost estimate, SQL review findings — start collapsed below it. Before that they render open, in the same order, because a reviewer still needs them. See [QueryDetailPage](#querydetailpage) → *Layout*.
 
+### MyRequestsPage (`/my-requests`)
+
+One newest-first table of the signed-in user's own queries, API requests, deployments, request groups and access requests, with status, age since creation and, for a request in review, who it is waiting on (#1457). Lazy-loaded, no route guard; the sidebar entry sits after *Dashboard* and needs `QUERY_SUBMIT_SELECT`. The full list page of each governed kind is linked under the table.
+
+- **No endpoint of its own.** `hooks/useMyRequests.ts` runs one `useInfiniteQuery` (pages of 50) per kind over the existing readers. Its keys (`infiniteList(filters)`, `accessRequestKeys.infiniteMine(filters)`) sit under each domain's existing list prefix, so every invalidation of those lists refreshes this page too. Infinite data has another shape than a single page, so it must never share the `list(filters)` key.
+- **`submitted_by` is always sent** on the four lists that some roles (admins, and reviewers for deployments) may read organization-wide; `GET /access-requests` is the caller's own by definition. A kind whose governance domain is off is neither fetched nor offered as a filter.
+- **No `sort` is sent.** All five endpoints already return `created_at` descending with `id` as the tie-breaker. A `sort` on `GET /queries` would replace that order and drop the tie-breaker, so rows could repeat or go missing between pages.
+- **Watermark.** The kinds are paged separately, so below the oldest loaded row of a kind with more pages there may be rows not fetched yet. `mergeMyRequests` (`utils/myRequests.ts`) shows nothing older than the newest such point; **Load older requests** fetches the next page of every kind that has one. Without the watermark, loading more would insert rows above ones already read. Timestamps are compared as instants, because the server's fractional seconds vary in length.
+- **Waiting on.** `review_progress` is on the detail reads only, so `hooks/useMyRequestReviews.ts` reads the detail of each `PENDING_REVIEW` row **on the visible table page** (20 rows) and of no other row, under the detail page's own keys. It shows the progress (`pendingWho`) and the approvers of the stage now open (`currentApproverNames`), or a *Changes requested* tag for a query whose latest decision asks for changes (`isChangesRequested`, shared with `QueryDetailPage`). A row whose detail shows it was decided in the meantime, access requests and all other rows show a dash.
+- **Filters are in the URL**: `?kind=query,api&status=in_review`. The status filter is by group (`in_review`, `approved`, `done`, `declined`, `cancelled`, `draft`), since the kinds use three status enums; the mapping switches in `utils/myRequests.ts` have no `default`, so a new status fails the typecheck. Unknown values are ignored. Filters apply to the loaded rows, so *Load older requests* stays available when nothing loaded matches.
+- **Failures are per kind.** A kind that fails shows the server's message with **Retry** (`components/common/LoadError.tsx`, shared with My access) and the others still render. The error stays, with a busy button, while the kind is read again. The *nothing submitted yet* and *no matches* texts are not shown while a kind they speak for has failed.
+- **Refresh** is a button because the server pushes no event for API requests.
+
 ### RequestAccessPage (`/access-requests`)
 
 Available to any authenticated user (AF-378, AF-567). A form (`api/accessRequests.ts` + TanStack Query) to request temporary, scoped access to a datasource **or an API connection**:
@@ -337,7 +355,7 @@ Available to any authenticated user (AF-378, AF-567). A form (`api/accessRequest
 - The schema/table dropdowns are populated by `GET /api/v1/access-requests/datasources/{id}/schema` (AF-389) — a JIT-scoped, non-permission-gated introspection so even a requester with no grant can scope the request; tables are filtered to the selected schemas. Tag mode still allows free-text entry when introspection is unavailable, and the selections clear when the datasource changes. The page is a full-height flex column with its own scroll region (header fixed, body scrolls).
 - **URL prefill** (#1450) — every in-context entry point (the editor's refusal alert, its schema-tree link and its empty state, and the buttons on [My access](#myaccesspage-my-access)) links here through `buildRequestAccessUrl` in the pure `pages/access-requests/accessRequestPrefill.ts`, and the page reads the link once with `parsePrefill` (lazy `useState` initialiser), so builder and parser cannot drift. Parameters: `datasource_id` **or** `connector_id` (UUIDs; the datasource wins if both are sent), `capabilities` (`read` / `write` / `ddl`), `schemas`, `tables`, `operations`, and `reason` (`denied` | `browse`). Lists are comma-separated with each item percent-encoded on its own, so a name may contain a comma. Unknown values are dropped and the lists are capped at the backend `@Size` limits (50 schemas, 200 tables, 200 operations); a connector link drops `ddl`, schemas and tables. **The URL carries identifiers and names only — never SQL or other free text**; the justification starts from a `t()` template (`access.request.stub_denied` / `stub_denied_tables` / `stub_browse`) that the user edits. A prefilled id that is not in the requestable list is ignored silently and the form opens with its defaults; a requestable list that could not be loaded is not silent — the form shows `access.request.resources_load_failed` with **Retry** (the prefill is not re-applied after a retry). While a prefill is being resolved the form is a `Skeleton`, because Ant Design reads `initialValues` only at mount; `initialValues` do not fire `onValuesChange`, so an untouched prefill never trips `UnsavedChangesGuard`. After a successful submit the form is reset to blank explicitly and the query string is removed. The form is named `access-request` (field ids `access-request_<field>`).
 - **Current grant** (#1450) — for the selected datasource the page loads `GET /me/access/datasources/{id}` (`api/myAccess.ts`, `myAccessKeys.datasource(id)`, `retry: false` — a 404 means "no grant" and shows nothing). An approved request **replaces** the caller's time-boxed direct grant, so `mergeWithCurrentGrant` unions that grant's capabilities and its own allow-list entries (the entries whose `source_indexes` include the `DIRECT` source) into the request, and an info `Alert` (`access.request.replaces_current`, `role="status"`) says so; if that grant contributes no entry to either list the request stays unrestricted and the notice switches to `access.request.replaces_current_all_tables`, which tells the user to leave Schemas and Tables empty — naming a table there would trade "every table" for that one. The response cannot say whether the direct grant itself is open or another grant opens the lists (enforcement empties a list for every grant once one grant leaves it open), so both cases are treated as open: the caller already reaches every table either way. So an **untouched** merged request never narrows the table scope; a user can still narrow it by editing, which is their call. The replacing grant expires at *now + the requested duration*, so `durationCovering` raises the form's duration to the shortest option that outlasts the replaced grant (the longest option, 7 days, when none does — the notice says the new access may end sooner). The replacing grant never carries `can_break_glass`; that is `AccessGrantMaterializer`'s rule and the form cannot change it. Group grants are not consulted and not touched. Picking another datasource takes back what the merge filled in for the previous one — the capabilities it ticked (`carriedCapabilities`) and an unedited refusal stub — and keeps what the user ticked or wrote. A connector prefill has no such merge or notice, although a connector approval also replaces a time-boxed connector permission: no entry point builds a connector link yet. The merge runs for a URL prefill and again when the user picks a datasource by hand (`queryClient.query` in the `Select`'s `onChange`, not an effect). When `jit_requestable` is `false` — a direct grant with no expiry — a warning `Alert` (`access.request.standing_grant`) explains that a reviewer cannot approve the request; Submit stays enabled, because the backend accepts the request and a client-only block would break validation parity. Any other failure of the lookup shows `access.request.current_access_unknown`.
-- The page surfaces the requester's status first, then the form. At the top, an active-request highlight card shows the single most relevant request — the newest one still `PENDING` (an "Awaiting approval" note) or an `APPROVED` grant that hasn't expired (with a remaining-TTL chip refreshed on a 1-minute tick). Below it, a "My requests" table lists all of the caller's requests with a resource cell (kind tag + datasource/connector name), an `AccessStatusPill`, a remaining-TTL chip for active grants (via `utils/accessTtl.ts`), an operations-count tag on operation-scoped connector requests, and a Cancel action on `PENDING` rows (`DELETE /api/v1/access-requests/{id}`). The new-request form sits below the table under a "New access request" heading.
+- The page surfaces the requester's status first, then the form. At the top, an active-request highlight card shows the single most relevant request — the newest one still `PENDING` (an "Awaiting approval" note) or an `APPROVED` grant that hasn't expired (with a remaining-TTL chip refreshed on a 1-minute tick). Below it, a "My access requests" table lists all of the caller's access requests with a resource cell (kind tag + datasource/connector name), an `AccessStatusPill`, a remaining-TTL chip for active grants (via `utils/accessTtl.ts`), an operations-count tag on operation-scoped connector requests, and a Cancel action on `PENDING` rows (`DELETE /api/v1/access-requests/{id}`). The new-request form sits below the table under a "New access request" heading.
 
 ### MyAccessPage (`/my-access`)
 
@@ -1410,6 +1428,7 @@ useEffect(() =>
 | `review.new_request`   | `['reviews','pending']`                                                     |
 | `review.decision_made` | `['reviews','pending']` and `['queries','detail',query_id]`                 |
 | `notification.created` | `['notifications','list']` and `['notifications','unread-count']`           |
+| `access_request.status_changed` | `['access-requests']` (#1457)                       |
 | `anomaly.detected`     | `['anomalies','list']` and `['anomalies','badge',datasource_id]` (UBA — AF-383) |
 
 #### Reconnection
@@ -1517,6 +1536,7 @@ for deployment recipes (Docker Compose, Helm).
 
 /dashboard                          → DashboardPage (lazy; default post-login home for non-auditor roles, AF-498)
 /editor                             → QueryEditorPage
+/my-requests                        → MyRequestsPage (lazy; everything the caller submitted, across the five request kinds — #1457)
 /my-access                          → MyAccessPage (lazy; own access per datasource + what else can be requested — #1451)
 /queries                            → QueryListPage  (header **Export CSV** button hits `GET /queries/export.csv` with the active server-side filters — `status`, `datasource_id`, `submitted_by`, `from`, `to`, `query_type`. Client-only filters on the page, namely the free-text search and risk-level select, are not sent because the backend has no equivalent filter; this matches the behaviour of the list endpoint itself. The mutation downloads via a temporary `<a>` element and shows a warning toast when the response carries `X-AccessFlow-Export-Truncated: true`.)
 /queries/:id                        → QueryDetailPage
@@ -1622,7 +1642,7 @@ still gates each entry.
 
 | Group | Sub-section | Routes |
 |---|---|---|
-| *(no heading)* | *(none)* | `/dashboard`, `/reviews` (the unified review queue — any of `QUERY_REVIEW` / `API_REQUEST_REVIEW` / `DEPLOYMENT_REVIEW`; the pending badge sums every queue the viewer may work, #772) |
+| *(no heading)* | *(none)* | `/dashboard`, `/my-requests`, `/reviews` (the unified review queue — any of `QUERY_REVIEW` / `API_REQUEST_REVIEW` / `DEPLOYMENT_REVIEW`; the pending badge sums every queue the viewer may work, #772) |
 | `WORKFLOW` | **Database** | `/editor`, `/queries` |
 | | **API** *(domain `apis`)* | `/api-editor`, `/api-call-templates`, `/api-requests` |
 | | **Deployments** *(domain `deployments`)* | `/deployments`, `/deployment-versions`, `/deployment-metrics` |

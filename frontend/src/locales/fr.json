@@ -109,6 +109,7 @@
     "anomalies": "Anomalies",
     "break_glass": "Journal break-glass",
     "dashboard": "Tableau de bord",
+    "myRequests": "Mes demandes",
     "attestation": "Attestation",
     "attestation_reviews": "Revues d’attestation",
     "apiConnectors": "API Connectors",
@@ -4458,6 +4459,62 @@
       "RULE_INVALID": "La règle de récurrence n’est plus lisible"
     }
   },
+  "myRequests": {
+    "title": "Mes demandes",
+    "subtitle": "Tes requêtes, demandes d'API, déploiements, groupes de demandes et demandes d'accès, du plus récent au plus ancien",
+    "col_kind": "Type",
+    "col_request": "Demande",
+    "col_status": "Statut",
+    "col_waiting_on": "En attente de",
+    "col_created": "Créée",
+    "kind": {
+      "query": "Requête",
+      "api": "Demande d'API",
+      "deployment": "Déploiement",
+      "group": "Groupe de demandes",
+      "access": "Demande d'accès"
+    },
+    "filter_kind": "Filtrer par type",
+    "filter_kind_all": "Tous les types",
+    "filter_status": "Filtrer par statut",
+    "filter_status_all": "Tous les statuts",
+    "status_group": {
+      "in_review": "En revue",
+      "approved": "Approuvée",
+      "done": "Terminée",
+      "declined": "Refusée ou échouée",
+      "cancelled": "Annulée",
+      "draft": "Brouillon"
+    },
+    "count_one": "{{count}} demande",
+    "count_other": "{{count}} demandes",
+    "count_so_far": "Trouvées jusqu'ici : {{count}}",
+    "load_older": "Charger les demandes plus anciennes",
+    "empty_title": "Tu n'as encore rien soumis",
+    "empty_description": "Tes requêtes, appels d'API, déploiements, groupes de demandes et demandes d'accès apparaissent ici.",
+    "empty_action": "Ouvrir l'éditeur SQL",
+    "empty_loaded_title": "Aucun résultat parmi les demandes chargées jusqu'ici",
+    "empty_loaded_description": "Il existe des demandes plus anciennes. Charge-les pour continuer la recherche.",
+    "empty_filtered_title": "Aucune demande ne correspond à ces filtres",
+    "empty_partial_title": "Aucune demande à afficher",
+    "waiting_on_failed": "Chargement impossible",
+    "changes_requested": "Modifications demandées",
+    "load_failed": {
+      "query": "Tes requêtes n'ont pas pu être chargées.",
+      "api": "Tes demandes d'API n'ont pas pu être chargées.",
+      "deployment": "Tes déploiements n'ont pas pu être chargés.",
+      "group": "Tes groupes de demandes n'ont pas pu être chargés.",
+      "access": "Tes demandes d'accès n'ont pas pu être chargées."
+    },
+    "full_lists": "Listes complètes :",
+    "all_of": {
+      "query": "Toutes les requêtes",
+      "api": "Toutes les demandes d'API",
+      "deployment": "Tous les déploiements",
+      "group": "Tous les groupes de demandes",
+      "access": "Toutes les demandes d'accès"
+    }
+  },
   "myAccess": {
     "title": "Mon accès",
     "subtitle": "Ce que tu peux faire sur chaque source de données, d'où vient cet accès et quand il se termine",
@@ -4521,7 +4578,7 @@
       "justification_placeholder": "Pourquoi avez-vous besoin de cet accès ?",
       "submit": "Envoyer la demande",
       "submit_success": "Demande d'accès envoyée",
-      "my_requests": "Mes demandes",
+      "my_requests": "Mes demandes d'accès",
       "new_heading": "Nouvelle demande d'accès",
       "active_title": "Votre demande actuelle",
       "awaiting_approval": "En attente d'approbation",
