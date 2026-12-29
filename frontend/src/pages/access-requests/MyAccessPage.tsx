@@ -16,6 +16,7 @@ import {
 } from '@/api/accessRequests';
 import { getMyAccess, myAccessKeys } from '@/api/myAccess';
 import type { MyDatasourceAccess, RequestableDatasource } from '@/types/api';
+import { apiErrorMessage } from '@/utils/apiErrors';
 import { dbTypeLabel, myAccessSourceLabel } from '@/utils/enumLabels';
 import { someAccessEndsSooner } from '@/utils/myAccess';
 import { buildRequestAccessUrl } from './accessRequestPrefill';
@@ -29,7 +30,7 @@ function LoadError({
   testId,
 }: {
   title: string;
-  query: Pick<UseQueryResult, 'refetch' | 'isFetching'>;
+  query: Pick<UseQueryResult, 'refetch' | 'error'>;
   testId: string;
 }) {
   const { t } = useTranslation();
@@ -39,8 +40,9 @@ function LoadError({
       showIcon
       data-testid={testId}
       title={title}
+      description={apiErrorMessage(query.error, () => '')}
       action={
-        <Button size="small" loading={query.isFetching} onClick={() => void query.refetch()}>
+        <Button size="small" onClick={() => void query.refetch()}>
           {t('common.retry')}
         </Button>
       }
@@ -68,6 +70,7 @@ export function MyAccessPage() {
   });
 
   const held = overview.data?.datasources;
+  const queryAdmin = overview.data?.query_admin ?? false;
   const available = useMemo(() => {
     const heldIds = new Set((held ?? []).map((d) => d.datasource_id));
     return (requestable.data ?? []).filter((d) => !heldIds.has(d.id));
@@ -84,7 +87,7 @@ export function MyAccessPage() {
   const requestAccess = (datasourceId: string) =>
     navigate(buildRequestAccessUrl({ datasource_id: datasourceId, reason: 'browse' }));
   // Rows repeat the same buttons, so each one's accessible name also says which datasource.
-  const named = (label: string, name: string) => `${label}: ${name}`;
+  const named = (label: string, name: string) => t('myAccess.row_action', { label, name });
 
   const heldColumns: TableColumnsType<MyDatasourceAccess> = [
     {
@@ -173,7 +176,7 @@ export function MyAccessPage() {
           <h2 id="my-access-held" className="u-text-lg u-mt-0 u-mb-3">
             {t('myAccess.held_heading')}
           </h2>
-          {overview.data?.query_admin && (
+          {queryAdmin && (
             <Alert
               type="info"
               showIcon
@@ -191,8 +194,12 @@ export function MyAccessPage() {
             />
           ) : held?.length === 0 ? (
             <EmptyState
-              title={t('myAccess.empty_title')}
-              description={t('myAccess.empty_description')}
+              title={queryAdmin ? t('myAccess.empty_admin_title') : t('myAccess.empty_title')}
+              description={
+                queryAdmin
+                  ? t('myAccess.empty_admin_description')
+                  : t('myAccess.empty_description')
+              }
               action={
                 // Focusing the heading also scrolls it into view.
                 <Button onClick={() => availableHeading.current?.focus()}>
@@ -203,7 +210,7 @@ export function MyAccessPage() {
           ) : (
             <DataTable
               rowKey="datasource_id"
-              skeleton={overview.isLoading}
+              skeleton={overview.isPending}
               columns={heldColumns}
               dataSource={held}
               pagination={{ pageSize: PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
@@ -251,7 +258,7 @@ export function MyAccessPage() {
                 </div>
                 <DataTable
                   rowKey="id"
-                  skeleton={requestable.isLoading || overview.isLoading}
+                  skeleton={requestable.isPending || overview.isPending}
                   columns={availableColumns}
                   dataSource={shown}
                   emptyTitle={
@@ -269,7 +276,7 @@ export function MyAccessPage() {
         )}
       </PageBody>
 
-      <MyAccessDetailDrawer access={detailOf} onClose={closeDetail} />
+      <MyAccessDetailDrawer access={detailOf} queryAdmin={queryAdmin} onClose={closeDetail} />
     </Page>
   );
 }

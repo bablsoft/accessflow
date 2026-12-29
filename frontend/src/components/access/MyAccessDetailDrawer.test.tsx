@@ -41,19 +41,22 @@ function httpError(status: number, detail: string): AxiosError {
   return new AxiosError('Request failed', undefined, undefined, undefined, response);
 }
 
-function open(onClose = vi.fn()) {
-  const client = new QueryClient();
+function open(onClose = vi.fn(), { client = new QueryClient(), queryAdmin = false } = {}) {
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <AntdApp>
-          <MyAccessDetailDrawer access={datasourceAccess()} onClose={onClose} />
+          <MyAccessDetailDrawer
+            access={datasourceAccess()}
+            queryAdmin={queryAdmin}
+            onClose={onClose}
+          />
         </AntdApp>
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onClose, invalidate };
+  return { onClose, invalidate, view };
 }
 
 describe('MyAccessDetailDrawer', () => {
@@ -209,6 +212,41 @@ describe('MyAccessDetailDrawer', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: myAccessKeys.overview() });
     expect(getMyDatasourceAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens again after a 404 once access is back', async () => {
+    const client = new QueryClient();
+    getMyDatasourceAccess.mockResolvedValueOnce(accessDetail());
+    const first = open(vi.fn(), { client });
+    await screen.findByText('Every table');
+    first.view.unmount();
+
+    // The grant ends while its details are still cached.
+    await client.invalidateQueries({ queryKey: myAccessKeys.all });
+    getMyDatasourceAccess.mockRejectedValueOnce(httpError(404, 'Datasource not found'));
+    const second = open(vi.fn(), { client });
+    await waitFor(() => expect(second.onClose).toHaveBeenCalledTimes(1));
+    second.view.unmount();
+
+    getMyDatasourceAccess.mockResolvedValueOnce(accessDetail({ masked_columns: ['public.a.b'] }));
+    const third = open(vi.fn(), { client });
+    expect(await screen.findByText('public.a.b')).toBeInTheDocument();
+    expect(third.onClose).not.toHaveBeenCalled();
+  });
+
+  it('says that denied tables are left out of "every table"', async () => {
+    getMyDatasourceAccess.mockResolvedValue(
+      accessDetail({ denied_tables: [{ value: 'public.salaries', source_indexes: [0] }] }),
+    );
+    open();
+    expect(await screen.findByText('Every table except those denied below')).toBeInTheDocument();
+    expect(screen.queryByText('Every table')).not.toBeInTheDocument();
+  });
+
+  it('tells a query admin that the grants do not bind their queries', async () => {
+    getMyDatasourceAccess.mockResolvedValue(accessDetail());
+    open(vi.fn(), { queryAdmin: true });
+    expect(await screen.findByTestId('my-access-detail-query-admin')).toBeInTheDocument();
   });
 
   it('on any other failure stays open and offers a retry', async () => {

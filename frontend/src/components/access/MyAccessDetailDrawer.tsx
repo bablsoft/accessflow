@@ -17,11 +17,13 @@ import { CapabilityTags, ExpiryTag } from './MyAccessTags';
 interface Props {
   /** The row whose details are open, or null when the drawer is closed. */
   access: MyDatasourceAccess | null;
+  /** The caller's role is not bound by the grants shown, so the drawer says so too. */
+  queryAdmin?: boolean;
   onClose: () => void;
 }
 
 /** What the caller may do on one datasource, and through which grants (#1451). Read-only. */
-export function MyAccessDetailDrawer({ access, onClose }: Props) {
+export function MyAccessDetailDrawer({ access, queryAdmin = false, onClose }: Props) {
   const { t } = useTranslation();
   return (
     <Drawer
@@ -31,6 +33,16 @@ export function MyAccessDetailDrawer({ access, onClose }: Props) {
       title={access ? t('myAccess.drawer_title', { name: access.name }) : ''}
       destroyOnHidden
     >
+      {access && queryAdmin && (
+        <Alert
+          type="info"
+          showIcon
+          role="status"
+          className="u-mb-4"
+          data-testid="my-access-detail-query-admin"
+          title={t('myAccess.query_admin')}
+        />
+      )}
       {access && (
         <MyAccessDetail
           key={access.datasource_id}
@@ -58,7 +70,8 @@ function MyAccessDetail({ datasourceId, onGone }: { datasourceId: string; onGone
   });
 
   // The grant ended after the list was loaded: say so, close, and bring the list up to date.
-  const gone = isNotFound(detail.error) ? detail.error : null;
+  // While a fetch runs the error may be left over from an earlier opening, so it is not acted on.
+  const gone = !detail.isFetching && isNotFound(detail.error) ? detail.error : null;
   useEffect(() => {
     if (!gone) return;
     showApiError(message, gone, (e) => apiErrorMessage(e, () => t('myAccess.detail_load_failed')));
@@ -141,6 +154,7 @@ function NameList({ names }: { names: string[] }) {
 function MyAccessSections({ detail }: { detail: MyDatasourceAccessDetail }) {
   const { t } = useTranslation();
   const scope = tableScope(detail);
+  const denied = detail.denied_schemas.length > 0 || detail.denied_tables.length > 0;
   const values = (entries: { value: string }[]) => entries.map((e) => e.value);
   const shapeName = (value: string) =>
     (QUERY_SHAPES as readonly string[]).includes(value)
@@ -175,7 +189,9 @@ function MyAccessSections({ detail }: { detail: MyDatasourceAccessDetail }) {
         }
         testId="my-access-scope"
       >
-        {scope.everything && <div>{t('myAccess.every_table')}</div>}
+        {scope.everything && (
+          <div>{denied ? t('myAccess.every_table_except_denied') : t('myAccess.every_table')}</div>
+        )}
         {scope.schemas.length > 0 && (
           <div className="u-mb-2">
             <div className="muted u-text-xs">{t('access.explorer.allowed_schemas')}</div>

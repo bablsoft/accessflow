@@ -1,8 +1,5 @@
 import type { MyAccessEntry, MyDatasourceAccess, MyDatasourceAccessDetail } from '@/types/api';
 
-/** The capabilities the page shows. */
-const CAPABILITY_FLAGS = ['can_read', 'can_write', 'can_ddl'] as const;
-
 /** An absent or unreadable expiry counts as "never". */
 function endOf(expiresAt: string | undefined): number {
   const end = expiresAt ? Date.parse(expiresAt) : NaN;
@@ -10,15 +7,13 @@ function endOf(expiresAt: string | undefined): number {
 }
 
 /**
- * True when a capability ends before the row's own `expires_at`, which is the latest expiry of any
- * source: write access from a temporary grant can end days before read access from a group.
+ * True when any source ends before the row's own `expires_at`, which is the latest expiry of them
+ * all. The overview carries no table scope, so a longer grant with the same capabilities cannot be
+ * assumed to cover the tables a shorter one gives.
  */
 export function someAccessEndsSooner(access: MyDatasourceAccess): boolean {
   const rowEnd = endOf(access.expires_at);
-  return CAPABILITY_FLAGS.some((flag) => {
-    const ends = access.sources.filter((s) => s[flag]).map((s) => endOf(s.expires_at));
-    return ends.length > 0 && Math.max(...ends) < rowEnd;
-  });
+  return access.sources.some((s) => endOf(s.expires_at) < rowEnd);
 }
 
 export interface TableScope {

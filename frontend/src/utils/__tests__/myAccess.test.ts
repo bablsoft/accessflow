@@ -54,12 +54,23 @@ describe('someAccessEndsSooner', () => {
     ).toBe(true);
   });
 
-  it('is false when a longer grant covers everything the shorter one gives', () => {
+  it('is true when a longer grant has the same capabilities, since its tables may differ', () => {
     expect(
       someAccessEndsSooner(
-        access(LATER, [
+        access(undefined, [
           source({ expires_at: SOON }),
-          source({ kind: 'GROUP', group_name: 'analysts', can_write: true, expires_at: LATER }),
+          source({ kind: 'GROUP', group_name: 'analysts' }),
+        ]),
+      ),
+    ).toBe(true);
+  });
+
+  it('is false when every grant ends together', () => {
+    expect(
+      someAccessEndsSooner(
+        access(SOON, [
+          source({ expires_at: SOON }),
+          source({ kind: 'GROUP', group_name: 'analysts', expires_at: SOON }),
         ]),
       ),
     ).toBe(false);

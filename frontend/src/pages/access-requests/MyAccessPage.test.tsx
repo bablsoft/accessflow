@@ -200,6 +200,9 @@ describe('MyAccessPage', () => {
     getMyAccess.mockResolvedValue({ query_admin: true, datasources: [] });
     renderPage();
     expect(await screen.findByTestId('my-access-query-admin')).toBeInTheDocument();
+    // Without grants of their own an admin can still query, so "no access" would be false.
+    expect(screen.getByText('You have no grants of your own')).toBeInTheDocument();
+    expect(screen.queryByText('You have no datasource access yet')).not.toBeInTheDocument();
   });
 
   it('shows skeletons until the lists arrive', () => {
