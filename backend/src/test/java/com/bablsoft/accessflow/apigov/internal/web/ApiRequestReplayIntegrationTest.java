@@ -19,6 +19,7 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEnti
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.security.api.ApiKeyService;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +56,7 @@ class ApiRequestReplayIntegrationTest {
     @Autowired ApiConnectorUserPermissionRepository permissionRepository;
     @Autowired ApiRequestRepository requestRepository;
     @Autowired JwtService jwtService;
+    @Autowired ApiKeyService apiKeyService;
     @Autowired JdbcTemplate jdbcTemplate;
 
     private MockMvcTester mvc;
@@ -94,6 +96,7 @@ class ApiRequestReplayIntegrationTest {
         jdbcTemplate.update("delete from api_review_decisions where api_request_id in "
                 + "(select id from api_requests where organization_id = ?)", org.getId());
         jdbcTemplate.update("delete from api_requests where organization_id = ?", org.getId());
+        jdbcTemplate.update("delete from api_keys where user_id = ?", analyst.getId());
         permissionRepository.deleteAll(permissionRepository.findByConnectorId(connector.getId()));
         connectorRepository.deleteById(connector.getId());
         userRepository.deleteAllById(List.of(analyst.getId(), otherAnalyst.getId(), admin.getId()));
@@ -294,6 +297,23 @@ class ApiRequestReplayIntegrationTest {
         }
         assertThat(mvc.get().uri("/api/v1/api-requests/{id}/composition", source.getId()).exchange())
                 .hasStatus(401);
+    }
+
+    @Test
+    void theSubmittersOwnApiKeyIsRefusedTheComposition() {
+        var source = saveSource(QueryStatus.REJECTED);
+        var key = apiKeyService.issue(analyst.getId(), org.getId(), "composition", null).rawKey();
+
+        assertThat(mvc.get().uri("/api/v1/api-requests/{id}", source.getId())
+                .header("X-API-Key", key).exchange()).hasStatus(200);
+        for (var id : List.of(source.getId(), UUID.randomUUID())) {
+            var refused = mvc.get().uri("/api/v1/api-requests/{id}/composition", id)
+                    .header("X-API-Key", key).exchange();
+            assertThat(refused).hasStatus(403);
+            assertThat(refused).bodyJson().extractingPath("$.error").asString()
+                    .isEqualTo("API_REQUEST_COMPOSITION_SESSION_REQUIRED");
+            assertThat(refused).bodyJson().doesNotHavePath("$.request_body");
+        }
     }
 
     private MvcTestResult resubmit(UUID originalId, String token) {

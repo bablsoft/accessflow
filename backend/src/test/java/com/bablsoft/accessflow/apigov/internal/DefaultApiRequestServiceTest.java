@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import org.junit.jupiter.params.provider.EnumSource;
+import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionSessionRequiredException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionView;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
@@ -70,6 +71,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -1353,7 +1355,7 @@ class DefaultApiRequestServiceTest {
         var e = composed(status);
         when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
 
-        var composition = service.getComposition(e.getId(), orgId, userId);
+        var composition = service.getComposition(e.getId(), orgId, userId, false);
 
         assertThat(composition).isEqualTo(new ApiRequestCompositionView(connectorId, "createCharge", "POST",
                 "/charges", java.util.Map.of("Authorization", "Bearer typed"), java.util.Map.of("limit", "10"),
@@ -1371,7 +1373,7 @@ class DefaultApiRequestServiceTest {
         e.setFormFields(null);
         when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
 
-        var composition = service.getComposition(e.getId(), orgId, userId);
+        var composition = service.getComposition(e.getId(), orgId, userId, false);
 
         assertThat(composition.requestHeaders()).isEmpty();
         assertThat(composition.queryParams()).isEmpty();
@@ -1380,6 +1382,15 @@ class DefaultApiRequestServiceTest {
 
     // The method takes no permission set, so an admin or QUERY_VIEW_ALL holder is just another user.
     @Test
+    void anApiKeyNeverReadsTheCompositionEvenForTheSubmitter() {
+        assertThatThrownBy(() -> service.getComposition(UUID.randomUUID(), orgId, userId, true))
+                .isInstanceOf(ApiRequestCompositionSessionRequiredException.class);
+
+        // Decided before the lookup, so a key cannot tell an existing id from a missing one.
+        verifyNoInteractions(requestRepository);
+    }
+
+    @Test
     void nobodyButTheSubmitterReadsTheComposition() {
         var e = composed(QueryStatus.REJECTED);
         var admin = UUID.randomUUID();
@@ -1387,9 +1398,9 @@ class DefaultApiRequestServiceTest {
         when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
         when(requestRepository.findByIdAndOrganizationId(e.getId(), otherOrg)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.getComposition(e.getId(), orgId, admin))
+        assertThatThrownBy(() -> service.getComposition(e.getId(), orgId, admin, false))
                 .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException.class);
-        assertThatThrownBy(() -> service.getComposition(e.getId(), otherOrg, userId))
+        assertThatThrownBy(() -> service.getComposition(e.getId(), otherOrg, userId, false))
                 .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException.class);
     }
 

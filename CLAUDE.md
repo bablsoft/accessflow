@@ -436,7 +436,8 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
   `api_requests` is display data: no decision, routing or execution path may read it, and replay
   leaves it null. `core.api.ResubmissionPolicy` is the one rule for both. `GET
   /api-requests/{id}/composition` returns the stored headers and body, exactly as typed, to the
-  submitter only — never give it a permission, and never add those fields to another view. See
+  submitter in a signed-in session only — never let an API key in, never give it a permission, and
+  never add those fields to another view. See
   [docs/17-api-governance.md](docs/17-api-governance.md) §8.
 
   Illegal transitions must throw a domain exception, not silently succeed. **Break-glass /

@@ -35,8 +35,12 @@ public interface ApiRequestService {
      * What the submitter sent, with exact values, so a declined request can be edited and
      * resubmitted (#1456). Any status. Unlike {@link #get} it answers the submitter only: every
      * other caller, admins and reviewers included, gets {@code ApiRequestNotFoundException}.
+     *
+     * <p>An API key acts as its owner, and an admin can issue one for a service account, so a
+     * key-authenticated caller is refused before the lookup with
+     * {@code ApiRequestCompositionSessionRequiredException}, whatever the id.
      */
-    ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId);
+    ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId, boolean viaApiKey);
 
     /**
      * The executed occurrences of a recurring request (#979), newest first; empty for any other

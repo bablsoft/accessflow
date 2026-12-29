@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.apigov.api.ApiResponseDiffCommand;
 import com.bablsoft.accessflow.apigov.api.ApiResponseDiffService;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.security.api.ApiKeyAuthentication;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.serviceaccounts.api.OnBehalfOfPrincipalService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -112,14 +113,15 @@ class ApiRequestController {
     @GetMapping("/{id}/composition")
     @Operation(summary = "Read back the headers, parameters and body of your own API request",
             description = "Submitter only, in any status, so a declined request can be edited and "
-                    + "resubmitted. Values are returned exactly as typed and may include credentials.")
+                    + "resubmitted. Needs a signed-in session: an API key is refused. Values are returned exactly as typed and may include credentials.")
     @ApiResponse(responseCode = "200", description = "The stored call")
+    @ApiResponse(responseCode = "403", description = "The request was authenticated with an API key")
     @ApiResponse(responseCode = "404",
             description = "Not found in caller's org, or the caller is not its submitter (admins included)")
     ApiRequestCompositionResponse composition(@PathVariable UUID id, Authentication authentication) {
         var caller = claims(authentication);
         return ApiRequestCompositionResponse.from(requestService.getComposition(id,
-                caller.organizationId(), caller.userId()));
+                caller.organizationId(), caller.userId(), authentication instanceof ApiKeyAuthentication));
     }
 
     @GetMapping("/{id}/occurrences")

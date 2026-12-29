@@ -2211,10 +2211,10 @@ posture as the query proxy:
 - **Only the submitter reads a stored call back (#1456).** `GET /api-requests/{id}/composition`
   returns the caller's own headers, query parameters, body and form files, exactly as typed. It has
   no permission input: a reviewer, a `QUERY_VIEW_ALL` holder and an admin get the same `404` as for an
-  unknown id. A reviewer who needs to see a header has to ask the submitter. An API key acts as the
-  user or service account that owns it, so it reads that account's own compositions. A
-  `SERVICE_ACCOUNT_MANAGE` holder can issue such a key, and could then read what the service account
-  typed. Put credentials on the connector, not in a request header.
+  unknown id. A reviewer who needs to see a header has to ask the submitter. An API key is
+  refused with `403 API_REQUEST_COMPOSITION_SESSION_REQUIRED`, whatever the id: a key acts as its
+  owner, and a `SERVICE_ACCOUNT_MANAGE` holder can issue one, which would let them read what a
+  service account typed. A service account cannot sign in, so nobody can read its compositions back.
 - **A resubmission link confers nothing (#1456).** The link of a resubmitted query or API request to
   its original is display data: no decision, routing or execution path reads it.
 - **The response diff never unmasks (#887).** `GET /api-requests/{id}/diff` applies the detail

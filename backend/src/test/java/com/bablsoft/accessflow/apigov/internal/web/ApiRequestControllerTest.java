@@ -357,7 +357,7 @@ class ApiRequestControllerTest {
                 "/charges", java.util.Map.of("X-Key", "typed"), java.util.Map.of("limit", "10"),
                 com.bablsoft.accessflow.apigov.api.ApiBodyType.RAW, "application/json", "{}", List.of(), "in.bin",
                 java.util.Map.of("region", "eu"), "need");
-        when(requestService.getComposition(requestId, orgId, userId)).thenReturn(view);
+        when(requestService.getComposition(requestId, orgId, userId, false)).thenReturn(view);
 
         var response = controller.composition(requestId, auth(UserRoleType.ADMIN));
 

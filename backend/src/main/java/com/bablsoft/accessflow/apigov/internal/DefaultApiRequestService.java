@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiRequestListFilter;
+import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionSessionRequiredException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionView;
 import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
@@ -273,7 +274,11 @@ public class DefaultApiRequestService implements ApiRequestService {
     // Submitter only, whatever the caller's permissions: a typed header may be a credential.
     @Override
     @Transactional(readOnly = true)
-    public ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId) {
+    public ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId,
+                                                    boolean viaApiKey) {
+        if (viaApiKey) {
+            throw new ApiRequestCompositionSessionRequiredException();
+        }
         var entity = requestRepository.findByIdAndOrganizationId(id, organizationId)
                 .filter(r -> r.getSubmittedBy().equals(userId))
                 .orElseThrow(() -> new ApiRequestNotFoundException(id));

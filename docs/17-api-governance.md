@@ -1112,9 +1112,10 @@ be prefilled. It is the **one** read of the headers, query parameters, body and 
 an API request, and the values are exact. (An API call inside a request group is stored on the
 group, and everyone who can read the group sees its headers and body.) A typed header may be a
 credential, so only the submitter gets it. A reviewer, a `QUERY_VIEW_ALL` holder and an admin all
-get `404 API_REQUEST_NOT_FOUND`. Never add these fields to another view, and never add a permission
-that widens this one. Connector credentials and resolved dynamic variables are not part of the
-answer.
+get `404 API_REQUEST_NOT_FOUND`. An API key is refused with `403
+API_REQUEST_COMPOSITION_SESSION_REQUIRED`, even the submitter's own, because an admin can issue a
+key for a service account. Never add these fields to another view, and never add a permission that
+widens this one. Connector credentials and resolved dynamic variables are not part of the answer.
 
 ### Response diff (#887)
 
