@@ -9,16 +9,37 @@ import com.bablsoft.accessflow.core.api.ConfigurationAreaState;
 import com.bablsoft.accessflow.core.api.ConfigurationCheck;
 import com.bablsoft.accessflow.core.api.ConfigurationFinding;
 import com.bablsoft.accessflow.core.api.ConfigurationHealthContributor;
+import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceReviewerEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanApproverEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.RoleEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.RolePermissionEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.UserGroupEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.UserGroupMembershipEntity;
+import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceReviewerRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanApproverRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.RoleRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.RolePermissionRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.UserGroupRepository;
+import com.bablsoft.accessflow.core.internal.persistence.repo.UserGroupMembershipRepository;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
+import org.hibernate.cfg.AvailableSettings;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -37,6 +58,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -46,10 +68,19 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 class ConfigurationCheckupIntegrationTest {
 
     private static final AtomicInteger FAILED_CONTRIBUTIONS = new AtomicInteger();
+    private static final ThreadLocal<Integer> STATEMENTS = ThreadLocal.withInitial(() -> 0);
 
     @Autowired WebApplicationContext context;
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
+    @Autowired RoleRepository roleRepository;
+    @Autowired RolePermissionRepository rolePermissionRepository;
+    @Autowired ReviewPlanRepository reviewPlanRepository;
+    @Autowired ReviewPlanApproverRepository reviewPlanApproverRepository;
+    @Autowired DatasourceRepository datasourceRepository;
+    @Autowired DatasourceReviewerRepository datasourceReviewerRepository;
+    @Autowired UserGroupRepository userGroupRepository;
+    @Autowired UserGroupMembershipRepository userGroupMembershipRepository;
     @Autowired JwtService jwtService;
     @Autowired ObjectMapper objectMapper;
 
@@ -136,6 +167,23 @@ class ConfigurationCheckupIntegrationTest {
         assertThat(result).hasStatus(200);
     }
 
+    /**
+     * Each unit brings its own plan, custom role, reviewer, group and assignment, so a lookup made
+     * per datasource, plan, role or group shows up as more statements in the larger organization.
+     */
+    @Test
+    void runsTheSameNumberOfStatementsHoweverManyDatasourcesThereAre() {
+        var token = tokenFor(UserRoleType.ADMIN);
+        IntStream.range(0, 2).forEach(i -> governedDatasource());
+        var withTwo = statementsOf(token);
+
+        IntStream.range(0, 10).forEach(i -> governedDatasource());
+        var withTwelve = statementsOf(token);
+
+        assertThat(withTwo).as("statements counted").isGreaterThan(5);
+        assertThat(withTwelve).isEqualTo(withTwo);
+    }
+
     @Test
     void forbidsCallersWithoutThePermission() {
         assertThat(checkup(tokenFor(UserRoleType.ANALYST))).hasStatus(403);
@@ -151,6 +199,68 @@ class ConfigurationCheckupIntegrationTest {
                 List.of(new ConfigurationFinding(check, null, null, args)));
     }
 
+    private int statementsOf(String token) {
+        STATEMENTS.set(0);
+        assertThat(checkup(token)).hasStatus(200).bodyJson()
+                .extractingPath("$.checks[?(@.status == 'ERROR')]").asArray().isEmpty();
+        return STATEMENTS.get();
+    }
+
+    private void governedDatasource() {
+        var unit = UUID.randomUUID();
+        var role = new RoleEntity();
+        role.setId(UUID.randomUUID());
+        role.setOrganization(org);
+        role.setName("role-" + unit);
+        roleRepository.save(role);
+        rolePermissionRepository.save(new RolePermissionEntity(role, Permission.QUERY_REVIEW));
+        var reviewer = newUser(null);
+        reviewer.setRoleRef(role);
+        userRepository.save(reviewer);
+
+        var plan = new ReviewPlanEntity();
+        plan.setId(UUID.randomUUID());
+        plan.setOrganization(org);
+        plan.setName("plan-" + unit);
+        reviewPlanRepository.save(plan);
+        var approver = new ReviewPlanApproverEntity();
+        approver.setId(UUID.randomUUID());
+        approver.setReviewPlan(plan);
+        approver.setRole(role.getName());
+        approver.setStage(1);
+        reviewPlanApproverRepository.save(approver);
+
+        var datasource = new DatasourceEntity();
+        datasource.setId(UUID.randomUUID());
+        datasource.setOrganization(org);
+        datasource.setName("ds-" + unit);
+        datasource.setDbType(DbType.POSTGRESQL);
+        datasource.setHost("nope.invalid");
+        datasource.setPort(5432);
+        datasource.setDatabaseName("db");
+        datasource.setUsername("u");
+        datasource.setPasswordEncrypted("unused");
+        datasource.setReviewPlan(plan);
+        datasourceRepository.save(datasource);
+
+        var group = new UserGroupEntity();
+        group.setId(UUID.randomUUID());
+        group.setOrganization(org);
+        group.setName("group-" + unit);
+        userGroupRepository.save(group);
+        var membership = new UserGroupMembershipEntity();
+        membership.setId(new UserGroupMembershipEntity.Id(reviewer.getId(), group.getId()));
+        membership.setUser(reviewer);
+        membership.setGroup(group);
+        userGroupMembershipRepository.save(membership);
+        var assignment = new DatasourceReviewerEntity();
+        assignment.setId(UUID.randomUUID());
+        assignment.setDatasource(datasource);
+        assignment.setGroup(group);
+        assignment.setCreatedBy(reviewer);
+        datasourceReviewerRepository.save(assignment);
+    }
+
     private MvcTestResult checkup(String token) {
         return mvc.get().uri("/api/v1/admin/configuration-checkup")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -158,20 +268,24 @@ class ConfigurationCheckupIntegrationTest {
     }
 
     private String tokenFor(UserRoleType role) {
+        var user = userRepository.save(newUser(role));
+        return jwtService.generateAccessToken(new UserView(
+                user.getId(), user.getEmail(), user.getDisplayName(), user.getRole(), org.getId(),
+                user.isActive(), user.getAuthProvider(), user.getPasswordHash(), user.getLastLoginAt(),
+                user.getPreferredLanguage(), user.isTotpEnabled(), user.getCreatedAt()));
+    }
+
+    private UserEntity newUser(UserRoleType role) {
         var user = new UserEntity();
         user.setId(UUID.randomUUID());
         user.setEmail(user.getId() + "@example.com");
-        user.setDisplayName(role.name());
+        user.setDisplayName("Checkup user");
         user.setPasswordHash("hashed");
         user.setRole(role);
         user.setAuthProvider(AuthProviderType.LOCAL);
         user.setActive(true);
         user.setOrganization(org);
-        userRepository.save(user);
-        return jwtService.generateAccessToken(new UserView(
-                user.getId(), user.getEmail(), user.getDisplayName(), user.getRole(), org.getId(),
-                user.isActive(), user.getAuthProvider(), user.getPasswordHash(), user.getLastLoginAt(),
-                user.getPreferredLanguage(), user.isTotpEnabled(), user.getCreatedAt()));
+        return user;
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -180,6 +294,16 @@ class ConfigurationCheckupIntegrationTest {
         @Bean
         FailingContributor failingContributor() {
             return new FailingContributor();
+        }
+
+        /** Counts per thread: MockMvc runs the request on the test's own thread, background work does not. */
+        @Bean
+        HibernatePropertiesCustomizer statementCounter() {
+            StatementInspector counter = sql -> {
+                STATEMENTS.set(STATEMENTS.get() + 1);
+                return sql;
+            };
+            return properties -> properties.put(AvailableSettings.STATEMENT_INSPECTOR, counter);
         }
     }
 
