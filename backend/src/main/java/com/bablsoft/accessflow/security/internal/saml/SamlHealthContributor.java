@@ -73,12 +73,12 @@ class SamlHealthContributor implements ConfigurationHealthContributor {
             findings.add(new ConfigurationFinding(
                     ConfigurationCheck.SAML_ACTIVE_WITHOUT_CERTIFICATE, null, null, null));
         } else {
-            expiryFinding(() -> encryptionService.decrypt(config.getSigningCertPem()),
+            expiryFinding(organizationId, () -> encryptionService.decrypt(config.getSigningCertPem()),
                     ConfigurationCheck.SAML_IDP_CERTIFICATE_EXPIRED,
                     ConfigurationCheck.SAML_IDP_CERTIFICATE_EXPIRING).ifPresent(findings::add);
         }
         spCertificatePem(config)
-                .flatMap(pem -> expiryFinding(() -> pem,
+                .flatMap(pem -> expiryFinding(organizationId, () -> pem,
                         ConfigurationCheck.SAML_SP_CERTIFICATE_EXPIRED,
                         ConfigurationCheck.SAML_SP_CERTIFICATE_EXPIRING))
                 .ifPresent(findings::add);
@@ -95,14 +95,15 @@ class SamlHealthContributor implements ConfigurationHealthContributor {
                 : Optional.ofNullable(config.getSpCertificatePem());
     }
 
-    private Optional<ConfigurationFinding> expiryFinding(Supplier<String> pem, ConfigurationCheck expired,
-                                                         ConfigurationCheck expiring) {
+    private Optional<ConfigurationFinding> expiryFinding(UUID organizationId, Supplier<String> pem,
+                                                         ConfigurationCheck expired, ConfigurationCheck expiring) {
         Instant expiresAt;
         try {
             expiresAt = SamlSpKeyProvider.parseCertificate(pem.get()).getNotAfter().toInstant();
         } catch (IllegalStateException ex) {
             // Unusable, whatever its date: undecryptable after a key change, or not a certificate.
-            log.warn("A SAML certificate could not be read; reporting {}", expired, ex);
+            log.warn("A SAML certificate of organization {} could not be read; reporting {}: {}",
+                    organizationId, expired, ex.getMessage());
             return Optional.of(new ConfigurationFinding(expired, null, null, null));
         }
         var now = clock.instant();

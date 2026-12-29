@@ -1748,8 +1748,8 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   that can stay trusted for up to another 30 seconds. The following still show datasource **names** (not data) from any network: per-user data-budget
   usage, the grant-usage report, the notification inbox, the audit log and the configuration
   checkup's review-coverage checks (#1463). Its checks on datasource errors, read replicas and
-  drivers (#1464) read the zone-filtered datasource list instead: for an administrator bound by a
-  zone they pass over a datasource the zone does not reach. A query resubmitted to
+  drivers (#1464) read the zone-filtered datasource list instead: for a caller
+  bound by a zone they pass over a datasource the zone does not reach. A query resubmitted to
   another datasource shows its original's id and status, even when the original's datasource is out
   of zone (#1456). None of these runs a
   query or returns its rows. Do not rely on a zone to hide them from a network.

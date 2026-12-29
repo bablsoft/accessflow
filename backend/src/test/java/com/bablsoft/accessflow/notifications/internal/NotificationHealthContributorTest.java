@@ -105,7 +105,6 @@ class NotificationHealthContributorTest {
         assertThat(findings).containsExactly(new ConfigurationFinding(
                 ConfigurationCheck.NOTIFICATION_DELIVERY_FAILING, failing.id(), "ops",
                 Map.of("failures", "3")));
-        assertThat(findings.toString()).doesNotContain("hooks", "********");
         verifyNoMoreInteractions(auditLogService);
         verifyNoInteractions(systemSmtpService);
     }

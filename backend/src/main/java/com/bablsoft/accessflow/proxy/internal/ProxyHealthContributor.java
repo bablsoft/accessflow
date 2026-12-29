@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.core.api.DriverStatus;
 import com.bablsoft.accessflow.core.api.DriverTypeInfo;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
+import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.proxy.api.DatasourceHealthService;
 import com.bablsoft.accessflow.proxy.api.DatasourceHealthSnapshot;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,7 @@ class ProxyHealthContributor implements ConfigurationHealthContributor {
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourceHealthService datasourceHealthService;
     private final DriverCatalogService driverCatalogService;
+    private final QueryEngineCatalog queryEngineCatalog;
 
     @Override
     public Set<ConfigurationCheck> checks() {
@@ -107,8 +109,12 @@ class ProxyHealthContributor implements ConfigurationHealthContributor {
     }
 
     /** The name of the connector the datasource needs and cannot get, or empty when there is none. */
-    private static Optional<String> unavailableConnector(DatasourceView datasource,
-                                                         List<DriverTypeInfo> connectors) {
+    private Optional<String> unavailableConnector(DatasourceView datasource,
+                                                  List<DriverTypeInfo> connectors) {
+        // An uploaded driver replaces the catalog's, except where an engine plugin runs the queries.
+        if (datasource.customDriverId() != null && !queryEngineCatalog.isEngineManaged(datasource.dbType())) {
+            return Optional.empty();
+        }
         if (datasource.connectorId() != null) {
             var connector = connectors.stream()
                     .filter(candidate -> datasource.connectorId().equals(candidate.connectorId()))
@@ -118,8 +124,8 @@ class ProxyHealthContributor implements ConfigurationHealthContributor {
                     ? Optional.of(datasource.connectorId())
                     : connector.flatMap(ProxyHealthContributor::nameIfUnavailable);
         }
-        if (datasource.customDriverId() != null || datasource.dbType() == DbType.CUSTOM) {
-            return Optional.empty(); // runs on an uploaded driver, not on the catalog's
+        if (datasource.dbType() == DbType.CUSTOM) {
+            return Optional.empty(); // every CUSTOM connector has this type, so it identifies none
         }
         return connectors.stream()
                 .filter(candidate -> candidate.code() == datasource.dbType())

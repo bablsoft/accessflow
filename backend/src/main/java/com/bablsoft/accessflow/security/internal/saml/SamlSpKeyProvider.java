@@ -145,7 +145,7 @@ public class SamlSpKeyProvider {
                             String privateKeyPem, String certificatePem) {
     }
 
-    /** Used by tests to parse an IdP-supplied PEM cert into an {@link X509Certificate}. */
+    /** Parses a PEM certificate; one that cannot be parsed is an {@link IllegalStateException}. */
     public static X509Certificate parseCertificate(String pem) {
         try {
             var factory = CertificateFactory.getInstance("X.509");

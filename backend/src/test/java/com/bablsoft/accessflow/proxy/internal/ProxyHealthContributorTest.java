@@ -14,6 +14,7 @@ import com.bablsoft.accessflow.core.api.DriverStatus;
 import com.bablsoft.accessflow.core.api.DriverTypeInfo;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
+import com.bablsoft.accessflow.core.api.QueryEngineCatalog;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.proxy.api.DatasourceHealthService;
@@ -44,6 +45,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -55,6 +57,7 @@ class ProxyHealthContributorTest {
     @Mock DatasourceAdminService datasourceAdminService;
     @Mock DatasourceHealthService datasourceHealthService;
     @Mock DriverCatalogService driverCatalogService;
+    @Mock QueryEngineCatalog queryEngineCatalog;
 
     private final UUID orgId = UUID.randomUUID();
     private final UUID datasourceId = UUID.randomUUID();
@@ -63,7 +66,7 @@ class ProxyHealthContributorTest {
     @BeforeEach
     void setUp() {
         contributor = new ProxyHealthContributor(
-                datasourceAdminService, datasourceHealthService, driverCatalogService);
+                datasourceAdminService, datasourceHealthService, driverCatalogService, queryEngineCatalog);
         datasources();
         snapshots();
         connectors();
@@ -167,6 +170,16 @@ class ProxyHealthContributorTest {
         assertThat(contributor.findings(orgId)).isEmpty();
     }
 
+    /** Its queries run in the engine plugin, which never uses an uploaded driver. */
+    @Test
+    void reportsAnEngineDatasourceEvenWithAnUploadedDriver() {
+        when(queryEngineCatalog.isEngineManaged(DbType.MONGODB)).thenReturn(true);
+        connectors(connector(DbType.MONGODB, "mongodb", DriverStatus.UNAVAILABLE, false));
+        datasources(datasource(DbType.MONGODB, null, UUID.randomUUID(), true));
+
+        assertThat(contributor.findings(orgId)).containsExactly(engineUnavailable("mongodb name"));
+    }
+
     @Test
     void readsEveryPage() {
         connectors(connector(DbType.MYSQL, "mysql", DriverStatus.UNAVAILABLE, false));
@@ -219,7 +232,8 @@ class ProxyHealthContributorTest {
         var health = new DefaultDatasourceHealthService(datasourceAdminService, poolManager, queryStats,
                 replicaHealth, Clock.systemUTC(),
                 new ConcurrentMapCacheManager(ProxyConfiguration.DATASOURCE_HEALTH_CACHE));
-        var withRealHealth = new ProxyHealthContributor(datasourceAdminService, health, driverCatalogService);
+        var withRealHealth = new ProxyHealthContributor(datasourceAdminService, health, driverCatalogService,
+                queryEngineCatalog);
 
         var findings = withRealHealth.findings(orgId);
         withRealHealth.areas(orgId);
@@ -233,6 +247,7 @@ class ProxyHealthContributorTest {
         verify(driverCatalogService, atLeastOnce()).listConnectors();
         verify(datasourceAdminService, atLeastOnce()).listForAdmin(eq(orgId), isNull(), any());
         verifyNoMoreInteractions(poolManager, driverCatalogService, datasourceAdminService);
+        verify(queryEngineCatalog, never()).engineFor(any());
     }
 
     private ConfigurationFinding engineUnavailable(String connector) {

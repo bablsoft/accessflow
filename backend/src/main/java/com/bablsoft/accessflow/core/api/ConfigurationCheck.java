@@ -50,7 +50,7 @@ public enum ConfigurationCheck {
     DATASOURCE_HIGH_ERROR_RATE(ConfigurationArea.DATASOURCES, ConfigurationSeverity.WARNING),
     /** A read replica that the node answering the request has taken out of rotation. */
     DATASOURCE_REPLICA_DOWN(ConfigurationArea.DATASOURCES, ConfigurationSeverity.WARNING),
-    /** No active notification channel and no system SMTP: people are notified only inside the app. */
+    /** No active notification channel and no system SMTP, so nothing is delivered to email or chat. */
     NOTIFICATION_NO_ACTIVE_CHANNEL(ConfigurationArea.NOTIFICATION_CHANNELS, ConfigurationSeverity.WARNING),
     /** An active channel that gave up on at least one delivery in the last day. */
     NOTIFICATION_DELIVERY_FAILING(ConfigurationArea.NOTIFICATION_CHANNELS, ConfigurationSeverity.WARNING),
