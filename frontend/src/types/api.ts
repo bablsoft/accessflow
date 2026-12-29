@@ -1573,6 +1573,12 @@ export interface DatasourceRef {
   name: string;
 }
 
+/** The declined query or API request that a resubmission replaces (#1456). */
+export interface ResubmissionSource {
+  id: string;
+  status: QueryStatus;
+}
+
 export interface QueryListItem {
   id: string;
   datasource: DatasourceRef;
@@ -1588,6 +1594,8 @@ export interface QueryListItem {
   created_at: string;
   application_name?: string | null;
   application_name_source?: ApplicationNameSource | null;
+  /** The declined query this one replaces (#1456); absent when none. */
+  resubmission_of_id?: string | null;
 }
 
 /**
@@ -1744,6 +1752,9 @@ export interface QueryDetail {
   review_progress?: ReviewProgress | null;
   /** When the submitter may next nudge the reviewers (#1455); sent only to them, only in review. */
   nudge_available_at?: string | null;
+  /** The declined query this one replaces, and the newest one that replaces it (#1456). */
+  resubmission_of?: ResubmissionSource | null;
+  resubmitted_as_id?: string | null;
   linked_tickets: LinkedTicketRef[];
   scheduled_for: string | null;
   recurrence_rule: string | null;
@@ -4735,6 +4746,11 @@ export interface ApiRequest {
   /** Paginated fetch (#980); both absent for a single call. */
   pages_fetched?: number | null;
   pagination_stop_reason?: ApiPaginationStopReason | null;
+  /** The declined request this one replaces (#1456); absent when none. */
+  resubmission_of_id?: string | null;
+  /** Detail endpoint only: the same with its status, and the newest request that replaces this one. */
+  resubmission_of?: ResubmissionSource | null;
+  resubmitted_as_id?: string | null;
   created_at: string;
   decisions: ApiReviewDecision[];
 }
@@ -4800,6 +4816,29 @@ export interface SubmitApiRequestInput {
   /** #979: a 6-field UTC cron expression or an ISO-8601 duration; excludes scheduled_for. */
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
+  /** The caller's own declined request that this one replaces (#1456). */
+  resubmission_of?: string;
+}
+
+/**
+ * GET /api-requests/{id}/composition (#1456): what the submitter sent, exactly as typed, so it may
+ * hold a credential. Submitter only. A field that was not sent is absent, or empty for the maps and
+ * `form_fields`.
+ */
+export interface StoredApiRequestComposition {
+  connector_id: string;
+  operation_id?: string | null;
+  verb: string;
+  request_path: string;
+  request_headers: Record<string, string>;
+  query_params: Record<string, string>;
+  body_type: ApiBodyType;
+  request_content_type?: string | null;
+  request_body?: string | null;
+  form_fields: ApiFormField[];
+  binary_filename?: string | null;
+  variable_overrides: Record<string, string>;
+  justification?: string | null;
 }
 
 export interface ApiAiPreview {

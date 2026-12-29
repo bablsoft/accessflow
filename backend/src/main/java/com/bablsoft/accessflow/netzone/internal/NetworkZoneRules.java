@@ -120,9 +120,11 @@ final class NetworkZoneRules {
                 exempt("mergeContributions"));
         guard(QueryRequestLookupService.class, Map.of("parentId", ReferenceKind.QUERY_REQUEST), Map.of(),
                 // A query excluded from a lookup scoped by the datasource it names; on the result, the
-                // query's own id, its other runs, its AI analysis and the grant that approved it.
+                // query's own id, its other runs, its AI analysis and the approving grant. A linked
+                // resubmission may be on another datasource; it shows an id and a status only (docs/07).
                 ignore(Set.of("excludeQueryId", "excludingQueryId"),
-                        Set.of("id", "aiAnalysisId", "approvedByGrantId", "previousRunId", "recurringParentId")),
+                        Set.of("id", "aiAnalysisId", "approvedByGrantId", "previousRunId", "recurringParentId",
+                                "resubmissionOfId", "resubmittedAsId")),
                 checked("findById", "findCreatedAt", "findPendingReview", "findLastApprovalInstant",
                         "findOccurrences", "findDetailById", "findPreviousRunId"),
                 // The list and the policy simulations read what the zone may see.

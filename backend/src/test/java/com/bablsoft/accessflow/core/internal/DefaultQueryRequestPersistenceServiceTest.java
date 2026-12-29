@@ -101,6 +101,27 @@ class DefaultQueryRequestPersistenceServiceTest {
     }
 
     @Test
+    void submitStoresTheResubmissionLink() {
+        var datasourceId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var sourceId = UUID.randomUUID();
+        when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(new DatasourceEntity()));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(new UserEntity()));
+        when(queryRequestRepository.save(any(QueryRequestEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        service.submit(new SubmitQueryCommand(datasourceId, userId, "SELECT 1", QueryType.SELECT,
+                false, null, null, SubmissionReason.USER_SUBMITTED, null, null, false, null, null,
+                null, null, null, sourceId));
+
+        ArgumentCaptor<QueryRequestEntity> captor = ArgumentCaptor.forClass(QueryRequestEntity.class);
+        verify(queryRequestRepository).save(captor.capture());
+        assertThat(captor.getValue().getResubmissionOfId()).isEqualTo(sourceId);
+        assertThat(captor.getValue().getStatus())
+                .isEqualTo(com.bablsoft.accessflow.core.api.QueryStatus.PENDING_AI);
+    }
+
+    @Test
     void submitThrowsWhenDatasourceMissing() {
         var datasourceId = UUID.randomUUID();
         var userId = UUID.randomUUID();
@@ -166,6 +187,8 @@ class DefaultQueryRequestPersistenceServiceTest {
         when(queryRequestRepository.save(any(QueryRequestEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
+        // A resubmitted series: its occurrences replace nothing (#1456).
+        parent.setResubmissionOfId(UUID.randomUUID());
         var childId = service.createRecurringOccurrence(parent.getId(),
                 parent.getRecurrenceNextRunAt(), nextRunAt);
 
@@ -192,6 +215,7 @@ class DefaultQueryRequestPersistenceServiceTest {
         assertThat(child.getRecurrenceNextRunAt()).isNull();
         // Advance-before-execute: cursor stamped in the same transaction as the insert.
         assertThat(parent.getRecurrenceNextRunAt()).isEqualTo(nextRunAt);
+        assertThat(captor.getValue().getResubmissionOfId()).isNull();
     }
 
     @Test

@@ -28,6 +28,8 @@ export interface SubmitQueryInput {
   submission_reason?: SubmissionReason;
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
+  /** The caller's own declined query that this one replaces (#1456). */
+  resubmission_of?: string;
 }
 
 export interface AnalyzeQueryInput {

@@ -432,6 +432,14 @@ nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sideca
   read it, and the API-request and deployment `nudge` services must stay non-transactional. See
   [docs/05-backend.md](docs/05-backend.md) → "Review escalation and nudges (#622)".
 
+  **A resubmission inherits nothing (#1456).** `resubmission_of_id` on `query_requests` /
+  `api_requests` is display data: no decision, routing or execution path may read it, and replay
+  leaves it null. `core.api.ResubmissionPolicy` is the one rule for both. `GET
+  /api-requests/{id}/composition` returns the stored headers and body, exactly as typed, to the
+  submitter in a signed-in session only — never let an API key in, never give it a permission, and
+  never add those fields to another view. See
+  [docs/17-api-governance.md](docs/17-api-governance.md) §8.
+
   Illegal transitions must throw a domain exception, not silently succeed. **Break-glass /
   emergency access (AF-385):** a distinct submission mode gated by a per-user/per-datasource
   `can_break_glass` permission (required for everyone, including admins). It persists the query as

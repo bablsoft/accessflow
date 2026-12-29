@@ -103,4 +103,14 @@ class QueryListItemTest {
         assertThat(item.aiFailed()).isTrue();
         assertThat(item.scheduledFor()).isNull();
     }
+
+    @Test
+    void fromCarriesTheResubmissionLink() {
+        var original = UUID.randomUUID();
+        var view = new QueryListItemView(UUID.randomUUID(), UUID.randomUUID(), "ds",
+                UUID.randomUUID(), "a@b.com", "A", QueryType.SELECT, QueryStatus.PENDING_AI, null, null,
+                false, null, false, null, Instant.now(), null, null, original);
+
+        assertThat(QueryListItem.from(view).resubmissionOfId()).isEqualTo(original);
+    }
 }

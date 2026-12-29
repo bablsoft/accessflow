@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.apigov.api;
 
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 
@@ -79,7 +80,45 @@ public record ApiRequestView(
         Integer pagesFetched,
         ApiPaginationStopReason paginationStopReason,
         /** When the submitter may next nudge the reviewers (#1455); null for anyone else and outside review. */
-        Instant nudgeAvailableAt) {
+        Instant nudgeAvailableAt,
+        /** The declined request this one replaces (#1456), or null. */
+        UUID resubmissionOfId,
+        /** As {@code resubmissionOfId}, with its status; set on the detail view only. */
+        ResubmissionSource resubmissionOf,
+        /** The newest request that replaces this one (#1456); set on the detail view only. */
+        UUID resubmittedAsId) {
+
+    /** Backward-compatible constructor without the #1456 resubmission link. */
+    public ApiRequestView(UUID id, UUID connectorId, String connectorName, UUID submittedBy,
+                          String submittedByEmail, String operationId, String verb,
+                          String requestPath, boolean write, QueryStatus status,
+                          SubmissionReason submissionReason, String justification,
+                          UUID aiAnalysisId, RiskLevel aiRiskLevel, Integer aiRiskScore,
+                          String aiSummary, ApiBodyType bodyType,
+                          Map<String, String> variableOverrides, Instant scheduledFor,
+                          String traceId, String spanId, Integer responseStatusCode,
+                          Integer responseDurationMs, Long responseBytes,
+                          boolean responseTruncated, String responseSnapshot,
+                          boolean responseSnapshotPreviewTruncated, String responseContentType,
+                          String errorMessage, Instant createdAt,
+                          List<ApiReviewDecisionView> decisions, UUID onBehalfOfUserId,
+                          String onBehalfOfEmail, Instant throttledUntil, int throttleCount,
+                          Long costMicros, ApiReviewProgressView reviewProgress,
+                          String recurrenceRule, Instant recurrenceUntil,
+                          Instant recurrenceNextRunAt, String recurrenceHaltedReason,
+                          UUID recurringParentId, Integer pagesFetched,
+                          ApiPaginationStopReason paginationStopReason, Instant nudgeAvailableAt) {
+        this(id, connectorId, connectorName, submittedBy, submittedByEmail, operationId, verb,
+                requestPath, write, status, submissionReason, justification, aiAnalysisId,
+                aiRiskLevel, aiRiskScore, aiSummary, bodyType, variableOverrides, scheduledFor,
+                traceId, spanId, responseStatusCode, responseDurationMs, responseBytes,
+                responseTruncated, responseSnapshot, responseSnapshotPreviewTruncated,
+                responseContentType, errorMessage, createdAt, decisions, onBehalfOfUserId,
+                onBehalfOfEmail, throttledUntil, throttleCount, costMicros, reviewProgress,
+                recurrenceRule, recurrenceUntil, recurrenceNextRunAt, recurrenceHaltedReason,
+                recurringParentId, pagesFetched, paginationStopReason, nudgeAvailableAt, null, null,
+                null);
+    }
 
     /** Backward-compatible constructor without the #1455 manual nudge. */
     public ApiRequestView(UUID id, UUID connectorId, String connectorName, UUID submittedBy,

@@ -111,7 +111,7 @@ class ApiRequestControllerTest {
                 .thenReturn(view());
 
         var response = controller.submit(new SubmitApiRequestRequest(connectorId, null, "POST", "/charges",
-                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null, null, null),
+                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null, null, null, null),
                 auth(UserRoleType.ANALYST), auditContext);
 
         assertThat(response.id()).isEqualTo(requestId);
@@ -131,7 +131,7 @@ class ApiRequestControllerTest {
                 .thenReturn(view());
 
         controller.submit(new SubmitApiRequestRequest(connectorId, null, "POST", "/charges",
-                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null, null, null),
+                null, null, null, null, "{}", null, null, java.util.Map.of(), "need", null, null, null, null, null),
                 auth(UserRoleType.ANALYST), auditContext);
 
         var captor = ArgumentCaptor.forClass(SubmitApiRequestCommand.class);
@@ -211,7 +211,7 @@ class ApiRequestControllerTest {
     void submitForwardsTheRecurrence() {
         var until = Instant.parse("2027-01-31T00:00:00Z");
         var body = new SubmitApiRequestRequest(connectorId, null, "GET", "/charges", null, null, null, null,
-                null, null, null, null, "need", null, null, "P7D", until);
+                null, null, null, null, "need", null, null, "P7D", until, null);
 
         var command = body.toCommand(orgId, userId, false, "1.2.3.4", "ua");
 
@@ -340,5 +340,31 @@ class ApiRequestControllerTest {
 
         verify(requestService).nudge(new ApiRequestService.NudgeCommand(requestId, orgId, userId,
                 SystemRolePermissions.of(UserRoleType.ANALYST), "1.2.3.4", "ua"));
+    }
+
+    @Test
+    void submitForwardsTheResubmissionLink() {
+        var original = UUID.randomUUID();
+        var body = new SubmitApiRequestRequest(connectorId, null, "GET", "/charges", null, null, null, null,
+                null, null, null, null, "need", null, null, null, null, original);
+
+        assertThat(body.toCommand(orgId, userId, false, "1.2.3.4", "ua").resubmissionOf()).isEqualTo(original);
+    }
+
+    @Test
+    void compositionAsksForTheCallersOwnRequest() {
+        var view = new com.bablsoft.accessflow.apigov.api.ApiRequestCompositionView(connectorId, "op", "POST",
+                "/charges", java.util.Map.of("X-Key", "typed"), java.util.Map.of("limit", "10"),
+                com.bablsoft.accessflow.apigov.api.ApiBodyType.RAW, "application/json", "{}", List.of(), "in.bin",
+                java.util.Map.of("region", "eu"), "need");
+        when(requestService.getComposition(requestId, orgId, userId, false)).thenReturn(view);
+
+        var response = controller.composition(requestId, auth(UserRoleType.ADMIN));
+
+        assertThat(response).isEqualTo(new ApiRequestCompositionResponse(connectorId, "op", "POST", "/charges",
+                java.util.Map.of("X-Key", "typed"), java.util.Map.of("limit", "10"),
+                com.bablsoft.accessflow.apigov.api.ApiBodyType.RAW, "application/json", "{}", List.of(), "in.bin",
+                java.util.Map.of("region", "eu"), "need"));
+        assertThat(response.toString()).doesNotContain("typed");
     }
 }

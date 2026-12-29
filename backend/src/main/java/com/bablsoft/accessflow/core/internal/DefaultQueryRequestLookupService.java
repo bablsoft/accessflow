@@ -323,7 +323,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                 entity.getRecurringParentId(),
                 entity.getCreatedAt(),
                 entity.getApplicationName(),
-                entity.getApplicationNameSource());
+                entity.getApplicationNameSource(),
+                entity.getResubmissionOfId());
     }
 
     private QueryDetailView toDetailView(QueryRequestEntity entity) {
@@ -389,7 +390,10 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
                                 entity.getBytesScannedCapSource(),
                                 entity.getBytesScannedCapOutcome())
                         : null,
-                entity.getLastNudgedAt());
+                entity.getLastNudgedAt(),
+                entity.getResubmissionOfId() == null ? null : queryRequestRepository
+                        .findResubmissionSource(entity.getResubmissionOfId()).orElse(null),
+                queryRequestRepository.findNewestResubmissionId(entity.getId()).orElse(null));
     }
 
     private String onBehalfOfEmail(UUID onBehalfOfUserId) {

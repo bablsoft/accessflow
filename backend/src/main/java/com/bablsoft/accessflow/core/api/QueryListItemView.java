@@ -27,7 +27,23 @@ public record QueryListItemView(
         UUID recurringParentId,
         Instant createdAt,
         String applicationName,
-        ApplicationNameSource applicationNameSource) {
+        ApplicationNameSource applicationNameSource,
+        /** The declined query this one replaces (#1456), or null. */
+        UUID resubmissionOfId) {
+
+    /** Backward-compatible constructor without the #1456 resubmission link. */
+    public QueryListItemView(UUID id, UUID datasourceId, String datasourceName,
+                             UUID submittedByUserId, String submittedByEmail,
+                             String submittedByDisplayName, QueryType queryType,
+                             QueryStatus status, RiskLevel aiRiskLevel, Integer aiRiskScore,
+                             boolean aiFailed, Instant scheduledFor, boolean recurring,
+                             UUID recurringParentId, Instant createdAt, String applicationName,
+                             ApplicationNameSource applicationNameSource) {
+        this(id, datasourceId, datasourceName, submittedByUserId, submittedByEmail,
+                submittedByDisplayName, queryType, status, aiRiskLevel, aiRiskScore, aiFailed,
+                scheduledFor, recurring, recurringParentId, createdAt, applicationName,
+                applicationNameSource, null);
+    }
 
     /** Backward-compatible constructor without the #938 calling application. */
     public QueryListItemView(UUID id, UUID datasourceId, String datasourceName,

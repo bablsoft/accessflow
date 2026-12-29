@@ -53,7 +53,40 @@ public record QueryDetailView(
         /** The bytes-scanned cap (#941) that applied when the query left PENDING_AI; null when none. */
         BytesScannedCapDetail bytesScannedCap,
         /** When the reviewers were last reminded (#622, #1455); null when never. */
-        Instant lastNudgedAt) {
+        Instant lastNudgedAt,
+        /** The declined query this one replaces (#1456), or null. */
+        ResubmissionSource resubmissionOf,
+        /** The newest query that replaces this one (#1456), or null. */
+        UUID resubmittedAsId) {
+
+    /** Backward-compatible constructor without the #1456 resubmission link. */
+    public QueryDetailView(UUID id, UUID datasourceId, String datasourceName, DbType dbType,
+                           UUID organizationId, UUID submittedByUserId, String submittedByEmail,
+                           String submittedByDisplayName, String sqlText, QueryType queryType,
+                           QueryStatus status, String justification, AiAnalysisDetail aiAnalysis,
+                           CostEstimateDetail costEstimate,
+                           ApprovalPredictionDetail approvalPrediction, Long rowsAffected,
+                           Integer durationMs, String errorMessage, UUID previousRunId,
+                           UUID approvedByGrantId, String reviewPlanName,
+                           Integer approvalTimeoutHours, Instant escalatedAt,
+                           Integer escalationAfterHours,
+                           List<ReviewDecisionView> reviewDecisions, Instant scheduledFor,
+                           String recurrenceRule, Instant recurrenceUntil,
+                           Instant recurrenceNextRunAt, String recurrenceHaltedReason,
+                           UUID recurringParentId, Instant createdAt, Instant updatedAt,
+                           UUID onBehalfOfUserId, String onBehalfOfEmail, String applicationName,
+                           ApplicationNameSource applicationNameSource,
+                           BytesScannedCapDetail bytesScannedCap, Instant lastNudgedAt) {
+        this(id, datasourceId, datasourceName, dbType, organizationId, submittedByUserId,
+                submittedByEmail, submittedByDisplayName, sqlText, queryType, status, justification,
+                aiAnalysis, costEstimate, approvalPrediction, rowsAffected, durationMs,
+                errorMessage, previousRunId, approvedByGrantId, reviewPlanName,
+                approvalTimeoutHours, escalatedAt, escalationAfterHours, reviewDecisions,
+                scheduledFor, recurrenceRule, recurrenceUntil, recurrenceNextRunAt,
+                recurrenceHaltedReason, recurringParentId, createdAt, updatedAt, onBehalfOfUserId,
+                onBehalfOfEmail, applicationName, applicationNameSource, bytesScannedCap,
+                lastNudgedAt, null, null);
+    }
 
     /** Backward-compatible constructor without the #1455 manual nudge. */
     public QueryDetailView(UUID id, UUID datasourceId, String datasourceName, DbType dbType,

@@ -36,7 +36,9 @@ public record SubmitApiRequestRequest(
         @Size(max = 255, message = "{validation.recurrence_rule.max}")
         String recurrenceRule,
         @Future(message = "{validation.recurrence_until.future}")
-        Instant recurrenceUntil) {
+        Instant recurrenceUntil,
+        // #1456: the caller's own declined request that this one replaces; checked by the service.
+        UUID resubmissionOf) {
 
     SubmitApiRequestCommand toCommand(UUID organizationId, UUID userId, boolean admin, String ip,
                                       String userAgent) {
@@ -48,6 +50,7 @@ public record SubmitApiRequestRequest(
         return new SubmitApiRequestCommand(connectorId, organizationId, userId, admin, operationId, verb,
                 requestPath, requestHeaders, queryParams, bodyType, requestContentType, requestBody,
                 formFields, binaryFilename, variableOverrides, justification, scheduledFor,
-                submissionReason, ip, userAgent, onBehalfOfUserId, null, recurrenceRule, recurrenceUntil);
+                submissionReason, ip, userAgent, onBehalfOfUserId, null, recurrenceRule, recurrenceUntil,
+                resubmissionOf);
     }
 }

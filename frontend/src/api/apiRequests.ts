@@ -9,6 +9,7 @@ import type {
   GeneratedApiCall,
   PendingApiReviewPage,
   QueryStatus,
+  StoredApiRequestComposition,
   SubmitApiRequestInput,
 } from '@/types/api';
 
@@ -43,6 +44,7 @@ export const apiRequestKeys = {
   detail: (id: string) => ['api-requests', 'detail', id] as const,
   // Nested under the detail key so invalidating a request's detail also refreshes its diff.
   diff: (id: string, against: string) => ['api-requests', 'detail', id, 'diff', against] as const,
+  composition: (id: string) => ['api-requests', 'detail', id, 'composition'] as const,
   /** Without a page, the prefix of every occurrences query of the series. */
   occurrences: (id: string, page?: number) =>
     page === undefined
@@ -85,6 +87,15 @@ export async function downloadApiResponse(id: string): Promise<ApiResponseDownlo
 
 export async function getApiRequest(id: string): Promise<ApiRequest> {
   const { data } = await apiClient.get<ApiRequest>(`${BASE}/${id}`);
+  return data;
+}
+
+/**
+ * Submitter only (#1456): anyone else, admins included, gets a 404. Values may hold credentials, so
+ * a query on this must set `gcTime: 0`: sign-out does not clear the query cache.
+ */
+export async function getApiRequestComposition(id: string): Promise<StoredApiRequestComposition> {
+  const { data } = await apiClient.get<StoredApiRequestComposition>(`${BASE}/${id}/composition`);
   return data;
 }
 

@@ -26,7 +26,9 @@ public record QueryListItem(
         /** The calling application (#938); null when unknown. */
         String applicationName,
         /** {@code API_KEY} (trustworthy) or {@code HEADER} (client-controlled). */
-        ApplicationNameSource applicationNameSource) {
+        ApplicationNameSource applicationNameSource,
+        /** The declined query this one replaces (#1456); null when none. */
+        UUID resubmissionOfId) {
 
     public static QueryListItem from(QueryListItemView view) {
         return new QueryListItem(
@@ -44,7 +46,8 @@ public record QueryListItem(
                 view.recurringParentId(),
                 view.createdAt(),
                 view.applicationName(),
-                view.applicationNameSource());
+                view.applicationNameSource(),
+                view.resubmissionOfId());
     }
 
     public record DatasourceRef(UUID id, String name) {

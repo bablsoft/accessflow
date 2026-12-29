@@ -33,7 +33,21 @@ public interface QuerySubmissionService {
             /** The human an API-key caller acts for (#874); null for a human submission. */
             UUID onBehalfOfUserId,
             /** The calling application (#938); null when unknown. */
-            ClientApplication application) {
+            ClientApplication application,
+            /** The submitter's own declined query this one replaces (#1456), or null. */
+            UUID resubmissionOf) {
+
+        /** Backward-compatible constructor without the #1456 resubmission link. */
+        public SubmissionInput(UUID datasourceId, String sql, String justification,
+                               UUID submitterUserId, UUID organizationId, boolean isAdmin,
+                               Instant scheduledFor, SubmissionReason submissionReason,
+                               String submittedIp, String submittedUserAgent, boolean ciCdOrigin,
+                               String recurrenceRule, Instant recurrenceUntil,
+                               UUID onBehalfOfUserId, ClientApplication application) {
+            this(datasourceId, sql, justification, submitterUserId, organizationId, isAdmin,
+                    scheduledFor, submissionReason, submittedIp, submittedUserAgent, ciCdOrigin,
+                    recurrenceRule, recurrenceUntil, onBehalfOfUserId, application, null);
+        }
 
         /** Backward-compatible constructor without the #938 calling application. */
         public SubmissionInput(UUID datasourceId, String sql, String justification,

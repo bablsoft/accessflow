@@ -4054,6 +4054,28 @@ It then re-submits through the existing `QuerySubmissionService.submit(...)` wit
 
 > **The fingerprint changed in #881.** Both hashes used to come from `workflow/internal/SchemaHasher`, which canonicalized only column name and type — so a nullability flip, a primary-key change or any foreign-key edit hashed identically. It was replaced by `core.api.SchemaFingerprintService`, which covers all four column fields plus foreign keys and escapes its delimiters (without escaping, a column named `a:b` of type `c` collided with a column `a` of type `b:c`). Nothing compares the two hashes programmatically — they are written side by side into the replay audit row for a human to read — so the only consequence is that a `query_snapshots.schema_hash` written before #881 will not match a freshly computed target hash even on an identical schema. There is no backfill, and none is needed.
 
+## Resubmission link (#1456)
+
+A submitter whose query was declined can submit an edited one and name the original in
+`resubmission_of`. `DefaultQuerySubmissionService` stores the id in
+`query_requests.resubmission_of_id` and otherwise treats the submission like any other: it starts in
+`PENDING_AI` and goes through AI analysis, routing and review again.
+
+- **Which originals count.** The submitter's own, in `REJECTED`, `TIMED_OUT`, `FAILED` or
+  `CANCELLED`, and not an occurrence of a recurring series. `core.api.ResubmissionPolicy` holds the
+  rule for queries and API requests. A missing original and somebody else's give the same
+  `404 RESUBMISSION_SOURCE_NOT_FOUND`. The lookup is a guarded one, so an original outside the
+  caller's [network zone](07-security.md#network-zones-1423) gives that answer too.
+- **The link is display data.** No decision, routing, prediction or execution path may read it. In
+  particular, never carry an approval, AI result or routing decision over from the original.
+- **What does not set it.** Replay, break-glass, the MCP `submit_query` tool and recurring
+  occurrences leave it null.
+- **Reading it.** Lists carry the stored id only. The detail read adds the original's status and
+  `resubmitted_as_id`, the newest query that names this one.
+
+API requests follow the same rule; see
+[docs/17 → Resubmission](17-api-governance.md#resubmission-and-composition-read-1456).
+
 ---
 
 ## Query templates (AF-364)

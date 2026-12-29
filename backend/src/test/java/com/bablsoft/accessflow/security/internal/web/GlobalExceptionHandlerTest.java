@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.security.internal.web;
 
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
 import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
 import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
 import com.bablsoft.accessflow.core.api.ConnectionFailureReason;
@@ -1155,5 +1157,28 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().getDetail()).isEqualTo("error.review_nudge_too_soon");
         assertThat(response.getBody().getProperties()).containsEntry("error", "REVIEW_NUDGE_TOO_SOON")
                 .containsEntry("nudge_available_at", "2026-12-01T12:00:00Z");
+    }
+
+    @Test
+    void resubmissionSourceNotFoundReturns404WithoutTheId() {
+        var id = java.util.UUID.randomUUID();
+
+        var pd = handler.handleResubmissionSourceNotFound(new ResubmissionSourceNotFoundException(id));
+
+        assertThat(pd.getStatus()).isEqualTo(404);
+        assertThat(pd.getDetail()).isEqualTo("error.resubmission_source_not_found");
+        assertThat(pd.getProperties()).containsEntry("error", "RESUBMISSION_SOURCE_NOT_FOUND")
+                .containsOnlyKeys("error", "timestamp");
+    }
+
+    @Test
+    void resubmissionSourceInvalidReturns422WithTheReason() {
+        var pd = handler.handleResubmissionSourceInvalid(
+                new ResubmissionSourceInvalidException("PENDING_REVIEW"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("error.resubmission_source_invalid");
+        assertThat(pd.getProperties()).containsEntry("error", "RESUBMISSION_SOURCE_INVALID")
+                .containsEntry("reason", "PENDING_REVIEW");
     }
 }

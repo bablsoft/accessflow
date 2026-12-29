@@ -1896,7 +1896,8 @@ Validation: `body` is required, ≤ 4000 chars; `anchor_start_line` / `anchor_en
   "scheduled_for": "2026-06-01T03:00:00Z",
   "recurrence_rule": "0 0 8 * * MON",
   "recurrence_until": "2026-09-01T00:00:00Z",
-  "submission_reason": "USER_SUBMITTED"
+  "submission_reason": "USER_SUBMITTED",
+  "resubmission_of": "uuid"
 }
 ```
 
@@ -1907,6 +1908,14 @@ The `sql` field carries the query text for **every** engine. For a `MONGODB` dat
 `recurrence_rule` + `recurrence_until` (#627) turn the request into a **recurring series**: the query, cadence, and expiry are reviewed and approved **once**, then the backend's `RecurringQueryRunJob` (cluster-locked via ShedLock) executes each occurrence through the full proxy pipeline with the policy state current at that moment. `recurrence_rule` is either a **6-field Spring cron expression** evaluated in **UTC** (`"0 0 8 * * MON"` — every Monday 08:00 UTC) or an **ISO-8601 duration** (`"PT6H"` — every 6 hours from approval). `recurrence_until` is **mandatory** when `recurrence_rule` is present, must be strictly in the future, and hard-stops the series. `recurrence_rule` is mutually exclusive with `scheduled_for` (HTTP 400 when both are supplied). The gap between occurrences must be at least `ACCESSFLOW_WORKFLOW_RECURRENCE_MIN_INTERVAL` (default 5 minutes) — shorter rules produce HTTP 400. Every recurrence-validation failure produces a `400` ProblemDetail with `error: RECURRENCE_INVALID` and a localized `detail`. Each occurrence is recorded as its own child `query_requests` row (`recurring_parent_id` = the series parent, `submission_reason` = `RECURRING`) created directly in `APPROVED` and executed immediately with audit metadata `"trigger": "recurring"` — the parent row **stays `APPROVED`** for the lifetime of the series. Missed occurrences (e.g. during downtime) are not backfilled; the schedule advances from the current time. When an occurrence of a `SELECT` completes, the submitter is notified through the review plan's notification channels — email channels receive the results as a capped `results.csv` attachment, chat channels a summary with a link (see [docs/08-notifications.md](08-notifications.md)). The series **halts fail-closed** — `recurrence_next_run_at` cleared, `recurrence_halted_reason` recorded, `RECURRING_SERIES_HALTED` audit row — when the submitter's permission on the datasource disappears, expires, or loses the required capability/table coverage, when the SQL no longer re-parses, or when the datasource is deactivated. When `recurrence_until` passes, the series completes: the parent keeps status `APPROVED` with `recurrence_next_run_at = null` and clients derive "Series completed".
 
 `submission_reason` is optional (default `USER_SUBMITTED`; the client-suppliable values are `AI_SUGGESTION` and `HISTORY_SUGGESTION`). The frontend sends `AI_SUGGESTION` when the submitted SQL came from applying an AI optimization suggestion in the editor (AF-451), and `HISTORY_SUGGESTION` when it came from applying an automatic suggestion mined from the organisation's approved history (#776) — the two are kept apart so the provenance of a draft stays legible in the audit trail. It is persisted on `query_requests.submission_reason` and recorded in the `QUERY_SUBMITTED` audit metadata (`"submission_reason"`). There is **no** separate "apply suggestion" endpoint — applying a suggestion just pre-fills the editor and reuses this endpoint. The system-only values `EMERGENCY_ACCESS` (stamped by the break-glass endpoint, AF-385) and `RECURRING` (stamped on occurrence rows by the recurring job, #627) are rejected here with `403 FORBIDDEN` so a client cannot pollute the audit trail with a system provenance.
+
+<a id="resubmission"></a>
+`resubmission_of` is optional (#1456): the id of the caller's own earlier query that this one replaces. The new query is an ordinary submission. It runs the whole pipeline and inherits nothing: no approval, AI result or routing decision. The link is display data, and no decision reads it. The target datasource may differ from the original's. The original must be the caller's own and `REJECTED`, `TIMED_OUT`, `FAILED` or `CANCELLED`. A query with requested changes stays `PENDING_REVIEW`, so cancel it before resubmitting. Refusals, decided before anything is stored:
+
+- `404 RESUBMISSION_SOURCE_NOT_FOUND` — no such query, or it belongs to another user or organization, or its datasource is outside the caller's network zone. The answer is the same in every case.
+- `422 RESUBMISSION_SOURCE_INVALID` — the original is in another status; `reason` holds that status. For an occurrence of a recurring series, in any status, `reason` is `RECURRING_OCCURRENCE`.
+
+The `QUERY_SUBMITTED` audit row then carries `"trigger": "resubmission"` and `"resubmission_of_id"`. `POST /queries/break-glass` has no such field, and a [replay](#post-queriesidreplay--response-202) is not a resubmission. `POST /api-requests` takes the same field under the same rule.
 
 **Client-context capture (AF-446).** On submission the backend captures the source IP (`X-Forwarded-For` first hop when it is an IP address literal, else remote address), the `User-Agent` header, and a CI/CD-origin flag, persisting them on `query_requests` for the context-aware routing conditions (`source_ip`, `user_agent`, `cicd_origin`). The CI/CD-origin flag is set when the request is authenticated via an API key **or** carries the optional **`X-AccessFlow-CI`** request header with a truthy value (`true` / `1` / `yes` / `ci` / `cicd`) — pipelines using a JWT instead of an API key set this header to opt into CI/CD-origin routing. See [docs/05-backend.md → "Policy-as-code routing engine"](05-backend.md#policy-as-code-routing-engine-af-379).
 
@@ -1941,6 +1950,7 @@ Identification and audit only — never an authorization input and not a routing
 - `403 DATASOURCE_ACCESS_DENIED` — the caller's permission on the datasource does not cover the statement (#1447). See [Permission refusal](#permission-refusal-403-datasource_access_denied) below. `QUERY_ADMIN` holders bypass this check.
 - `403 FORBIDDEN` — `submission_reason` is one of the values reserved for the system (`RECURRING`, `EMERGENCY_ACCESS`).
 - `404 DATASOURCE_NOT_FOUND` — datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no unexpired permission for it, direct or through a group.
+- `404 RESUBMISSION_SOURCE_NOT_FOUND`, `422 RESUBMISSION_SOURCE_INVALID` — `resubmission_of` was refused, see [above](#resubmission).
 - `422 INVALID_SQL` — SQL did not parse, contained multiple statements without a `BEGIN/COMMIT` envelope, or classified as `OTHER`. The `detail` field carries the specific reason. On a MySQL or MariaDB datasource the metadata statements `SHOW TABLES`, `SHOW COLUMNS` / `SHOW FIELDS`, `SHOW INDEX` / `SHOW INDEXES` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` / `DESC` are accepted as `SELECT` (#1246) — with an optional `FULL` and a plain `LIKE 'pattern'` (letters, digits, `_`, `$`, `-`, `%`, `\`), no `WHERE`, no comments; the full grammar is in [docs/05-backend.md](05-backend.md#mysql--mariadb-metadata-statements-1246). Every other `SHOW` form, and all of them on any other engine, are refused as before — classified `OTHER`, or a parse failure. Distinct sub-cases include:
   - mixed SELECT with INSERT/UPDATE/DELETE inside a transaction → "Transactions cannot mix SELECT with INSERT/UPDATE/DELETE; submit them as separate query requests";
   - SELECT-only transaction → "SELECT statements do not require a transaction";
@@ -2220,7 +2230,7 @@ deprecated aliases (they were the only bound names before the snake_case filters
 when a filter is sent under both spellings, the snake_case value wins. New clients should use the
 snake_case names above. The same applies to `GET /queries/export.csv`.
 
-Each row in the paginated response carries the summary fields shown on `QueryListPage`: `id`, `datasource`, `submitted_by`, `query_type`, `status`, `risk_level`, `risk_score`, `ai_failed`, `scheduled_for` (nullable ISO-8601 — non-null when the submitter requested a scheduled execution, so the frontend can render a clock indicator on the row), `recurring` (boolean — `true` when the row is a recurring-series parent, #627, so the frontend can render a repeat indicator), `recurring_parent_id` (nullable UUID — set on occurrence rows), `created_at`, and — when one was recorded — `application_name` / `application_name_source` (`API_KEY` \| `HEADER`, #938). The full SQL text and AI analysis are only on `GET /queries/{id}`.
+Each row in the paginated response carries the summary fields shown on `QueryListPage`: `id`, `datasource`, `submitted_by`, `query_type`, `status`, `risk_level`, `risk_score`, `ai_failed`, `scheduled_for` (nullable ISO-8601 — non-null when the submitter requested a scheduled execution, so the frontend can render a clock indicator on the row), `recurring` (boolean — `true` when the row is a recurring-series parent, #627, so the frontend can render a repeat indicator), `recurring_parent_id` (nullable UUID — set on occurrence rows), `resubmission_of_id` (UUID of the query this one replaces, #1456; omitted when there is none), `created_at`, and — when one was recorded — `application_name` / `application_name_source` (`API_KEY` \| `HEADER`, #938). The full SQL text and AI analysis are only on `GET /queries/{id}`.
 
 ### GET /queries/export.csv — CSV export
 
@@ -2474,6 +2484,16 @@ It also carries `nudge_available_at` (#1455): the first instant at which
 the past. It is sent only to the submitter and only while the query is `PENDING_REVIEW`; otherwise
 the key is omitted. `GET /api-requests/{id}` and `GET /deployment-requests/{id}` carry the same
 field under the same rule. The list endpoints never do.
+
+A [resubmitted](#resubmission) query links both ways (#1456). Each key is omitted when it does not
+apply:
+
+- `resubmission_of` — `{ "id", "status" }` of the query this one replaces.
+- `resubmitted_as_id` — the newest query that replaces this one.
+
+`GET /api-requests/{id}` carries the same two fields. They follow the detail read's own visibility
+and widen nothing: a reader who may open this query but not the linked one sees only its id and
+status.
 
 ### POST /queries/{id}/cancel — Response 204
 
@@ -10227,9 +10247,10 @@ covers exactly what will execute.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `recurrence_rule?` + `recurrence_until?` (a recurring series, #979 — [see below](#recurring-api-requests-979)), `submission_reason?` (`EMERGENCY_ACCESS` = break-glass; `RECURRING` is reserved for occurrences and answers `403`). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). `request_path` is normally relative to the connector's `base_url`; an absolute one (`http://` / `https://`) must keep the base URL's scheme, host and port, or the call is refused with `422 API_REQUEST_PATH_NOT_ALLOWED` (#1523) — the connector's credentials, mTLS client certificate and TLS settings go wherever the call goes. An absolute path whose authority does not parse or contains a `{{…}}` placeholder is refused the same way. A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. On a connector that has a schema, a call without an `operation_id` always goes to review: the connector's review flags, a review plan that waives approval and an `AUTO_APPROVE` routing policy do not approve it ([docs/17 §4](17-api-governance.md#4-governed-call-pipeline)). |
-| `GET` | `/api-requests` | List requests (admins see all; others their own), newest first, then by `id`. Paginated. The occurrences of a recurring series are left out; read them through `/api-requests/{id}/occurrences`, or filter by `trace_id` / `span_id` (#979). Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, and `response_content_type`. |
-| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged), and the five recurrence fields of [a recurring series](#recurring-api-requests-979) (#979; absent when not recurring). A paginated request also carries `pages_fetched` and `pagination_stop_reason` (#980): `END`, `MAX_PAGES`, `BYTE_CAP`, `RATE_LIMIT`, `UPSTREAM_ERROR` or `TIME_LIMIT`. Both are absent when the request ran as a single call. |
+| `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `recurrence_rule?` + `recurrence_until?` (a recurring series, #979 — [see below](#recurring-api-requests-979)), `resubmission_of?` (#1456; the id of the caller's own declined API request that this one replaces, with the rule, the errors and the audit metadata of [`POST /queries`](#resubmission); on a break-glass call it is refused with `422 RESUBMISSION_SOURCE_INVALID`, `reason` = `EMERGENCY_ACCESS`), `submission_reason?` (`EMERGENCY_ACCESS` = break-glass; `RECURRING` is reserved for occurrences and answers `403`). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). `request_path` is normally relative to the connector's `base_url`; an absolute one (`http://` / `https://`) must keep the base URL's scheme, host and port, or the call is refused with `422 API_REQUEST_PATH_NOT_ALLOWED` (#1523) — the connector's credentials, mTLS client certificate and TLS settings go wherever the call goes. An absolute path whose authority does not parse or contains a `{{…}}` placeholder is refused the same way. A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. On a connector that has a schema, a call without an `operation_id` always goes to review: the connector's review flags, a review plan that waives approval and an `AUTO_APPROVE` routing policy do not approve it ([docs/17 §4](17-api-governance.md#4-governed-call-pipeline)). |
+| `GET` | `/api-requests` | List requests (admins see all; others their own), newest first, then by `id`. Paginated. The occurrences of a recurring series are left out; read them through `/api-requests/{id}/occurrences`, or filter by `trace_id` / `span_id` (#979). Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, `response_content_type`, and — on a resubmission — `resubmission_of_id` (#1456). |
+| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged), and the five recurrence fields of [a recurring series](#recurring-api-requests-979) (#979; absent when not recurring). A paginated request also carries `pages_fetched` and `pagination_stop_reason` (#980): `END`, `MAX_PAGES`, `BYTE_CAP`, `RATE_LIMIT`, `UPSTREAM_ERROR` or `TIME_LIMIT`. Both are absent when the request ran as a single call. `resubmission_of` and `resubmitted_as_id` link a resubmission with its original, as on [`GET /queries/{id}`](#get-queriesid--response) (#1456). |
+| `GET` | `/api-requests/{id}/composition` | **Submitter only, signed in** (an API key is refused). What the caller sent, with exact values, so an editor can be prefilled (#1456) — [see below](#get-api-requestsidcomposition--response-200). |
 | `GET` | `/api-requests/{id}/occurrences` | The occurrences of a recurring series (#979), newest first, paginated. Readable by whoever may read the series; anyone else gets `404`. [See below](#recurring-api-requests-979). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
 | `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. `409 API_REQUEST_EXECUTION_IN_PROGRESS` once a run has started sending the request. |
@@ -10333,6 +10354,39 @@ Each entry of `decisions` names who decided (#1360), and a request in review rep
 - **Unlike queries**, the block is still returned when the plan yields no stage-1 rule; `pending_approvers` is then empty. That covers two cases the block does not tell apart: no review plan (or a plan with no approver rules at all), where any `API_REQUEST_REVIEW` holder may decide, and a plan whose rules all sit at stage 2 or later, where API review — which only ever decides at stage 1 — matches nobody and only `REVIEW_OVERRIDE` holders can decide.
 - It is display data. Who may actually decide is determined by the review service alone, so a row here is not a guarantee of eligibility.
 
+### GET /api-requests/{id}/composition — Response 200
+
+Returns the stored call of the caller's **own** API request, in any status (#1456). It is the only read
+that shows the stored headers, parameters and body, and it exists so that a declined request can be
+edited and [resubmitted](#resubmission).
+
+```json
+{
+  "connector_id": "uuid",
+  "operation_id": "createCharge",
+  "verb": "POST",
+  "request_path": "/v1/charges",
+  "request_headers": { "Idempotency-Key": "abc" },
+  "query_params": { "expand": "customer" },
+  "body_type": "RAW",
+  "request_content_type": "application/json",
+  "request_body": "{\"amount\": 100}",
+  "form_fields": [],
+  "variable_overrides": {},
+  "justification": "Refund for ticket #8821"
+}
+```
+
+The fields are those of `POST /api-requests`. One that was not sent is omitted, except `body_type`,
+which is then `RAW`, and the maps and `form_fields`, which are then empty. Values are returned exactly
+as they were typed, so a header may hold a credential: treat the response as sensitive. Connector credentials and resolved dynamic
+variables are not part of it.
+
+**Errors:**
+- `401 UNAUTHORIZED` — missing or invalid JWT.
+- `403 API_REQUEST_COMPOSITION_SESSION_REQUIRED` — the request was authenticated with an API key. Only a signed-in session can read a composition. Decided before the lookup, so the answer is the same for any id.
+- `404 API_REQUEST_NOT_FOUND` — no such request in the caller's organization, or the caller is not its submitter. Unlike `GET /api-requests/{id}`, no permission widens this: reviewers, `QUERY_VIEW_ALL` holders and admins get the same `404`.
+
 ### POST /api-requests/{id}/replay — Response 202
 
 Clones a recorded API request that has reached a **terminal** status (`EXECUTED`, `FAILED`, `REJECTED`, `TIMED_OUT`, `CANCELLED`) into a **new governed submission** (#886). The request body is empty.
@@ -10356,7 +10410,7 @@ The replay writes exactly one audit row — the new request's `API_REQUEST_SUBMI
 
 **Errors:**
 - `401 UNAUTHORIZED` — missing or invalid JWT.
-- `404 API_REQUEST_NOT_FOUND` — the source does not exist in the caller's organization, or the caller is not its submitter. Unlike `GET /api-requests/{id}`, `QUERY_VIEW_ALL` does not widen this: no read surface shows the stored headers, body or form files, so replaying another user's request would resend input — a typed API key, say — the caller never saw, under the caller's name.
+- `404 API_REQUEST_NOT_FOUND` — the source does not exist in the caller's organization, or the caller is not its submitter. Unlike `GET /api-requests/{id}`, `QUERY_VIEW_ALL` does not widen this: only the submitter can read the stored headers, body or form files ([composition](#get-api-requestsidcomposition--response-200)), so replaying another user's request would resend input — a typed API key, say — the caller never saw, under the caller's name.
 - `409 API_REQUEST_INVALID_STATE` — the source is not terminal (`currentStatus`).
 - `422 API_REPLAY_OPERATION_UNAVAILABLE` — the source's operation is no longer in the connector's catalog (`operationId`).
 - Anything `POST /api-requests` raises for the new submission: `403 API_REQUEST_PERMISSION_DENIED`, `422 API_REQUEST_VALIDATION_ERROR`, `422 API_REQUEST_PATH_NOT_ALLOWED` (a source row stored before #1523 with an absolute path off the connector's origin), `404 API_CONNECTOR_NOT_FOUND`.
@@ -12018,10 +12072,13 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_PAGINATION_CONFIG_INVALID` | 422 | A pagination config is incomplete for its strategy, out of range, uses something other than a dot-path, or names an operation missing from the connector's catalog when it has one (#980). `detail` is localized. |
 | `API_RECURRENCE_INVALID` | 400 | The recurrence of a submitted API request is unusable (#979): bad rule, an end without a rule or a rule without an end, too short an interval, no occurrence before the end, or combined with `scheduled_for` or break-glass. `detail` is localized. |
 | `API_REQUEST_SELF_APPROVAL` | 403 | The submitter attempted to approve their own request. |
+| `API_REQUEST_COMPOSITION_SESSION_REQUIRED` | 403 | `GET /api-requests/{id}/composition` was called with an API key; it needs a signed-in session (#1456). |
 | `API_REQUEST_PERMISSION_DENIED` | 403 | Caller lacks read/write/break-glass on the connector. |
 | `API_REQUEST_VALIDATION_ERROR` | 422 | The call failed validation against the connector schema (`reason`). |
 | `API_REQUEST_PATH_NOT_ALLOWED` | 422 | An absolute `request_path` names a scheme, host or port other than the connector's `base_url`, or an authority that does not parse or contains a `{{…}}` placeholder (#1523). |
 | `API_REPLAY_OPERATION_UNAVAILABLE` | 422 | A replayed request's operation is no longer in the connector's catalog (`operationId`, #886). |
+| `RESUBMISSION_SOURCE_NOT_FOUND` | 404 | `resubmission_of` names no query (or API request) of the caller's own (#1456). The same answer for a missing one and for someone else's. |
+| `RESUBMISSION_SOURCE_INVALID` | 422 | The request named by `resubmission_of` cannot be resubmitted: `reason` is its status, `RECURRING_OCCURRENCE`, or `EMERGENCY_ACCESS` for a break-glass API call (#1456). |
 | `API_RESPONSE_DIFF_NOT_AVAILABLE` | 404 | The API request has no stored response snapshot, or there is no previous run to diff against (`apiRequestId`, #887). |
 | `API_RESPONSE_DIFF_INCOMPATIBLE` | 422 | The `against` request is not an earlier `EXECUTED` run of the same connector + operation with a stored snapshot (#887). |
 | `API_RESPONSE_DIFF_UNSUPPORTED` | 422 | A response being diffed is neither JSON nor XML, or does not parse (`contentType`, #887). |
