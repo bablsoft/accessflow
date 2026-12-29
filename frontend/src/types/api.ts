@@ -340,6 +340,13 @@ export interface MeLocalization {
   current_language: string;
 }
 
+/** The caller's document of UI preferences (#1503): a flat map from key to an opaque JSON value. */
+export interface MePreferences {
+  preferences: Record<string, unknown>;
+  /** Absent until the first write. */
+  updated_at?: string;
+}
+
 export interface PublicLocalizationConfig {
   available_languages: string[];
   default_language: string;

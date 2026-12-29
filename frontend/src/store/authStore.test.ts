@@ -94,4 +94,38 @@ describe('authStore', () => {
       expect(helpChat()).toEqual({ helpChatOpen: true, activeHelpSessionId: 'conversation-1' });
     });
   });
+
+  describe('synced preferences (#1504)', () => {
+    const bob = { ...sessionPayload, user: { ...sessionPayload.user, id: 'u-2' } };
+    const customised = { navPinned: ['audit'], syncOwner: 'u-1', syncDirty: ['nav.sidebar'] };
+    const synced = () => {
+      const { navPinned, syncOwner, syncDirty } = usePreferencesStore.getState();
+      return { navPinned, syncOwner, syncDirty };
+    };
+
+    beforeEach(() => {
+      useAuthStore.getState().setSession(sessionPayload);
+      usePreferencesStore.setState(customised);
+    });
+
+    it('survive a sign-out and the next sign-in of the same user', async () => {
+      await useAuthStore.getState().logout();
+      expect(synced()).toEqual(customised);
+      useAuthStore.getState().setSession(sessionPayload);
+      expect(synced()).toEqual(customised);
+    });
+
+    it('go back to the defaults as soon as a different user signs in', async () => {
+      await useAuthStore.getState().logout();
+      useAuthStore.getState().setSession(bob);
+      expect(synced()).toEqual({ navPinned: [], syncOwner: 'u-2', syncDirty: [] });
+    });
+
+    it('are stamped at sign-in, and kept, in a browser without an owner', async () => {
+      await useAuthStore.getState().logout();
+      usePreferencesStore.setState({ navPinned: ['audit'], syncOwner: null, syncDirty: [] });
+      useAuthStore.getState().setSession(bob);
+      expect(synced()).toEqual({ navPinned: ['audit'], syncOwner: 'u-2', syncDirty: [] });
+    });
+  });
 });

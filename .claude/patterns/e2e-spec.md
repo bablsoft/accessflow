@@ -55,6 +55,14 @@ test.describe.serial('attestation campaigns (AF-384)', () => {
       and run-unique invitee emails.
 - [ ] `login(page[, email, password])` from `helpers/login.ts` for authentication — only specs
       whose subject is the login/credential flow itself drive the /login form.
+- [ ] UI preferences (theme, sidebar, dashboard layout, setup checklist) follow a user between browser
+      contexts (#1504). `login()` keeps the shared admin's out of the server, so its contexts stay
+      independent. A spec about preferences signs in as a user of its own; only a file in the
+      `serial` project (`SERIAL_SPECS`, not `describe.serial`) may pass `{ syncPreferences: true }`
+      for the admin, after `resetPreferencesViaApi` (`helpers/preferences.ts`). Signing in through
+      the /login form is not isolated: such a spec must not change the admin's preferences. A spec
+      that writes `af-preferences` by hand waits for `syncAdopted` first, and also adds the
+      preference key to `syncDirty`, or the server's value replaces it on the next load.
 - [ ] **No `purgeMailcrab` in `parallel`-project specs** — the mailbox is stack-shared; a purge
       destroys mail a concurrent spec is polling for. Unique recipients + the recipient-filtered
       `waitForInviteToken` make it unnecessary.

@@ -16,6 +16,7 @@ import {
   waitForQueryStatus,
 } from '../helpers/datasources';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
+import { resetPreferencesViaApi } from '../helpers/preferences';
 
 // AF-498 — personalized dashboard. Covers the default post-login landing, the self-scoped widgets
 // rendering (incl. the redesign's attestation/access-request/request-group widgets), widget
@@ -24,7 +25,6 @@ import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
 // deployment-governance widgets and stat tiles. Those are only *offered* while the organization
 // governs deployments (#926); global-setup.ts turns both optional domains on for the suite.
 // #1459 adds the submitter's "Needs your attention" widget.
-
 
 async function waitForSummary(page: Page): Promise<void> {
   await page.waitForResponse(
@@ -36,9 +36,18 @@ async function waitForSummary(page: Page): Promise<void> {
   );
 }
 
+const loginSynced = (page: Page) =>
+  login(page, ADMIN_EMAIL, ADMIN_PASSWORD, { syncPreferences: true });
+
 test.describe.serial('/dashboard personalized home', () => {
+  // The layout is stored on the server (#1504), so an earlier test's, or an earlier attempt's,
+  // would still be there. Safe for the shared admin only because this file runs in `serial`.
+  test.beforeEach(async ({ request }) => {
+    await resetPreferencesViaApi(request, await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD));
+  });
+
   test('is the default landing and renders the core widgets', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
@@ -70,7 +79,7 @@ test.describe.serial('/dashboard personalized home', () => {
   });
 
   test('the deployment stat tile opens the deployment list', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     await page.getByTestId('dashboard-stat-openDeployments').click();
@@ -79,7 +88,7 @@ test.describe.serial('/dashboard personalized home', () => {
   });
 
   test('shows the metric and range controls on the trends widget', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     const trends = page.getByTestId('dashboard-widget-trends');
@@ -97,7 +106,7 @@ test.describe.serial('/dashboard personalized home', () => {
   });
 
   test('stat tiles navigate to the matching list page', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     await page.getByTestId('dashboard-stat-pending').click();
@@ -106,7 +115,7 @@ test.describe.serial('/dashboard personalized home', () => {
   });
 
   test('hiding a widget persists across reloads', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     await expect(page.getByTestId('dashboard-widget-trends')).toBeVisible();
@@ -127,7 +136,7 @@ test.describe.serial('/dashboard personalized home', () => {
   });
 
   test('reset layout restores hidden widgets', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     await page.getByRole('button', { name: 'Customize' }).click();
@@ -140,7 +149,7 @@ test.describe.serial('/dashboard personalized home', () => {
   });
 
   test('exports the weekly summary as a signed PDF', async ({ page }) => {
-    await login(page);
+    await loginSynced(page);
     await waitForSummary(page);
 
     await page.getByRole('button', { name: 'Export this week' }).click();
