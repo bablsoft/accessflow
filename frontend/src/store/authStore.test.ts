@@ -10,6 +10,7 @@ vi.mock('@/api/auth', () => ({
 }));
 
 import { useAuthStore } from './authStore';
+import { usePreferencesStore } from './preferencesStore';
 
 const sessionPayload = {
   access_token: 'tok',
@@ -64,5 +65,33 @@ describe('authStore', () => {
     expect(useAuthStore.getState().isAuthenticated()).toBe(true);
     useAuthStore.getState().clear();
     expect(useAuthStore.getState().isAuthenticated()).toBe(false);
+  });
+
+  describe('help chat drawer', () => {
+    const bob = { ...sessionPayload, user: { ...sessionPayload.user, id: 'u-2' } };
+    const helpChat = () => {
+      const { helpChatOpen, activeHelpSessionId } = usePreferencesStore.getState();
+      return { helpChatOpen, activeHelpSessionId };
+    };
+
+    beforeEach(() => {
+      useAuthStore.getState().setSession(sessionPayload);
+      usePreferencesStore.setState({ helpChatOpen: true, activeHelpSessionId: 'conversation-1' });
+    });
+
+    it.each([
+      ['the user signs out', () => useAuthStore.getState().logout()],
+      ['the session is cleared', () => useAuthStore.getState().clear()],
+      ['a different user takes over', () => useAuthStore.getState().setSession(bob)],
+    ])('is closed and forgets its conversation when %s', async (_case, change) => {
+      await change();
+      expect(helpChat()).toEqual({ helpChatOpen: false, activeHelpSessionId: null });
+    });
+
+    it('stays as it is on a token refresh and a profile change of the same user', () => {
+      useAuthStore.getState().setSession({ ...sessionPayload, access_token: 'tok-2' });
+      useAuthStore.getState().patchUser({ display_name: 'A2' });
+      expect(helpChat()).toEqual({ helpChatOpen: true, activeHelpSessionId: 'conversation-1' });
+    });
   });
 });
