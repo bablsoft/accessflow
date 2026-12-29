@@ -602,6 +602,11 @@ password)`) — it authenticates via the API and boots the SPA off the refresh
 cookie, skipping the /login form. Only specs whose subject *is* the login or
 credential flow drive the real form.
 
+UI preferences follow a user between browser contexts, so `login` keeps the shared
+admin's out of the server: a sidebar section opened by one such spec does not
+appear in another. Signing in through the /login form is not isolated this way.
+`preferences-sync.spec.ts` covers the real thing with a user of its own.
+
 If you need a fresh database between specs, tear the stack down and bring it
 back up between runs. Prefer a fresh database (`npm run stack:down &&
 npm run stack:up`) after a couple of full local runs in any case: every run

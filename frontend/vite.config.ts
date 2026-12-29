@@ -127,6 +127,7 @@ export default defineConfig({
         'src/api/datasourceHealth.ts',
         'src/api/updates.ts',
         'src/api/policySimulation.ts',
+        'src/api/preferences.ts',
         'src/api/datasources.ts',
         'src/api/exportPolicies.ts',
         'src/api/grantUsage.ts',
@@ -189,6 +190,7 @@ export default defineConfig({
         'src/hooks/useWebSocket.ts',
         'src/hooks/usePushSubscription.ts',
         'src/hooks/usePendingReviewCounts.ts',
+        'src/hooks/usePreferencesSync.ts',
         'src/hooks/useHelpChat.ts',
         'src/components/help/HelpChatMarkdown.tsx',
         'src/components/help/helpMarkdown.ts',
@@ -233,6 +235,7 @@ export default defineConfig({
         'src/realtime/websocketManager.ts',
         'src/store/authStore.ts',
         'src/store/preferencesStore.ts',
+        'src/store/preferencesSync.ts',
         'src/store/setupStore.ts',
       ],
       exclude: [
