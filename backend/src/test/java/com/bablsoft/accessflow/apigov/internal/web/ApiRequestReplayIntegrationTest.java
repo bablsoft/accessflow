@@ -27,8 +27,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
@@ -39,7 +41,8 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 
 /**
  * Replay end to end (#886): a terminal API request becomes a new governed submission owned by the
- * caller, the source row is left alone, and the replay produces exactly one audit row.
+ * caller, the source row is left alone, and the replay produces exactly one audit row. Also the
+ * resubmission link and the submitter-only composition read (#1456), which share its fixtures.
  */
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -220,6 +223,94 @@ class ApiRequestReplayIntegrationTest {
 
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().doesNotHavePath("$.review_progress");
+    }
+
+    // ── Resubmission link and composition read (#1456) ───────────────────────
+
+    @Test
+    void aResubmissionIsLinkedBothWaysOverHttp() {
+        var original = saveSource(QueryStatus.REJECTED);
+
+        var result = resubmit(original.getId(), analystToken);
+
+        assertThat(result).hasStatus(202);
+        assertThat(result).bodyJson().extractingPath("$.resubmission_of.id").asString()
+                .isEqualTo(original.getId().toString());
+        assertThat(result).bodyJson().extractingPath("$.resubmission_of.status").asString()
+                .isEqualTo("REJECTED");
+        var stored = requestRepository.findAll().stream()
+                .filter(r -> original.getId().equals(r.getResubmissionOfId())).toList();
+        assertThat(stored).hasSize(1);
+        assertThat(getAs(original.getId(), "", analystToken)).bodyJson()
+                .extractingPath("$.resubmitted_as_id").asString().isEqualTo(stored.getFirst().getId().toString());
+    }
+
+    @Test
+    void aRefusedOriginalAnswers404Or422AndStoresNothing() {
+        var pending = saveSource(QueryStatus.PENDING_REVIEW);
+        var rejected = saveSource(QueryStatus.REJECTED);
+
+        var invalid = resubmit(pending.getId(), analystToken);
+        var someoneElses = resubmit(rejected.getId(), adminToken);
+        var missing = resubmit(UUID.randomUUID(), adminToken);
+
+        assertThat(invalid).hasStatus(422);
+        assertThat(invalid).bodyJson().extractingPath("$.error").asString().isEqualTo("RESUBMISSION_SOURCE_INVALID");
+        assertThat(invalid).bodyJson().extractingPath("$.reason").asString().isEqualTo("PENDING_REVIEW");
+        for (var refused : List.of(someoneElses, missing)) {
+            assertThat(refused).hasStatus(404);
+            assertThat(refused).bodyJson().extractingPath("$.error").asString()
+                    .isEqualTo("RESUBMISSION_SOURCE_NOT_FOUND");
+        }
+        assertThat(jdbcTemplate.queryForObject("select count(*) from api_requests where organization_id = ?",
+                Long.class, org.getId())).isEqualTo(2);
+    }
+
+    @Test
+    void onlyTheSubmitterReadsTheComposition() {
+        var source = saveSource(QueryStatus.REJECTED);
+        source.setRequestHeaders("{\"X-Key\":\"typed\"}");
+        source.setFormFields("[{\"key\":\"k\",\"type\":\"FILE\",\"value\":\"AA==\",\"filename\":\"a.txt\","
+                + "\"content_type\":\"text/plain\"}]");
+        requestRepository.save(source);
+
+        var own = getAs(source.getId(), "/composition", analystToken);
+
+        assertThat(own).hasStatus(200);
+        assertThat(own).bodyJson().extractingPath("$.connector_id").asString()
+                .isEqualTo(connector.getId().toString());
+        assertThat(own).bodyJson().extractingPath("$.request_path").asString().isEqualTo("/charges");
+        assertThat(own).bodyJson().extractingPath("$.request_headers['X-Key']").asString().isEqualTo("typed");
+        assertThat(own).bodyJson().extractingPath("$.request_body").asString().isEqualTo("{\"amount\":100}");
+        assertThat(own).bodyJson().extractingPath("$.request_content_type").asString()
+                .isEqualTo("application/json");
+        assertThat(own).bodyJson().extractingPath("$.form_fields[0].content_type").asString()
+                .isEqualTo("text/plain");
+        assertThat(own).bodyJson().extractingPath("$.variable_overrides.tenant").asString().isEqualTo("t1");
+        for (var token : List.of(adminToken, otherAnalystToken)) {
+            var refused = getAs(source.getId(), "/composition", token);
+            assertThat(refused).hasStatus(404);
+            assertThat(refused).bodyJson().extractingPath("$.error").asString().isEqualTo("API_REQUEST_NOT_FOUND");
+        }
+        assertThat(mvc.get().uri("/api/v1/api-requests/{id}/composition", source.getId()).exchange())
+                .hasStatus(401);
+    }
+
+    private MvcTestResult resubmit(UUID originalId, String token) {
+        return mvc.post().uri("/api/v1/api-requests")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"connector_id":"%s","verb":"POST","request_path":"/charges","request_body":"{}",
+                         "justification":"edited","resubmission_of":"%s"}
+                        """.formatted(connector.getId(), originalId))
+                .exchange();
+    }
+
+    private MvcTestResult getAs(UUID id, String suffix, String token) {
+        return mvc.get().uri("/api/v1/api-requests/" + id + suffix)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .exchange();
     }
 
     // ── Fixtures ──────────────────────────────────────────────────────────────

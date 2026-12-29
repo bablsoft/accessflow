@@ -198,6 +198,10 @@ Keys are `af_`-prefixed tokens. Only their SHA-256 hash is stored. A request aut
   - Rotation is implemented as issue plus `ApiKeyService.expireAt`. It never revokes the old key
     instantly.
   - The replacement must have a different name. The UI prefills `<name>-YYYY-MM-DD`.
+- **What a key can read.** A key reads everything its account can, including the exact headers and
+  body of the API requests the account submitted (`GET /api-requests/{id}/composition`, #1456). Whoever
+  can issue a key for the account can therefore read those values too. Keep credentials on the API
+  connector, not in the request.
 - **Revoke.** Select **Revoke**, or call `DELETE …/api-keys/{keyId}` (204, idempotent). The key
   stops authenticating on the next request. Use revoke for a leaked key and rotation for a planned
   change.

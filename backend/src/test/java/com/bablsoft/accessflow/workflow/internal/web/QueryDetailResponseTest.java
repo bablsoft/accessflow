@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.workflow.internal.web;
 
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DecisionType;
@@ -583,5 +584,28 @@ class QueryDetailResponseTest {
     @Test
     void anUnrecordedDecisionExplanationIsNull() {
         assertThat(QueryDetailResponse.from(minimalView()).decisionExplanation()).isNull();
+    }
+
+    @Test
+    void fromLinksAResubmissionBothWays() {
+        var original = new ResubmissionSource(UUID.randomUUID(), QueryStatus.REJECTED);
+        var newer = UUID.randomUUID();
+
+        var linked = QueryDetailResponse.from(resubmittedView(original, newer));
+        var plain = QueryDetailResponse.from(resubmittedView(null, null));
+
+        assertThat(linked.resubmissionOf())
+                .isEqualTo(new QueryDetailResponse.ResubmissionOf(original.id(), QueryStatus.REJECTED));
+        assertThat(linked.resubmittedAsId()).isEqualTo(newer);
+        assertThat(plain.resubmissionOf()).isNull();
+        assertThat(plain.resubmittedAsId()).isNull();
+    }
+
+    private static QueryDetailView resubmittedView(ResubmissionSource original, UUID newer) {
+        return new QueryDetailView(UUID.randomUUID(), UUID.randomUUID(), "ds", DbType.POSTGRESQL,
+                UUID.randomUUID(), UUID.randomUUID(), "a@b.com", "A", "SELECT 1", QueryType.SELECT,
+                QueryStatus.REJECTED, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, List.of(), null, null, null, null, null, null, Instant.now(), Instant.now(), null, null,
+                null, null, null, null, original, newer);
     }
 }

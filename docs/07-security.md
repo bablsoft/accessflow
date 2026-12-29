@@ -1746,7 +1746,9 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   `deployment.status_changed`. A settings change reaches requests and pushes on other nodes only
   after their 30-second settings cache expires; a collaboration member re-verified just before
   that can stay trusted for up to another 30 seconds. The following still show datasource **names** (not data) from any network: per-user data-budget
-  usage, the grant-usage report, the notification inbox and the audit log. None of these runs a
+  usage, the grant-usage report, the notification inbox and the audit log. A query resubmitted to
+  another datasource shows its original's id and status, even when the original's datasource is out
+  of zone (#1456). None of these runs a
   query or returns its rows. Do not rely on a zone to hide them from a network.
 - **Platform administrators.** An administrator with no organization is not bound by any
   organization's zones, `restrict_admins` included.
@@ -2202,10 +2204,19 @@ posture as the query proxy:
   stored path, headers, query params, body and overrides as a **new** request; the replay command has
   no field for connector credentials or resolved variable values, which are decrypted and resolved
   only when the new request executes. It is **submitter-only** (anyone else, `QUERY_VIEW_ALL`
-  included, gets `404`), because the stored headers and body — a typed API key, say — are shown on no
-  read surface and must not be resent under another name. The new request is permission-checked for
+  included, gets `404`), because nobody else can read the stored headers and body — a typed API key,
+  say — and they must not be resent under another name. The new request is permission-checked for
   the replaying caller exactly as any submission is (admins exempt, as there), re-enters AI → routing → review, and keeps the self-approval ban; overrides the
   caller may no longer set are dropped. See [docs/17 §8](17-api-governance.md#8-replay--response-diff-epic-885).
+- **Only the submitter reads a stored call back (#1456).** `GET /api-requests/{id}/composition`
+  returns the caller's own headers, query parameters, body and form files, exactly as typed. It has
+  no permission input: a reviewer, a `QUERY_VIEW_ALL` holder and an admin get the same `404` as for an
+  unknown id. A reviewer who needs to see a header has to ask the submitter. An API key acts as the
+  user or service account that owns it, so it reads that account's own compositions. A
+  `SERVICE_ACCOUNT_MANAGE` holder can issue such a key, and could then read what the service account
+  typed. Put credentials on the connector, not in a request header.
+- **A resubmission link confers nothing (#1456).** The link of a resubmitted query or API request to
+  its original is display data: no decision, routing or execution path reads it.
 - **The response diff never unmasks (#887).** `GET /api-requests/{id}/diff` applies the detail
   view's visibility rule to **both** sides (submitter or `QUERY_VIEW_ALL`; otherwise `404`, never
   `403`, so it cannot probe for another user's runs), compares the already-masked stored snapshots,

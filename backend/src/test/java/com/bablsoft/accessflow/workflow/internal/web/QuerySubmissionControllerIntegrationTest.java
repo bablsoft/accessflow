@@ -55,6 +55,7 @@ class QuerySubmissionControllerIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
     @MockitoBean QuerySubmissionService querySubmissionService;
+    @MockitoBean com.bablsoft.accessflow.audit.api.AuditLogService auditLogService;
 
     private MockMvcTester mvc;
     private UserEntity analyst;
@@ -346,6 +347,57 @@ class QuerySubmissionControllerIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"datasource_id\":\"%s\",\"sql\":\"SELECT 1\"}".formatted(datasourceId))
+                .exchange();
+    }
+
+    @Test
+    void submitForwardsAndAuditsTheResubmissionLink() {
+        var original = UUID.randomUUID();
+        when(querySubmissionService.submit(any()))
+                .thenReturn(new QuerySubmissionResult(UUID.randomUUID(), QueryStatus.PENDING_AI));
+
+        var response = submitResubmission(original);
+
+        assertThat(response).hasStatus(202);
+        var captor = ArgumentCaptor.forClass(SubmissionInput.class);
+        verify(querySubmissionService).submit(captor.capture());
+        assertThat(captor.getValue().resubmissionOf()).isEqualTo(original);
+        var entry = ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().metadata()).containsEntry("trigger", "resubmission")
+                .containsEntry("resubmission_of_id", original.toString());
+    }
+
+    @Test
+    void anOriginalThatIsNotTheCallersReturns404() {
+        when(querySubmissionService.submit(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException(UUID.randomUUID()));
+
+        var response = submitResubmission(UUID.randomUUID());
+
+        assertThat(response).hasStatus(404);
+        assertThat(response).bodyJson().extractingPath("$.error").isEqualTo("RESUBMISSION_SOURCE_NOT_FOUND");
+        verify(auditLogService, org.mockito.Mockito.never()).record(any());
+    }
+
+    @Test
+    void anOriginalThatWasNotDeclinedReturns422WithItsStatus() {
+        when(querySubmissionService.submit(any())).thenThrow(
+                new com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException("PENDING_REVIEW"));
+
+        var response = submitResubmission(UUID.randomUUID());
+
+        assertThat(response).hasStatus(422);
+        assertThat(response).bodyJson().extractingPath("$.error").isEqualTo("RESUBMISSION_SOURCE_INVALID");
+        assertThat(response).bodyJson().extractingPath("$.reason").isEqualTo("PENDING_REVIEW");
+    }
+
+    private MvcTestResult submitResubmission(UUID original) {
+        return mvc.post().uri("/api/v1/queries")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"datasource_id\":\"%s\",\"sql\":\"SELECT 1\",\"resubmission_of\":\"%s\"}"
+                        .formatted(UUID.randomUUID(), original))
                 .exchange();
     }
 }

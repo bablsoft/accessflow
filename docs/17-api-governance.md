@@ -1053,10 +1053,10 @@ the query one is the [AF-859 access explainer](05-backend.md#access-explainer-af
 
 ## 8. Replay & response diff (epic #885)
 
-Two things a requester wants once a call has finished: run it again, and see what changed in the
-answer. Both are deliberately narrow. A replay is a **new submission** that goes back through
-review; it never re-executes the old row. The diff compares the **stored, masked** snapshots; it
-never calls the upstream API.
+Three things a requester wants once a call has finished: run it again, correct and resubmit it, and
+see what changed in the answer. All three are deliberately narrow. A replay is a **new submission**
+that goes back through review; it never re-executes the old row. The diff compares the **stored,
+masked** snapshots; it never calls the upstream API.
 
 ### Replay (#886)
 
@@ -1065,8 +1065,9 @@ never calls the upstream API.
 
 1. **Source.** The request must exist in the caller's organization **and the caller must be its
    submitter** — anyone else, a `QUERY_VIEW_ALL` holder included, gets `404 API_REQUEST_NOT_FOUND`.
-   No read surface shows the stored headers, body or form files, so letting another user replay
-   would resend input they never saw (a typed API key, say) under their name. The source must be
+   Nobody but the submitter can read the stored headers, body or form files (see
+   [Resubmission](#resubmission-and-composition-read-1456)), so letting another user replay would
+   resend input they never saw (a typed API key, say) under their name. The source must be
    terminal (`EXECUTED`, `FAILED`, `REJECTED`, `TIMED_OUT`, `CANCELLED`), else
    `409 API_REQUEST_INVALID_STATE`.
 2. **Operation.** When the source names an operation and the connector has a parsed schema, the
@@ -1094,6 +1095,26 @@ connector as it is then. The source row is never modified.
 **Provenance** is not a column. The replay writes exactly one audit row — the new request's
 `API_REQUEST_SUBMITTED` — whose metadata carries `trigger=replay`, `original_api_request_id` and
 `dropped_variable_override_count`. There is no separate audit action.
+
+### Resubmission and composition read (#1456)
+
+A **resubmission** is not a replay. A replay sends the stored call again; a resubmission is an
+edited new call that replaces one that did not go through. It goes through the ordinary `POST
+/api-requests`, with `resubmission_of` naming the original, and inherits nothing from it: no
+approval, AI result or routing decision. `DefaultApiRequestService` accepts only the submitter's own
+request in `REJECTED`, `TIMED_OUT`, `FAILED` or `CANCELLED` (`core.api.ResubmissionPolicy`, the one
+rule shared with queries), and refuses a recurring occurrence and any break-glass call. The id is
+stored in `api_requests.resubmission_of_id`. It is display data: no decision, routing or execution
+path reads it.
+
+`GET /api/v1/api-requests/{id}/composition` returns what the submitter sent, so that an editor can
+be prefilled. It is the **one** read of the headers, query parameters, body and form files stored on
+an API request, and the values are exact. (An API call inside a request group is stored on the
+group, and everyone who can read the group sees its headers and body.) A typed header may be a
+credential, so only the submitter gets it. A reviewer, a `QUERY_VIEW_ALL` holder and an admin all
+get `404 API_REQUEST_NOT_FOUND`. Never add these fields to another view, and never add a permission
+that widens this one. Connector credentials and resolved dynamic variables are not part of the
+answer.
 
 ### Response diff (#887)
 

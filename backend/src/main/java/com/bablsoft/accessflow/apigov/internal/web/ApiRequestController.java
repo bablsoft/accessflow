@@ -57,7 +57,10 @@ class ApiRequestController {
     @ApiResponse(responseCode = "400", description = "Validation error, or an unusable recurrence "
             + "(API_RECURRENCE_INVALID)")
     @ApiResponse(responseCode = "403", description = "No permission on the connector")
-    @ApiResponse(responseCode = "422", description = "Schema validation failed")
+    @ApiResponse(responseCode = "404", description = "Connector not found, or resubmission_of is not one "
+            + "of the caller's requests (RESUBMISSION_SOURCE_NOT_FOUND)")
+    @ApiResponse(responseCode = "422", description = "Schema validation failed, or the original cannot be "
+            + "resubmitted (RESUBMISSION_SOURCE_INVALID)")
     ApiRequestResponse submit(@Valid @RequestBody SubmitApiRequestRequest body,
                               Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
@@ -104,6 +107,19 @@ class ApiRequestController {
         var caller = claims(authentication);
         return ApiRequestResponse.from(requestService.get(id, caller.organizationId(), caller.userId(),
                 caller.permissions()));
+    }
+
+    @GetMapping("/{id}/composition")
+    @Operation(summary = "Read back the headers, parameters and body of your own API request",
+            description = "Submitter only, in any status, so a declined request can be edited and "
+                    + "resubmitted. Values are returned exactly as typed and may include credentials.")
+    @ApiResponse(responseCode = "200", description = "The stored call")
+    @ApiResponse(responseCode = "404",
+            description = "Not found in caller's org, or the caller is not its submitter (admins included)")
+    ApiRequestCompositionResponse composition(@PathVariable UUID id, Authentication authentication) {
+        var caller = claims(authentication);
+        return ApiRequestCompositionResponse.from(requestService.getComposition(id,
+                caller.organizationId(), caller.userId()));
     }
 
     @GetMapping("/{id}/occurrences")

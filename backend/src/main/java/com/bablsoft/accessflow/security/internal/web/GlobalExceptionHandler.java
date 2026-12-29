@@ -62,6 +62,8 @@ import com.bablsoft.accessflow.core.api.RoleNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.RoleNotFoundException;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
 import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
 import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
 import com.bablsoft.accessflow.core.api.ReviewPlanInUseException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNameAlreadyExistsException;
@@ -836,6 +838,26 @@ class GlobalExceptionHandler {
     ProblemDetail handleQueryRequestNotFound(QueryRequestNotFoundException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, msg("error.query_request_not_found"));
         pd.setProperty("error", "QUERY_REQUEST_NOT_FOUND");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    // One mapping for a resubmitted query or API request (#1456).
+    @ExceptionHandler(ResubmissionSourceNotFoundException.class)
+    ProblemDetail handleResubmissionSourceNotFound(ResubmissionSourceNotFoundException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                msg("error.resubmission_source_not_found"));
+        pd.setProperty("error", "RESUBMISSION_SOURCE_NOT_FOUND");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(ResubmissionSourceInvalidException.class)
+    ProblemDetail handleResubmissionSourceInvalid(ResubmissionSourceInvalidException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.resubmission_source_invalid"));
+        pd.setProperty("error", "RESUBMISSION_SOURCE_INVALID");
+        pd.setProperty("reason", ex.reason());
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

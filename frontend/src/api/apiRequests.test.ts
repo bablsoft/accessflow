@@ -8,6 +8,7 @@ vi.mock('./client', () => ({
 
 import * as api from './apiRequests';
 import { apiRequestKeys } from './apiRequests';
+import type { StoredApiRequestComposition } from '@/types/api';
 
 describe('api/apiRequests', () => {
   beforeEach(() => {
@@ -27,6 +28,7 @@ describe('api/apiRequests', () => {
       'diff',
       'previous',
     ]);
+    expect(apiRequestKeys.composition('r-1')).toEqual(['api-requests', 'detail', 'r-1', 'composition']);
     expect(apiRequestKeys.reviewQueue({ verb: 'GET' })).toEqual(['api-reviews', 'queue', { verb: 'GET' }]);
   });
 
@@ -78,6 +80,22 @@ describe('api/apiRequests', () => {
     const res = await api.downloadApiResponse('r-2');
     expect(res.filename).toBe('api-response-r-2');
     expect(res.contentType).toBe('application/octet-stream');
+  });
+
+  it('reads back the stored composition of a request', async () => {
+    const composition: StoredApiRequestComposition = {
+      connector_id: 'c-1',
+      verb: 'POST',
+      request_path: '/x',
+      request_headers: { A: 'b' },
+      query_params: {},
+      body_type: 'RAW',
+      form_fields: [],
+      variable_overrides: {},
+    };
+    get.mockResolvedValue({ data: composition });
+    expect(await api.getApiRequestComposition('r-1')).toEqual(composition);
+    expect(get).toHaveBeenCalledWith('/api/v1/api-requests/r-1/composition');
   });
 
   it('gets, submits, cancels and executes a request', async () => {

@@ -32,6 +32,13 @@ public interface ApiRequestService {
                        Set<Permission> callerPermissions);
 
     /**
+     * What the submitter sent, with exact values, so a declined request can be edited and
+     * resubmitted (#1456). Any status. Unlike {@link #get} it answers the submitter only: every
+     * other caller, admins and reviewers included, gets {@code ApiRequestNotFoundException}.
+     */
+    ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId);
+
+    /**
      * The executed occurrences of a recurring request (#979), newest first; empty for any other
      * request. Same access guard as {@link #get}, applied to the series parent.
      */

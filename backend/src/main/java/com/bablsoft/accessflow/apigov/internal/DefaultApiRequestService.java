@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService;
 import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiRequestListFilter;
+import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionView;
 import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestPathNotAllowedException;
@@ -41,6 +42,9 @@ import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
+import com.bablsoft.accessflow.core.api.ResubmissionPolicy;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
@@ -57,7 +61,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -80,8 +83,6 @@ public class DefaultApiRequestService implements ApiRequestService {
     // A submitter overriding dozens of variables is not a real use case; the cap keeps the
     // persisted jsonb bounded and the reviewer's view readable.
     private static final int MAX_VARIABLE_OVERRIDES = 32;
-    private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {
-    };
 
     private final ApiRequestRepository requestRepository;
     private final ApiConnectorRepository connectorRepository;
@@ -132,6 +133,7 @@ public class DefaultApiRequestService implements ApiRequestService {
             throw new ApiRequestValidationException("Connector is inactive");
         }
         var firstRunAt = validateRecurrence(command);
+        validateResubmission(command);
         boolean write = accessGuard.classifyWrite(connector, command.operationId(), command.verb());
         boolean breakGlass = command.submissionReason() == SubmissionReason.EMERGENCY_ACCESS;
         var permission = accessGuard.requirePermission(connector, command.submitterUserId(),
@@ -176,6 +178,7 @@ public class DefaultApiRequestService implements ApiRequestService {
             entity.setRecurrenceUntil(command.recurrenceUntil());
             entity.setRecurrenceNextRunAt(firstRunAt);
         }
+        entity.setResubmissionOfId(command.resubmissionOf());
         entity.setSubmissionReason(command.submissionReason() != null
                 ? command.submissionReason() : SubmissionReason.USER_SUBMITTED);
         entity.setSubmittedIp(command.submittedIp());
@@ -198,6 +201,10 @@ public class DefaultApiRequestService implements ApiRequestService {
             metadata.put("original_api_request_id", command.replayOf().originalApiRequestId().toString());
             metadata.put("dropped_variable_override_count",
                     command.replayOf().droppedVariableOverrideCount());
+        }
+        if (command.resubmissionOf() != null) {
+            metadata.put("trigger", "resubmission");
+            metadata.put("resubmission_of_id", command.resubmissionOf().toString());
         }
         if (firstRunAt != null) {
             metadata.put("recurrence_rule", entity.getRecurrenceRule());
@@ -261,6 +268,24 @@ public class DefaultApiRequestService implements ApiRequestService {
         return buildView(entity, true, manualNudgePolicy.availableAtFor(userId,
                 entity.getSubmittedBy(), entity.getStatus(), entity.getCreatedAt(),
                 entity.getLastNudgedAt()));
+    }
+
+    // Submitter only, whatever the caller's permissions: a typed header may be a credential.
+    @Override
+    @Transactional(readOnly = true)
+    public ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId) {
+        var entity = requestRepository.findByIdAndOrganizationId(id, organizationId)
+                .filter(r -> r.getSubmittedBy().equals(userId))
+                .orElseThrow(() -> new ApiRequestNotFoundException(id));
+        return new ApiRequestCompositionView(entity.getConnectorId(), entity.getOperationId(),
+                entity.getVerb(), entity.getRequestPath(),
+                StoredApiCallCodec.requestHeaders(objectMapper, entity),
+                StoredApiCallCodec.queryParams(objectMapper, entity),
+                entity.getBodyType(), entity.getRequestContentType(),
+                entity.getRequestBody(),
+                StoredApiCallCodec.formFields(objectMapper, entity),
+                entity.getBinaryFilename(), StoredApiCallCodec.variableOverrides(objectMapper, entity),
+                entity.getJustification());
     }
 
     @Override
@@ -355,6 +380,22 @@ public class DefaultApiRequestService implements ApiRequestService {
         }
         ApiExecutionService.addPaginationMetadata(metadata, executed);
         return metadata;
+    }
+
+    /** The original must be the submitter's own (#1456); anyone else's answers like a missing one. */
+    private void validateResubmission(SubmitApiRequestCommand command) {
+        var sourceId = command.resubmissionOf();
+        if (sourceId == null) {
+            return;
+        }
+        // Break-glass shares this endpoint. It is an emergency run, not a second try at approval.
+        if (command.submissionReason() == SubmissionReason.EMERGENCY_ACCESS) {
+            throw new ResubmissionSourceInvalidException(SubmissionReason.EMERGENCY_ACCESS.name());
+        }
+        var source = requestRepository.findByIdAndOrganizationId(sourceId, command.organizationId())
+                .filter(r -> r.getSubmittedBy().equals(command.submitterUserId()))
+                .orElseThrow(() -> new ResubmissionSourceNotFoundException(sourceId));
+        ResubmissionPolicy.requireResubmittable(source.getStatus(), source.getRecurringParentId());
     }
 
     /**
@@ -466,6 +507,10 @@ public class DefaultApiRequestService implements ApiRequestService {
         var decisions = decisionViews(decisionEntities);
         var reviewProgress = detail
                 ? reviewProgressService.forRequest(e, decisionEntities).orElse(null) : null;
+        var resubmissionOf = detail && e.getResubmissionOfId() != null
+                ? requestRepository.findResubmissionSource(e.getResubmissionOfId()).orElse(null) : null;
+        var resubmittedAsId = detail
+                ? requestRepository.findNewestResubmissionId(e.getId()).orElse(null) : null;
         var fullSnapshot = detail ? e.getResponseSnapshot() : null;
         int previewLimit = (int) Math.min(requestProperties.responsePreviewBytes(), Integer.MAX_VALUE);
         boolean previewTruncated = fullSnapshot != null && fullSnapshot.length() > previewLimit;
@@ -476,7 +521,7 @@ public class DefaultApiRequestService implements ApiRequestService {
                 summary != null ? summary.riskLevel() : null,
                 summary != null ? summary.riskScore() : null,
                 summary != null ? summary.summary() : null,
-                e.getBodyType(), readMap(e.getVariableOverrides()), e.getScheduledFor(),
+                e.getBodyType(), StoredApiCallCodec.variableOverrides(objectMapper, e), e.getScheduledFor(),
                 e.getTraceId(), e.getSpanId(),
                 e.getResponseStatusCode(), e.getResponseDurationMs(),
                 e.getResponseBytes(), e.isResponseTruncated(), snapshotPreview, previewTruncated,
@@ -484,7 +529,8 @@ public class DefaultApiRequestService implements ApiRequestService {
                 e.getOnBehalfOfUserId(), onBehalfOfEmail, e.getThrottledUntil(), e.getThrottleCount(),
                 e.getCostMicros(), reviewProgress, e.getRecurrenceRule(), e.getRecurrenceUntil(),
                 e.getRecurrenceNextRunAt(), e.getRecurrenceHaltedReason(), e.getRecurringParentId(),
-                e.getPagesFetched(), e.getPaginationStopReason(), nudgeAvailableAt);
+                e.getPagesFetched(), e.getPaginationStopReason(), nudgeAvailableAt,
+                e.getResubmissionOfId(), resubmissionOf, resubmittedAsId);
     }
 
     private List<ApiReviewDecisionView> decisionViews(List<ApiReviewDecisionEntity> decisions) {
@@ -613,17 +659,6 @@ public class DefaultApiRequestService implements ApiRequestService {
 
     private String writeJson(Map<String, String> map) {
         return objectMapper.writeValueAsString(map == null ? Map.of() : map);
-    }
-
-    private Map<String, String> readMap(String json) {
-        if (json == null || json.isBlank()) {
-            return Map.of();
-        }
-        try {
-            return objectMapper.readValue(json, STRING_MAP_TYPE);
-        } catch (RuntimeException ex) {
-            return Map.of();
-        }
     }
 
     private static Pageable toPageable(PageRequest pageRequest) {
