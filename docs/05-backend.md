@@ -5837,6 +5837,30 @@ Since #926 the two flags are also a **visibility** signal in the SPA: they decid
 
 ---
 
+## Configuration checkup
+
+Also in `api/` (#1462, epic #1461). `GET /api/v1/admin/configuration-checkup` lists what is broken or risky in an organization's configuration: see [`docs/04-api-spec.md`](04-api-spec.md#get-adminconfiguration-checkup). It runs on demand and stores nothing; there is no table, job, notification or audit row.
+
+Setup progress imports one lookup interface per module, which does not scale to every module. The checkup turns that around: each module reports on the configuration it owns, and `api` only collects.
+
+- `core/api/ConfigurationHealthContributor` — the extension point, discovered as Spring beans by type. A contributor declares its `checks()`, returns `findings(orgId)`, and may report which `areas(orgId)` are set up at all. `api` therefore gains no dependency when a module starts to contribute.
+- `core/api/ConfigurationCheck` — the closed catalog of checks, each with an area and a severity. Exactly one contributor owns each value: two owners stop the application at startup, and `ConfigurationCheckupIntegrationTest` fails for a value nobody owns.
+- `api/internal/DefaultConfigurationCheckupService` — orders the checks, caps the findings at 25 per check while keeping the true count, and drops findings for a check the contributor did not declare.
+
+**Rules for a contributor.** Read-only and cheap, because nothing caches the result. Never connect to a governed database, and never make or wait for an outbound call. (`UpdateHealthContributor` only reads a cached status; reading it may start that cache's own background refresh, as every other reader does.) No secrets in the finding arguments: every `SETUP_PROGRESS_VIEW` holder reads them.
+
+**One failure stays contained.** A contributor that throws has its own checks reported as `ERROR` and its areas left out, and the rest still report. That is why the service is **not** `@Transactional`, and must not become so: a contributor that joined its transaction and threw would mark it rollback-only, and the commit would then answer 500 although the exception was caught. A contributor that needs a transaction opens its own.
+
+| Check | Contributor | How it decides |
+|---|---|---|
+| `ENCRYPTION_KEY_DEMO` | `core/internal/EncryptionKeyHealthContributor` | SHA-256 of the decoded key against the digest of the demo key in the root `docker-compose.yml` |
+| `JWT_KEY_DEMO` | `security/internal/JwtKeyHealthContributor` | SHA-256 of the encoded public key against the digest of the demo key there |
+| `UPDATE_AVAILABLE` | `api/internal/UpdateHealthContributor` | The cached status behind `GET /system/update-status` |
+
+The demo keys are committed deliberately. Only their digests are in Java, and each contributor's test reads the real compose file, so rotating a demo key without updating its digest fails the build.
+
+---
+
 ## Governance presets (#1434, #1435)
 
 Also in `api/`. Three quick-start postures (epic #1433), each a review plan, zero or more routing policies and a default SQL review ruleset. An admin previews what a preset would create in the organization, then applies it.
