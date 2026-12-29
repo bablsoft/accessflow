@@ -132,7 +132,13 @@ test.describe.serial('/admin/routing-policies — routing engine', () => {
     await expect(page.getByText('Auto-decided by routing policy')).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByText(AUTO_REJECT_POLICY_NAME)).toBeVisible({ timeout: 10_000 });
+    // The outcome card (#1452) quotes the policy too, so each place is asserted on its own.
+    await expect(
+      page.locator('.qd-notice').filter({ hasText: AUTO_REJECT_POLICY_NAME }),
+    ).toBeVisible();
+    await expect(page.getByTestId('query-outcome')).toContainText(
+      `Routing policy "${AUTO_REJECT_POLICY_NAME}" rejected this query automatically.`,
+    );
   });
 
   // AF-446 — a CI/CD-origin condition matches a submission carrying the X-AccessFlow-CI header.

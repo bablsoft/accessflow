@@ -963,6 +963,47 @@
       "decision_hook_body": "原因：{{reason}}",
       "decision_hook_failed_body": "钩子失败（{{failure}}），因此该查询已转入人工审核。",
       "handling_title": "此请求的处理方式",
+      "outcome": {
+        "title": "为何是此结果",
+        "policy_reason": "策略原因：{{reason}}",
+        "link_sql_review": "查看审查发现",
+        "link_my_access": "查看我的访问权限",
+        "headline": {
+          "policy_approved_named": "路由策略“{{policy}}”自动批准了此查询。",
+          "policy_rejected_named": "路由策略“{{policy}}”自动拒绝了此查询。",
+          "policy_required_review_named": "路由策略“{{policy}}”要求由审核人审查此查询。",
+          "policy_held_back": "路由策略本可自动批准此查询，但该批准被暂缓。",
+          "policy_held_back_named": "路由策略“{{policy}}”本可自动批准此查询，但该批准被暂缓。",
+          "plan_requires_review_named": "审核计划“{{plan}}”要求此查询须经审核人批准。",
+          "reviewer_rejected": "审核人拒绝了此查询。",
+          "reviewer_approved": "此查询经审查后获得批准。",
+          "rejected_automatically": "此查询被自动拒绝。",
+          "timed_out": "审查未在审批时限内完成。",
+          "timed_out_hours": "审查未在 {{hours}} 小时的审批时限内完成。"
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "路由策略自动批准了此查询。",
+          "ROUTING_POLICY_REJECTED": "路由策略自动拒绝了此查询。",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "路由策略要求由审核人审查此查询。",
+          "DECISION_HOOK_REJECTED": "外部策略检查拒绝了此查询。",
+          "DECISION_HOOK_REQUIRED_REVIEW": "外部策略检查要求由审核人审查。",
+          "GRANT_PRE_APPROVED": "提交者的预先批准访问权限涵盖此查询，因此无需审核人。",
+          "REVIEW_PLAN_APPROVED": "审核计划在无需审核人的情况下批准了此查询。",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "此查询需要审核人批准。",
+          "AI_ANALYSIS_FAILED": "提交此查询时 AI 分析失败，因此须由审核人决定。",
+          "BYTES_SCANNED_CAP_REJECTED": "此查询因单个查询可扫描数据量的限制而被拒绝。",
+          "DATA_BUDGET_REJECTED": "提交者的数据预算当时已用尽，因此此查询被拒绝。"
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "一项阻断性 SQL 审查发现阻止了自动批准。",
+          "BYTES_ESTIMATE_MISSING": "无法估算此查询将扫描的数据量，因此无法自动批准。",
+          "DATA_BUDGET_EXHAUSTED": "提交者的数据预算当时已用尽，因此无法自动批准此查询。",
+          "DECISION_HOOK_FAILED": "外部策略检查未给出可用的答复，因此无法自动批准此查询。",
+          "PRE_APPROVAL_WITHHELD": "提交者的预先批准访问权限未应用于此查询，因此需要审核人。",
+          "PRE_APPROVAL_NOT_COVERING": "提交者的预先批准访问权限未涵盖此查询的表或语句类型。",
+          "NO_REVIEW_PLAN": "提交查询时此数据源没有审核计划，因此已交由管理员审核。"
+        }
+      },
       "ships_in_title_one": "随 {{count}} 个部署发布",
       "ships_in_title_other": "随 {{count}} 个部署发布",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"

@@ -210,6 +210,8 @@ export default defineConfig({
         'src/components/access/EffectivePermissionExplorer.tsx',
         'src/components/admin/UserEffectiveAccessDrawer.tsx',
         'src/pages/queries/buildTimelineStages.ts',
+        'src/pages/queries/queryOutcome.ts',
+        'src/pages/queries/QueryOutcomeCard.tsx',
         'src/pages/deployments/buildDeploymentTimelineStages.ts',
         'src/components/deployments/freezeWindowForm.ts',
         'src/components/deployments/freezeWindowCalendar.ts',

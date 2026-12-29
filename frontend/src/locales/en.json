@@ -963,6 +963,47 @@
       "decision_hook_body": "Reason: {{reason}}",
       "decision_hook_failed_body": "The hook failed ({{failure}}), so this query was sent to human review.",
       "handling_title": "How this request was handled",
+      "outcome": {
+        "title": "Why this outcome",
+        "policy_reason": "Policy reason: {{reason}}",
+        "link_sql_review": "Show the findings",
+        "link_my_access": "See my access",
+        "headline": {
+          "policy_approved_named": "Routing policy \"{{policy}}\" approved this query automatically.",
+          "policy_rejected_named": "Routing policy \"{{policy}}\" rejected this query automatically.",
+          "policy_required_review_named": "Routing policy \"{{policy}}\" requires a reviewer for this query.",
+          "policy_held_back": "A routing policy would have approved this query automatically, but that was held back.",
+          "policy_held_back_named": "Routing policy \"{{policy}}\" would have approved this query automatically, but that was held back.",
+          "plan_requires_review_named": "The review plan \"{{plan}}\" requires a reviewer's approval for this query.",
+          "reviewer_rejected": "A reviewer rejected this query.",
+          "reviewer_approved": "This query was approved by review.",
+          "rejected_automatically": "This query was rejected automatically.",
+          "timed_out": "Review was not finished within the approval window.",
+          "timed_out_hours": "Review was not finished within the {{hours}}-hour approval window."
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "A routing policy approved this query automatically.",
+          "ROUTING_POLICY_REJECTED": "A routing policy rejected this query automatically.",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "A routing policy requires a reviewer for this query.",
+          "DECISION_HOOK_REJECTED": "An external policy check rejected this query.",
+          "DECISION_HOOK_REQUIRED_REVIEW": "An external policy check asked for a reviewer.",
+          "GRANT_PRE_APPROVED": "The submitter's pre-approved access covered this query, so it needed no reviewer.",
+          "REVIEW_PLAN_APPROVED": "The review plan approved this query without a reviewer.",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "This query needs a reviewer's approval.",
+          "AI_ANALYSIS_FAILED": "The AI analysis failed when this query was submitted, so a reviewer has to decide.",
+          "BYTES_SCANNED_CAP_REJECTED": "This query was rejected by the limit on how much data a query may scan.",
+          "DATA_BUDGET_REJECTED": "The submitter's data budget was used up, so this query was rejected."
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "A blocking SQL review finding prevented automatic approval.",
+          "BYTES_ESTIMATE_MISSING": "The amount of data this query would scan could not be estimated, so it could not be approved automatically.",
+          "DATA_BUDGET_EXHAUSTED": "The submitter's data budget was used up, so this query could not be approved automatically.",
+          "DECISION_HOOK_FAILED": "An external policy check gave no usable answer, so this query could not be approved automatically.",
+          "PRE_APPROVAL_WITHHELD": "The submitter's pre-approved access was not applied to this query, so it needs a reviewer.",
+          "PRE_APPROVAL_NOT_COVERING": "The submitter's pre-approved access does not cover this query's tables or statement type.",
+          "NO_REVIEW_PLAN": "This datasource had no review plan when the query was submitted, so it went to an administrator for review."
+        }
+      },
       "ships_in_title_one": "Ships in {{count}} deployment",
       "ships_in_title_other": "Ships in {{count}} deployments",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"

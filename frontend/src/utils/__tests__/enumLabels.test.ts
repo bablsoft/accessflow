@@ -50,6 +50,10 @@ import {
   VOYAGE_DIMENSIONS,
   ORCHESTRATION_PROVIDERS,
   votingStrategyLabel,
+  QUERY_DECISION_CAUSES,
+  QUERY_DECISION_FACTORS,
+  queryDecisionCauseLabel,
+  queryDecisionFactorLabel,
 } from '../enumLabels';
 import type {
   AiProvider,
@@ -385,5 +389,18 @@ describe('myAccessSourceLabel (#1451)', () => {
     expect(
       myAccessSourceLabel(t, { kind: 'DIRECT', expires_at: '2026-10-01T12:00:00Z', ...grant }),
     ).toBe('Direct');
+  });
+});
+
+describe('decision explanation sentences (#1452)', () => {
+  it('has a sentence for every cause and factor', () => {
+    expect(QUERY_DECISION_CAUSES).toHaveLength(11);
+    expect(QUERY_DECISION_FACTORS).toHaveLength(7);
+    for (const v of QUERY_DECISION_CAUSES) {
+      expect(queryDecisionCauseLabel(t, v)).toMatch(/^[A-Z].*\.$/);
+    }
+    for (const v of QUERY_DECISION_FACTORS) {
+      expect(queryDecisionFactorLabel(t, v)).toMatch(/^[A-Z].*\.$/);
+    }
   });
 });

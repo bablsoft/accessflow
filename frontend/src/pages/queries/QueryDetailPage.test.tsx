@@ -1510,6 +1510,90 @@ describe('QueryDetailPage — notice placement', () => {
   });
 });
 
+describe('QueryDetailPage — why this outcome (#1452)', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    setUser('REVIEWER');
+  });
+
+  it('explains the outcome above the timeline and leaves the existing notices in place', async () => {
+    getQueryMock.mockResolvedValue({
+      ...pendingReviewQuery(),
+      status: 'APPROVED',
+      decision_explanation: { cause: 'ROUTING_POLICY_APPROVED', factors: [] },
+      matched_policy: {
+        policy_id: 'p-1',
+        policy_name: 'Trusted reads',
+        action: 'AUTO_APPROVE',
+        reason: 'low risk',
+        source: 'POLICY',
+        decision_hook_id: null,
+      },
+      approved_by_grant: {
+        grant_id: 'g-1',
+        approver_id: 'u-9',
+        approver_email: 'gina@example.com',
+        approved_at: '2026-12-01T10:00:00Z',
+        expires_at: '2027-01-01T10:00:00Z',
+      },
+    } as QueryDetail);
+
+    const { container } = render(wrap(<QueryDetailPage />));
+
+    const card = await screen.findByTestId('query-outcome');
+    expect(card).toHaveTextContent('Routing policy "Trusted reads" approved this query automatically.');
+    expect(card).not.toHaveTextContent('gina@example.com');
+    const timelineStage = screen.getByText('Human review');
+    expect(
+      card.compareDocumentPosition(timelineStage) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const notices = container.querySelector('.qd-notices') as HTMLElement;
+    expect(notices).toHaveTextContent('Auto-decided by routing policy (Auto-approve)');
+    expect(notices).toHaveTextContent('Policy "Trusted reads" — low risk');
+    expect(notices).toHaveTextContent('Auto-approved under an access grant');
+    expect(getQueryMock).toHaveBeenCalledOnce();
+  });
+
+  it('moves the reader and the focus to the SQL review findings', async () => {
+    getQueryMock.mockResolvedValue({
+      ...pendingReviewQuery(),
+      decision_explanation: {
+        cause: 'REVIEW_PLAN_REQUIRES_REVIEW',
+        factors: ['SQL_REVIEW_BLOCK'],
+      },
+      sql_review_findings: [
+        {
+          rule_id: 'select_star',
+          severity: 'BLOCK',
+          statement_index: 0,
+          line_number: 1,
+          message: 'SELECT * returns every column',
+        },
+      ],
+    } as QueryDetail);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render(wrap(<QueryDetailPage />));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show the findings' }));
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+      expect(document.activeElement).toContainElement(
+        screen.getByTestId('sql-review-findings-card'),
+      );
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('renders no card for a query without an explanation', async () => {
+    getQueryMock.mockResolvedValue(pendingReviewQuery());
+    render(wrap(<QueryDetailPage />));
+    await screen.findAllByText(/Approve/);
+    expect(screen.queryByTestId('query-outcome')).toBeNull();
+  });
+});
+
 describe('QueryDetailPage — ships in deployment (#1035)', () => {
   beforeEach(() => {
     getQueryMock.mockReset();

@@ -963,6 +963,47 @@
       "decision_hook_body": "Motif : {{reason}}",
       "decision_hook_failed_body": "Le hook a échoué ({{failure}}), cette requête est donc partie en revue humaine.",
       "handling_title": "Traitement de cette demande",
+      "outcome": {
+        "title": "Pourquoi ce résultat",
+        "policy_reason": "Motif de la politique : {{reason}}",
+        "link_sql_review": "Afficher les constats",
+        "link_my_access": "Voir mon accès",
+        "headline": {
+          "policy_approved_named": "La politique de routage « {{policy}} » a approuvé cette requête automatiquement.",
+          "policy_rejected_named": "La politique de routage « {{policy}} » a rejeté cette requête automatiquement.",
+          "policy_required_review_named": "La politique de routage « {{policy}} » exige un réviseur pour cette requête.",
+          "policy_held_back": "Une politique de routage aurait approuvé cette requête automatiquement, mais cette approbation a été retenue.",
+          "policy_held_back_named": "La politique de routage « {{policy}} » aurait approuvé cette requête automatiquement, mais cette approbation a été retenue.",
+          "plan_requires_review_named": "Le plan de revue « {{plan}} » exige l’approbation d’un réviseur pour cette requête.",
+          "reviewer_rejected": "Un réviseur a rejeté cette requête.",
+          "reviewer_approved": "Cette requête a été approuvée après une revue.",
+          "rejected_automatically": "Cette requête a été rejetée automatiquement.",
+          "timed_out": "La revue ne s’est pas terminée dans le délai d’approbation.",
+          "timed_out_hours": "La revue ne s’est pas terminée dans le délai d’approbation de {{hours}} h."
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "Une politique de routage a approuvé cette requête automatiquement.",
+          "ROUTING_POLICY_REJECTED": "Une politique de routage a rejeté cette requête automatiquement.",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "Une politique de routage exige un réviseur pour cette requête.",
+          "DECISION_HOOK_REJECTED": "Un contrôle de politique externe a rejeté cette requête.",
+          "DECISION_HOOK_REQUIRED_REVIEW": "Un contrôle de politique externe a demandé un réviseur.",
+          "GRANT_PRE_APPROVED": "L’accès pré-approuvé du demandeur couvrait cette requête ; aucun réviseur n’était donc nécessaire.",
+          "REVIEW_PLAN_APPROVED": "Le plan de revue a approuvé cette requête sans réviseur.",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "Cette requête nécessite l’approbation d’un réviseur.",
+          "AI_ANALYSIS_FAILED": "L’analyse IA a échoué lors de la soumission de cette requête ; un réviseur doit donc statuer.",
+          "BYTES_SCANNED_CAP_REJECTED": "Cette requête a été rejetée en raison de la limite de données qu’une requête peut analyser.",
+          "DATA_BUDGET_REJECTED": "Le budget de données du demandeur était épuisé ; cette requête a donc été rejetée."
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "Un constat bloquant de la revue SQL a empêché l’approbation automatique.",
+          "BYTES_ESTIMATE_MISSING": "Le volume de données que cette requête analyserait n’a pas pu être estimé ; elle n’a donc pas pu être approuvée automatiquement.",
+          "DATA_BUDGET_EXHAUSTED": "Le budget de données du demandeur était épuisé ; cette requête n’a donc pas pu être approuvée automatiquement.",
+          "DECISION_HOOK_FAILED": "Un contrôle de politique externe n’a pas donné de réponse exploitable ; cette requête n’a donc pas pu être approuvée automatiquement.",
+          "PRE_APPROVAL_WITHHELD": "L’accès pré-approuvé du demandeur n’a pas été appliqué à cette requête ; elle nécessite donc un réviseur.",
+          "PRE_APPROVAL_NOT_COVERING": "L’accès pré-approuvé du demandeur ne couvre pas les tables ou le type d’instruction de cette requête.",
+          "NO_REVIEW_PLAN": "Cette source de données n’avait pas de plan de revue lors de la soumission de la requête ; celle-ci a donc été transmise à un administrateur pour revue."
+        }
+      },
       "ships_in_title_one": "Livrée dans {{count}} déploiement",
       "ships_in_title_other": "Livrée dans {{count}} déploiements",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
