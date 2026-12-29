@@ -88,6 +88,8 @@ export default defineConfig({
         'src/components/common/VersionBadge.tsx',
         'src/mocks/delay.ts',
         'src/api/accessRequests.ts',
+        'src/api/myAccess.ts',
+        'src/pages/access-requests/accessRequestPrefill.ts',
         'src/api/admin.ts',
         'src/api/anomalies.ts',
         'src/api/apiCallTemplates.ts',

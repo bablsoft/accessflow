@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
+import { AxiosError, type AxiosResponse } from 'axios';
 import type { AiAnalysis, Datasource, PaginatedResponse } from '@/types/api';
 import '@/i18n';
 
@@ -69,7 +70,22 @@ vi.mock('@/hooks/useSchemaIntrospect', () => ({
 }));
 
 vi.mock('@/components/editor/SchemaTree', () => ({
-  SchemaTree: () => <div data-testid="schema-tree-stub" />,
+  // The real tree owns the datasource picker; the stub keeps a way to switch.
+  SchemaTree: ({
+    datasources,
+    onChangeDs,
+  }: {
+    datasources: Datasource[];
+    onChangeDs: (id: string) => void;
+  }) => (
+    <div data-testid="schema-tree-stub">
+      {datasources.map((d) => (
+        <button key={d.id} type="button" onClick={() => onChangeDs(d.id)}>
+          {`use ${d.id}`}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 
 vi.mock('@/components/editor/ReviewPlanPreview', () => ({
@@ -592,9 +608,165 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     expect(submitQueryMock).not.toHaveBeenCalled();
   });
 
-  it('shows an empty state when there is no datasource', async () => {
+  it('points a user with no datasource at the access request form', async () => {
     listDatasourcesMock.mockResolvedValue(page([]));
     render(wrap(<QueryEditorPage />));
     expect(await screen.findByText('No datasource to query')).toBeInTheDocument();
+    expect(screen.getByText(/You do not have access to any datasource yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/add one to get started/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request access' }));
+    expect(navigateMock).toHaveBeenCalledWith('/access-requests');
+  });
+
+  it('points a user who can create datasources at the create wizard', async () => {
+    const { useAuthStore } = await import('@/store/authStore');
+    const user = useAuthStore.getState().user!;
+    // The describe's beforeEach puts the analyst back before the next test.
+    useAuthStore.setState({ user: { ...user, permissions: ['DATASOURCE_MANAGE'] } });
+    listDatasourcesMock.mockResolvedValue(page([]));
+    render(wrap(<QueryEditorPage />));
+
+    expect(await screen.findByText(/add one to get started/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add datasource' }));
+    expect(navigateMock).toHaveBeenCalledWith('/datasources/new');
+  });
+
+  it('does not claim the user has no datasource when the list failed to load', async () => {
+    listDatasourcesMock.mockRejectedValueOnce(new Error('boom'));
+    render(wrap(<QueryEditorPage />));
+
+    expect(await screen.findByText('Failed to load datasources')).toBeInTheDocument();
+    expect(screen.queryByText(/You do not have access to any datasource yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+
+    listDatasourcesMock.mockResolvedValue(page([aiOffDs]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('sql-editor')).toBeInTheDocument();
+  });
+});
+
+describe('QueryEditorPage — refused submission (#1450)', () => {
+  const ds: Datasource = {
+    ...baseDatasource,
+    id: 'ds-refused',
+    ai_analysis_enabled: false,
+    ai_config_id: null,
+  };
+  const other: Datasource = { ...ds, id: 'ds-other', name: 'Staging' };
+
+  function refusal(overrides: Record<string, unknown> = {}): AxiosError {
+    const response = {
+      data: {
+        title: 'Forbidden',
+        status: 403,
+        detail: 'Query references tables that are not in the allow-list: public.users',
+        error: 'DATASOURCE_ACCESS_DENIED',
+        reason: 'TABLE_NOT_ALLOWED',
+        datasource_id: ds.id,
+        capability: 'READ',
+        objects: ['public.users'],
+        requestable: true,
+        ...overrides,
+      },
+      status: 403,
+      statusText: '',
+      headers: {},
+      config: {} as never,
+    } as AxiosResponse;
+    return new AxiosError('Request failed', undefined, undefined, undefined, response);
+  }
+
+  async function submit(sql = 'SELECT * FROM public.users') {
+    render(wrap(<QueryEditorPage />));
+    const editor = await screen.findByLabelText('sql-editor');
+    fireEvent.change(editor, { target: { value: sql } });
+    fireEvent.click(findSubmitButton());
+    return editor;
+  }
+
+  beforeEach(async () => {
+    listDatasourcesMock.mockReset();
+    submitQueryMock.mockReset();
+    navigateMock.mockReset();
+    evaluateSqlReviewMock.mockReset();
+    evaluateSqlReviewMock.mockResolvedValue({ applicable: true, findings: [] });
+    sessionStorage.clear();
+    listDatasourcesMock.mockResolvedValue(page([ds, other]));
+    // A plain analyst: no test before this one may leave its own permissions behind.
+    const { useAuthStore } = await import('@/store/authStore');
+    const user = useAuthStore.getState().user;
+    if (user) useAuthStore.setState({ user: { ...user, permissions: ['QUERY_SUBMIT_SELECT'] } });
+  });
+
+  it('shows the refusal inline with one click to a prefilled request', async () => {
+    submitQueryMock.mockRejectedValue(refusal());
+    await submit();
+
+    const alert = await screen.findByTestId('access-denied-alert');
+    expect(alert).toHaveTextContent('not in the allow-list: public.users');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Request access' }));
+
+    expect(navigateMock).toHaveBeenCalledWith(
+      `/access-requests?datasource_id=${ds.id}&capabilities=read&tables=public.users&reason=denied`,
+    );
+    // Nothing the user typed travels in the link.
+    expect(String(navigateMock.mock.calls[0]?.[0])).not.toMatch(/select/i);
+  });
+
+  it('asks for the missing capability without naming tables', async () => {
+    submitQueryMock.mockRejectedValue(
+      refusal({ reason: 'MISSING_CAPABILITY', capability: 'WRITE', objects: [] }),
+    );
+    await submit('DELETE FROM public.users');
+
+    const alert = await screen.findByTestId('access-denied-alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Request access' }));
+    expect(navigateMock).toHaveBeenCalledWith(
+      `/access-requests?datasource_id=${ds.id}&capabilities=write&reason=denied`,
+    );
+  });
+
+  it('offers no button when a request cannot cure the refusal', async () => {
+    submitQueryMock.mockRejectedValue(refusal({ reason: 'TABLE_DENIED', requestable: false }));
+    await submit();
+
+    const alert = await screen.findByTestId('access-denied-alert');
+    expect(alert).toHaveTextContent('Ask an administrator');
+    expect(within(alert).queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+  });
+
+  it('clears the notice when the statement changes', async () => {
+    submitQueryMock.mockRejectedValue(refusal());
+    const editor = await submit();
+    await screen.findByTestId('access-denied-alert');
+
+    fireEvent.change(editor, { target: { value: 'SELECT * FROM public.orders' } });
+    expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
+  });
+
+  it('clears the notice when another datasource is picked, and brings it back with the first', async () => {
+    submitQueryMock.mockRejectedValue(refusal());
+    await submit();
+    await screen.findByTestId('access-denied-alert');
+
+    fireEvent.click(screen.getByRole('button', { name: `use ${other.id}` }));
+    expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
+
+    // Same statement, same datasource: the refusal is still the answer to it.
+    fireEvent.click(screen.getByRole('button', { name: `use ${ds.id}` }));
+    expect(screen.getByTestId('access-denied-alert')).toBeInTheDocument();
+  });
+
+  it('shows no notice for any other submission error', async () => {
+    submitQueryMock.mockRejectedValue(
+      refusal({ error: 'DATASOURCE_UNAVAILABLE', detail: 'Datasource is switched off' }),
+    );
+    await submit();
+
+    // The toast proves the error handler has run before the notice is looked for.
+    expect(await screen.findByText('Datasource is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
   });
 });
