@@ -180,11 +180,14 @@ describe('Sidebar', () => {
 });
 
 describe('Sidebar — top generic group (AF-837)', () => {
-  it('puts Dashboard and Review queue in an unlabelled group above Workflow', () => {
+  it('puts Dashboard, My requests and Review queue in an unlabelled group above Workflow', () => {
     const { container } = renderSidebar(adminUser);
     const first = container.querySelectorAll('.af-sidebar-group')[0] as HTMLElement;
-    expect(link(within(first), 'Dashboard')).toBeInTheDocument();
-    expect(link(within(first), 'Review queue')).toBeInTheDocument();
+    expect([...first.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/dashboard',
+      '/my-requests',
+      '/reviews',
+    ]);
     // No divider heading, and no sub-sections — the generic entries stay ungrouped.
     expect(first.querySelector('.af-sidebar-divider')).toBeNull();
     expect(first.querySelector('.af-sidebar-subgroup')).toBeNull();

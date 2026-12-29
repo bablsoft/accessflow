@@ -42,6 +42,7 @@ Where things are in the app
 
   Top of the sidebar (above the first group heading)
     Dashboard · /dashboard · needs QUERY_SUBMIT_SELECT — Personalized home: summary tiles, query trends, AI suggestions, weekly digest.
+    My requests · /my-requests · needs QUERY_SUBMIT_SELECT — All of the user's own queries, API requests, deployments, request groups and access requests in one newest-first list, with status. Shows who a request in review is waiting on, except for access requests.
     Review queue · /reviews · needs QUERY_REVIEW, API_REQUEST_REVIEW or DEPLOYMENT_REVIEW — Everything waiting on your decision, in tabs for queries, API calls, deployments and rollbacks.
 
   Workflow → Database

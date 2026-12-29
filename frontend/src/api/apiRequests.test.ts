@@ -165,4 +165,10 @@ describe('api/apiRequests', () => {
     expect(apiRequestKeys.occurrences('r-1').slice(0, 3)).toEqual(apiRequestKeys.detail('r-1'));
     expect(apiRequestKeys.occurrences('r-1', 2).slice(0, 4)).toEqual(apiRequestKeys.occurrences('r-1'));
   });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(apiRequestKeys.infiniteList(filters)).toEqual(['api-requests', 'list', 'infinite', filters]);
+    expect(apiRequestKeys.infiniteList(filters)).not.toEqual(apiRequestKeys.list(filters));
+  });
 });

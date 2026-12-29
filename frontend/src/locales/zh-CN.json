@@ -109,6 +109,7 @@
     "anomalies": "异常",
     "break_glass": "Break-glass 日志",
     "dashboard": "仪表板",
+    "myRequests": "我的请求",
     "attestation": "认证",
     "attestation_reviews": "认证审核",
     "apiConnectors": "API Connectors",
@@ -4458,6 +4459,62 @@
       "RULE_INVALID": "无法再读取周期规则"
     }
   },
+  "myRequests": {
+    "title": "我的请求",
+    "subtitle": "你的查询、API 请求、部署、请求组和访问申请，按时间从新到旧排列",
+    "col_kind": "类型",
+    "col_request": "请求",
+    "col_status": "状态",
+    "col_waiting_on": "等待",
+    "col_created": "创建时间",
+    "kind": {
+      "query": "查询",
+      "api": "API 请求",
+      "deployment": "部署",
+      "group": "请求组",
+      "access": "访问申请"
+    },
+    "filter_kind": "按类型筛选",
+    "filter_kind_all": "所有类型",
+    "filter_status": "按状态筛选",
+    "filter_status_all": "所有状态",
+    "status_group": {
+      "in_review": "审核中",
+      "approved": "已批准",
+      "done": "已完成",
+      "declined": "已拒绝或失败",
+      "cancelled": "已取消",
+      "draft": "草稿"
+    },
+    "count_one": "{{count}} 个请求",
+    "count_other": "{{count}} 个请求",
+    "count_so_far": "目前已找到：{{count}}",
+    "load_older": "加载更早的请求",
+    "empty_title": "你还没有提交任何内容",
+    "empty_description": "你的查询、API 调用、部署、请求组和访问申请会显示在这里。",
+    "empty_action": "打开 SQL 编辑器",
+    "empty_loaded_title": "目前已加载的请求中没有匹配项",
+    "empty_loaded_description": "还有更早的请求。加载它们以继续查找。",
+    "empty_filtered_title": "没有符合这些筛选条件的请求",
+    "empty_partial_title": "没有可显示的请求",
+    "waiting_on_failed": "无法加载",
+    "changes_requested": "已请求修改",
+    "load_failed": {
+      "query": "无法加载你的查询。",
+      "api": "无法加载你的 API 请求。",
+      "deployment": "无法加载你的部署。",
+      "group": "无法加载你的请求组。",
+      "access": "无法加载你的访问申请。"
+    },
+    "full_lists": "完整列表：",
+    "all_of": {
+      "query": "所有查询",
+      "api": "所有 API 请求",
+      "deployment": "所有部署",
+      "group": "所有请求组",
+      "access": "所有访问申请"
+    }
+  },
   "myAccess": {
     "title": "我的访问权限",
     "subtitle": "你在每个数据源上可以执行的操作、权限来源以及到期时间",
@@ -4521,7 +4578,7 @@
       "justification_placeholder": "您为何需要此访问权限？",
       "submit": "提交申请",
       "submit_success": "访问申请已提交",
-      "my_requests": "我的申请",
+      "my_requests": "我的访问申请",
       "new_heading": "新建访问请求",
       "active_title": "您当前的请求",
       "awaiting_approval": "等待批准",

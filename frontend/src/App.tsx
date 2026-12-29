@@ -35,6 +35,9 @@ import {
 import { REVIEW_HUB_PERMISSIONS } from '@/utils/reviewHubTabs';
 const PushDecidePage = lazy(() => import('@/pages/reviews/PushDecidePage'));
 import { RequestAccessPage } from '@/pages/access-requests/RequestAccessPage';
+const MyRequestsPage = lazy(() =>
+  import('@/pages/requests/MyRequestsPage').then((m) => ({ default: m.MyRequestsPage })),
+);
 const MyAccessPage = lazy(() =>
   import('@/pages/access-requests/MyAccessPage').then((m) => ({ default: m.MyAccessPage })),
 );
@@ -458,6 +461,14 @@ export function App() {
             }
           />
           <Route path="/access-requests" element={<RequestAccessPage />} />
+          <Route
+            path="/my-requests"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <MyRequestsPage />
+              </Suspense>
+            }
+          />
           <Route path="/queries" element={<QueryListPage />} />
           <Route path="/queries/:id" element={<QueryDetailPage />} />
           <Route

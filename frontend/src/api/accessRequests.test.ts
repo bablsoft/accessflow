@@ -82,4 +82,10 @@ describe('api/accessRequests', () => {
     await api.revokeAccessGrant('a-1');
     expect(post).toHaveBeenCalledWith('/api/v1/admin/access-requests/a-1/revoke', { comment: null });
   });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(api.accessRequestKeys.infiniteMine(filters)).toEqual(['access-requests', 'mine', 'infinite', filters]);
+    expect(api.accessRequestKeys.infiniteMine(filters)).not.toEqual(api.accessRequestKeys.mine(filters));
+  });
 });

@@ -13,6 +13,9 @@ export const deploymentKeys = {
   all: ['deployments'] as const,
   lists: () => ['deployments', 'list'] as const,
   list: (filters: DeploymentRequestListFilters) => ['deployments', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: DeploymentRequestListFilters) =>
+    ['deployments', 'list', 'infinite', filters] as const,
   details: () => ['deployments', 'detail'] as const,
   detail: (id: string) => ['deployments', 'detail', id] as const,
   gate: (id: string) => ['deployments', 'detail', id, 'gate'] as const,

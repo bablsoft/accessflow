@@ -40,6 +40,9 @@ export const apiRequestKeys = {
   all: ['api-requests'] as const,
   lists: () => ['api-requests', 'list'] as const,
   list: (filters: ApiRequestListFilters) => ['api-requests', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: ApiRequestListFilters) =>
+    ['api-requests', 'list', 'infinite', filters] as const,
   details: () => ['api-requests', 'detail'] as const,
   detail: (id: string) => ['api-requests', 'detail', id] as const,
   // Nested under the detail key so invalidating a request's detail also refreshes its diff.
