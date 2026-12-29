@@ -109,6 +109,8 @@ class QueryReadController {
             @RequestParam(name = "query_type", required = false) QueryType queryType,
             @Parameter(description = "Filter by the recorded calling application (exact match)")
             @RequestParam(name = "application_name", required = false) String applicationName,
+            @Parameter(description = "Leave out the runs of recurring series; the series itself stays")
+            @RequestParam(name = "exclude_occurrences", defaultValue = "false") boolean excludeOccurrences,
             @Parameter(hidden = true)
             @RequestParam(name = "datasourceId", required = false) UUID legacyDatasourceId,
             @Parameter(hidden = true)
@@ -125,7 +127,8 @@ class QueryReadController {
         var filter = buildFilter(caller, status,
                 firstNonNull(datasourceId, legacyDatasourceId),
                 firstNonNull(submittedBy, legacySubmittedBy),
-                firstNonNull(queryType, legacyQueryType), from, to, applicationName);
+                firstNonNull(queryType, legacyQueryType), from, to, applicationName,
+                excludeOccurrences);
         var page = queryRequestLookupService.findForOrganization(filter,
                         SpringPageableAdapter.toPageRequest(pageable))
                 .map(QueryListItem::from);
@@ -150,6 +153,8 @@ class QueryReadController {
             @RequestParam(name = "query_type", required = false) QueryType queryType,
             @Parameter(description = "Filter by the recorded calling application (exact match)")
             @RequestParam(name = "application_name", required = false) String applicationName,
+            @Parameter(description = "Leave out the runs of recurring series; the series itself stays")
+            @RequestParam(name = "exclude_occurrences", defaultValue = "false") boolean excludeOccurrences,
             @Parameter(hidden = true)
             @RequestParam(name = "datasourceId", required = false) UUID legacyDatasourceId,
             @Parameter(hidden = true)
@@ -161,7 +166,8 @@ class QueryReadController {
         var filter = buildFilter(caller, status,
                 firstNonNull(datasourceId, legacyDatasourceId),
                 firstNonNull(submittedBy, legacySubmittedBy),
-                firstNonNull(queryType, legacyQueryType), from, to, applicationName);
+                firstNonNull(queryType, legacyQueryType), from, to, applicationName,
+                excludeOccurrences);
         var export = queryCsvExportService.exportQueries(filter);
 
         var headers = new HttpHeaders();
@@ -177,10 +183,11 @@ class QueryReadController {
     private static QueryListFilter buildFilter(JwtClaims caller, QueryStatus status,
                                                UUID datasourceId, UUID submittedBy,
                                                QueryType queryType, Instant from, Instant to,
-                                               String applicationName) {
+                                               String applicationName,
+                                               boolean excludeOccurrences) {
         var effectiveSubmitter = caller.has(Permission.QUERY_ADMIN) ? submittedBy : caller.userId();
         return new QueryListFilter(caller.organizationId(), effectiveSubmitter, datasourceId,
-                status, queryType, from, to, applicationName);
+                status, queryType, from, to, applicationName, null, excludeOccurrences);
     }
 
     // The camelCase names are the original bindings, kept as deprecated aliases so existing

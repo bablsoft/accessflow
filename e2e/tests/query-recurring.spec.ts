@@ -289,7 +289,7 @@ test.describe.serial('recurring approved queries (#627)', () => {
     );
     await waitForQueryStatus(request, adminAccessToken, submitted.id, 'PENDING_REVIEW');
     await approveQueryViaApi(request, approverAccessToken, submitted.id);
-    await waitForExecutedOccurrences(request, adminAccessToken, submitted.id, 1);
+    const runs = await waitForExecutedOccurrences(request, adminAccessToken, submitted.id, 1);
 
     await page.goto('/login');
     await page.locator('#login-email').fill(ADMIN_EMAIL);
@@ -321,5 +321,12 @@ test.describe.serial('recurring approved queries (#627)', () => {
         .locator('tr.ant-table-row')
         .first(),
     ).toBeVisible();
+
+    // My requests shows the series, not its runs: the runs are newer, so they would be above it.
+    await page.goto('/my-requests?kind=query');
+    await expect(page.locator(`tr[data-row-key="query:${submitted.id}"]`)).toBeVisible();
+    for (const run of runs.items) {
+      await expect(page.locator(`tr[data-row-key="query:${run.id}"]`)).toHaveCount(0);
+    }
   });
 });

@@ -75,10 +75,13 @@ describe('useMyRequests (#1457)', () => {
     const { result } = setup();
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
-    for (const list of [mocks.queries, mocks.apis, mocks.deployments, mocks.groups]) {
+    const mine = { submitted_by: 'u-1', page: 0, size: 50 };
+    for (const list of [mocks.apis, mocks.deployments, mocks.groups]) {
       expect(list).toHaveBeenCalledTimes(1);
-      expect(list).toHaveBeenCalledWith({ submitted_by: 'u-1', page: 0, size: 50 });
+      expect(list).toHaveBeenCalledWith(mine);
     }
+    expect(mocks.queries).toHaveBeenCalledTimes(1);
+    expect(mocks.queries).toHaveBeenCalledWith({ ...mine, exclude_occurrences: true });
     expect(mocks.access).toHaveBeenCalledWith({ page: 0, size: 50 });
     expect(result.current.rows.map((r) => r.kind)).toEqual([
       'query',
@@ -166,7 +169,12 @@ describe('useMyRequests (#1457)', () => {
     await waitFor(() => expect(result.current.hasMore).toBe(false));
     expect(result.current.recentRows.map((r) => r.id)).toEqual(['q-1', 'a-1', 'd-1', 'g-1', 'x-1']);
     expect(result.current.rows.map((r) => r.id)).toEqual(['a-1', 'q-1', 'd-1', 'g-1', 'x-1', 'q-2']);
-    expect(mocks.queries).toHaveBeenLastCalledWith({ submitted_by: 'u-1', page: 1, size: 50 });
+    expect(mocks.queries).toHaveBeenLastCalledWith({
+      submitted_by: 'u-1',
+      exclude_occurrences: true,
+      page: 1,
+      size: 50,
+    });
     expect(mocks.apis).toHaveBeenCalledTimes(1);
   });
 

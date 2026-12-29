@@ -229,6 +229,17 @@ class QueryReadControllerIntegrationTest {
         assertThat(filter.submittedByUserId()).isEqualTo(analyst.getId());
     }
 
+    @Test
+    void listKeepsOccurrencesUnlessAskedToLeaveThemOut() {
+        assertThat(listFilterVia("/api/v1/queries", analystToken).excludeOccurrences()).isFalse();
+    }
+
+    @Test
+    void listBindsExcludeOccurrences() {
+        assertThat(listFilterVia("/api/v1/queries?exclude_occurrences=true", analystToken)
+                .excludeOccurrences()).isTrue();
+    }
+
     private QueryListFilter listFilterVia(String uri, String token) {
         when(queryRequestLookupService.findForOrganization(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.PageResponse<>(
@@ -282,6 +293,22 @@ class QueryReadControllerIntegrationTest {
         assertThat(response).hasStatus(200);
         assertThat(response.getResponse().getHeader("X-AccessFlow-Export-Truncated"))
                 .isEqualTo("true");
+    }
+
+    @Test
+    void exportCsvBindsExcludeOccurrences() {
+        when(queryCsvExportService.exportQueries(any()))
+                .thenReturn(new QueryCsvExportService.CsvExport(new byte[0],
+                        "queries-20260511-100000.csv", false));
+
+        var response = mvc.get().uri("/api/v1/queries/export.csv?exclude_occurrences=true")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        var captor = ArgumentCaptor.forClass(QueryListFilter.class);
+        verify(queryCsvExportService).exportQueries(captor.capture());
+        assertThat(captor.getValue().excludeOccurrences()).isTrue();
     }
 
     @Test
