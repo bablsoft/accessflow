@@ -59,8 +59,11 @@ npm run stack:logs
   bootstrap reconciler points system SMTP at `mailcrab:1025`, so any
   transactional email the product sends (today: password-reset emails) is
   captured here instead of leaving the stack. Mailcrab's HTTP/JSON API is
-  published on `localhost:1080` so `tests/auth-forgot-password.spec.ts` can
-  poll it for the rendered email and scrape the one-time token from the URL.
+  published on `localhost:1080` so the specs can poll it for the rendered email
+  and scrape the one-time token from the URL. Every spec reads the address
+  through `mailcrabBase()` in [`helpers/datasources.ts`](helpers/datasources.ts);
+  set `E2E_MAILCRAB_BASE` (for example `http://localhost:11080`) when your stack
+  publishes Mailcrab on another port.
 - **Backend** built from [`../backend/Dockerfile`](../backend/Dockerfile). Boots
   with `ACCESSFLOW_BOOTSTRAP_ENABLED=true`, which makes the bootstrap reconciler
   create the org + admin (and seed system SMTP pointing at Mailcrab) on
@@ -131,7 +134,7 @@ end-to-end, including the SMTP send + email scrape via Mailcrab:
    validation error fires, and confirms no `POST /api/v1/auth/password/reset/`
    request leaves the browser.
 3. **Happy path** — clicks the *Forgot?* link on `/login`, submits the admin
-   email, polls Mailcrab (`GET http://localhost:1080/api/message/{id}`) for
+   email, polls Mailcrab (`GET /api/message/{id}`) for
    the rendered email, extracts the one-time token from the reset URL with
    `/\/reset-password\/([A-Za-z0-9_-]+)/`, sets a new password, asserts the
    "Password updated. Sign in to continue." banner on `/login`, and logs in

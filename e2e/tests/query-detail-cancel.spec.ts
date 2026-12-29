@@ -4,6 +4,7 @@ import {
   createPostgresDatasource,
   deleteDatasource,
   loginViaApi,
+  waitForInviteToken,
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
@@ -12,11 +13,6 @@ const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
 const API_BASE = process.env.E2E_API_BASE ?? 'http://localhost:8080';
 
-// Mailcrab HTTP/JSON API — same host port exposed by docker-compose.e2e.yml the
-// auth-invitation spec uses. The invitation flow in test 2 needs it to scrape a
-// one-time token out of the captured email.
-const MAILCRAB_BASE = 'http://localhost:1080';
-const INVITE_URL_REGEX = /\/invite\/([A-Za-z0-9_-]+)/;
 const INVITEE_PASSWORD = 'Invitee-Pwd!123';
 
 // Shared across the three serial tests — provisioned once in beforeAll, torn
@@ -25,16 +21,6 @@ const INVITEE_PASSWORD = 'Invitee-Pwd!123';
 // PENDING_REVIEW so the stubbed-409 path can be exercised).
 let datasource: CreatedDatasource | null = null;
 let adminAccessToken = '';
-
-interface MailcrabSummary {
-  id: string;
-  to?: Array<{ email?: string } | string>;
-}
-
-interface MailcrabMessage extends MailcrabSummary {
-  text?: string;
-  html?: string;
-}
 
 async function submitQuery(
   request: APIRequestContext,
@@ -79,50 +65,6 @@ async function waitForQueryStatus(
   throw new Error(
     `Query ${id} did not reach status ${expected} within ${timeoutMs}ms (last seen: ${last || '<no response>'})`,
   );
-}
-
-function recipientMatches(summary: MailcrabSummary, recipient: string): boolean {
-  if (!summary.to) return false;
-  return summary.to.some((entry) => {
-    if (typeof entry === 'string') {
-      return entry.toLowerCase().includes(recipient.toLowerCase());
-    }
-    return entry.email?.toLowerCase() === recipient.toLowerCase();
-  });
-}
-
-async function waitForInviteToken(
-  request: APIRequestContext,
-  recipient: string,
-  timeoutMs = 15_000,
-): Promise<string> {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = '';
-  while (Date.now() < deadline) {
-    const listRes = await request.get(`${MAILCRAB_BASE}/api/messages`);
-    if (listRes.ok()) {
-      const summaries = (await listRes.json()) as MailcrabSummary[];
-      const match = [...summaries].reverse().find((m) => recipientMatches(m, recipient));
-      if (match) {
-        const detailRes = await request.get(`${MAILCRAB_BASE}/api/message/${match.id}`);
-        if (detailRes.ok()) {
-          const detail = (await detailRes.json()) as MailcrabMessage;
-          const body = `${detail.text ?? ''}\n${detail.html ?? ''}`;
-          const m = body.match(INVITE_URL_REGEX);
-          if (m) return m[1];
-          lastError = `Email found for ${recipient} but no invite token URL in body`;
-        } else {
-          lastError = `Mailcrab GET /api/message/${match.id} returned ${detailRes.status()}`;
-        }
-      } else {
-        lastError = `No Mailcrab message addressed to ${recipient} yet (${summaries.length} total)`;
-      }
-    } else {
-      lastError = `Mailcrab GET /api/messages returned ${listRes.status()}`;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`Timed out waiting for invitation email: ${lastError}`);
 }
 
 test.describe.serial('query detail page — view + submitter cancel (AF-266)', () => {
