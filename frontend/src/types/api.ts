@@ -1320,6 +1320,87 @@ export interface RequestableDatasourceSchema {
   schemas: RequestableSchemaNamespace[];
 }
 
+// --- The caller's own access (#1448). Fields without a value are omitted, never null. ---
+
+export type MyAccessSourceKind = 'DIRECT' | 'GROUP';
+
+export interface MyAccessSource {
+  kind: MyAccessSourceKind;
+  group_name?: string;
+  can_read: boolean;
+  can_write: boolean;
+  can_ddl: boolean;
+  can_break_glass: boolean;
+  expires_at?: string;
+  access_request_id?: string;
+}
+
+/** A value and the positions in `sources` of the grants it comes from. */
+export interface MyAccessEntry {
+  value: string;
+  source_indexes: number[];
+}
+
+/** One allow-list; `unrestricted` means only that this list is empty. */
+export interface MyAccessScope {
+  unrestricted: boolean;
+  entries: MyAccessEntry[];
+}
+
+export interface MyDatasourceAccess {
+  datasource_id: string;
+  name: string;
+  db_type: DbType;
+  can_read: boolean;
+  can_write: boolean;
+  can_ddl: boolean;
+  can_break_glass: boolean;
+  expires_at?: string;
+  /** False when a direct grant without expiry would make approving an access request fail. */
+  jit_requestable: boolean;
+  sources: MyAccessSource[];
+}
+
+export interface MyDatasourceAccessDetail extends MyDatasourceAccess {
+  allowed_schemas: MyAccessScope;
+  allowed_tables: MyAccessScope;
+  denied_schemas: MyAccessEntry[];
+  denied_tables: MyAccessEntry[];
+  denied_columns: MyAccessEntry[];
+  restricted_columns: MyAccessEntry[];
+  denied_shapes: MyAccessEntry[];
+  row_cap?: { value: number; source_indexes: number[] };
+  bytes_scanned_limit?: { value: number; source_indexes: number[] };
+  table_row_limits: { schema?: string; table: string; max_rows: number }[];
+  masked_columns: string[];
+  row_filtered_tables: string[];
+}
+
+// --- Permission refusal on query submission: 403 DATASOURCE_ACCESS_DENIED (#1447) ---
+
+export type DatasourceAccessDenialReason =
+  | 'NO_ACTIVE_GRANT'
+  | 'GRANT_EXPIRED'
+  | 'MISSING_CAPABILITY'
+  | 'TABLE_NOT_ALLOWED'
+  | 'TABLE_DENIED'
+  | 'COLUMN_DENIED'
+  | 'SHAPE_DENIED';
+
+export type DatasourceAccessCapability = 'READ' | 'WRITE' | 'DDL';
+
+export interface DatasourceAccessDenial {
+  error: 'DATASOURCE_ACCESS_DENIED';
+  detail?: string;
+  /** Absent when the server sent none, or one this client does not know. */
+  reason?: DatasourceAccessDenialReason;
+  datasource_id: string;
+  capability: DatasourceAccessCapability;
+  objects: string[];
+  /** True only when an approved access request could cure the refusal — decided by the server. */
+  requestable: boolean;
+}
+
 export interface PendingAccessRequestItem {
   id: string;
   resource_kind: AccessResourceKind;

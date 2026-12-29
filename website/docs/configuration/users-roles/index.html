@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-21",
+      "dateModified": "2026-12-29",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/users-roles/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Users, roles & organizations.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-21">21 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-29">29 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -643,6 +643,23 @@
             audit log. The flag is shown as a highlighted tag in the approval queue so the reviewer
             sees exactly what they authorize; auto-reject and escalation routing policies, high-risk
             AI verdicts, and open behavioural anomalies still override the fast-path.
+          </p>
+          <p>
+            People do not have to find the request form first. When a query is refused because
+            their access does not cover it, the editor shows the reason next to the query and,
+            where a request can fix it, a <strong>Request access</strong> button. The form then
+            opens with the datasource, the missing capability and the refused tables already
+            filled in. The same form is linked from under the schema tree in the query editor,
+            and from the editor's empty screen for someone who has no datasource yet (someone
+            who can add datasources sees an <strong>Add datasource</strong> button there
+            instead). If the person's own grant on that datasource has an expiry date, the form
+            starts from the capabilities and tables that grant gives, because an approved request
+            replaces it instead of adding to it. The new access lasts for the duration chosen on
+            the form, even if the old grant would have run longer; the form suggests a duration
+            that covers the old grant when one of its options does. If their own grant has no
+            expiry date, a request cannot widen it: the form says so, and an administrator
+            changes the permission instead. Access that comes through a group is left as it is
+            in both cases.
           </p>
           <figure class="docs-figure">
             <picture>

@@ -29,9 +29,11 @@ import { ReviewPlanPreview } from '@/components/editor/ReviewPlanPreview';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { breakGlassSubmit, queryKeys, submitQuery } from '@/api/queries';
 import { getBreakGlassEligibility, meKeys } from '@/api/me';
-import { apiErrorMessage } from '@/utils/apiErrors';
+import { apiErrorMessage, datasourceAccessDenial } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
-import type { SubmissionReason } from '@/types/api';
+import { usePermission } from '@/utils/permissions';
+import { buildRequestAccessUrl, prefillFromDenial } from '@/pages/access-requests/accessRequestPrefill';
+import type { DatasourceAccessDenial, SubmissionReason } from '@/types/api';
 import type { SqlChangeSource } from '@/components/editor/useQueryAuthoring';
 import './editor.css';
 
@@ -79,6 +81,11 @@ export function QueryEditorPage() {
   const [submissionReason, setSubmissionReason] = useState<SubmissionReason>('USER_SUBMITTED');
   const [breakGlassOpen, setBreakGlassOpen] = useState(false);
   const [breakGlassJustification, setBreakGlassJustification] = useState('');
+  // The last refused submission (#1450), kept with the statement it was about.
+  const [refusal, setRefusal] = useState<{ denial: DatasourceAccessDenial; sql: string } | null>(
+    null,
+  );
+  const canAddDatasource = usePermission('DATASOURCE_MANAGE');
   const { message } = App.useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -108,6 +115,8 @@ export function QueryEditorPage() {
         recurrence_until:
           recurrenceMode !== 'none' && recurrenceUntil ? recurrenceUntil.toISOString() : null,
       }),
+    // The statement as submitted: the editor may have moved on by the time the answer arrives.
+    onMutate: () => ({ sql }),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
       clearEditorDraft(userId);
@@ -117,10 +126,17 @@ export function QueryEditorPage() {
       });
       navigate(`/queries/${created.id}`);
     },
-    onError: (err) => {
+    onError: (err, _variables, context) => {
       showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.submit_error')));
+      const denial = datasourceAccessDenial(err);
+      setRefusal(denial && context ? { denial, sql: context.sql } : null);
     },
   });
+  // Shown only for the statement and datasource it answers, so an edit or a switch clears it.
+  const accessDenial =
+    refusal && refusal.sql === sql && refusal.denial.datasource_id === dsId
+      ? refusal.denial
+      : null;
 
   const breakGlassEligibilityQuery = useQuery({
     queryKey: meKeys.breakGlass,
@@ -202,11 +218,37 @@ export function QueryEditorPage() {
     return <RouteFallback />;
   }
 
+  if (datasourcesQuery.isError) {
+    // Not "you have no datasource": the list could not be read, so nothing is known about access.
+    return (
+      <EmptyState
+        icon={<WarningOutlined />}
+        title={t('datasources.list.error')}
+        action={
+          <Button onClick={() => void datasourcesQuery.refetch()}>{t('common.retry')}</Button>
+        }
+      />
+    );
+  }
+
   if (!ds) {
     return (
       <EmptyState
         title={t('editor.no_datasource_title')}
-        description={t('datasources.list.empty')}
+        description={
+          canAddDatasource ? t('datasources.list.empty') : t('editor.no_datasource_description')
+        }
+        action={
+          canAddDatasource ? (
+            <Button type="primary" onClick={() => navigate('/datasources/new')}>
+              {t('datasources.list.add_button')}
+            </Button>
+          ) : (
+            <Button type="primary" onClick={() => navigate(buildRequestAccessUrl())}>
+              {t('editor.request_access')}
+            </Button>
+          )
+        }
       />
     );
   }
@@ -305,6 +347,27 @@ export function QueryEditorPage() {
                   <Button size="small" onClick={discardDraft}>
                     {t('editor.draft_discard')}
                   </Button>
+                }
+              />
+            )}
+            {accessDenial && (
+              <Alert
+                type="warning"
+                showIcon
+                data-testid="access-denied-alert"
+                title={accessDenial.detail ?? t('editor.submit_error')}
+                description={
+                  accessDenial.requestable ? undefined : t('editor.access_denied_ask_admin')
+                }
+                action={
+                  accessDenial.requestable ? (
+                    <Button
+                      size="small"
+                      onClick={() => navigate(buildRequestAccessUrl(prefillFromDenial(accessDenial)))}
+                    >
+                      {t('editor.request_access')}
+                    </Button>
+                  ) : undefined
                 }
               />
             )}
