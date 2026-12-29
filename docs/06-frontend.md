@@ -108,7 +108,7 @@ accessflow-ui/
 │   │   │   └── AuditDetailDrawer.tsx # Slide-in detail for single event
 │   │   │
 │   │   ├── layout/                  # Page, PageBody, FilterBar, DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
-│   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user
+│   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user; SessionConfirmCloser — closes open confirms when that user changes
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree
 │   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
@@ -844,7 +844,8 @@ stays usable while a question is in flight.
 `useHelpChat` owns the server state: availability, the active conversation
 (`helpChatKeys.session(id)`), and an ask `useMutation` that appends the user's question optimistically
 and rolls it back if the call fails. The conversation *id* is UI state and lives in
-`preferencesStore` (`activeHelpSessionId`, alongside `helpChatOpen`) — never the messages themselves.
+`preferencesStore` (`activeHelpSessionId`, alongside `helpChatOpen`; both reset when the signed-in
+user changes) — never the messages themselves.
 A session is opened lazily on the first question, so browsing the panel leaves no empty transcript
 behind, and errors surface the server's own localized `detail` through `showApiError`.
 
@@ -1352,6 +1353,24 @@ their own, keyed by the user id in `authStore`:
 - Always take the client from `useQueryClient()`. A module-level reference would bypass the isolation.
 - Both clients come from `createQueryClient()` (`api/queryClient.ts`), which holds the defaults
   (`staleTime` 30 s, no refetch on window focus).
+
+### Nothing carries over to the next signed-in user
+
+The query cache is one of several things that could outlive a session. An action or a piece of UI
+state left by one user must never run as, or show for, the next one on the same tab:
+
+| What is left over | What happens to it |
+|---|---|
+| A request that met a `401` | `api/client.ts` notes the user id when it sends a request. It resends only while that user is still signed in; otherwise the request rejects with its own `401`. If the user already changed when the `401` arrives, no refresh is started either |
+| A token refresh still in flight | Its result counts only while the access token it started from is still the one in `authStore`. After a logout or a new sign-in, a late success does not sign anyone in, and a late failure neither signs the new user out nor shows "Session expired" |
+| An open `modal.confirm` | `SessionConfirmCloser` (`components/auth/`) closes it. Confirms render in `<AntdApp>`, above the signed-in tree, so they do not go away with the page. Toasts are left alone, because "Session expired" must survive the redirect |
+| The help chat drawer and its conversation id | `authStore` calls `preferencesStore.resetHelpChat()` on every user change, through a store subscription |
+
+- A token refresh for the same user and `patchUser` trigger none of this.
+- The resend check covers one request. Code that waits for one request and then sends another, or
+  writes to a store, must compare the user id itself before the second step (`useHelpChat`'s
+  `askQuestion`): by then the second request would carry the next user's token.
+- New per-user state in a Zustand store must be reset in the same `authStore` subscription.
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 
@@ -2149,7 +2168,7 @@ the backend `UpsertSlackAppConfigRequest` constraints.
 
 The Axios response interceptor in `api/client.ts` skips the auto-refresh path for `/auth/*` URLs so the `TOTP_REQUIRED` 401 reaches the LoginPage component without being absorbed.
 
-When the refresh attempt **itself** fails (the cookie is gone or revoked, the server replies 401 on `/auth/refresh`), the interceptor clears the auth store, surfaces an `auth.session_expired` toast via the `messageBridge`, and navigates to `/login` via the `navigationBridge`. Both bridges are module-level handles bound from inside `<AntdApp>` — `MessageBridgeBinder` wires `App.useApp().message`, and `NavigationBridgeBinder` wires React Router's `useNavigate()`. The redirect is a soft SPA navigation (no full page reload), so the AntD message portal survives across the route change and the toast remains visible on `/login`. If the navigation bridge hasn't bound yet (e.g. before the React tree mounts), the interceptor falls back to `window.location.assign('/login')`. The end-to-end failure path is covered by `e2e/tests/auth-session-expiry.spec.ts`.
+When the refresh attempt **itself** fails (the cookie is gone or revoked, the server replies 401 on `/auth/refresh`), the interceptor clears the auth store, surfaces an `auth.session_expired` toast via the `messageBridge`, and navigates to `/login` via the `navigationBridge`. Both bridges are module-level handles bound from inside `<AntdApp>` — `MessageBridgeBinder` wires `App.useApp().message`, and `NavigationBridgeBinder` wires React Router's `useNavigate()`. None of this runs when the session the refresh started from is already gone (see "Nothing carries over to the next signed-in user"). The redirect is a soft SPA navigation (no full page reload), so the AntD message portal survives across the route change and the toast remains visible on `/login`. If the navigation bridge hasn't bound yet (e.g. before the React tree mounts), the interceptor falls back to `window.location.assign('/login')`. The end-to-end failure path is covered by `e2e/tests/auth-session-expiry.spec.ts`.
 
 The Topbar replaces the standalone logout button with an Ant `Dropdown` whose menu items are **Profile settings** (`/profile`) and **Sign out**. On narrow viewports the display-name pill collapses to the icon via `topbar.css`.
 

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { App as AntdApp } from 'antd';
+import { SessionConfirmCloser } from '@/components/auth/SessionConfirmCloser';
 import { SessionQueryProvider } from '@/components/auth/SessionQueryProvider';
 import { AuthGuard } from '@/components/common/AuthGuard';
 import { MessageBridgeBinder } from '@/components/common/MessageBridgeBinder';
@@ -169,6 +170,7 @@ export function App() {
     <AntdApp>
       <MessageBridgeBinder />
       <NavigationBridgeBinder />
+      <SessionConfirmCloser />
       <Routes>
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/login" element={<LoginPage />} />

@@ -7,10 +7,12 @@ import { App } from '@/App';
 import type { AuthUser, LoginPayload } from '@/api/auth';
 import { apiClient } from '@/api/client';
 import { createQueryClient } from '@/api/queryClient';
+import { useConfirm } from '@/components/layout/useConfirm';
 import { useAuthStore } from '@/store/authStore';
 import { useSetupStore } from '@/store/setupStore';
 
-const { fetchGrants, saveGrants } = vi.hoisted(() => ({
+const { deleteGrant, fetchGrants, saveGrants } = vi.hoisted(() => ({
+  deleteGrant: vi.fn(),
   fetchGrants: vi.fn<() => Promise<string>>(),
   saveGrants: vi.fn<() => Promise<string>>(),
 }));
@@ -32,11 +34,12 @@ vi.mock('@/pages/auth/LoginPage', () => ({
   },
 }));
 
-// Stands in for any signed-in page: a query key that does not name the user, and a mutation that
-// writes its answer straight into the cache.
+// Stands in for any signed-in page: a query key that does not name the user, a mutation that writes
+// its answer straight into the cache, and an action behind a confirm.
 vi.mock('@/pages/queries/QueryListPage', () => ({
   QueryListPage: function StubGrantsPage() {
     const queryClient = useQueryClient();
+    const confirm = useConfirm();
     const { data } = useQuery({ queryKey: ['grants'], queryFn: fetchGrants });
     const save = useMutation({
       mutationFn: saveGrants,
@@ -47,6 +50,9 @@ vi.mock('@/pages/queries/QueryListPage', () => ({
         <p data-testid="grants">{data ?? 'loading'}</p>
         <button type="button" onClick={() => save.mutate()}>
           save
+        </button>
+        <button type="button" onClick={() => confirm({ title: 'Delete grant?', onOk: deleteGrant })}>
+          delete
         </button>
       </>
     );
@@ -154,7 +160,7 @@ describe('server data cached for one signed-in user', () => {
     server.validToken = 'bob-token';
     server.cookie = session('bob');
     await act(async () => {
-      await apiClient.get('/api/v1/anything');
+      await expect(apiClient.get('/api/v1/anything')).rejects.toThrow('status 401');
     });
 
     expect(useAuthStore.getState().user?.id).toBe('bob');
@@ -198,5 +204,64 @@ describe('server data cached for one signed-in user', () => {
     expect(screen.getByTestId('grants')).toBe(page);
     expect(page).toHaveTextContent('alice grants');
     expect(fetchGrants).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a confirm opened by one signed-in user', () => {
+  async function openConfirmAsAlice() {
+    await renderAsAlice();
+    fireEvent.click(screen.getByRole('button', { name: 'delete' }));
+    expect(await screen.findByRole('dialog', { name: 'Delete grant?' })).toBeInTheDocument();
+  }
+
+  beforeEach(() => {
+    deleteGrant.mockReset();
+    fetchGrants.mockReset().mockImplementation(() => new Promise(() => {}));
+    server.validToken = null;
+    server.cookie = null;
+    useAuthStore.getState().clear();
+    useSetupStore.setState({ setupRequired: false });
+  });
+
+  it('is closed when a refresh answers with a different user', async () => {
+    await openConfirmAsAlice();
+    server.validToken = 'bob-token';
+    server.cookie = session('bob');
+    await act(async () => {
+      await apiClient.get('/api/v1/anything').catch(() => undefined);
+    });
+
+    expect(useAuthStore.getState().user?.id).toBe('bob');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('is closed by a logout', async () => {
+    await openConfirmAsAlice();
+    await act(() => useAuthStore.getState().logout());
+
+    expect(await screen.findByRole('button', { name: 'sign in as bob' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('is closed by a failed refresh, which still says that the session expired', async () => {
+    await openConfirmAsAlice();
+    await act(async () => {
+      await expect(apiClient.get('/api/v1/anything')).rejects.toThrow('status 401');
+    });
+
+    expect(await screen.findByText('Session expired')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('stays open, and works, across a token refresh of the same user', async () => {
+    await openConfirmAsAlice();
+    server.validToken = 'alice-token-2';
+    server.cookie = session('alice', 'alice-token-2');
+    await act(async () => {
+      await apiClient.get('/api/v1/anything');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleteGrant).toHaveBeenCalledTimes(1));
   });
 });

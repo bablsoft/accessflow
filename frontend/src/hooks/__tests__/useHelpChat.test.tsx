@@ -2,7 +2,9 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
+import type { AuthUser } from '@/api/auth';
 import type { HelpChatConversation, HelpChatTurn } from '@/types/api';
 
 const {
@@ -101,6 +103,25 @@ describe('useHelpChat', () => {
       route_name: 'Query editor',
     });
     expect(usePreferencesStore.getState().activeHelpSessionId).toBe('s1');
+  });
+
+  it('neither opens the new session nor asks in it when the user changed meanwhile', async () => {
+    const user = { id: 'alice', preferred_language: null } as AuthUser;
+    useAuthStore.setState({ user, accessToken: 'alice-token' });
+    createHelpChatSessionMock.mockImplementation(async () => {
+      useAuthStore.setState({ user: { ...user, id: 'bob' }, accessToken: 'bob-token' });
+      return SESSION;
+    });
+
+    const { result } = renderHook(() => useHelpChat(), { wrapper: wrapper() });
+    await act(async () => {
+      await result.current.askQuestion('How do I submit a query?');
+    });
+
+    expect(createHelpChatSessionMock).toHaveBeenCalledTimes(1);
+    expect(usePreferencesStore.getState().activeHelpSessionId).toBeNull();
+    expect(askHelpChatMock).not.toHaveBeenCalled();
+    useAuthStore.getState().clear();
   });
 
   it('omits route_name entirely for an unmapped route', async () => {

@@ -81,6 +81,7 @@ export default defineConfig({
       include: [
         'src/utils/**/*.ts',
         'src/theme/**/*.ts',
+        'src/components/auth/SessionConfirmCloser.tsx',
         'src/components/auth/SessionQueryProvider.tsx',
         'src/components/common/PageHeader.tsx',
         'src/config/docs.ts',
