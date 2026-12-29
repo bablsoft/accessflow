@@ -104,7 +104,7 @@ createRoot(document.getElementById('root')!).render(
 );
 
 // PWA service worker (AF-444): register manually (not via an inline script) so the strict CSP is
-// honoured. Production only — the dev server has its own module graph. Enables the offline review
+// honoured. Production only — the dev server has its own module graph. Enables the offline app
 // shell and Web Push delivery.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

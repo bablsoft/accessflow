@@ -18,7 +18,7 @@ export default defineConfig({
     tailwindcss(),
     // PWA (AF-444): we own the service worker source (src/sw.ts) for the push /
     // notificationclick handlers; Workbox injects the precache manifest for the
-    // offline review-queue shell. Registration is manual (main.tsx) to honour the
+    // app shell. Registration is manual (main.tsx) to honour the
     // strict CSP — no inline registration script.
     VitePWA({
       strategies: 'injectManifest',
