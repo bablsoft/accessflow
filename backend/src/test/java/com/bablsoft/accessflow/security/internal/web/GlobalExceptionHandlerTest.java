@@ -21,6 +21,7 @@ import com.bablsoft.accessflow.core.api.IllegalUserOperationException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -918,6 +920,34 @@ class GlobalExceptionHandlerTest {
                 new com.bablsoft.accessflow.core.api.LanguageNotInAllowedListException(null));
 
         assertThat(pd.getProperties()).doesNotContainKey("language");
+    }
+
+    @ParameterizedTest
+    @EnumSource(UserPreferenceInvalidException.Reason.class)
+    void userPreferenceInvalidReturns400WithReasonAndKey(UserPreferenceInvalidException.Reason reason) {
+        var pd = handler.handleUserPreferenceInvalid(new UserPreferenceInvalidException(reason, "ui.theme"));
+
+        assertThat(pd.getStatus()).isEqualTo(400);
+        assertThat(pd.getProperties()).containsEntry("error", "USER_PREFERENCE_INVALID")
+                .containsEntry("reason", reason.name().toLowerCase(Locale.ROOT))
+                .containsEntry("key", "ui.theme")
+                .containsKey("timestamp");
+    }
+
+    @Test
+    void userPreferenceInvalidWithoutAKeyOmitsTheKeyProperty() {
+        var pd = handler.handleUserPreferenceInvalid(new UserPreferenceInvalidException(
+                UserPreferenceInvalidException.Reason.DOCUMENT_TOO_LARGE, null));
+
+        assertThat(pd.getProperties()).doesNotContainKey("key");
+    }
+
+    @Test
+    void userPreferenceInvalidCutsALongKeyAndReplacesAnUnpairedSurrogate() {
+        var pd = handler.handleUserPreferenceInvalid(new UserPreferenceInvalidException(
+                UserPreferenceInvalidException.Reason.KEY_INVALID, "a".repeat(99) + "\uD83D\uDE00" + "b".repeat(500)));
+
+        assertThat(pd.getProperties()).containsEntry("key", "a".repeat(99) + "?");
     }
 
     @Test
