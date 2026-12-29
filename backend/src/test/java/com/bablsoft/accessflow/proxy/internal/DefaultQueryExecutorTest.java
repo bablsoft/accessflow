@@ -843,6 +843,41 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void aWriteWithAnUnknownOutcomeInvalidatesCachedEntries() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasourceId,
+                "UPDATE t SET v = 1", QueryType.UPDATE, null, null, List.of(), List.of(),
+                List.of(), false, null, List.of(), java.util.Set.of("t"))))
+                .isInstanceOf(QueryExecutionFailedException.class);
+
+        verify(resultCache).invalidateTables(datasourceId, java.util.Set.of("t"));
+    }
+
+    @Test
+    void aCommitWithAnUnknownOutcomeInvalidatesCachedEntries() throws SQLException {
+        doThrow(new SQLException("connection reset", "08006")).when(connection).commit();
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasourceId,
+                "BEGIN; UPDATE t SET v = 1; COMMIT;", QueryType.UPDATE, null, null, List.of(),
+                List.of(), List.of(), true, List.of("UPDATE t SET v = 1"), List.of(),
+                java.util.Set.of("t"))))
+                .isInstanceOf(QueryExecutionFailedException.class);
+
+        verify(resultCache).invalidateTables(datasourceId, java.util.Set.of("t"));
+    }
+
+    @Test
+    void aWriteTheServerRefusedKeepsCachedEntries() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("deadlock detected", "40P01"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOf(QueryExecutionFailedException.class);
+
+        verify(resultCache, never()).invalidateTables(any(), any());
+    }
+
+    @Test
     void selectAppliesRowSecurityPredicateAndBindsParameter() throws SQLException {
         var rs = emptyResultSet();
         when(statement.executeQuery()).thenReturn(rs);

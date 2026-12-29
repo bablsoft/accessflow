@@ -540,11 +540,17 @@ class DefaultQueryExecutor implements QueryExecutor {
                                                    Duration effectiveTimeout,
                                                    QueryExecutionRequest request) {
         var locale = LocaleContextHolder.getLocale();
-        return sent
-                ? sqlExceptionTranslator.translateSentWrite(ex, effectiveTimeout, locale,
-                        hidesValues(request))
-                : sqlExceptionTranslator.translate(ex, effectiveTimeout, locale,
-                        hidesValues(request));
+        if (!sent) {
+            return sqlExceptionTranslator.translate(ex, effectiveTimeout, locale,
+                    hidesValues(request));
+        }
+        var translated = sqlExceptionTranslator.translateSentWrite(ex, effectiveTimeout, locale,
+                hidesValues(request));
+        if (translated instanceof QueryExecutionFailedException failed && failed.outcomeUnknown()) {
+            // The change may have been applied, so cached reads of these tables may be stale.
+            resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
+        }
+        return translated;
     }
 
     private long runTransactionalStatement(Connection connection,
