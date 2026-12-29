@@ -2220,6 +2220,7 @@ self-acknowledge with 403 `SELF_ACKNOWLEDGE_NOT_ALLOWED` — the submitter and t
 | `to` | ISO datetime | Created before |
 | `query_type` | string | SELECT, INSERT, UPDATE, DELETE, DDL |
 | `application_name` | string | Exact match on the recorded calling application (#938; trimmed, blank = no filter) |
+| `exclude_occurrences` | boolean | `true` leaves out the runs of recurring series (#1836; rows with a `recurring_parent_id`, #627); the series itself stays. Default `false`: every run is a row. Read the runs of one series through [`GET /queries/{id}/occurrences`](#get-queriesidoccurrences--response-200) |
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
 
@@ -2240,7 +2241,8 @@ callers see only their own queries; admins may pass `submitted_by` to scope to a
 Results are ordered by `created_at DESC`, then `id` — the order of `GET /queries`.
 
 **Query parameters** (all optional): `status`, `datasource_id`, `submitted_by` (admin-only
-override), `from`, `to`, `query_type`, `application_name` — same semantics as `GET /queries`.
+override), `from`, `to`, `query_type`, `application_name`, `exclude_occurrences` — same semantics as
+`GET /queries`.
 
 **Response**:
 - `200 OK`

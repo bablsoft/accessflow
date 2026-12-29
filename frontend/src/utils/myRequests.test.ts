@@ -367,19 +367,6 @@ describe('attentionItems (#1459)', () => {
     expect(ids(declined)).toEqual(['second']);
   });
 
-  it('leaves out the failed runs of a recurring series', () => {
-    const run = { status: 'FAILED' as const, recurring_parent_id: 'series' };
-    const { declined } = attentionItems(
-      [
-        queryToRow(queryItem({ id: 'q-run', ...run }), t),
-        apiRequestToRow(apiRequestItem({ id: 'a-run', ...run })),
-        queryToRow(queryItem({ id: 'q-own', status: 'FAILED' }), t),
-      ],
-      now,
-    );
-    expect(ids(declined)).toEqual(['q-own']);
-  });
-
   it('lists what is ready to run whatever its age', () => {
     const { readyToRun } = attentionItems(
       [

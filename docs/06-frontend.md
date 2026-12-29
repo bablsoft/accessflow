@@ -344,6 +344,7 @@ One newest-first table of the signed-in user's own queries, API requests, deploy
 
 - **No endpoint of its own.** `hooks/useMyRequests.ts` runs one `useInfiniteQuery` (pages of 50) per kind over the existing readers. Its keys (`infiniteList(filters)`, `accessRequestKeys.infiniteMine(filters)`) sit under each domain's existing list prefix, so every invalidation of those lists refreshes this page too. Infinite data has another shape than a single page, so it must never share the `list(filters)` key.
 - **`submitted_by` is always sent** on the four lists that some roles (admins, and reviewers for deployments) may read organization-wide; `GET /access-requests` is the caller's own by definition. A kind whose governance domain is off is neither fetched nor offered as a filter.
+- **`exclude_occurrences=true` is sent to `GET /queries`** (#1836). That list holds every run of a recurring series otherwise, and a series that runs every few minutes would fill the page of 50 within hours. The series itself stays; its runs are on its detail page. `GET /api-requests` always leaves the runs out.
 - **No `sort` is sent.** All five endpoints already return `created_at` descending with `id` as the tie-breaker. A `sort` on `GET /queries` would replace that order and drop the tie-breaker, so rows could repeat or go missing between pages.
 - **Watermark.** The kinds are paged separately, so below the oldest loaded row of a kind with more pages there may be rows not fetched yet. `mergeMyRequests` (`utils/myRequests.ts`) shows nothing older than the newest such point; **Load older requests** fetches the next page of every kind that has one. Without the watermark, loading more would insert rows above ones already read. Timestamps are compared as instants, because the server's fractional seconds vary in length.
 - **Recent rows.** The hook also returns `recentRows`: the newest page of each kind, not cut at the watermark and unchanged by *Load older*. The dashboard's *Needs your attention* widget reads these. An error says through `affectsRecentRows` whether they are missing or may be out of date; a failed *Load older* does not affect them.
@@ -746,7 +747,7 @@ query keys of `/my-requests`, so the two share one cache — and it never issues
 - **Declined or failed** — status group `declined`, created within `DECLINED_WINDOW_DAYS` (7), and
   not named by another row's `resubmission_of_id`. The list rows carry no decision time, so a request
   declined more than seven days after it was created is not listed. The failed runs of a recurring
-  series are left out: they cannot be resubmitted, and a frequent series would fill the bucket.
+  series are not listed either, because the hook does not load them.
 - **Ready to run** — an approved query, API request or request group that waits for somebody to press
   *Execute* (`readyToRun` on the row). Scheduled requests and API requests held back by a rate limit
   run by themselves, a recurring series and its occurrences can never be executed by hand, and an
@@ -757,9 +758,9 @@ query keys of `/my-requests`, so the two share one cache — and it never issues
   `approval_timeout_hours` defaults to 24 as well, so such a request times out and moves to
   *Declined or failed* instead; this bucket fills only under plans that allow a longer review.
 
-Only those 50 newest requests are looked at. `GET /queries` lists every run of a recurring series, so
-a frequent series can push an older request out of the widget's sight. API requests have no WebSocket
-event, so their rows change on *Refresh* or on the next visit.
+Only those 50 newest requests of each kind are looked at. The runs of a recurring series do not count
+toward them. API requests have no WebSocket event, so their rows change on *Refresh* or on the next
+visit.
 
 Each bucket shows its count and its three newest rows; an empty bucket is not rendered. When a kind
 cannot be read, the widget shows the error instead of *Nothing needs you right now*, or above the

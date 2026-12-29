@@ -101,13 +101,15 @@ export function useMyRequests(): MyRequests {
   const signedIn = userId !== undefined;
   // Without `submitted_by` an admin gets the whole organization from these four lists.
   const mine = { submitted_by: userId, size: MY_REQUESTS_FETCH_SIZE };
+  // The runs of a frequent series would fill the page; the API request list never has them.
+  const myQueries = { ...mine, exclude_occurrences: true };
   const size = MY_REQUESTS_FETCH_SIZE;
 
   const slices = {
     query: useKind({
       enabled: signedIn,
-      queryKey: queryKeys.infiniteList(mine),
-      fetchPage: (page) => listQueries({ ...mine, page }),
+      queryKey: queryKeys.infiniteList(myQueries),
+      fetchPage: (page) => listQueries({ ...myQueries, page }),
       toRow: queryToRow,
     }),
     api: useKind({

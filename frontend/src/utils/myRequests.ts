@@ -39,8 +39,6 @@ interface MyRequestRowBase {
   canResubmit: boolean;
   /** Approved and waiting for the submitter's own *Execute*: nothing else is going to run it. */
   readyToRun: boolean;
-  /** One run of a recurring series. `GET /queries` lists them; the API request list does not. */
-  occurrence: boolean;
 }
 
 /** One submitted request of any kind. `kind` decides which status vocabulary `status` uses. */
@@ -130,7 +128,6 @@ export function queryToRow(item: QueryListItem, t: TFunction): MyRequestRow {
       !item.scheduled_for &&
       !item.recurring &&
       !item.recurring_parent_id,
-    occurrence: Boolean(item.recurring_parent_id),
   };
 }
 
@@ -148,7 +145,6 @@ export function apiRequestToRow(item: ApiRequest): MyRequestRow {
     canResubmit: isResubmittable(item),
     // A request held back by a rate limit is retried by the server.
     readyToRun: canExecuteManually(item) && !item.scheduled_for && !item.throttled_until,
-    occurrence: Boolean(item.recurring_parent_id),
   };
 }
 
@@ -166,7 +162,6 @@ export function deploymentToRow(item: DeploymentRequest): MyRequestRow {
     canResubmit: false,
     // An approved deployment waits on its pipeline, not on the user.
     readyToRun: false,
-    occurrence: false,
   };
 }
 
@@ -183,7 +178,6 @@ export function requestGroupToRow(item: RequestGroup, t: TFunction): MyRequestRo
     resubmissionOfId: null,
     canResubmit: false,
     readyToRun: item.status === 'APPROVED' && !item.scheduled_for,
-    occurrence: false,
   };
 }
 
@@ -206,7 +200,6 @@ export function accessRequestToRow(item: AccessRequest, t: TFunction): MyRequest
     resubmissionOfId: null,
     canResubmit: false,
     readyToRun: false,
-    occurrence: false,
   };
 }
 
@@ -315,11 +308,9 @@ export function attentionItems(rows: readonly MyRequestRow[], now: number): Atte
   const replacedIds = new Set(rows.map((row) => row.resubmissionOfId));
   const newestFirst = [...rows].sort((a, b) => createdMs(b) - createdMs(a));
   return {
-    // A failed run of a series cannot be resubmitted, and a frequent series would fill the bucket.
     declined: newestFirst.filter(
       (row) =>
         row.statusGroup === 'declined' &&
-        !row.occurrence &&
         ageMs(row) <= DECLINED_WINDOW_DAYS * 24 * HOUR_MS &&
         !replacedIds.has(row.id),
     ),
