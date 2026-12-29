@@ -1715,6 +1715,35 @@ export interface ReviewDecisionDetail {
   on_behalf_of?: UserRef | null;
 }
 
+/** The one rule that decided a query leaving `PENDING_AI` (#1449) — `QueryDecisionCause.java`. */
+export type QueryDecisionCause =
+  | 'ROUTING_POLICY_APPROVED'
+  | 'ROUTING_POLICY_REJECTED'
+  | 'ROUTING_POLICY_REQUIRED_REVIEW'
+  | 'DECISION_HOOK_REJECTED'
+  | 'DECISION_HOOK_REQUIRED_REVIEW'
+  | 'GRANT_PRE_APPROVED'
+  | 'REVIEW_PLAN_APPROVED'
+  | 'REVIEW_PLAN_REQUIRES_REVIEW'
+  | 'AI_ANALYSIS_FAILED'
+  | 'BYTES_SCANNED_CAP_REJECTED'
+  | 'DATA_BUDGET_REJECTED';
+
+/** What else contributed to a query needing a reviewer (#1449) — `QueryDecisionFactor.java`. */
+export type QueryDecisionFactor =
+  | 'SQL_REVIEW_BLOCK'
+  | 'BYTES_ESTIMATE_MISSING'
+  | 'DATA_BUDGET_EXHAUSTED'
+  | 'DECISION_HOOK_FAILED'
+  | 'PRE_APPROVAL_WITHHELD'
+  | 'PRE_APPROVAL_NOT_COVERING'
+  | 'NO_REVIEW_PLAN';
+
+export interface QueryDecisionExplanation {
+  cause: QueryDecisionCause;
+  factors: QueryDecisionFactor[];
+}
+
 export interface QueryDetail {
   id: string;
   datasource: DatasourceRef;
@@ -1774,6 +1803,12 @@ export interface QueryDetail {
   bytes_scanned_cap?: BytesScannedCapDetail | null;
   /** What the external decision hook answered (#945); absent when none was consulted. */
   decision_hook?: QueryDecisionHookResult | null;
+  /**
+   * Why the query was approved, rejected or sent to review automatically (#1449). Recorded once and
+   * never updated, so it does not reflect what reviewers did afterwards; absent when nothing decided
+   * the query that way (break-glass, a recurring occurrence, an older query).
+   */
+  decision_explanation?: QueryDecisionExplanation | null;
 }
 
 /** One executed (or failed) occurrence of a recurring query series (#627). */
