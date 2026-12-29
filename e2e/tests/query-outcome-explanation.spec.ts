@@ -63,7 +63,7 @@ test.describe.serial('query outcome explanation (#1452)', () => {
     await login(page, analystEmail, ANALYST_PASSWORD);
     await page.goto(`/queries/${queryId}`);
     await expect(page.getByTestId('query-outcome')).toContainText(
-      `The review plan "${planName}" requires approval for this kind of query.`,
+      `The review plan "${planName}" requires a reviewer's approval for this query.`,
       { timeout: 15_000 },
     );
   });

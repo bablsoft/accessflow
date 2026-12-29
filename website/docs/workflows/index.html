@@ -436,12 +436,15 @@
             <figcaption><code>/queries</code> — submitter view of every query, with Export CSV.</figcaption>
           </figure>
           <p>
-            A <em>Why this outcome</em> card above the approval timeline says in one sentence why the
-            query is where it is: the review plan requires approval, a routing policy approved or
-            rejected it, a reviewer rejected it, or review ran out of time. When something else played
-            a part, such as a blocking SQL review finding or a data budget that is used up, the card
-            lists that too. Everyone who can open the query sees the same explanation. The card is
-            left out when there is nothing to explain, for example on a cancelled query.
+            On a query's own page (<code>/queries/&lt;id&gt;</code>), a <em>Why this outcome</em> card
+            above the approval timeline says in one sentence why the query went to review, or how it
+            came to be approved, rejected or timed out. For example, the review plan requires approval,
+            a routing policy approved it, or a reviewer rejected it. While the query is in review, the
+            card also lists anything else that played a part, such as a blocking SQL review finding or
+            a data budget that is used up. If an approved query then fails to run, the card still
+            explains the approval; the error itself is on the <em>Execution result</em> card. Everyone
+            who can open the query sees the same explanation. The card is left out when there is
+            nothing to explain, for example on a cancelled query.
           </p>
           <p>
             While a query waits for approval, the <em>Human review</em> step of the approval

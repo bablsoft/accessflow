@@ -932,7 +932,13 @@ export function QueryDetailPage() {
               a rule fired, so a clean query keeps its page short. A BLOCK is why the query could
               not auto-approve — it escalated to this reviewer, it never rejected. */}
           {sqlReviewFindings.length > 0 && (
-            <div ref={sqlReviewRef} tabIndex={-1} className="qd-scroll-target">
+            <div
+              ref={sqlReviewRef}
+              tabIndex={-1}
+              role="region"
+              aria-label={t('queries.detail.card_sql_review')}
+              className="qd-scroll-target"
+            >
               <DetailCard
                 key={`sql-review-${foldKey}`}
                 collapsible

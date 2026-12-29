@@ -973,7 +973,7 @@
           "policy_required_review_named": "Routing policy \"{{policy}}\" requires a reviewer for this query.",
           "policy_held_back": "A routing policy would have approved this query automatically, but that was held back.",
           "policy_held_back_named": "Routing policy \"{{policy}}\" would have approved this query automatically, but that was held back.",
-          "plan_requires_review_named": "The review plan \"{{plan}}\" requires approval for this kind of query.",
+          "plan_requires_review_named": "The review plan \"{{plan}}\" requires a reviewer's approval for this query.",
           "reviewer_rejected": "A reviewer rejected this query.",
           "reviewer_approved": "This query was approved by review.",
           "rejected_automatically": "This query was rejected automatically.",
@@ -991,16 +991,16 @@
           "REVIEW_PLAN_REQUIRES_REVIEW": "This query needs a reviewer's approval.",
           "AI_ANALYSIS_FAILED": "The AI analysis failed when this query was submitted, so a reviewer has to decide.",
           "BYTES_SCANNED_CAP_REJECTED": "This query was rejected by the limit on how much data a query may scan.",
-          "DATA_BUDGET_REJECTED": "The submitter's data budget is used up, so this query was rejected."
+          "DATA_BUDGET_REJECTED": "The submitter's data budget was used up, so this query was rejected."
         },
         "factor": {
           "SQL_REVIEW_BLOCK": "A blocking SQL review finding prevented automatic approval.",
           "BYTES_ESTIMATE_MISSING": "The amount of data this query would scan could not be estimated, so it could not be approved automatically.",
-          "DATA_BUDGET_EXHAUSTED": "The submitter's data budget is used up, so this query could not be approved automatically.",
+          "DATA_BUDGET_EXHAUSTED": "The submitter's data budget was used up, so this query could not be approved automatically.",
           "DECISION_HOOK_FAILED": "An external policy check gave no usable answer, so this query could not be approved automatically.",
           "PRE_APPROVAL_WITHHELD": "The submitter's pre-approved access was not applied to this query, so it needs a reviewer.",
           "PRE_APPROVAL_NOT_COVERING": "The submitter's pre-approved access does not cover this query's tables or statement type.",
-          "NO_REVIEW_PLAN": "This datasource has no review plan, so an administrator has to decide."
+          "NO_REVIEW_PLAN": "This datasource had no review plan when the query was submitted, so it went to an administrator for review."
         }
       },
       "ships_in_title_one": "Ships in {{count}} deployment",

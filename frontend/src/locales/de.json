@@ -973,7 +973,7 @@
           "policy_required_review_named": "Die Routing-Richtlinie „{{policy}}“ verlangt für diese Abfrage einen Prüfer.",
           "policy_held_back": "Eine Routing-Richtlinie hätte diese Abfrage automatisch genehmigt, doch das wurde verhindert.",
           "policy_held_back_named": "Die Routing-Richtlinie „{{policy}}“ hätte diese Abfrage automatisch genehmigt, doch das wurde verhindert.",
-          "plan_requires_review_named": "Der Prüfplan „{{plan}}“ verlangt für diese Art von Abfrage eine Genehmigung.",
+          "plan_requires_review_named": "Der Prüfplan „{{plan}}“ verlangt für diese Abfrage die Genehmigung eines Prüfers.",
           "reviewer_rejected": "Ein Prüfer hat diese Abfrage abgelehnt.",
           "reviewer_approved": "Diese Abfrage wurde nach einer Prüfung genehmigt.",
           "rejected_automatically": "Diese Abfrage wurde automatisch abgelehnt.",
@@ -991,16 +991,16 @@
           "REVIEW_PLAN_REQUIRES_REVIEW": "Diese Abfrage braucht die Genehmigung eines Prüfers.",
           "AI_ANALYSIS_FAILED": "Die KI-Analyse ist beim Einreichen dieser Abfrage fehlgeschlagen, daher muss ein Prüfer entscheiden.",
           "BYTES_SCANNED_CAP_REJECTED": "Diese Abfrage wurde wegen des Limits für die Datenmenge abgelehnt, die eine Abfrage scannen darf.",
-          "DATA_BUDGET_REJECTED": "Das Datenbudget des Einreichers ist aufgebraucht, daher wurde diese Abfrage abgelehnt."
+          "DATA_BUDGET_REJECTED": "Das Datenbudget des Einreichers war aufgebraucht, daher wurde diese Abfrage abgelehnt."
         },
         "factor": {
           "SQL_REVIEW_BLOCK": "Ein blockierender Befund der SQL-Prüfung hat die automatische Genehmigung verhindert.",
           "BYTES_ESTIMATE_MISSING": "Die Datenmenge, die diese Abfrage scannen würde, ließ sich nicht schätzen; daher war keine automatische Genehmigung möglich.",
-          "DATA_BUDGET_EXHAUSTED": "Das Datenbudget des Einreichers ist aufgebraucht; daher war keine automatische Genehmigung möglich.",
+          "DATA_BUDGET_EXHAUSTED": "Das Datenbudget des Einreichers war aufgebraucht; daher war keine automatische Genehmigung möglich.",
           "DECISION_HOOK_FAILED": "Eine externe Richtlinienprüfung lieferte keine verwertbare Antwort; daher war keine automatische Genehmigung möglich.",
           "PRE_APPROVAL_WITHHELD": "Der vorab genehmigte Zugriff des Einreichers wurde auf diese Abfrage nicht angewendet, daher braucht sie einen Prüfer.",
           "PRE_APPROVAL_NOT_COVERING": "Der vorab genehmigte Zugriff des Einreichers deckt die Tabellen oder die Anweisungsart dieser Abfrage nicht ab.",
-          "NO_REVIEW_PLAN": "Diese Datenquelle hat keinen Prüfplan, daher muss ein Administrator entscheiden."
+          "NO_REVIEW_PLAN": "Diese Datenquelle hatte beim Einreichen der Abfrage keinen Prüfplan, daher ging sie zur Prüfung an einen Administrator."
         }
       },
       "ships_in_title_one": "Wird in {{count}} Deployment ausgeliefert",

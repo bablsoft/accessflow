@@ -80,7 +80,7 @@ export function deriveQueryOutcome(query: QueryDetail): QueryOutcome | null {
   }
 }
 
-function rejected(query: QueryDetail): QueryOutcome {
+function rejected(query: QueryDetail): QueryOutcome | null {
   if (hasDecision(query, 'REJECTED')) {
     return plain('REJECTED', { key: 'reviewer_rejected', args: {} });
   }
@@ -92,10 +92,12 @@ function rejected(query: QueryDetail): QueryOutcome {
     case 'BYTES_SCANNED_CAP_REJECTED':
     case 'DATA_BUDGET_REJECTED':
       return plain('REJECTED', { cause });
-    default:
-      // No explanation, or the query was sent to review and then rejected without a reviewer's
-      // decision on record, as an external ticket does.
+    case undefined:
       return plain('REJECTED', { key: 'rejected_automatically', args: {} });
+    default:
+      // It went to review and was rejected with no reviewer's decision on record, as an external
+      // ticket does. Neither "a reviewer" nor "automatically" would be true.
+      return null;
   }
 }
 

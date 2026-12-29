@@ -29,7 +29,7 @@ describe('QueryOutcomeCard (#1452)', () => {
     expect(screen.getByText('Why this outcome')).toBeInTheDocument();
     const card = screen.getByTestId('query-outcome');
     expect(card).toHaveTextContent(
-      'The review plan "Prod plan" requires approval for this kind of query.',
+      'The review plan "Prod plan" requires a reviewer\'s approval for this query.',
     );
     expect(within(card).queryByRole('list')).toBeNull();
   });

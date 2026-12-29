@@ -112,14 +112,20 @@ describe('deriveQueryOutcome — rejected', () => {
     },
   );
 
-  it.each([
-    ['no explanation', {}],
-    ['a review that an external ticket ended', because('REVIEW_PLAN_REQUIRES_REVIEW')],
-  ])('falls back to "rejected automatically" for %s', (_, over) => {
-    expect(deriveQueryOutcome(query('REJECTED', over))?.headline).toEqual({
+  it('falls back to "rejected automatically" without an explanation', () => {
+    expect(deriveQueryOutcome(query('REJECTED'))?.headline).toEqual({
       key: 'rejected_automatically',
       args: {},
     });
+  });
+
+  it.each([
+    'REVIEW_PLAN_REQUIRES_REVIEW',
+    'ROUTING_POLICY_REQUIRED_REVIEW',
+    'DECISION_HOOK_REQUIRED_REVIEW',
+    'AI_ANALYSIS_FAILED',
+  ] as const)('claims nothing when an external ticket ended a review (%s)', (cause) => {
+    expect(deriveQueryOutcome(query('REJECTED', because(cause)))).toBeNull();
   });
 });
 
@@ -321,27 +327,30 @@ describe('deriveQueryOutcome — what it never does', () => {
       'REJECTED',
       'TIMED_OUT',
     ];
-    for (const status of statuses) {
-      for (const cause of QUERY_DECISION_CAUSES) {
-        const outcome = deriveQueryOutcome(
-          query(status, {
-            ...because(cause, ...QUERY_DECISION_FACTORS),
-            matched_policy: policy,
-            review_decisions: [decision('APPROVED'), decision('REJECTED')],
-            approved_by_grant: {
-              grant_id: 'g-1',
-              approver_email: 'gina@example.com',
-            } as QueryDetail['approved_by_grant'],
-            decision_hook: {
-              decision_hook_id: 'h-1',
-              decision_hook_name: 'OPA gate',
-              reason: 'hook reason',
-            } as QueryDetail['decision_hook'],
-          }),
-        );
-        expect(JSON.stringify(outcome)).not.toMatch(
-          /rita|reviewer@|gina|example\.com|OPA|hook reason|secret comment|g-1|p-1/i,
-        );
+    const recorded = [[], [decision('APPROVED'), decision('REJECTED')]];
+    for (const review_decisions of recorded) {
+      for (const status of statuses) {
+        for (const cause of QUERY_DECISION_CAUSES) {
+          const outcome = deriveQueryOutcome(
+            query(status, {
+              ...because(cause, ...QUERY_DECISION_FACTORS),
+              matched_policy: policy,
+              review_decisions,
+              approved_by_grant: {
+                grant_id: 'g-1',
+                approver_email: 'gina@example.com',
+              } as QueryDetail['approved_by_grant'],
+              decision_hook: {
+                decision_hook_id: 'h-1',
+                decision_hook_name: 'OPA gate',
+                reason: 'hook reason',
+              } as QueryDetail['decision_hook'],
+            }),
+          );
+          expect(JSON.stringify(outcome)).not.toMatch(
+            /rita|reviewer@|gina|example\.com|OPA|hook reason|secret comment|g-1|p-1/i,
+          );
+        }
       }
     }
   });

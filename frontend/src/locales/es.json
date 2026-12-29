@@ -973,7 +973,7 @@
           "policy_required_review_named": "La política de enrutamiento «{{policy}}» exige un revisor para esta consulta.",
           "policy_held_back": "Una política de enrutamiento habría aprobado esta consulta automáticamente, pero la aprobación quedó retenida.",
           "policy_held_back_named": "La política de enrutamiento «{{policy}}» habría aprobado esta consulta automáticamente, pero la aprobación quedó retenida.",
-          "plan_requires_review_named": "El plan de revisión «{{plan}}» exige aprobación para este tipo de consulta.",
+          "plan_requires_review_named": "El plan de revisión «{{plan}}» exige la aprobación de un revisor para esta consulta.",
           "reviewer_rejected": "Un revisor rechazó esta consulta.",
           "reviewer_approved": "Esta consulta se aprobó tras una revisión.",
           "rejected_automatically": "Esta consulta se rechazó automáticamente.",
@@ -991,16 +991,16 @@
           "REVIEW_PLAN_REQUIRES_REVIEW": "Esta consulta necesita la aprobación de un revisor.",
           "AI_ANALYSIS_FAILED": "El análisis de IA falló al enviar esta consulta, así que debe decidir un revisor.",
           "BYTES_SCANNED_CAP_REJECTED": "Esta consulta se rechazó por el límite de datos que una consulta puede escanear.",
-          "DATA_BUDGET_REJECTED": "El presupuesto de datos del solicitante está agotado, así que esta consulta se rechazó."
+          "DATA_BUDGET_REJECTED": "El presupuesto de datos del solicitante estaba agotado, así que esta consulta se rechazó."
         },
         "factor": {
           "SQL_REVIEW_BLOCK": "Un hallazgo bloqueante de la revisión de SQL impidió la aprobación automática.",
           "BYTES_ESTIMATE_MISSING": "No se pudo estimar cuántos datos escanearía esta consulta, así que no pudo aprobarse automáticamente.",
-          "DATA_BUDGET_EXHAUSTED": "El presupuesto de datos del solicitante está agotado, así que esta consulta no pudo aprobarse automáticamente.",
+          "DATA_BUDGET_EXHAUSTED": "El presupuesto de datos del solicitante estaba agotado, así que esta consulta no pudo aprobarse automáticamente.",
           "DECISION_HOOK_FAILED": "Una comprobación de política externa no dio una respuesta utilizable, así que esta consulta no pudo aprobarse automáticamente.",
           "PRE_APPROVAL_WITHHELD": "El acceso preaprobado del solicitante no se aplicó a esta consulta, así que necesita un revisor.",
           "PRE_APPROVAL_NOT_COVERING": "El acceso preaprobado del solicitante no cubre las tablas o el tipo de sentencia de esta consulta.",
-          "NO_REVIEW_PLAN": "Esta fuente de datos no tiene plan de revisión, así que debe decidir un administrador."
+          "NO_REVIEW_PLAN": "Esta fuente de datos no tenía plan de revisión cuando se envió la consulta, así que pasó a un administrador para su revisión."
         }
       },
       "ships_in_title_one": "Se despliega en {{count}} despliegue",
