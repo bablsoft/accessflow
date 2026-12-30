@@ -31,8 +31,9 @@ class PooledSessionResetTest {
     void aPostgresSessionIsDiscardedBeforeUse() throws SQLException {
         when(connection.prepareStatement("DISCARD ALL")).thenReturn(statement);
 
-        new PooledSessionReset(new ProxySessionProperties(null)).apply(connection, DbType.POSTGRESQL);
+        new PooledSessionReset(new ProxySessionProperties(null)).apply(connection, DbType.POSTGRESQL, 30);
 
+        verify(statement).setQueryTimeout(30);
         verify(statement).execute();
         verify(statement).close();
     }
@@ -40,14 +41,14 @@ class PooledSessionResetTest {
     @ParameterizedTest
     @EnumSource(value = DbType.class, names = "POSTGRESQL", mode = EnumSource.Mode.EXCLUDE)
     void otherDialectsAreLeftAlone(DbType dbType) throws SQLException {
-        new PooledSessionReset(new ProxySessionProperties(null)).apply(connection, dbType);
+        new PooledSessionReset(new ProxySessionProperties(null)).apply(connection, dbType, 30);
 
         verifyNoInteractions(connection);
     }
 
     @Test
     void nothingIsSentWhenTheResetIsTurnedOff() throws SQLException {
-        new PooledSessionReset(new ProxySessionProperties(false)).apply(connection, DbType.POSTGRESQL);
+        new PooledSessionReset(new ProxySessionProperties(false)).apply(connection, DbType.POSTGRESQL, 30);
 
         verifyNoInteractions(connection);
     }
@@ -58,7 +59,7 @@ class PooledSessionResetTest {
         when(statement.execute()).thenThrow(new SQLException("syntax error at or near \"DISCARD\""));
 
         assertThatThrownBy(() -> new PooledSessionReset(new ProxySessionProperties(null))
-                .apply(connection, DbType.POSTGRESQL)).isInstanceOf(SQLException.class);
+                .apply(connection, DbType.POSTGRESQL, 30)).isInstanceOf(SQLException.class);
         verify(statement).close();
     }
 }
