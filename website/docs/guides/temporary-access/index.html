@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Temporary database access with approval — AccessFlow guide</title>
+  <meta name="description" content="Give someone temporary access to a production database: they ask for the tables they need, another person approves, and the access ends on its own." />
+
+  <link rel="canonical" href="https://accessflow.io/docs/guides/temporary-access/" />
+  <meta name="robots" content="index, follow" />
+  <meta name="author" content="bablsoft" />
+  <meta name="theme-color" content="#080A11" />
+  <meta name="color-scheme" content="dark light" />
+
+  <script>
+    // Prevent FOUC: apply persisted theme before first paint.
+    (function () {
+      try {
+        var t = localStorage.getItem('accessflow.theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) { /* private mode — ignore */ }
+    })();
+  </script>
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="AccessFlow" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Temporary database access with approval — AccessFlow guide" />
+  <meta property="og:description" content="Give someone temporary access to a production database: they ask for the tables they need, another person approves, and the access ends on its own." />
+  <meta property="og:url" content="https://accessflow.io/docs/guides/temporary-access/" />
+  <meta property="og:image" content="https://accessflow.io/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Temporary database access with approval — AccessFlow guide" />
+  <meta name="twitter:description" content="Give someone temporary access to a production database: they ask for the tables they need, another person approves, and the access ends on its own." />
+  <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
+  <meta name="twitter:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/app.js" defer></script>
+  <script src="/vendor/motion-15.0.2.min.js" defer></script>
+  <script src="/motion.js" defer></script>
+
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://accessflow.io/docs/guides/temporary-access/#article",
+      "breadcrumb": { "@id": "https://accessflow.io/docs/guides/temporary-access/#breadcrumb" },
+      "headline": "Give temporary database access with approval",
+      "name": "Temporary database access with approval — AccessFlow guide",
+      "description": "Give someone temporary access to a production database: they ask for the tables they need, another person approves, and the access ends on its own.",
+      "inLanguage": "en",
+      "articleSection": "Guides",
+      "datePublished": "2026-12-31",
+      "dateModified": "2026-12-31",
+      "url": "https://accessflow.io/docs/guides/temporary-access/",
+      "mainEntityOfPage": "https://accessflow.io/docs/guides/temporary-access/",
+      "image": "https://accessflow.io/og-image.png",
+      "isPartOf": {
+        "@id": "https://accessflow.io/#website"
+      },
+      "about": {
+        "@id": "https://accessflow.io/#software"
+      },
+      "author": {
+        "@id": "https://accessflow.io/#org"
+      },
+      "publisher": {
+        "@id": "https://accessflow.io/#org"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://accessflow.io/docs/guides/temporary-access/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "AccessFlow",
+          "item": "https://accessflow.io/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Documentation",
+          "item": "https://accessflow.io/docs/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Guides",
+          "item": "https://accessflow.io/docs/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 4,
+          "name": "Grant temporary access",
+          "item": "https://accessflow.io/docs/guides/temporary-access/"
+        }
+      ]
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://accessflow.io/#org",
+      "name": "bablsoft",
+      "alternateName": "bablsoft (maker of AccessFlow)",
+      "url": "https://accessflow.io/",
+      "logo": "https://accessflow.io/logo.png",
+      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
+      "sameAs": [
+        "https://github.com/bablsoft"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://accessflow.io/#software",
+      "name": "AccessFlow",
+      "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
+      "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
+      "url": "https://accessflow.io/",
+      "applicationCategory": "DeveloperApplication",
+      "publisher": { "@id": "https://accessflow.io/#org" }
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://accessflow.io/#website",
+      "url": "https://accessflow.io/",
+      "name": "AccessFlow",
+      "publisher": { "@id": "https://accessflow.io/#org" },
+      "inLanguage": "en"
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+
+<header class="nav">
+    <div class="wrap nav-inner">
+      <a href="/#top" class="logo">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+            <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </span>
+        accessflow
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/features/">Features</a>
+        <a href="/connectors/">Connectors</a>
+        <a href="/use-cases/">Use cases</a>
+        <a href="/security/">Security</a>
+        <a href="/roadmap/">Roadmap</a>
+        <a href="/docs/" aria-current="page" class="nav-link-active">Docs</a>
+      </nav>
+      <details class="nav-mobile">
+        <summary aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20" height="20" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </summary>
+        <nav class="nav-mobile-panel" aria-label="Mobile primary">
+          <a href="/features/">Features</a>
+          <a href="/connectors/">Connectors</a>
+          <a href="/use-cases/">Use cases</a>
+          <a href="/security/">Security</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/docs/" aria-current="page" class="nav-link-active">Docs</a>
+          <div class="nav-mobile-divider" aria-hidden="true"></div>
+          <a href="/#install">Quick start</a>
+          <button class="theme-toggle nav-mobile-theme" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false">
+            <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+            <span class="nav-mobile-theme-label">Switch theme</span>
+          </button>
+        </nav>
+      </details>
+      <div class="nav-right">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false" title="Toggle theme">
+          <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="gh-stars" href="https://github.com/bablsoft/accessflow" aria-label="View on GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
+            <path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/>
+          </svg>
+          bablsoft/accessflow
+        </a>
+        <a href="/#install" class="btn btn-ghost">Quick start</a>
+        <a href="/#install" class="btn btn-primary">
+          Get AccessFlow
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="wrap docs-layout">
+
+      <aside class="docs-sidebar" aria-label="Documentation table of contents">
+        <details class="docs-sidebar-mobile">
+          <summary>On this page</summary>
+          <nav class="docs-toc">
+            <p class="docs-toc-label">Connect an AI agent</p>
+            <a href="#guide-temporary-access">What you are building</a>
+            <a href="#guide-temporary-access-prepare">1. Prepare the datasource</a>
+            <a href="#guide-temporary-access-request">2. Ask for access</a>
+            <a href="#guide-temporary-access-approve">3. Approve or reject it</a>
+            <a href="#guide-temporary-access-use">4. Use it, and check the limits</a>
+            <a href="#guide-temporary-access-preapprove">5. Decide whether queries still need review</a>
+            <a href="#guide-temporary-access-end">6. Extend it or end it early</a>
+            <a href="#guide-temporary-access-evidence">7. Show who had access, and why</a>
+            <a href="#guide-temporary-access-limits">What this does not cover</a>
+            <a href="#guide-temporary-access-next">Where to go next</a>
+            <p class="docs-toc-label">Documentation</p>
+            <a href="/docs/">Overview</a>
+            <a href="/docs/install/">Install & first run</a>
+            <p class="docs-toc-label">Guides</p>
+            <a href="/docs/guides/">All guides</a>
+            <a href="/docs/guides/first-query/">Run your first query</a>
+            <a href="/docs/guides/datasource/">Add a datasource</a>
+            <a href="/docs/guides/notifications/">Send notifications</a>
+            <a href="/docs/guides/team/">Invite your team</a>
+            <a href="/docs/guides/temporary-access/" class="docs-toc-current" aria-current="page">Grant temporary access</a>
+            <a href="/docs/guides/sso/">Connect SSO</a>
+            <a href="/docs/guides/ai-analysis/">Turn on AI analysis</a>
+            <a href="/docs/guides/ai-agents/">Connect an AI agent</a>
+            <a href="/docs/guides/api-governance/">Govern an API call</a>
+            <a href="/docs/guides/deployment-approval/">Gate a CI/CD pipeline</a>
+            <a href="/docs/guides/schema-changes/">Approve schema changes</a>
+            <a href="/docs/guides/terraform/">Automate with Terraform</a>
+            <a href="/docs/guides/help-assistant/">Ask the help assistant</a>
+            <p class="docs-toc-label">Reference</p>
+            <a href="/docs/configuration/users-roles/">Users & roles</a>
+            <a href="/docs/configuration/datasources/">Datasources</a>
+            <a href="/docs/configuration/connectors/">Connectors</a>
+            <a href="/docs/configuration/review-workflows/">Review workflows</a>
+            <a href="/docs/configuration/ai/">AI</a>
+            <a href="/docs/configuration/auth/">Auth & SSO</a>
+            <a href="/docs/configuration/notifications/">Notifications</a>
+            <a href="/docs/configuration/audit-compliance/">Audit & compliance</a>
+            <a href="/docs/workflows/">End-user workflows</a>
+            <a href="/docs/iac/">Infrastructure as Code</a>
+            <a href="/docs/integrations/">Integrations &amp; boundaries</a>
+          </nav>
+        </details>
+      </aside>
+
+      <article class="docs-content">
+        <header class="docs-hero">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li><a href="/">AccessFlow</a></li>
+              <li><a href="/docs/">Documentation</a></li>
+              <li><a href="/docs/guides/">Guides</a></li>
+              <li><span aria-current="page">Grant temporary access</span></li>
+            </ol>
+          </nav>
+          <span class="eyebrow">Guides</span>
+          <h1>Give temporary database access with approval.</h1>
+          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+        </header>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access">What you are building</h2>
+          <p>
+            Nobody keeps permanent access to the production database. When someone needs it, they ask for
+            the tables they need and say why. Someone else approves, and the access ends on its own.
+          </p>
+
+          <h3>How do you give someone temporary access to a production database?</h3>
+          <p>
+            Let them request it instead of handing out a password. The request names the database, the
+            tables, the reason and a duration. After another person approves it, a gateway in front of
+            the database lets their queries through until the time is up. There is no database account
+            to create and none to remember to delete.
+          </p>
+          <p>
+            Here the gateway is AccessFlow. Allow about fifteen minutes. You need admin access, a
+            <a href="/docs/guides/datasource/">datasource</a> for the database, and two other accounts: one
+            person who asks and one who approves. If they do not have accounts yet,
+            <a href="/docs/guides/team/">invite them first</a>.
+          </p>
+
+          <div class="docs-callout info">
+            <strong>Access and approval are two different things.</strong> Temporary access lets someone
+            submit queries. Each query still goes through the datasource's review plan, unless you choose
+            otherwise in step 5.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-prepare">1. Prepare the datasource</h2>
+          <ol>
+            <li><strong>Choose who approves.</strong> Access requests go to the approvers of the review plan
+              attached to the datasource, the same people who review its queries. On the datasource's
+              <strong>Configuration</strong> tab, attach a plan with at least one approver. If the datasource
+              also has assigned reviewers, only those among them can approve.</li>
+            <li><strong>Remove permanent access.</strong> On the <strong>Permissions</strong> tab, look for people
+              whose <strong>Expires</strong> column says <em>never</em> and revoke the ones who should ask from now
+              on. This step is required for them: a request from someone who already has a permanent
+              permission of their own cannot be approved.</li>
+            <li><strong>Check group access too.</strong> Access that comes through a group is separate. It
+              stays when temporary access ends, so a group with permanent access defeats the
+              purpose.</li>
+          </ol>
+          <p>
+            Admins can approve any access request, even if the plan does not name them, and one admin
+            approval is enough. Nobody can approve their own request, admins included.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-request">2. Ask for access</h2>
+          <p>
+            The person who needs access opens sidebar → <em>Workflow</em> → <em>Access &amp; lifecycle</em> →
+            <strong>Request access</strong> and fills in the form:
+          </p>
+          <ul>
+            <li><strong>Datasource</strong>: every active datasource in the organization is listed, including those
+              they cannot use yet.</li>
+            <li><strong>Capabilities</strong>: <strong>Read</strong>, <strong>Write</strong> or <strong>DDL</strong> (changing the
+              structure of tables). Ask only for what the task needs.</li>
+            <li><strong>Tables</strong>: pick the tables, and <strong>leave Schemas empty</strong>.</li>
+            <li><strong>Duration</strong>: from one hour to seven days.</li>
+            <li><strong>Justification</strong>: the reason, a ticket number, and the names of the tables.</li>
+          </ul>
+          <div class="docs-callout warn">
+            <strong>Do not pick a schema and a table together.</strong> The two lists add up. Choosing the
+            schema <code>public</code> and the table <code>orders</code> gives access to everything in
+            <code>public</code>, not only to <code>orders</code>.
+          </div>
+          <p>
+            Naming the tables in the justification matters because the approver's list does not show
+            which tables or schemas were picked.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-approve">3. Approve or reject it</h2>
+          <p>
+            The approver opens sidebar → <em>Identity &amp; access</em> → <em>Access control</em> →
+            <strong>Access requests</strong>. Each row shows who is asking, for which datasource, what they want
+            to do, for how long and why. Before approving, check three things:
+          </p>
+          <ul>
+            <li>The justification names the tables. If it does not, reject the request and say so.</li>
+            <li>The duration fits the task. The clock starts when the last approval is given, not when the
+              request was made.</li>
+            <li>The row does not carry a <strong>Pre-approves queries</strong> tag you did not expect. Step 5
+              explains it.</li>
+          </ul>
+          <p>
+            Rejecting needs a comment. A plan with several stages or a higher number of approvals applies
+            here as well, so access can require two people.
+          </p>
+          <div class="docs-callout info">
+            <strong>Tell people where to look.</strong> Access requests show up in the notification bell inside
+            AccessFlow. They are not sent to email, Slack or Teams, so an urgent request deserves a
+            message to the approver.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-use">4. Use it, and check the limits</h2>
+          <p>
+            The requester can now pick the datasource in the query editor. Have them try a few queries, to
+            see that the limits hold. This is what happens with <strong>Read</strong> access to the table
+            <code>orders</code>:
+          </p>
+          <table class="docs-table compare-table" aria-label="What temporary read access to the orders table allows">
+            <thead><tr><th>Query</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr><td><code>SELECT id, status FROM orders</code></td><td>Accepted, then waits for review as the plan says</td></tr>
+              <tr><td><code>SELECT id FROM customers</code></td><td>Refused: the table is not on their list</td></tr>
+              <tr><td><code>UPDATE orders SET status = 'NEW' WHERE id = 1</code></td><td>Refused: no write access</td></tr>
+              <tr><td><code>DROP TABLE orders</code></td><td>Refused: no DDL access</td></tr>
+              <tr><td>Any query after the time is up</td><td>Refused: the datasource is no longer available to them</td></tr>
+            </tbody>
+          </table>
+          <p>
+            Write the table name the way the form shows it. If the form says <code>orders</code>, then
+            <code>SELECT id FROM public.orders</code> is refused, although it is the same table.
+            <a href="/docs/configuration/datasources/">Masking and row rules</a> on the datasource apply to
+            temporary access as they do to everyone else.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-preapprove">5. Decide whether queries still need review</h2>
+          <p>
+            During an incident, waiting for approval on every query can be too slow. The request form has a
+            box for that: <strong>Pre-approve queries under this grant</strong>. If the approver accepts a request
+            with this box ticked, the queries it covers run without review until the access ends. Each one
+            records whose approval it relied on.
+          </p>
+          <div class="docs-callout warn">
+            <strong>Be careful when this is combined with Write.</strong> High-risk queries still go to a person,
+            but the risk level comes from <a href="/docs/guides/ai-analysis/">AI analysis</a>. With AI analysis
+            off, an <code>UPDATE</code> with no <code>WHERE</code>, which changes every row, was approved
+            automatically in our test. Turn AI analysis on first, or keep pre-approval for read access.
+          </div>
+          <p>
+            A <a href="/docs/configuration/review-workflows/#cfg-sql-review">SQL review rule</a> set to block, or
+            a <a href="/docs/configuration/review-workflows/#cfg-routing-policies">routing policy</a> that
+            requires review, also sends a query to a person in spite of pre-approval.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-end">6. Extend it or end it early</h2>
+          <ul>
+            <li><strong>To extend it, ask again.</strong> A new request replaces the old access instead of adding to
+              it. It has to list everything the person still needs, and the time starts over when it is
+              approved.</li>
+            <li><strong>To end it early,</strong> an admin opens the datasource's <strong>Permissions</strong> tab and
+              chooses <strong>Revoke</strong> on the person's row. New queries are refused at once. The request
+              itself keeps the status <em>Approved</em>, because only the permission was removed. To have it
+              read <em>Revoked</em>, end it through the API with
+              <code>POST /api/v1/admin/access-requests/{id}/revoke</code>.</li>
+            <li><strong>When someone leaves,</strong> deactivate their account. That signs them out and ends all
+              their temporary access.</li>
+          </ul>
+          <div class="docs-callout warn">
+            <strong>Queries approved earlier can still be run.</strong> The end of access stops new queries. A query
+            that was already approved but not yet run stays runnable by the person who submitted it, even after
+            their access has expired or been revoked. If you are ending access because you no longer trust
+            the account, deactivate it.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-evidence">7. Show who had access, and why</h2>
+          <p>
+            Sidebar → <em>Governance &amp; audit</em> → <em>Audit &amp; compliance</em> → <strong>Audit log</strong> has an entry
+            for every request, approval, rejection and expiry, with the person and the time. Every query run
+            with that access is in the same log. That answers the usual audit question: who could reach
+            production that day, who allowed it, and what did they do?
+          </p>
+          <p>
+            For permanent access that remains, <a href="/docs/configuration/review-workflows/#cfg-attestation">access
+            reviews</a> ask a reviewer to confirm or remove it on a schedule.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-limits">What this does not cover</h2>
+          <ul>
+            <li><strong>Other ways into the database.</strong> Someone who knows a database password can still
+              connect directly. Change shared passwords once people go through AccessFlow.</li>
+            <li><strong>Rows already seen.</strong> Results stay with the person after their access ends.</li>
+            <li><strong>Nobody available to approve.</strong> For a real emergency, set up
+              <a href="/docs/configuration/users-roles/#cfg-break-glass">emergency access</a>: the query runs at once,
+              all admins are told, and one of them has to review it afterwards.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-temporary-access-next">Where to go next</h2>
+          <ul>
+            <li><a href="/docs/configuration/users-roles/#cfg-access-requests">Access requests</a> — the full reference,
+              including the shortest and longest duration you can allow.</li>
+            <li><a href="/docs/guides/ai-agents/">Connect an AI agent</a> — the same idea for a program instead of a
+              person.</li>
+            <li><a href="/docs/guides/schema-changes/">Approve schema changes</a> — for changes to tables rather than to
+              data.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a href="/#top" class="logo">
+            <span class="logo-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+                <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+            </span>
+            accessflow
+          </a>
+          <p class="footer-tag">Open-source database &amp; API access governance. Self-hosted, AI-assisted, audit-ready.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="/features/">Features</a></li>
+            <li><a href="/features/database-access-governance/">Database governance</a></li>
+            <li><a href="/features/api-access-governance/">API governance</a></li>
+            <li><a href="/features/deployment-governance/">Deployment governance</a></li>
+            <li><a href="/connectors/">Connectors</a></li>
+            <li><a href="/use-cases/">Use cases</a></li>
+            <li><a href="/security/">Security</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/roadmap/">Roadmap</a></li>
+            <li><a href="/changelog/">Changelog</a></li>
+            <li><a href="/ai-agents/">AI agents</a></li>
+            <li><a href="/#install">Quick start</a></li>
+            <li><a href="/#questions">Questions</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Compare</h3>
+          <ul>
+            <li><a href="/compare/">All comparisons</a></li>
+            <li><a href="/compare/accessflow-vs-bytebase/">vs Bytebase</a></li>
+            <li><a href="/compare/accessflow-vs-hoop-dev/">vs hoop.dev</a></li>
+            <li><a href="/compare/open-source-strongdm-alternative/">StrongDM alternative</a></li>
+            <li><a href="/compare/open-source-teleport-database-access-alternative/">Teleport alternative</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Docs</h3>
+          <ul>
+            <li><a href="/docs/">User documentation</a></li>
+            <li><a href="/docs/install/">Install &amp; first run</a></li>
+            <li><a href="/docs/guides/">Guides</a></li>
+            <li><a href="/docs/configuration/auth/">Auth &amp; SSO</a></li>
+            <li><a href="/docs/workflows/">End-user workflows</a></li>
+            <li><a href="/docs/iac/">Infrastructure as Code</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/docs/04-api-spec.md">REST API (GitHub)</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Community</h3>
+          <ul>
+            <li><a href="https://github.com/bablsoft/accessflow">GitHub</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/discussions">Discussions</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues">Issues</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/CLAUDE.md">Agent rulebook</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Legal</h3>
+          <ul>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/LICENSE.md">Apache 2.0 license</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/security">Security policy</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues/new">Report an issue</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bar">
+        <span>© 2026 AccessFlow contributors · Apache 2.0</span>
+        <span class="footer-social">
+          <a href="https://x.com/AccessFlowIO" aria-label="AccessFlow on X" title="AccessFlow on X">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+          </a>
+        </span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.10 generally available</span>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

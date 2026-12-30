@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-29",
+      "dateModified": "2026-12-31",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -243,11 +243,13 @@
             <a href="/docs/guides/datasource/">Add a datasource</a>
             <a href="/docs/guides/notifications/">Send notifications</a>
             <a href="/docs/guides/team/">Invite your team</a>
+            <a href="/docs/guides/temporary-access/">Grant temporary access</a>
             <a href="/docs/guides/sso/">Connect SSO</a>
             <a href="/docs/guides/ai-analysis/">Turn on AI analysis</a>
             <a href="/docs/guides/ai-agents/">Connect an AI agent</a>
             <a href="/docs/guides/api-governance/">Govern an API call</a>
             <a href="/docs/guides/deployment-approval/">Gate a CI/CD pipeline</a>
+            <a href="/docs/guides/schema-changes/">Approve schema changes</a>
             <a href="/docs/guides/terraform/">Automate with Terraform</a>
             <a href="/docs/guides/help-assistant/">Ask the help assistant</a>
             <p class="docs-toc-label">Reference</p>
@@ -278,7 +280,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-29">29 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -1360,6 +1362,10 @@ APPROVED → FAILED (execution error)</pre>
 
 <section class="docs-section">
           <h2 id="cfg-schema-changes">Schema change sets</h2>
+          <div class="docs-callout info">
+            <strong>There is a guide for this.</strong> <a href="/docs/guides/schema-changes/">Approve database schema changes, step by step</a>
+            sets up the environments, the approvals and a first change set.
+          </div>
           <p>
             <strong>What it is.</strong> A governed way to change a database's <em>structure</em> —
             create a table, add a column, drop an index — across your environments in order. A

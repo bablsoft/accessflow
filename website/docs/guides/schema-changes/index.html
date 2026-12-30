@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Approve database schema changes — AccessFlow guide</title>
+  <meta name="description" content="Move database schema changes from dev to staging to production with a person approving each step, and the same reviewed SQL running everywhere." />
+
+  <link rel="canonical" href="https://accessflow.io/docs/guides/schema-changes/" />
+  <meta name="robots" content="index, follow" />
+  <meta name="author" content="bablsoft" />
+  <meta name="theme-color" content="#080A11" />
+  <meta name="color-scheme" content="dark light" />
+
+  <script>
+    // Prevent FOUC: apply persisted theme before first paint.
+    (function () {
+      try {
+        var t = localStorage.getItem('accessflow.theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) { /* private mode — ignore */ }
+    })();
+  </script>
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="AccessFlow" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Approve database schema changes — AccessFlow guide" />
+  <meta property="og:description" content="Move database schema changes from dev to staging to production with a person approving each step, and the same reviewed SQL running everywhere." />
+  <meta property="og:url" content="https://accessflow.io/docs/guides/schema-changes/" />
+  <meta property="og:image" content="https://accessflow.io/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Approve database schema changes — AccessFlow guide" />
+  <meta name="twitter:description" content="Move database schema changes from dev to staging to production with a person approving each step, and the same reviewed SQL running everywhere." />
+  <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
+  <meta name="twitter:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/app.js" defer></script>
+  <script src="/vendor/motion-15.0.2.min.js" defer></script>
+  <script src="/motion.js" defer></script>
+
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://accessflow.io/docs/guides/schema-changes/#article",
+      "breadcrumb": { "@id": "https://accessflow.io/docs/guides/schema-changes/#breadcrumb" },
+      "headline": "Approve database schema changes, step by step",
+      "name": "Approve database schema changes — AccessFlow guide",
+      "description": "Move database schema changes from dev to staging to production with a person approving each step, and the same reviewed SQL running everywhere.",
+      "inLanguage": "en",
+      "articleSection": "Guides",
+      "datePublished": "2026-12-31",
+      "dateModified": "2026-12-31",
+      "url": "https://accessflow.io/docs/guides/schema-changes/",
+      "mainEntityOfPage": "https://accessflow.io/docs/guides/schema-changes/",
+      "image": "https://accessflow.io/og-image.png",
+      "isPartOf": {
+        "@id": "https://accessflow.io/#website"
+      },
+      "about": {
+        "@id": "https://accessflow.io/#software"
+      },
+      "author": {
+        "@id": "https://accessflow.io/#org"
+      },
+      "publisher": {
+        "@id": "https://accessflow.io/#org"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://accessflow.io/docs/guides/schema-changes/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "AccessFlow",
+          "item": "https://accessflow.io/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Documentation",
+          "item": "https://accessflow.io/docs/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Guides",
+          "item": "https://accessflow.io/docs/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 4,
+          "name": "Approve schema changes",
+          "item": "https://accessflow.io/docs/guides/schema-changes/"
+        }
+      ]
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://accessflow.io/#org",
+      "name": "bablsoft",
+      "alternateName": "bablsoft (maker of AccessFlow)",
+      "url": "https://accessflow.io/",
+      "logo": "https://accessflow.io/logo.png",
+      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
+      "sameAs": [
+        "https://github.com/bablsoft"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://accessflow.io/#software",
+      "name": "AccessFlow",
+      "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
+      "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
+      "url": "https://accessflow.io/",
+      "applicationCategory": "DeveloperApplication",
+      "publisher": { "@id": "https://accessflow.io/#org" }
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://accessflow.io/#website",
+      "url": "https://accessflow.io/",
+      "name": "AccessFlow",
+      "publisher": { "@id": "https://accessflow.io/#org" },
+      "inLanguage": "en"
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+
+<header class="nav">
+    <div class="wrap nav-inner">
+      <a href="/#top" class="logo">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+            <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </span>
+        accessflow
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/features/">Features</a>
+        <a href="/connectors/">Connectors</a>
+        <a href="/use-cases/">Use cases</a>
+        <a href="/security/">Security</a>
+        <a href="/roadmap/">Roadmap</a>
+        <a href="/docs/" aria-current="page" class="nav-link-active">Docs</a>
+      </nav>
+      <details class="nav-mobile">
+        <summary aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20" height="20" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </summary>
+        <nav class="nav-mobile-panel" aria-label="Mobile primary">
+          <a href="/features/">Features</a>
+          <a href="/connectors/">Connectors</a>
+          <a href="/use-cases/">Use cases</a>
+          <a href="/security/">Security</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/docs/" aria-current="page" class="nav-link-active">Docs</a>
+          <div class="nav-mobile-divider" aria-hidden="true"></div>
+          <a href="/#install">Quick start</a>
+          <button class="theme-toggle nav-mobile-theme" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false">
+            <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+            <span class="nav-mobile-theme-label">Switch theme</span>
+          </button>
+        </nav>
+      </details>
+      <div class="nav-right">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false" title="Toggle theme">
+          <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="gh-stars" href="https://github.com/bablsoft/accessflow" aria-label="View on GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
+            <path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/>
+          </svg>
+          bablsoft/accessflow
+        </a>
+        <a href="/#install" class="btn btn-ghost">Quick start</a>
+        <a href="/#install" class="btn btn-primary">
+          Get AccessFlow
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="wrap docs-layout">
+
+      <aside class="docs-sidebar" aria-label="Documentation table of contents">
+        <details class="docs-sidebar-mobile">
+          <summary>On this page</summary>
+          <nav class="docs-toc">
+            <p class="docs-toc-label">Connect an AI agent</p>
+            <a href="#guide-schema-changes">What you are building</a>
+            <a href="#guide-schema-changes-databases">1. Connect the databases</a>
+            <a href="#guide-schema-changes-rules">2. Block the statements you never want</a>
+            <a href="#guide-schema-changes-pipeline">3. Put the environments in order</a>
+            <a href="#guide-schema-changes-people">4. Allow someone to run schema changes</a>
+            <a href="#guide-schema-changes-write">5. Write the change set</a>
+            <a href="#guide-schema-changes-promote">6. Promote it, one environment at a time</a>
+            <a href="#guide-schema-changes-failure">7. Plan for a failure halfway</a>
+            <a href="#guide-schema-changes-drift">8. Notice changes made outside the process</a>
+            <a href="#guide-schema-changes-limits">What this does not cover</a>
+            <a href="#guide-schema-changes-next">Where to go next</a>
+            <p class="docs-toc-label">Documentation</p>
+            <a href="/docs/">Overview</a>
+            <a href="/docs/install/">Install & first run</a>
+            <p class="docs-toc-label">Guides</p>
+            <a href="/docs/guides/">All guides</a>
+            <a href="/docs/guides/first-query/">Run your first query</a>
+            <a href="/docs/guides/datasource/">Add a datasource</a>
+            <a href="/docs/guides/notifications/">Send notifications</a>
+            <a href="/docs/guides/team/">Invite your team</a>
+            <a href="/docs/guides/temporary-access/">Grant temporary access</a>
+            <a href="/docs/guides/sso/">Connect SSO</a>
+            <a href="/docs/guides/ai-analysis/">Turn on AI analysis</a>
+            <a href="/docs/guides/ai-agents/">Connect an AI agent</a>
+            <a href="/docs/guides/api-governance/">Govern an API call</a>
+            <a href="/docs/guides/deployment-approval/">Gate a CI/CD pipeline</a>
+            <a href="/docs/guides/schema-changes/" class="docs-toc-current" aria-current="page">Approve schema changes</a>
+            <a href="/docs/guides/terraform/">Automate with Terraform</a>
+            <a href="/docs/guides/help-assistant/">Ask the help assistant</a>
+            <p class="docs-toc-label">Reference</p>
+            <a href="/docs/configuration/users-roles/">Users & roles</a>
+            <a href="/docs/configuration/datasources/">Datasources</a>
+            <a href="/docs/configuration/connectors/">Connectors</a>
+            <a href="/docs/configuration/review-workflows/">Review workflows</a>
+            <a href="/docs/configuration/ai/">AI</a>
+            <a href="/docs/configuration/auth/">Auth & SSO</a>
+            <a href="/docs/configuration/notifications/">Notifications</a>
+            <a href="/docs/configuration/audit-compliance/">Audit & compliance</a>
+            <a href="/docs/workflows/">End-user workflows</a>
+            <a href="/docs/iac/">Infrastructure as Code</a>
+            <a href="/docs/integrations/">Integrations &amp; boundaries</a>
+          </nav>
+        </details>
+      </aside>
+
+      <article class="docs-content">
+        <header class="docs-hero">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li><a href="/">AccessFlow</a></li>
+              <li><a href="/docs/">Documentation</a></li>
+              <li><a href="/docs/guides/">Guides</a></li>
+              <li><span aria-current="page">Approve schema changes</span></li>
+            </ol>
+          </nav>
+          <span class="eyebrow">Guides</span>
+          <h1>Approve database schema changes, step by step.</h1>
+          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+        </header>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes">What you are building</h2>
+          <p>
+            One list of schema changes that moves from development to staging to production. A person approves
+            it before staging and again before production, and production only gets SQL that already worked
+            in staging.
+          </p>
+
+          <h3>How do you add an approval step to database schema changes?</h3>
+          <p>
+            Keep the change as one fixed list of statements, and run that same list in each environment in
+            order. Before each important environment, someone other than the author approves it. Stop people
+            from editing the list once it has started moving, so that what was reviewed is what runs in
+            production.
+          </p>
+          <p>
+            In AccessFlow the list is called a <strong>change set</strong>. Allow about half an hour. You need admin
+            access, a database for each environment, and a second person with the <strong>Reviewer</strong> role.
+          </p>
+
+          <div class="docs-callout info">
+            <strong>Already using Flyway, Liquibase or another migration tool?</strong> Keep it, and
+            <a href="/docs/guides/deployment-approval/">put an approval step in front of the pipeline</a> that runs it.
+            A change set runs the SQL itself and does not update your tool's history, so use one or the
+            other for a given database.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-databases">1. Connect the databases</h2>
+          <p>
+            <a href="/docs/guides/datasource/">Add a datasource</a> for each environment, for example
+            <em>Shop (dev)</em>, <em>Shop (staging)</em> and <em>Shop (production)</em>. The database account in each one
+            needs the right to change tables.
+          </p>
+          <p>
+            Then attach a <strong>review plan</strong> to each datasource, on its <strong>Configuration</strong> tab. The plan
+            decides who approves:
+          </p>
+          <ul>
+            <li><strong>Development</strong>: a plan with <strong>Require human approval</strong> off, if changes should run
+              there without waiting.</li>
+            <li><strong>Staging and production</strong>: a plan with <strong>Require human approval</strong> on and an approver.
+              For two approvals before production, set <strong>Minimum approvals</strong> to 2 in the production
+              plan.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-rules">2. Block the statements you never want</h2>
+          <p>
+            Without rules, a change set accepts <code>DROP TABLE</code> like any other schema statement. To stop that,
+            open sidebar → <em>Identity &amp; access</em> → <em>Access control</em> → <strong>SQL review</strong>, choose
+            <strong>Add ruleset</strong> and save one for <strong>Organization default</strong>. You do not have to change any
+            rule: with the built-in settings, a statement that drops a table or a column can no longer be saved
+            in a change set, and other changes to tables get a warning.
+          </p>
+          <p>
+            The ruleset also applies to ordinary queries, where a blocking rule sends a query to a person instead of
+            refusing it. The rules cover relational databases. See
+            <a href="/docs/configuration/review-workflows/#cfg-sql-review">SQL review</a> for the full list.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-pipeline">3. Put the environments in order</h2>
+          <p>
+            Sidebar → <em>Connections</em> → <em>Deployments</em> → <strong>Deployment Pipelines</strong> →
+            <strong>Add pipeline</strong>. Here the pipeline only holds the order of your environments, so no CI system
+            has to be connected. Then add each one on the <strong>Environments</strong> tab:
+          </p>
+          <ol>
+            <li><strong>Name</strong> it <code>dev</code>, <code>staging</code> or <code>production</code>.</li>
+            <li><strong>Order</strong> is its place in the line. Add them from first to last and leave this
+              empty.</li>
+            <li><strong>Database</strong>: pick the datasource for this environment. An environment without one is
+              skipped.</li>
+            <li><strong>Requires review</strong>: on for staging and production, off for development.</li>
+          </ol>
+          <div class="docs-callout warn">
+            <strong>The approvers come from the datasource, not from this form.</strong> <strong>Required approvals</strong> and
+            <strong>Review plan</strong> on an environment apply to deployments only. <strong>Requires review</strong> does
+            count: if it is on and the datasource's plan would not ask a person, the change is refused.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-people">4. Allow someone to run schema changes</h2>
+          <p>
+            On the <strong>Permissions</strong> tab of each of the three datasources, grant <strong>Can run DDL</strong> to
+            whoever will promote changes. DDL means statements that change tables rather than data. Admins need
+            this grant too.
+          </p>
+          <p>
+            Only admins can open the schema change pages at first. To let a lead engineer do it, create a role
+            with the <strong>Manage schema changes</strong> permission under <em>Identity &amp; access</em> →
+            <em>Identity</em> → <strong>Roles</strong>. The person who promotes a change can never approve it, so keep
+            author and approver separate.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-write">5. Write the change set</h2>
+          <p>
+            Sidebar → <em>Workflow</em> → <em>Schema changes</em> → <strong>Change sets</strong> → <strong>New change set</strong>.
+            Pick the pipeline, give it a name, then add one statement per box and choose
+            <strong>Save statements</strong>. For example:
+          </p>
+          <pre class="codeblock"><code>ALTER TABLE public.orders ADD COLUMN note text
+CREATE INDEX idx_orders_customer ON public.orders (customer_id)
+COMMENT ON COLUMN public.orders.note IS 'Support note'</code></pre>
+          <p>Saving checks each statement against all three databases' rules. These are refused:</p>
+          <table class="docs-table compare-table" aria-label="Statements a change set refuses">
+            <thead><tr><th>Statement</th><th>Why it is refused</th></tr></thead>
+            <tbody>
+              <tr><td><code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code></td><td>They read or change data. Send them as normal queries.</td></tr>
+              <tr><td><code>BEGIN; … COMMIT;</code></td><td>Each statement runs on its own, not in a transaction</td></tr>
+              <tr><td>Two statements in one box</td><td>Give each its own box</td></tr>
+              <tr><td>SQL that cannot be read, such as <code>ALTR TABLE</code></td><td>Mistakes are caught before anything runs</td></tr>
+              <tr><td><code>DROP TABLE</code></td><td>Only if you added the ruleset in step 2</td></tr>
+            </tbody>
+          </table>
+          <p>
+            Saving does not check that a table exists. That shows when the change runs in development.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-promote">6. Promote it, one environment at a time</h2>
+          <ol>
+            <li><strong>Development.</strong> On the change set's page, choose <strong>Promote to dev</strong>. With the plan
+              from step 1 it needs no approval and runs within about a minute. From this moment the statements
+              cannot be edited.</li>
+            <li><strong>Staging.</strong> Choose <strong>Promote to staging</strong>. Now it waits. The reviewer opens
+              sidebar → <em>Workflow</em> → <em>Request groups</em> → <strong>Group Reviews</strong>, reads the statements and
+              approves. The change runs within about a minute.</li>
+            <li><strong>Production.</strong> Check staging, then do the same again. This is a new approval, not a copy
+              of the one for staging.</li>
+          </ol>
+          <p>If a promotion is not possible, the page says why:</p>
+          <table class="docs-table compare-table" aria-label="Why a promotion is refused">
+            <thead><tr><th>Situation</th><th>What to do</th></tr></thead>
+            <tbody>
+              <tr><td>An earlier environment has not been applied yet</td><td>Promote to that one first. Nothing can skip staging.</td></tr>
+              <tr><td>You have no DDL permission</td><td>Grant it, as in step 4</td></tr>
+              <tr><td>The datasource's plan does not require a person</td><td>Attach a plan that does, as in step 1</td></tr>
+              <tr><td>A freeze window is active</td><td>Wait until it ends</td></tr>
+            </tbody>
+          </table>
+          <p>
+            A <strong>freeze window</strong> blocks changes during, say, a holiday sale. Add one on the pipeline's
+            <strong>Freeze windows</strong> tab. It is checked when someone promotes, not when the change runs, so do not
+            leave approvals pending when a freeze is about to start.
+          </p>
+          <div class="docs-callout warn">
+            <strong>Approval is the last chance to stop.</strong> A promotion can be cancelled while it waits for review.
+            Once approved, it can no longer be cancelled.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-failure">7. Plan for a failure halfway</h2>
+          <p>
+            There is no automatic rollback. If the second of three statements fails, the first stays, the third does not run
+            and the promotion reads <strong>Partially applied</strong>. That change set then goes no further, and
+            it cannot be edited.
+          </p>
+          <ul>
+            <li>Create a new change set for what is left, and promote that from the first environment.</li>
+            <li>The new set also runs in environments that already have part of the change, so write statements that can
+              run twice where your database allows it, such as <code>ADD COLUMN IF NOT EXISTS</code> on
+              PostgreSQL.</li>
+            <li>Keep change sets small. One table or one feature at a time is easier to review and to
+              repair.</li>
+            <li>Back up production before a change you cannot undo.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-drift">8. Notice changes made outside the process</h2>
+          <p>
+            Sidebar → <em>Workflow</em> → <em>Schema changes</em> → <strong>Schema drift</strong> → <strong>Scan now</strong> compares an
+            environment with the one before it. If someone added a column to production by hand, it is listed with
+            the difference.
+          </p>
+          <p>
+            The comparison covers tables, columns and foreign keys. It does not see indexes, default values or
+            constraints: in our test it found a column added by hand and missed an index. It reports
+            differences and never changes anything. To scan on a schedule, see
+            <a href="/docs/configuration/review-workflows/#cfg-schema-changes">Schema change sets</a>.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-limits">What this does not cover</h2>
+          <ul>
+            <li><strong>Data changes.</strong> A backfill is a normal query with its own review.</li>
+            <li><strong>Changes made with another login.</strong> Someone with the database password can still change tables
+              directly. Drift detection shows some of that afterwards but does not prevent it.</li>
+            <li><strong>Your application release.</strong> A change set does not wait for a deployment, or the other way around.
+              To release code and approve database changes together, see
+              <a href="/docs/guides/deployment-approval/">Gate a CI/CD pipeline</a>.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-schema-changes-next">Where to go next</h2>
+          <ul>
+            <li><a href="/docs/configuration/review-workflows/#cfg-schema-changes">Schema change sets</a> — the full
+              reference, with scheduled drift scans and limits.</li>
+            <li><a href="/docs/guides/notifications/">Send notifications</a> — so reviewers hear about a waiting
+              promotion in Slack, Teams or email.</li>
+            <li><a href="/docs/guides/temporary-access/">Grant temporary access</a> — for people who need to query
+              production for a few hours.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a href="/#top" class="logo">
+            <span class="logo-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+                <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+            </span>
+            accessflow
+          </a>
+          <p class="footer-tag">Open-source database &amp; API access governance. Self-hosted, AI-assisted, audit-ready.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="/features/">Features</a></li>
+            <li><a href="/features/database-access-governance/">Database governance</a></li>
+            <li><a href="/features/api-access-governance/">API governance</a></li>
+            <li><a href="/features/deployment-governance/">Deployment governance</a></li>
+            <li><a href="/connectors/">Connectors</a></li>
+            <li><a href="/use-cases/">Use cases</a></li>
+            <li><a href="/security/">Security</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/roadmap/">Roadmap</a></li>
+            <li><a href="/changelog/">Changelog</a></li>
+            <li><a href="/ai-agents/">AI agents</a></li>
+            <li><a href="/#install">Quick start</a></li>
+            <li><a href="/#questions">Questions</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Compare</h3>
+          <ul>
+            <li><a href="/compare/">All comparisons</a></li>
+            <li><a href="/compare/accessflow-vs-bytebase/">vs Bytebase</a></li>
+            <li><a href="/compare/accessflow-vs-hoop-dev/">vs hoop.dev</a></li>
+            <li><a href="/compare/open-source-strongdm-alternative/">StrongDM alternative</a></li>
+            <li><a href="/compare/open-source-teleport-database-access-alternative/">Teleport alternative</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Docs</h3>
+          <ul>
+            <li><a href="/docs/">User documentation</a></li>
+            <li><a href="/docs/install/">Install &amp; first run</a></li>
+            <li><a href="/docs/guides/">Guides</a></li>
+            <li><a href="/docs/configuration/auth/">Auth &amp; SSO</a></li>
+            <li><a href="/docs/workflows/">End-user workflows</a></li>
+            <li><a href="/docs/iac/">Infrastructure as Code</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/docs/04-api-spec.md">REST API (GitHub)</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Community</h3>
+          <ul>
+            <li><a href="https://github.com/bablsoft/accessflow">GitHub</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/discussions">Discussions</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues">Issues</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/CLAUDE.md">Agent rulebook</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Legal</h3>
+          <ul>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/LICENSE.md">Apache 2.0 license</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/security">Security policy</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues/new">Report an issue</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bar">
+        <span>© 2026 AccessFlow contributors · Apache 2.0</span>
+        <span class="footer-social">
+          <a href="https://x.com/AccessFlowIO" aria-label="AccessFlow on X" title="AccessFlow on X">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+          </a>
+        </span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.10 generally available</span>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

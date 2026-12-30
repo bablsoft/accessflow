@@ -182,9 +182,10 @@ records which. What this buys and what it costs, stated plainly:
   rules at the request-group chokepoint, and human review. A strict per-organization mode is a
   possible follow-up; it was not built because it would make the feature unusable on real
   migrations before anyone asked for it.
-- **Still refused, because the parser cannot read them** (checked against JSqlParser 5.3 at the
-  time of writing): `DO $$ … $$` blocks, `REVOKE`, `CREATE EXTENSION`, `CREATE INDEX CONCURRENTLY`
-  and the `SET name TO value` spelling. These are parser gaps, not policy — they surface as
+- **Still refused, because the parser cannot read them** (`DO` checked on
+  2.10.0 with JSqlParser 5.4, `SET` against 5.3): `DO $$ … $$` blocks and the `SET name TO value`
+  spelling. `REVOKE`, `CREATE EXTENSION` and `CREATE INDEX CONCURRENTLY` were on this list until 5.4
+  and are accepted now. These are parser gaps, not policy — they surface as
   `…_STATEMENT_INVALID`, and widening the parser is a separate piece of work.
 
 **Deterministic SQL review.** Finally the statement is evaluated by `sqlreview.api.SqlReviewService`
