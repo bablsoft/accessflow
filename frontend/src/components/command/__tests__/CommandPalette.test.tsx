@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
@@ -7,7 +7,9 @@ import type { AuthUser } from '@/api/auth';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { usePreferencesStore } from '@/store/preferencesStore';
 
-const { listQueriesMock } = vi.hoisted(() => ({ listQueriesMock: vi.fn() }));
+const { listQueriesMock, get } = vi.hoisted(() => ({ listQueriesMock: vi.fn(), get: vi.fn() }));
+
+vi.mock('@/api/client', () => ({ apiClient: { get } }));
 
 vi.mock('@/api/queries', async () => {
   const actual = await vi.importActual<typeof import('@/api/queries')>('@/api/queries');
@@ -15,6 +17,10 @@ vi.mock('@/api/queries', async () => {
 });
 
 const { CommandPalette } = await import('../CommandPalette');
+
+/** An action row repeats its entity's name in the hint. */
+const LABEL = { selector: '.af-cmd-label' };
+const PLACEHOLDER = 'Search pages, queries, datasources…';
 
 // cmdk scrolls the selected item into view; jsdom has no implementation.
 Element.prototype.scrollIntoView = vi.fn();
@@ -33,8 +39,24 @@ const admin: AuthUser = {
 };
 
 function Where() {
-  return <div data-testid="where">{useLocation().pathname}</div>;
+  const { pathname, search, state } = useLocation();
+  return (
+    <>
+      <div data-testid="where">{pathname}</div>
+      <div data-testid="where-search">{search}</div>
+      <div data-testid="where-state">{JSON.stringify(state)}</div>
+    </>
+  );
 }
+
+/** Answers every list request from `lists`, by path; one that is not named is empty. */
+const answer = (lists: Record<string, unknown[] | Error>) => (path: string) => {
+  const rows = lists[path] ?? [];
+  if (rows instanceof Error) return Promise.reject(rows);
+  return Promise.resolve({
+    data: path === '/api/v1/access-requests/datasources' ? rows : { content: rows },
+  });
+};
 
 function renderPalette(user: AuthUser = admin, open = true) {
   const onClose = vi.fn();
@@ -52,6 +74,7 @@ function renderPalette(user: AuthUser = admin, open = true) {
 
 describe('CommandPalette', () => {
   beforeEach(() => {
+    get.mockReset().mockImplementation(answer({}));
     listQueriesMock.mockReset();
     listQueriesMock.mockResolvedValue({ content: [], page: 0, size: 5, total_elements: 0, total_pages: 0 });
     usePreferencesStore.setState({ navRecent: [], theme: 'light' });
@@ -59,7 +82,7 @@ describe('CommandPalette', () => {
 
   it('renders nothing and fetches nothing while closed', () => {
     renderPalette(admin, false);
-    expect(screen.queryByPlaceholderText('Search pages and actions…')).toBeNull();
+    expect(screen.queryByPlaceholderText(PLACEHOLDER)).toBeNull();
     expect(listQueriesMock).not.toHaveBeenCalled();
   });
 
@@ -82,14 +105,16 @@ describe('CommandPalette', () => {
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin$/);
   });
 
-  it('filters by typed text and shows the empty state', () => {
+  it('filters by typed text and shows the empty state', async () => {
     renderPalette();
-    const input = screen.getByPlaceholderText('Search pages and actions…');
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
     fireEvent.change(input, { target: { value: 'audit log' } });
     expect(screen.getByText('Audit log')).toBeInTheDocument();
     expect(screen.queryByText('Datasources')).toBeNull();
     fireEvent.change(input, { target: { value: 'zzzzzz' } });
-    expect(screen.getByText('No results')).toBeInTheDocument();
+    // Not before the lists have answered.
+    expect(screen.queryByText('No results')).toBeNull();
+    expect(await screen.findByText('No results')).toBeInTheDocument();
   });
 
   it('drops the self-service request pages the organization does not offer', () => {
@@ -144,5 +169,245 @@ describe('CommandPalette', () => {
     renderPalette({ ...admin, role: 'READONLY', permissions: [] });
     expect(screen.queryByText('New query')).toBeNull();
     expect(listQueriesMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('CommandPalette — entity search (#1479)', () => {
+  const DATASOURCES = '/api/v1/datasources';
+  const TEMPLATES = '/api/v1/query-templates';
+  const CONNECTORS = '/api/v1/api-connectors';
+  const USERS = '/api/v1/admin/users';
+  const orders = { id: 'ds-1', name: 'orders-prod', db_type: 'POSTGRESQL', active: true };
+  const as = (...permissions: string[]): AuthUser =>
+    ({ ...admin, role: 'CUSTOM', permissions } as unknown as AuthUser);
+
+  const type = (value: string) =>
+    fireEvent.change(screen.getByPlaceholderText(PLACEHOLDER), { target: { value } });
+  const group = async (heading: string) =>
+    within((await screen.findByText(heading)).closest('[cmdk-group]') as HTMLElement);
+  const went = () => ({
+    to: `${screen.getByTestId('where').textContent}${screen.getByTestId('where-search').textContent}`,
+    state: JSON.parse(screen.getByTestId('where-state').textContent || 'null') as unknown,
+  });
+  const asked = () => get.mock.calls.map((call) => call[0] as string);
+
+  beforeEach(() => {
+    get.mockReset().mockImplementation(answer({}));
+    listQueriesMock.mockReset().mockResolvedValue({ content: [] });
+    usePreferencesStore.setState({ navRecent: [], theme: 'light' });
+  });
+
+  it('opens a datasource, its settings, or a new query on it', async () => {
+    get.mockImplementation(answer({ [DATASOURCES]: [orders] }));
+    renderPalette();
+    type('orders');
+    const rows = await group('Datasources');
+    expect(rows.getAllByRole('option')).toHaveLength(3);
+    expect(screen.queryByText('No results')).toBeNull();
+    fireEvent.click(rows.getByText('Open settings'));
+    expect(went()).toEqual({ to: '/datasources/ds-1/settings', state: null });
+    fireEvent.click(rows.getByText('New query on orders-prod'));
+    expect(went()).toEqual({ to: '/editor', state: { datasourceId: 'ds-1' } });
+  });
+
+  it('sends Enter to the first result', async () => {
+    get.mockImplementation(answer({ [DATASOURCES]: [orders] }));
+    renderPalette();
+    type('orders');
+    await screen.findByText('New query on orders-prod');
+    fireEvent.keyDown(screen.getByPlaceholderText(PLACEHOLDER), { key: 'Enter' });
+    expect(went().to).toBe('/datasources/ds-1/settings');
+  });
+
+  it('selects the first row whichever list answers first, unless the user moved', async () => {
+    const lists = answer({ [DATASOURCES]: [orders], [USERS]: [{ id: 'u2', email: 'orders@x.io' }] });
+    let release = () => {};
+    get.mockImplementation((path: string) =>
+      path === DATASOURCES
+        ? new Promise((resolve) => { release = () => resolve(lists(path)); })
+        : lists(path),
+    );
+    const selected = () => document.querySelector('[cmdk-item][aria-selected="true"]');
+    renderPalette();
+    type('orders');
+    await screen.findByText('orders@x.io');
+    expect(selected()).toHaveTextContent('orders@x.io');
+    release();
+    await screen.findByText('New query on orders-prod');
+    await waitFor(() => expect(selected()).toHaveTextContent('orders-prodPostgreSQL'));
+    expect(await screen.findByText('Results: 4')).toBeInTheDocument();
+    cleanup();
+
+    get.mockClear();
+    renderPalette();
+    type('orders');
+    await screen.findByText('orders@x.io');
+    fireEvent.keyDown(screen.getByPlaceholderText(PLACEHOLDER), { key: 'End' });
+    release();
+    await screen.findByText('New query on orders-prod');
+    expect(selected()).toHaveTextContent('orders@x.io');
+  });
+
+  it('offers only a new query to a user who cannot manage datasources', async () => {
+    get.mockImplementation(answer({ [DATASOURCES]: [orders] }));
+    renderPalette(as('QUERY_SUBMIT_DML'));
+    type('orders');
+    const rows = await group('Datasources');
+    expect(rows.queryByText('Open settings')).toBeNull();
+    fireEvent.click(rows.getByText('orders-prod', LABEL));
+    expect(went()).toEqual({ to: '/editor', state: { datasourceId: 'ds-1' } });
+    expect(asked()).not.toContain(USERS);
+  });
+
+  it('offers no new query on an inactive datasource', async () => {
+    get.mockImplementation(answer({ [DATASOURCES]: [{ ...orders, active: false }] }));
+    renderPalette();
+    type('orders');
+    const rows = await group('Datasources');
+    expect(rows.getByText('Open settings')).toBeInTheDocument();
+    expect(rows.queryByText(/New query on/)).toBeNull();
+  });
+
+  it('finds a query by its SQL and drops the recent ones while searching', async () => {
+    const query = (id: string) => ({ id, status: 'EXECUTED', datasource: { id: 'd', name: 'db' } });
+    listQueriesMock.mockImplementation((filters: { q?: string }) =>
+      Promise.resolve({ content: [query(filters.q ? 'found123456' : 'recent12345')] }),
+    );
+    renderPalette();
+    expect(await screen.findByText('recent12')).toBeInTheDocument();
+    type('from orders where');
+    fireEvent.click(await screen.findByText('found123'));
+    expect(went().to).toBe('/queries/found123456');
+    expect(screen.queryByText('recent12')).toBeNull();
+    expect(screen.queryByText('No results')).toBeNull();
+  });
+
+  it('opens a template in the editor', async () => {
+    get.mockImplementation(
+      answer({ [TEMPLATES]: [{ id: 't1', name: 'Daily', body: 'select 1', datasource_id: 'ds-1' }] }),
+    );
+    renderPalette();
+    type('daily');
+    fireEvent.click(await screen.findByText('Use template'));
+    expect(went()).toEqual({ to: '/editor', state: { presetSql: 'select 1', datasourceId: 'ds-1' } });
+  });
+
+  it('asks for the values of a template that has placeholders', async () => {
+    get.mockImplementation(
+      answer({ [TEMPLATES]: [{ id: 't1', name: 'By id', body: 'select :id', datasource_id: null }] }),
+    );
+    const { onClose } = renderPalette();
+    type('by id');
+    fireEvent.click(await screen.findByText('Use template'));
+    expect(onClose).toHaveBeenCalled();
+    expect(went().to).toBe('/dashboard');
+    fireEvent.change(await screen.findByLabelText(':id'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(went().to).toBe('/editor'));
+    expect(went().state).toEqual({ presetSql: expect.stringContaining('42') as unknown });
+  });
+
+  it('opens a connector where the user can use it', async () => {
+    const connector = { id: 'c1', name: 'billing', protocol: 'REST', active: true };
+    get.mockImplementation(answer({ [CONNECTORS]: [connector] }));
+    renderPalette();
+    type('billing');
+    fireEvent.click((await group('API connectors')).getByText('billing', LABEL));
+    expect(went().to).toBe('/api-connectors/c1/settings');
+    cleanup();
+
+    renderPalette(as('QUERY_SUBMIT_DML'));
+    type('billing');
+    const rows = await group('API connectors');
+    expect(rows.queryByText('Open settings')).toBeNull();
+    fireEvent.click(rows.getByText('billing', LABEL));
+    expect(went()).toEqual({ to: '/api-editor', state: { connectorId: 'c1' } });
+  });
+
+  it('opens a person in the filtered users list and a service account on its own page', async () => {
+    get.mockImplementation(
+      answer({
+        [USERS]: [
+          { id: 'u2', email: 'bob+qa@example.com', display_name: 'Bob', principal_type: 'HUMAN' },
+          { id: 'u3', email: 'ci@example.com', display_name: 'CI bot', principal_type: 'SERVICE_ACCOUNT' },
+        ],
+      }),
+    );
+    renderPalette();
+    type('example');
+    fireEvent.click(await screen.findByText('Bob'));
+    expect(went().to).toBe('/admin/users?q=bob%2Bqa%40example.com');
+    fireEvent.click(screen.getByText('CI bot'));
+    expect(went().to).toBe('/admin/service-accounts/u3');
+    cleanup();
+
+    renderPalette(as('USER_MANAGE'));
+    type('example');
+    fireEvent.click(await screen.findByText('CI bot'));
+    expect(went().to).toBe('/admin/users?q=ci%40example.com');
+  });
+
+  it('opens a pipeline, a group and the prefilled access request', async () => {
+    get.mockImplementation(
+      answer({
+        '/api/v1/deployment-pipelines': [{ id: 'p1', name: 'web app', provider: 'GITHUB_ACTIONS' }],
+        '/api/v1/admin/groups': [{ id: 'g1', name: 'web team' }],
+        '/api/v1/access-requests/datasources': [{ id: 'ds-9', name: 'web-db' }],
+      }),
+    );
+    renderPalette();
+    type('web');
+    fireEvent.click(await screen.findByText('web app'));
+    expect(went().to).toBe('/admin/deployment-pipelines/p1');
+    fireEvent.click(screen.getByText('web team'));
+    expect(went().to).toBe('/admin/groups/g1');
+    fireEvent.click(screen.getByText('Request access to web-db'));
+    expect(went().to).toBe('/access-requests?datasource_id=ds-9');
+  });
+
+  it('opens the review queue, and only for a reviewer', () => {
+    renderPalette();
+    fireEvent.click(screen.getByText('Open review queue'));
+    expect(went().to).toBe('/reviews');
+    cleanup();
+    renderPalette(as('QUERY_SUBMIT_DML'));
+    expect(screen.queryByText('Open review queue')).toBeNull();
+  });
+
+  it('says why nothing is found yet, and when part of the search failed', async () => {
+    get.mockImplementation(answer({ [DATASOURCES]: [orders], [USERS]: new Error('boom') }));
+    renderPalette();
+    const status = () => within(screen.getByRole('dialog')).getByRole('status');
+    expect(status()).toBeEmptyDOMElement();
+    type('~');
+    expect(status()).toHaveTextContent('2');
+    expect(screen.queryByText('No results')).toBeNull();
+    type('orders');
+    expect(status()).toHaveTextContent('Searching');
+    await screen.findByText('New query on orders-prod');
+    await waitFor(() => expect(status()).toHaveTextContent('Some results could not be loaded'));
+  });
+
+  it('opens blank again after it was closed', () => {
+    const client = new QueryClient();
+    const tree = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CommandPalette open={open} onClose={vi.fn()} user={admin} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(true));
+    const selected = () => document.querySelector('[cmdk-item][aria-selected="true"]');
+    const first = selected()?.textContent;
+    fireEvent.keyDown(screen.getByPlaceholderText(PLACEHOLDER), { key: 'End' });
+    expect(selected()?.textContent).not.toBe(first);
+    type('orders');
+    fireEvent.keyDown(screen.getByPlaceholderText(PLACEHOLDER), { key: 'End' });
+    rerender(tree(false));
+    rerender(tree(true));
+    expect(selected()?.textContent).toBe(first);
+    expect(screen.getByPlaceholderText(PLACEHOLDER)).toHaveValue('');
+    expect(screen.getByPlaceholderText(PLACEHOLDER)).toHaveAttribute('maxlength', '100');
   });
 });

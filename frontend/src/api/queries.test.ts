@@ -89,6 +89,14 @@ describe('api/queries', () => {
     });
   });
 
+  it('listQueries forwards q', async () => {
+    get.mockResolvedValueOnce({ data: { content: [] } });
+    await queriesApi.listQueries({ q: 'from orders', from: '2026-01-01T00:00:00Z', size: 5 });
+    expect(get).toHaveBeenCalledWith('/api/v1/queries', {
+      params: { q: 'from orders', from: '2026-01-01T00:00:00Z', size: 5 },
+    });
+  });
+
   it('listQueries omits undefined filters', async () => {
     get.mockResolvedValueOnce({
       data: { content: [], page: 0, size: 20, total_elements: 0, total_pages: 0, last: true },

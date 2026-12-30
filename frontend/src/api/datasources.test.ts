@@ -64,6 +64,14 @@ describe('api/datasources', () => {
     expect(get).toHaveBeenCalledWith('/api/v1/datasources', { params: {} });
   });
 
+  it('listDatasources forwards q and leaves a blank one out', async () => {
+    get.mockResolvedValue({ data: { content: [] } });
+    await datasourcesApi.listDatasources({ q: 'orders', size: 5 });
+    expect(get).toHaveBeenLastCalledWith('/api/v1/datasources', { params: { q: 'orders', size: 5 } });
+    await datasourcesApi.listDatasources({ q: '' });
+    expect(get).toHaveBeenLastCalledWith('/api/v1/datasources', { params: {} });
+  });
+
   it('listDatasources forwards page and size', async () => {
     get.mockResolvedValueOnce({
       data: { content: [datasourceFixture], page: 1, size: 50, total_elements: 60, total_pages: 2, last: false },

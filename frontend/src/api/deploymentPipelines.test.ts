@@ -98,6 +98,14 @@ describe('api/deploymentPipelines', () => {
     expect(page.content).toHaveLength(1);
   });
 
+  it('forwards q', async () => {
+    get.mockResolvedValue({ data: { content: [] } });
+    await api.listDeploymentPipelines({ q: 'web', size: 5 });
+    expect(get).toHaveBeenCalledWith('/api/v1/deployment-pipelines', {
+      params: { q: 'web', size: 5 },
+    });
+  });
+
   it('omits pagination params when not provided', async () => {
     get.mockResolvedValue({ data: { content: [] } });
     await api.listDeploymentPipelines();

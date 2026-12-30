@@ -695,6 +695,7 @@
     "access_denied_ask_admin_for_access": "请联系管理员申请访问权限。",
     "schema_request_access": "缺少某张表？申请访问",
     "draft_restored": "已恢复您上次访问时的草稿。",
+    "preset_datasource_unavailable": "您无法使用为此查询选择的数据源，因此已改选 {{name}}。请在提交前确认。",
     "draft_discard": "放弃草稿"
   },
   "dry_run_panel": {
@@ -2170,6 +2171,7 @@
     "users": {
       "title": "用户",
       "subtitle_count": "组织中有 {{count}} 个用户",
+      "subtitle_matches": "匹配的用户：{{count}}",
       "search_placeholder": "搜索姓名或邮箱…",
       "filter_all_roles": "所有角色",
       "filter_all_providers": "所有提供方",
@@ -2184,6 +2186,7 @@
       "status_inactive": "停用",
       "load_error": "加载用户失败",
       "empty": "暂无用户。",
+      "empty_filtered": "没有符合搜索或筛选条件的用户。",
       "invite_modal_title": "邀请用户",
       "edit_modal_title": "编辑 · {{email}}",
       "label_email": "邮箱",
@@ -7846,7 +7849,7 @@
   },
   "command": {
     "label": "命令面板",
-    "placeholder": "搜索页面和操作…",
+    "placeholder": "搜索页面、查询、数据源…",
     "open": "搜索",
     "empty": "没有结果",
     "group_pages": "页面",
@@ -7855,7 +7858,24 @@
     "group_actions": "操作",
     "action_new_query": "新建查询",
     "action_toggle_theme": "切换主题",
-    "action_profile": "打开个人资料"
+    "action_profile": "打开个人资料",
+    "group_queries_search": "查询",
+    "group_datasources": "数据源",
+    "group_templates": "查询模板",
+    "group_connectors": "API 连接器",
+    "group_pipelines": "部署流水线",
+    "group_users": "用户",
+    "group_groups": "用户组",
+    "group_request_access": "申请访问",
+    "action_new_query_on": "在 {{name}} 上新建查询",
+    "action_request_access_to": "申请访问 {{name}}",
+    "action_use_template": "使用模板",
+    "action_open_settings": "打开设置",
+    "action_open_reviews": "打开审核队列",
+    "searching": "正在搜索…",
+    "results_count": "结果：{{count}}",
+    "partial_failure": "部分结果无法加载",
+    "min_chars": "至少输入 {{count}} 个字符以搜索数据源、查询等"
   },
   "shortcuts": {
     "title": "键盘快捷键",

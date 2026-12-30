@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
@@ -68,11 +68,11 @@ function page(content: User[]) {
   return { content, page: 0, size: 20, total_elements: content.length, total_pages: 1 };
 }
 
-function wrap(node: ReactNode) {
+function wrap(node: ReactNode, url = '/admin/users') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/admin/users']}>
+      <MemoryRouter initialEntries={[url]}>
         <AntdApp>
           <Routes>
             <Route path="/admin/users" element={node} />
@@ -201,5 +201,63 @@ describe('UsersPage — effective access (#946)', () => {
     fireEvent.click(within(row!).getByRole('button', { name: 'Edit' }));
     await screen.findByText('Deactivate');
     expect(screen.queryByText('Effective access')).not.toBeInTheDocument();
+  });
+});
+
+describe('UsersPage — text search (#1479)', () => {
+  beforeEach(() => {
+    listUsers.mockReset();
+    listInvitations.mockReset();
+    listInvitations.mockResolvedValue({ content: [], page: 0, size: 20, total_elements: 0, total_pages: 0 });
+    listUsers.mockResolvedValue({ ...page([user({})]), total_elements: 60, total_pages: 3 });
+  });
+  const box = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Search name or email…' });
+
+  it('sends ?q= to the server and shows whatever comes back', async () => {
+    render(wrap(<UsersPage />, '/admin/users?q=bob%2Bqa%40example.com'));
+    // The server decides: Alice is shown although the row does not contain the text.
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    expect(box()).toHaveValue('bob+qa@example.com');
+    expect(listUsers.mock.calls[0]![0]).toEqual({
+      page: 0, size: 20, sort: 'email,asc', q: 'bob+qa@example.com',
+    });
+  });
+
+  it('goes back to the first page for a new search', async () => {
+    render(wrap(<UsersPage />, '/admin/users?page=2'));
+    await screen.findByText('Alice');
+    expect(listUsers.mock.calls[0]![0]).toMatchObject({ page: 2 });
+    fireEvent.change(box(), { target: { value: ' bob ' } });
+    fireEvent.keyDown(box(), { key: 'Enter', code: 'Enter' });
+    await waitFor(() =>
+      expect(listUsers.mock.lastCall![0]).toMatchObject({ page: 0, q: 'bob' }),
+    );
+  });
+
+  it('ignores a ?q= longer than the server takes', async () => {
+    render(wrap(<UsersPage />, `/admin/users?q=${'x'.repeat(101)}`));
+    await screen.findByText('Alice');
+    expect(listUsers.mock.calls[0]![0]).not.toHaveProperty('q');
+    expect(box()).toHaveAttribute('maxlength', '100');
+  });
+
+  it('drops the other filters when a link names one person', async () => {
+    render(
+      wrap(
+        <>
+          <UsersPage />
+          <Link to="/admin/users?q=alice">find alice</Link>
+        </>,
+      ),
+    );
+    await screen.findByText('Alice');
+    fireEvent.mouseDown(screen.getByText('All providers'));
+    fireEvent.click(await screen.findByTitle('SAML'));
+    await waitFor(() => expect(screen.queryByText('Alice')).toBeNull());
+    expect(screen.getByText('No users match your search or filters.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('find alice'));
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    expect(screen.getByText('Matching users: 60')).toBeInTheDocument();
   });
 });

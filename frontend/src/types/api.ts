@@ -2597,6 +2597,8 @@ export interface UserListFilters {
   sort?: string;
   /** Server-side principal filter (#875); omitted = every principal. */
   principal_type?: PrincipalType;
+  /** Matches the email or the display name (#1476); the server takes at most 100 characters. */
+  q?: string;
 }
 
 export interface DatasourcePermission {

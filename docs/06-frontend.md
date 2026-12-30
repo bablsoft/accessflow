@@ -112,7 +112,7 @@ accessflow-ui/
 │   │   │
 │   │   ├── layout/                  # Page, PageBody, FilterBar, FilterInput, ColumnChooser (#1506), SavedViewsPicker (#1507), DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
 │   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user; SessionConfirmCloser — closes open confirms when that user changes
-│   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree
+│   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree and the entities behind it
 │   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
 │   │       ├── HelpChatLauncher.tsx  # Fixed launcher; renders null unless availability.enabled
@@ -141,6 +141,7 @@ accessflow-ui/
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
 │   │   ├── useListUrlState.ts      # A list's filters, sort and page in the URL (#1506)
 │   │   ├── useLastPageFallback.ts  # Moves a page past the end to the last one (#1506)
+│   │   ├── usePresetKey.ts         # Tells a page that a link to itself brought a new preset (#1479)
 │   │   ├── useColumnVisibility.ts  # A list's visible columns + the chooser's options (#1506)
 │   │   ├── useSavedViews.ts        # A list's saved views, applying one, and the default view (#1507)
 │   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
@@ -379,7 +380,7 @@ Available to any authenticated user (AF-378, AF-567). A form (`api/accessRequest
 - Connector branch (AF-567): connector `Select` populated from `GET /api/v1/access-requests/connectors` (label `name (protocol)`), capability checkboxes **without DDL** (not meaningful for connectors; break-glass is never self-requestable), and an optional allowed-operations multi-select populated from `GET /api/v1/access-requests/connectors/{id}/operations` (empty = all operations) — mirroring the backend `@ExactlyOneResource` shape rules.
 - Shared: a duration `Select` (preset ISO-8601 periods 1h–7d) and a justification textarea (max 4,000, mirroring the backend `@Size`).
 - The schema/table dropdowns are populated by `GET /api/v1/access-requests/datasources/{id}/schema` (AF-389) — a JIT-scoped, non-permission-gated introspection so even a requester with no grant can scope the request; tables are filtered to the selected schemas. Tag mode still allows free-text entry when introspection is unavailable, and the selections clear when the datasource changes. The page is a full-height flex column with its own scroll region (header fixed, body scrolls).
-- **URL prefill** (#1450) — every in-context entry point (the editor's refusal alert, its schema-tree link and its empty state, and the buttons on [My access](#myaccesspage-my-access)) links here through `buildRequestAccessUrl` in the pure `pages/access-requests/accessRequestPrefill.ts`, and the page reads the link once with `parsePrefill` (lazy `useState` initialiser), so builder and parser cannot drift. Parameters: `datasource_id` **or** `connector_id` (UUIDs; the datasource wins if both are sent), `capabilities` (`read` / `write` / `ddl`), `schemas`, `tables`, `operations`, and `reason` (`denied` | `browse`). Lists are comma-separated with each item percent-encoded on its own, so a name may contain a comma. Unknown values are dropped and the lists are capped at the backend `@Size` limits (50 schemas, 200 tables, 200 operations); a connector link drops `ddl`, schemas and tables. **The URL carries identifiers and names only — never SQL or other free text**; the justification starts from a `t()` template (`access.request.stub_denied` / `stub_denied_tables` / `stub_browse`) that the user edits. A prefilled id that is not in the requestable list is ignored silently and the form opens with its defaults; a requestable list that could not be loaded is not silent — the form shows `access.request.resources_load_failed` with **Retry** (the prefill is not re-applied after a retry). While a prefill is being resolved the form is a `Skeleton`, because Ant Design reads `initialValues` only at mount; `initialValues` do not fire `onValuesChange`, so an untouched prefill never trips `UnsavedChangesGuard`. After a successful submit the form is reset to blank explicitly and the query string is removed. The form is named `access-request` (field ids `access-request_<field>`).
+- **URL prefill** (#1450) — every in-context entry point (the editor's refusal alert, its schema-tree link and its empty state, the buttons on [My access](#myaccesspage-my-access), and the command palette) links here through `buildRequestAccessUrl` in the pure `pages/access-requests/accessRequestPrefill.ts`, and the page reads each link once with `parsePrefill` (lazy `useState` initialiser; a new link mounts the form again), so builder and parser cannot drift. Parameters: `datasource_id` **or** `connector_id` (UUIDs; the datasource wins if both are sent), `capabilities` (`read` / `write` / `ddl`), `schemas`, `tables`, `operations`, and `reason` (`denied` | `browse`). Lists are comma-separated with each item percent-encoded on its own, so a name may contain a comma. Unknown values are dropped and the lists are capped at the backend `@Size` limits (50 schemas, 200 tables, 200 operations); a connector link drops `ddl`, schemas and tables. **The URL carries identifiers and names only — never SQL or other free text**; the justification starts from a `t()` template (`access.request.stub_denied` / `stub_denied_tables` / `stub_browse`) that the user edits. A prefilled id that is not in the requestable list is ignored silently and the form opens with its defaults; a requestable list that could not be loaded is not silent — the form shows `access.request.resources_load_failed` with **Retry** (the prefill is not re-applied after a retry). While a prefill is being resolved the form is a `Skeleton`, because Ant Design reads `initialValues` only at mount; `initialValues` do not fire `onValuesChange`, so an untouched prefill never trips `UnsavedChangesGuard`. After a successful submit the form is reset to blank explicitly and the query string is removed. The form is named `access-request` (field ids `access-request_<field>`).
 - **Current grant** (#1450) — for the selected datasource the page loads `GET /me/access/datasources/{id}` (`api/myAccess.ts`, `myAccessKeys.datasource(id)`, `retry: false` — a 404 means "no grant" and shows nothing). An approved request **replaces** the caller's time-boxed direct grant, so `mergeWithCurrentGrant` unions that grant's capabilities and its own allow-list entries (the entries whose `source_indexes` include the `DIRECT` source) into the request, and an info `Alert` (`access.request.replaces_current`, `role="status"`) says so; if that grant contributes no entry to either list the request stays unrestricted and the notice switches to `access.request.replaces_current_all_tables`, which tells the user to leave Schemas and Tables empty — naming a table there would trade "every table" for that one. The response cannot say whether the direct grant itself is open or another grant opens the lists (enforcement empties a list for every grant once one grant leaves it open), so both cases are treated as open: the caller already reaches every table either way. So an **untouched** merged request never narrows the table scope; a user can still narrow it by editing, which is their call. The replacing grant expires at *now + the requested duration*, so `durationCovering` raises the form's duration to the shortest option that outlasts the replaced grant (the longest option, 7 days, when none does — the notice says the new access may end sooner). The replacing grant never carries `can_break_glass`; that is `AccessGrantMaterializer`'s rule and the form cannot change it. Group grants are not consulted and not touched. Picking another datasource takes back what the merge filled in for the previous one — the capabilities it ticked (`carriedCapabilities`) and an unedited refusal stub — and keeps what the user ticked or wrote. A connector prefill has no such merge or notice, although a connector approval also replaces a time-boxed connector permission: no entry point builds a connector link yet. The merge runs for a URL prefill and again when the user picks a datasource by hand (`queryClient.query` in the `Select`'s `onChange`, not an effect). When `jit_requestable` is `false` — a direct grant with no expiry — a warning `Alert` (`access.request.standing_grant`) explains that a reviewer cannot approve the request; Submit stays enabled, because the backend accepts the request and a client-only block would break validation parity. Any other failure of the lookup shows `access.request.current_access_unknown`.
 - The page surfaces the requester's status first, then the form. At the top, an active-request highlight card shows the single most relevant request — the newest one still `PENDING` (an "Awaiting approval" note) or an `APPROVED` grant that hasn't expired (with a remaining-TTL chip refreshed on a 1-minute tick). Below it, a "My access requests" table lists all of the caller's access requests with a resource cell (kind tag + datasource/connector name), an `AccessStatusPill`, a remaining-TTL chip for active grants (via `utils/accessTtl.ts`), an operations-count tag on operation-scoped connector requests, and a Cancel action on `PENDING` rows (`DELETE /api/v1/access-requests/{id}`). The new-request form sits below the table under a "New access request" heading.
 
@@ -1098,8 +1099,41 @@ light/dark theme toggle, the
   the same permission- and domain-filtered tree the sidebar renders, plus the settings hub when it
   has cards for them — and lists recently visited
   destinations (`preferencesStore.navRecent`, newest first, capped at six), a few actions (new
-  query, switch theme, profile) and the five most recent queries (fetched only while open, and
-  only with `QUERY_SUBMIT_SELECT`). It replaces the earlier decision to ship no global search.
+  query, open review queue, switch theme, profile) and, while nothing is typed, the five most recent
+  queries (fetched only while open, and only with *Query history* in the menu). It replaces the
+  earlier decision to ship no global search.
+  - **Entity search** (#1479). From two typed characters, `useEntitySearch` asks the list endpoints
+    for datasources, query templates, API connectors, deployment pipelines, users and groups
+    (`q`, five rows each, 250 ms after the typing pauses), and `EntityResults` renders them. Queries
+    need three characters and look back 90 days, because the SQL text has no index. *Request access*
+    matches `GET /access-requests/datasources` in the browser.
+  - A list is asked only when a page that uses it is in the user's menu, so a role never sends a
+    request it would get a 403 for. The query editor is enough for datasources and templates, the API
+    editor for connectors. What a row shows is what the server returned to that user. Results stay in
+    the TanStack Query cache; nothing goes to Zustand or browser storage.
+  - Choosing an entity runs its main action, and the rows below it name its actions one by one, the
+    main one included. A datasource opens its settings, or the editor on it for a user without them;
+    a connector does the same with the API editor. *New query on* is left out for an inactive
+    datasource. A query template with `:placeholders` asks for the values first (`LoadTemplateModal`).
+    A service account opens its own page if the user has it, a person the filtered users list.
+  - *Request access* lists every active datasource of the organization whose name matches, like the
+    request form itself, also those the user can already query: they may need more access.
+  - `paletteFilter` replaces cmdk's own filter: entity rows (`value` starts with `entity:`) always
+    count, because the server matched them, and a page whose letters are only scattered over the text
+    does not. Do not use `forceMount` for server rows: cmdk leaves them out of its count and shows
+    *No results* above them.
+  - If one list fails, the others still show and a line at the bottom says that some results are
+    missing. While a new search runs, only earlier rows that still match stay, so `Enter` never opens
+    a row the text no longer describes. `ResultTracker` keeps the first row selected while lists
+    arrive, until the user moves the selection, and announces the number of results.
+  - The query editor (`location.state.datasourceId` / `presetSql`), the API editor
+    (`location.state.connectorId`) and *Request access* (its URL parameters) can be opened with a
+    preset, and `usePresetKey` tells them when a navigation brings a new one, so an action also works
+    from the page it leads to. The two editors change only what the preset names and keep the rest of
+    the draft. The request form starts again, and `UnsavedChangesGuard` asks first (`replacedBy`, the
+    same rule).
+  - A preset datasource that the user cannot use (a shared template may name one) leaves the first
+    datasource selected, and the editor says so above **Submit**.
 - <a id="keyboard-shortcuts"></a>**Keyboard shortcuts** (`src/shortcuts/`). `definitions.ts` lists every shortcut of the app.
   `ShortcutProvider`, mounted by `AppLayout`, is the only code that listens for keys on `window`. A
   component puts a shortcut to use with `useShortcut(id, handler, { enabled, listed })`, and the
@@ -1615,9 +1649,9 @@ user's change.
 
 ### List state and column chooser (#1506)
 
-The queries list (filters, page), the audit log (filters, sort, page) and the Queries tab of the
-review hub (sort, page) keep their state in the URL, so a reload, back navigation and a pasted link
-restore it.
+The queries list (filters, page), the audit log (filters, sort, page), the users list (text search,
+page) and the Queries tab of the review hub (sort, page) keep their state in the URL, so a reload,
+back navigation and a pasted link restore it.
 
 - **`useListUrlState(spec)`** returns `{ values, set, reset, spec, freshEntry }`; the last two are for
   [saved views](#saved-views-1507). `spec` is a constant outside the
@@ -2151,6 +2185,13 @@ Step 3 (#1437, `SetupPresetStep`) optionally applies a [governance preset](#gove
 Copy is `t()`-keyed under `auth.setup.preset.*`; everything about the presets themselves reuses `admin.governance_presets.*`.
 
 Step 4 is optional system-SMTP configuration that posts to `PUT /admin/system-smtp` — the **Skip for now** button bypasses it and lands on `/queries`. Users can configure or change SMTP later from `/admin/notifications` (the **System SMTP** card sits above the channels grid).
+
+### Search on `/admin/users`
+
+The text search is sent to the server as `q` (name or email, at most 100 characters) and kept in the
+URL, so `/admin/users?q=<email>` opens the list filtered by that address; the command palette links
+there (#1479). Such a link clears the other filters. The role and sign-in method filters narrow only
+the page already loaded.
 
 ### User invitations on `/admin/users`
 
