@@ -4,15 +4,19 @@ import i18n, { isSupportedLanguage, type Language } from '@/i18n';
 
 export type ThemeMode = 'light' | 'dark';
 
-export type SetupStepId =
-  | 'review_plans'
-  | 'datasources'
-  | 'ai_provider'
-  | 'api_connectors'
-  | 'deployment_pipelines';
+export const SETUP_STEP_IDS = [
+  'review_plans',
+  'datasources',
+  'ai_provider',
+  'api_connectors',
+  'deployment_pipelines',
+] as const;
+
+export type SetupStepId = (typeof SETUP_STEP_IDS)[number];
 
 /** The customizable widgets on the personalized dashboard (AF-498), in their natural order. */
 export type DashboardWidgetId =
+  | 'needsAttention'
   | 'pendingApprovals'
   | 'attestationsDue'
   | 'recentQueries'
@@ -28,7 +32,8 @@ export type DashboardWidgetId =
   | 'pendingApiApprovals'
   | 'pendingDeploymentApprovals'
   | 'myDeployments'
-  | 'deploymentVersions';
+  | 'deploymentVersions'
+  | 'configurationHealth';
 
 /**
  * The widget registry, in the default layout order (pairs that share a grid row sit next to each
@@ -38,8 +43,10 @@ export type DashboardWidgetId =
  * without a store migration and an existing `hidden`/`order`/`size` survives untouched.
  */
 export const DASHBOARD_WIDGET_IDS: DashboardWidgetId[] = [
+  'needsAttention',
   'pendingApprovals',
   'recentQueries',
+  'configurationHealth',
   'trends',
   'riskMix',
   'suggestions',
@@ -84,6 +91,7 @@ export const DASHBOARD_WIDGET_SIZES: DashboardWidgetSize[] = ['third', 'half', '
 
 /** Grid width each widget gets until the user overrides it. */
 export const DEFAULT_WIDGET_SIZE: Record<DashboardWidgetId, DashboardWidgetSize> = {
+  needsAttention: 'half',
   pendingApprovals: 'half',
   recentQueries: 'half',
   trends: 'wide',
@@ -100,6 +108,7 @@ export const DEFAULT_WIDGET_SIZE: Record<DashboardWidgetId, DashboardWidgetSize>
   myDeployments: 'half',
   apiRequestTrends: 'wide',
   deploymentVersions: 'third',
+  configurationHealth: 'half',
 };
 
 export type DashboardTrendsRange = '7d' | '30d' | '90d';
@@ -140,7 +149,7 @@ interface DashboardWidgetPreferencesV0 {
   collapsed?: Partial<Record<DashboardWidgetId, boolean>>;
 }
 
-interface PreferencesState {
+export interface PreferencesState {
   theme: ThemeMode;
   sidebarCollapsed: boolean;
   /**
@@ -170,6 +179,17 @@ interface PreferencesState {
   dashboardTrendsRange: DashboardTrendsRange;
   /** Widths in px of the query editor's draggable side panels. Clamped to `EDITOR_PANEL_LIMITS`. */
   editorPanelWidths: Record<EditorPanelId, number>;
+  /**
+   * Bookkeeping of the server sync (`preferencesSync.ts`, `usePreferencesSync`); components never
+   * read it. `syncOwner` is the id of the user the synced fields belong to, set at sign-in; `null`
+   * in a browser nobody has signed in to since the sync exists. `syncAdopted` turns true once the
+   * setup such a browser already had was compared with the server's document. `syncDirty` holds the
+   * preference keys changed here and not yet stored by the server. All are persisted, so a change
+   * made offline survives a reload.
+   */
+  syncOwner: string | null;
+  syncAdopted: boolean;
+  syncDirty: string[];
   setTheme: (t: ThemeMode) => void;
   toggleSidebar: () => void;
   toggleNavSubgroup: (id: string) => void;
@@ -178,6 +198,8 @@ interface PreferencesState {
   toggleSetupProgress: () => void;
   setHelpChatOpen: (open: boolean) => void;
   setActiveHelpSessionId: (id: string | null) => void;
+  /** Closes the help drawer and forgets its conversation; `authStore` calls it on a user change. */
+  resetHelpChat: () => void;
   skipSetupStep: (id: SetupStepId) => void;
   unskipSetupStep: (id: SetupStepId) => void;
   setLanguage: (code: string | null | undefined) => void;
@@ -302,6 +324,9 @@ export const usePreferencesStore = create<PreferencesState>()(
         schema: EDITOR_PANEL_LIMITS.schema.initial,
         rail: EDITOR_PANEL_LIMITS.rail.initial,
       },
+      syncOwner: null,
+      syncAdopted: false,
+      syncDirty: [],
       setTheme: (theme) => set({ theme }),
       toggleSidebar: () =>
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
@@ -327,6 +352,7 @@ export const usePreferencesStore = create<PreferencesState>()(
         set((s) => ({ setupProgressCollapsed: !s.setupProgressCollapsed })),
       setHelpChatOpen: (helpChatOpen) => set({ helpChatOpen }),
       setActiveHelpSessionId: (activeHelpSessionId) => set({ activeHelpSessionId }),
+      resetHelpChat: () => set({ helpChatOpen: false, activeHelpSessionId: null }),
       skipSetupStep: (id) =>
         set((s) => (s.setupProgressSkipped.includes(id)
           ? s
@@ -387,7 +413,8 @@ export const usePreferencesStore = create<PreferencesState>()(
       // Everything but the help chat's two keys. `activeHelpSessionId` names a conversation that
       // belongs to one signed-in user, and `logout` does not clear `af-preferences` — persisting
       // it would hand the next person on this browser a 404 on someone else's transcript, and
-      // reopen a drawer they never opened. Both are per-visit state, so neither is stored.
+      // reopen a drawer they never opened. Both are per-visit state, so neither is stored, and
+      // `resetHelpChat` drops them from memory when the signed-in user changes.
       partialize: ({
         helpChatOpen: _helpChatOpen,
         activeHelpSessionId: _activeHelpSessionId,

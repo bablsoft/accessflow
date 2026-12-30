@@ -127,6 +127,23 @@ public interface AiAnalysisStatsRepository extends JpaRepository<AiAnalysisEntit
             """, nativeQuery = true)
     long sumTokensSince(@Param("organizationId") UUID organizationId, @Param("since") Instant since);
 
+    @Query(value = """
+            SELECT COUNT(*)                                 AS total_count,
+                   COUNT(*) FILTER (WHERE a.failed = true)  AS failed_count
+            FROM ai_analyses a
+            JOIN query_requests qr ON qr.id = a.query_request_id
+            JOIN datasources d     ON d.id = qr.datasource_id
+            WHERE d.organization_id = :organizationId
+              AND a.created_at >= :since
+            """, nativeQuery = true)
+    FailureCountRow countFailuresSince(@Param("organizationId") UUID organizationId,
+                                       @Param("since") Instant since);
+
+    interface FailureCountRow {
+        long getTotalCount();
+        long getFailedCount();
+    }
+
     interface RiskScoreBucketRow {
         LocalDate getBucketDate();
         BigDecimal getSuccessAvgRiskScore();

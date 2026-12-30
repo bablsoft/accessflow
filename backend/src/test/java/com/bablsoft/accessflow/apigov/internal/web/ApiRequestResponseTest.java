@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal.web;
 
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiRequestView;
 import com.bablsoft.accessflow.apigov.api.ApiReviewDecisionView;
@@ -113,5 +114,29 @@ class ApiRequestResponseTest {
                 SubmissionReason.USER_SUBMITTED, "need", null, null, null, null, ApiBodyType.RAW,
                 Map.of(), null, null, null, null, null, null, false, null, false, null, null,
                 Instant.now(), decisions, null, null, null, 0, null, progress);
+    }
+
+    @Test
+    void linksAResubmissionBothWays() {
+        var original = new ResubmissionSource(UUID.randomUUID(), QueryStatus.REJECTED);
+        var newer = UUID.randomUUID();
+
+        var linked = ApiRequestResponse.from(resubmitted(original.id(), original, newer));
+        var row = ApiRequestResponse.from(resubmitted(original.id(), null, null));
+
+        assertThat(linked.resubmissionOfId()).isEqualTo(original.id());
+        assertThat(linked.resubmissionOf())
+                .isEqualTo(new ApiRequestResponse.ResubmissionOf(original.id(), QueryStatus.REJECTED));
+        assertThat(linked.resubmittedAsId()).isEqualTo(newer);
+        assertThat(row.resubmissionOfId()).isEqualTo(original.id());
+        assertThat(row.resubmissionOf()).isNull();
+    }
+
+    private static ApiRequestView resubmitted(UUID originalId, ResubmissionSource original, UUID newer) {
+        return new ApiRequestView(UUID.randomUUID(), UUID.randomUUID(), "Stripe", UUID.randomUUID(), "a@b.com",
+                null, "GET", "/x", false, QueryStatus.REJECTED, SubmissionReason.USER_SUBMITTED, null, null, null,
+                null, null, ApiBodyType.RAW, Map.of(), null, null, null, null, null, null, false, null, false,
+                null, null, Instant.now(), List.of(), null, null, null, 0, null, null, null, null, null, null,
+                null, null, null, null, originalId, original, newer);
     }
 }

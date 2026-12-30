@@ -158,6 +158,7 @@ class DefaultApiRequestReplayServiceTest {
         assertThat(cmd.replayOf().originalApiRequestId()).isEqualTo(sourceId);
         assertThat(cmd.replayOf().droppedVariableOverrideCount()).isZero();
         verifyNoInteractions(permissionResolver);
+        assertThat(submitted().resubmissionOf()).as("a replay is not a resubmission").isNull();
     }
 
     @Test

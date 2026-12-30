@@ -21,6 +21,8 @@ public record DeploymentNotificationView(
         String environmentName,
         String version,
         UUID submittedByUserId,
+        /** The human an API-key submitter acted for (#874); null for a human submission. */
+        UUID onBehalfOfUserId,
         QueryStatus status,
         SubmissionReason submissionReason,
         String justification,

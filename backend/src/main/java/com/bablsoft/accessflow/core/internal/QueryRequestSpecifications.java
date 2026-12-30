@@ -47,6 +47,9 @@ final class QueryRequestSpecifications {
                 predicates.add(cb.equal(root.get("applicationName"),
                         filter.applicationName().strip()));
             }
+            if (filter.excludeOccurrences()) {
+                predicates.add(cb.isNull(root.get("recurringParentId")));
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
     }

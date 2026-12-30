@@ -35,7 +35,9 @@ vi.mock('@/hooks/useSchemaIntrospect', () => ({
 }));
 
 vi.mock('@/components/editor/SchemaTree', () => ({
-  SchemaTree: () => <div data-testid="schema-tree-stub" />,
+  SchemaTree: ({ showRequestAccess }: { showRequestAccess?: boolean }) => (
+    <div data-testid="schema-tree-stub" data-request-access={String(showRequestAccess)} />
+  ),
 }));
 
 vi.mock('@/components/editor/SqlEditor', () => ({
@@ -196,6 +198,16 @@ describe('QueryAuthoringPanel', () => {
     expect(usePreferencesStore.getState().editorPanelWidths).toEqual({ schema: 256, rail: 356 });
     expect(grid.style.getPropertyValue('--af-editor-schema-w')).toBe('256px');
     expect(grid.style.getPropertyValue('--af-editor-rail-w')).toBe('356px');
+  });
+
+  it('offers the request-access link on the page and not in the drawer (#1450)', () => {
+    // The group builder's drawer holds an unsaved draft that the link would abandon.
+    const page = render(wrap(<Harness ds={pgDs} initialSql="select 1" />));
+    expect(screen.getByTestId('schema-tree-stub')).toHaveAttribute('data-request-access', 'true');
+    page.unmount();
+
+    render(wrap(<Harness ds={pgDs} initialSql="select 1" variant="drawer" />));
+    expect(screen.getByTestId('schema-tree-stub')).toHaveAttribute('data-request-access', 'false');
   });
 
   it('keeps the drawer variant on its own fixed columns, with no resize handles', () => {

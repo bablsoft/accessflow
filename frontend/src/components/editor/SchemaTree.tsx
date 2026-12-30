@@ -1,19 +1,23 @@
 import { useState } from 'react';
 import { Select } from 'antd';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSchemaIntrospect } from '@/hooks/useSchemaIntrospect';
 import { dbTypeLabel } from '@/utils/enumLabels';
 import { SchemaObjectTree } from '@/components/datasources/SchemaObjectTree';
 import { SampleDataDrawer } from '@/components/datasources/SampleDataDrawer';
+import { buildRequestAccessUrl } from '@/pages/access-requests/accessRequestPrefill';
 import type { Datasource } from '@/types/api';
 
 interface SchemaTreeProps {
   ds: Datasource;
   datasources: Datasource[];
   onChangeDs: (id: string) => void;
+  /** Offer the link to the access request form. Off where leaving would drop unsaved work. */
+  showRequestAccess?: boolean;
 }
 
-export function SchemaTree({ ds, datasources, onChangeDs }: SchemaTreeProps) {
+export function SchemaTree({ ds, datasources, onChangeDs, showRequestAccess }: SchemaTreeProps) {
   const { t } = useTranslation();
   const [preview, setPreview] = useState<{ schema: string; table: string } | null>(null);
   const schemaQuery = useSchemaIntrospect(ds.id);
@@ -69,6 +73,14 @@ export function SchemaTree({ ds, datasources, onChangeDs }: SchemaTreeProps) {
             selected={preview}
             onPreview={(schema, table) => setPreview({ schema, table })}
           />
+        </div>
+      )}
+      {showRequestAccess && (
+        // The tree lists only what the caller's grant covers, so a table can simply be absent.
+        <div className="u-text-2xs u-py-2 u-px-3 u-border-t">
+          <Link to={buildRequestAccessUrl({ datasource_id: ds.id, reason: 'browse' })}>
+            {t('editor.schema_request_access')}
+          </Link>
         </div>
       )}
       <SampleDataDrawer datasourceId={ds.id} target={preview} onClose={() => setPreview(null)} />

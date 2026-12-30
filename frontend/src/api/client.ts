@@ -8,6 +8,8 @@ import * as authApi from './auth';
 
 interface RetriableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean;
+  /** Who was signed in when the request was sent; a resend must not run as anyone else. */
+  _userId?: string;
 }
 
 const AUTH_BYPASS_PATHS = [
@@ -44,22 +46,17 @@ if (typeof window !== 'undefined') {
   (window as unknown as { __apiClient?: typeof apiClient }).__apiClient = apiClient;
 }
 
-apiClient.interceptors.request.use((config) => {
+const currentUserId = (): string | undefined => useAuthStore.getState().user?.id;
+
+apiClient.interceptors.request.use((config: RetriableConfig) => {
   if (isAuthBypass(config.url)) return config;
-  const token = useAuthStore.getState().accessToken;
-  if (token) {
-    config.headers.set('Authorization', `Bearer ${token}`);
+  const { accessToken } = useAuthStore.getState();
+  if (accessToken) {
+    config.headers.set('Authorization', `Bearer ${accessToken}`);
   }
+  config._userId = currentUserId();
   return config;
 });
-
-let refreshPromise: Promise<string> | null = null;
-
-const runRefresh = async (): Promise<string> => {
-  const payload = await authApi.refresh();
-  useAuthStore.getState().setSession(payload);
-  return payload.access_token;
-};
 
 const onRefreshFailure = () => {
   useAuthStore.getState().clear();
@@ -76,6 +73,24 @@ const onRefreshFailure = () => {
     navigate('/login', { replace: true });
   } else if (typeof window !== 'undefined') {
     window.location.assign('/login');
+  }
+};
+
+let refreshPromise: Promise<void> | null = null;
+
+/**
+ * Refreshes the session it started from, and only that one: when the user signed out, or somebody
+ * signed in, before the answer arrived, neither a new token nor a failure may touch the store.
+ */
+const runRefresh = async (): Promise<void> => {
+  const startedFrom = useAuthStore.getState().accessToken;
+  const sessionIsStillThere = () => useAuthStore.getState().accessToken === startedFrom;
+  try {
+    const payload = await authApi.refresh();
+    if (sessionIsStillThere()) useAuthStore.getState().setSession(payload);
+  } catch (error) {
+    if (sessionIsStillThere()) onRefreshFailure();
+    throw error;
   }
 };
 
@@ -128,22 +143,19 @@ apiClient.interceptors.response.use(
       error.response?.status !== 401 ||
       original._retried ||
       isRefreshUrl(original.url) ||
-      isAuthBypass(original.url)
+      isAuthBypass(original.url) ||
+      original._userId !== currentUserId()
     ) {
       return Promise.reject(error);
     }
     original._retried = true;
-    try {
-      if (!refreshPromise) {
-        refreshPromise = runRefresh().finally(() => {
-          refreshPromise = null;
-        });
-      }
-      await refreshPromise;
-    } catch (refreshError) {
-      onRefreshFailure();
-      return Promise.reject(refreshError);
-    }
+    refreshPromise ??= runRefresh().finally(() => {
+      refreshPromise = null;
+    });
+    await refreshPromise;
+    // Tabs share the refresh cookie, so the refresh can answer with whoever signed in last. The
+    // resend takes its token from the store and would run this user's action as that one.
+    if (original._userId !== currentUserId()) return Promise.reject(error);
     return apiClient(original);
   },
 );

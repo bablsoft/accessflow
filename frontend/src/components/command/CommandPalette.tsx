@@ -6,8 +6,13 @@ import { useTranslation } from 'react-i18next';
 import { BulbOutlined, EditOutlined, HistoryOutlined, UserOutlined } from '@ant-design/icons';
 import type { AuthUser } from '@/api/auth';
 import { listQueries, queryKeys } from '@/api/queries';
-import { buildNavGroups } from '@/components/common/Sidebar';
-import { flattenNav, visibleNavGroups, type NavEntry } from '@/components/common/navModel';
+import { buildNavGroups, settingsNavItem } from '@/components/common/Sidebar';
+import {
+  flattenNav,
+  hubGroups,
+  visibleNavGroups,
+  type NavEntry,
+} from '@/components/common/navModel';
 import { StatusPill } from '@/components/common/StatusPill';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { hasAnyPermission } from '@/utils/permissions';
@@ -31,7 +36,8 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
   const theme = usePreferencesStore((s) => s.theme);
   const setTheme = usePreferencesStore((s) => s.setTheme);
 
-  const entries = useMemo(() => flattenNav(visibleNavGroups(buildNavGroups(t), user)), [t, user]);
+  const visibleGroups = useMemo(() => visibleNavGroups(buildNavGroups(t), user), [t, user]);
+  const entries = useMemo(() => flattenNav(visibleGroups), [visibleGroups]);
   const recent = recentIds
     .map((id) => entries.find((e) => e.item.id === id))
     .filter((e): e is NavEntry => e !== undefined);
@@ -93,6 +99,7 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
           </Command.Item>
         </Command.Group>
         <Command.Group heading={t('command.group_pages')}>
+          {hubGroups(visibleGroups).length > 0 && page({ item: settingsNavItem(t) }, 'page')}
           {entries.map((e) => page(e, 'page'))}
         </Command.Group>
         {queries && queries.content.length > 0 && (

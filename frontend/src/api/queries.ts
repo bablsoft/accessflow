@@ -28,6 +28,8 @@ export interface SubmitQueryInput {
   submission_reason?: SubmissionReason;
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
+  /** The caller's own declined query that this one replaces (#1456). */
+  resubmission_of?: string;
 }
 
 export interface AnalyzeQueryInput {
@@ -49,6 +51,8 @@ export interface QueryListFilters {
   query_type?: QueryType;
   /** Exact match on the recorded calling application (#938). */
   application_name?: string;
+  /** Leave out the runs of recurring series; the series itself stays. */
+  exclude_occurrences?: boolean;
   page?: number;
   size?: number;
 }
@@ -57,6 +61,8 @@ export const queryKeys = {
   all: ['queries'] as const,
   lists: () => ['queries', 'list'] as const,
   list: (filters: QueryListFilters) => ['queries', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: QueryListFilters) => ['queries', 'list', 'infinite', filters] as const,
   details: () => ['queries', 'detail'] as const,
   detail: (id: string) => ['queries', 'detail', id] as const,
   results: (id: string, page: number, size: number) =>
@@ -94,6 +100,11 @@ export async function getQuery(id: string): Promise<QueryDetail> {
 
 export async function cancelQuery(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/cancel`);
+}
+
+/** Reminds the people a review waits on (#1455); submitter only, at most once per cooldown. */
+export async function nudgeQuery(id: string): Promise<void> {
+  await apiClient.post(`${BASE}/${id}/nudge`);
 }
 
 export async function reanalyzeQuery(id: string): Promise<void> {
@@ -185,8 +196,8 @@ export async function exportQueriesCsv(
 export const isPending = (s: QueryStatus): boolean =>
   s === 'PENDING_AI' || s === 'PENDING_REVIEW';
 
-function toQueryParams(filters: QueryListFilters): Record<string, string | number> {
-  const params: Record<string, string | number> = {};
+function toQueryParams(filters: QueryListFilters): Record<string, string | number | boolean> {
+  const params: Record<string, string | number | boolean> = {};
   if (filters.status) params.status = filters.status;
   if (filters.datasource_id) params.datasource_id = filters.datasource_id;
   if (filters.submitted_by) params.submitted_by = filters.submitted_by;
@@ -194,6 +205,7 @@ function toQueryParams(filters: QueryListFilters): Record<string, string | numbe
   if (filters.to) params.to = filters.to;
   if (filters.query_type) params.query_type = filters.query_type;
   if (filters.application_name) params.application_name = filters.application_name;
+  if (filters.exclude_occurrences) params.exclude_occurrences = true;
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;
   return params;

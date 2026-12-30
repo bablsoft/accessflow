@@ -692,7 +692,7 @@ class NotificationContextBuilderTest {
         when(apiRequestLookup.find(apiRequestId)).thenReturn(Optional.of(
                 new com.bablsoft.accessflow.apigov.api.ApiRequestNotificationView(
                         apiRequestId, orgId, UUID.randomUUID(), "Payments API", submitterId,
-                        "POST", "/v1/charges",
+                        null, "POST", "/v1/charges",
                         com.bablsoft.accessflow.core.api.SubmissionReason.USER_SUBMITTED,
                         RiskLevel.LOW, 10, "ok")));
 
@@ -1142,9 +1142,14 @@ class NotificationContextBuilderTest {
 
     private com.bablsoft.accessflow.deploygov.api.DeploymentNotificationView deploymentView(
             UUID deploymentRequestId) {
+        return deploymentView(deploymentRequestId, null);
+    }
+
+    private com.bablsoft.accessflow.deploygov.api.DeploymentNotificationView deploymentView(
+            UUID deploymentRequestId, UUID onBehalfOfUserId) {
         return new com.bablsoft.accessflow.deploygov.api.DeploymentNotificationView(
                 deploymentRequestId, orgId, UUID.randomUUID(), "payments-pipeline", "production",
-                "2.4.1", submitterId, QueryStatus.PENDING_REVIEW,
+                "2.4.1", submitterId, onBehalfOfUserId, QueryStatus.PENDING_REVIEW,
                 com.bablsoft.accessflow.core.api.SubmissionReason.USER_SUBMITTED,
                 "ship it", RiskLevel.LOW, 10, "ok", true, "abc123",
                 "ghcr.io/acme/payments:2.4.1", "https://ci.example/runs/42", "Quarter-end freeze");
@@ -1297,6 +1302,103 @@ class NotificationContextBuilderTest {
 
         assertThat(ctx.recipients()).extracting(RecipientView::email)
                 .containsExactly("rev@example.com");
+    }
+
+    /** #1455: with no plan the query waits on the REVIEW_OVERRIDE holders, so a nudge reminds them. */
+    @Test
+    void nudgeOnAPlanlessDatasourceGoesToTheReviewOverrideHolders() {
+        var admin = UUID.randomUUID();
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.empty());
+        when(permissionHolderLookup.findUserIdsWithPermission(orgId,
+                com.bablsoft.accessflow.core.api.Permission.QUERY_REVIEW))
+                .thenReturn(List.of(admin, submitterId));
+        when(permissionHolderLookup.findUserIdsWithPermission(orgId,
+                com.bablsoft.accessflow.core.api.Permission.REVIEW_OVERRIDE))
+                .thenReturn(List.of(admin, submitterId));
+        when(userQuery.findByIds(List.of(admin, submitterId))).thenReturn(List.of(
+                user(admin, "admin@example.com", UserRoleType.ADMIN),
+                user(submitterId, "alice@example.com", UserRoleType.ADMIN)));
+
+        var ctx = builder.build(NotificationEventType.REVIEW_NUDGE, queryId, null, null, null)
+                .orElseThrow();
+
+        assertThat(ctx.recipients()).extracting(RecipientView::email)
+                .containsExactly("admin@example.com");
+    }
+
+    /** #1455: an approver rule may name the human a service account submitted for; they cannot decide. */
+    @Test
+    void queryNudgeReachesNeitherTheSubmitterNorTheHumanTheyActedFor() {
+        var principal = UUID.randomUUID();
+        var reviewer = UUID.randomUUID();
+        when(queryRequestLookup.findById(queryId)).thenReturn(Optional.of(new QueryRequestSnapshot(
+                queryId, datasourceId, orgId, submitterId, "SELECT 1", QueryType.SELECT, false,
+                QueryStatus.PENDING_REVIEW, null, null, null, false, null, null, null, null,
+                principal)));
+        when(reviewPlanLookup.findForDatasource(datasourceId)).thenReturn(Optional.of(plan(
+                List.of(new ApproverRule(principal, null, 1), new ApproverRule(submitterId, null, 1),
+                        new ApproverRule(reviewer, null, 1)), List.of())));
+        for (var id : List.of(principal, reviewer)) {
+            when(userQuery.findById(id)).thenReturn(Optional.of(user(id, id + "@example.com",
+                    UserRoleType.REVIEWER)));
+        }
+
+        var ctx = builder.build(NotificationEventType.REVIEW_NUDGE, queryId, null, null, null)
+                .orElseThrow();
+
+        assertThat(ctx.recipients()).extracting(RecipientView::userId).containsExactly(reviewer);
+
+        // The reviewer half of an escalation is resolved the same way.
+        when(userQuery.findByOrganizationAndRole(orgId, UserRoleType.ADMIN)).thenReturn(List.of());
+        assertThat(builder.build(NotificationEventType.REVIEW_ESCALATED, queryId, null, null, null)
+                .orElseThrow().recipients()).extracting(RecipientView::userId).containsExactly(reviewer);
+    }
+
+    @Test
+    void apiNudgeReachesNeitherTheSubmitterNorTheHumanTheyActedFor() {
+        var apiRequestId = UUID.randomUUID();
+        var principal = UUID.randomUUID();
+        var reviewer = UUID.randomUUID();
+        when(apiRequestLookup.find(apiRequestId)).thenReturn(Optional.of(
+                new com.bablsoft.accessflow.apigov.api.ApiRequestNotificationView(
+                        apiRequestId, orgId, UUID.randomUUID(), "Payments API", submitterId,
+                        principal, "POST", "/v1/charges",
+                        com.bablsoft.accessflow.core.api.SubmissionReason.USER_SUBMITTED,
+                        RiskLevel.LOW, 10, "ok")));
+        when(userQuery.findByOrganizationAndRole(orgId, UserRoleType.REVIEWER)).thenReturn(List.of(
+                user(principal, "principal@example.com", UserRoleType.REVIEWER),
+                user(submitterId, "alice@example.com", UserRoleType.REVIEWER),
+                user(reviewer, "rev@example.com", UserRoleType.REVIEWER)));
+        when(userQuery.findByOrganizationAndRole(orgId, UserRoleType.ADMIN)).thenReturn(List.of());
+
+        var nudged = builder.buildApiRequest(NotificationEventType.REVIEW_NUDGE, apiRequestId).orElseThrow();
+        var submitted = builder.buildApiRequest(NotificationEventType.API_REQUEST_SUBMITTED, apiRequestId)
+                .orElseThrow();
+
+        assertThat(nudged.recipients()).extracting(RecipientView::userId).containsExactly(reviewer);
+        // The submission alert keeps its audience: only the reminder changed.
+        assertThat(submitted.recipients()).extracting(RecipientView::userId)
+                .containsExactly(principal, reviewer);
+    }
+
+    @Test
+    void deploymentNudgeReachesNeitherTheSubmitterNorTheHumanTheyActedFor() {
+        var deploymentRequestId = UUID.randomUUID();
+        var principal = UUID.randomUUID();
+        var reviewer = user(UUID.randomUUID(), "rev@example.com", UserRoleType.REVIEWER);
+        when(deploymentLookup.find(deploymentRequestId)).thenReturn(Optional.of(deploymentView(
+                deploymentRequestId, principal)));
+        when(userQuery.findById(submitterId)).thenReturn(Optional.of(user(submitterId,
+                "dev@example.com", UserRoleType.ANALYST)));
+        when(deploymentLookup.findEligibleReviewerUserIds(deploymentRequestId))
+                .thenReturn(List.of(principal, reviewer.id(), submitterId));
+        when(deploymentLookup.findDecidedReviewerUserIds(deploymentRequestId)).thenReturn(List.of());
+        when(userQuery.findByIds(List.of(reviewer.id()))).thenReturn(List.of(reviewer));
+
+        var ctx = builder.buildDeployment(NotificationEventType.REVIEW_NUDGE,
+                deploymentRequestId, null, null).orElseThrow();
+
+        assertThat(ctx.recipients()).extracting(RecipientView::userId).containsExactly(reviewer.id());
     }
 
     private ReviewPlanSnapshot plan(List<ApproverRule> rules, List<UUID> notifyChannelIds) {

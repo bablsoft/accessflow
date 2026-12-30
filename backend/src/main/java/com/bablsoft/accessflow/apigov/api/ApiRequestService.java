@@ -32,6 +32,17 @@ public interface ApiRequestService {
                        Set<Permission> callerPermissions);
 
     /**
+     * What the submitter sent, with exact values, so a declined request can be edited and
+     * resubmitted (#1456). Any status. Unlike {@link #get} it answers the submitter only: every
+     * other caller, admins and reviewers included, gets {@code ApiRequestNotFoundException}.
+     *
+     * <p>An API key acts as its owner, and an admin can issue one for a service account, so a
+     * key-authenticated caller is refused before the lookup with
+     * {@code ApiRequestCompositionSessionRequiredException}, whatever the id.
+     */
+    ApiRequestCompositionView getComposition(UUID id, UUID organizationId, UUID userId, boolean viaApiKey);
+
+    /**
      * The executed occurrences of a recurring request (#979), newest first; empty for any other
      * request. Same access guard as {@link #get}, applied to the series parent.
      */
@@ -47,6 +58,20 @@ public interface ApiRequestService {
 
     record CancelCommand(UUID id, UUID organizationId, UUID userId, Set<Permission> callerPermissions,
                          String ipAddress, String userAgent) {
+    }
+
+    /**
+     * Sends the reviewers of a request in review the usual reminder, at the submitter's request and
+     * at most once per cooldown (#1455). A caller who may not {@link #get} the request gets
+     * {@code ApiRequestNotFoundException}; any other non-submitter is refused as in {@link #cancel}.
+     *
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException not in review
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException    cooldown not over
+     */
+    void nudge(NudgeCommand command);
+
+    record NudgeCommand(UUID id, UUID organizationId, UUID userId, Set<Permission> callerPermissions,
+                        String ipAddress, String userAgent) {
     }
 
     /**

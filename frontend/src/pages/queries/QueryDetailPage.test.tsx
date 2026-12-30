@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { AxiosError, type AxiosResponse } from 'axios';
@@ -176,6 +176,11 @@ function setUser(role: keyof typeof SYSTEM_ROLE_PERMISSIONS, userId = 'u-reviewe
   });
 }
 
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="location">{`${pathname}${search}`}</div>;
+}
+
 function wrap(node: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -186,6 +191,7 @@ function wrap(node: ReactNode) {
         <App>
           <Routes>
             <Route path="/queries/:id" element={node} />
+            <Route path="/editor" element={<LocationProbe />} />
           </Routes>
         </App>
       </MemoryRouter>
@@ -1516,6 +1522,90 @@ describe('QueryDetailPage — notice placement', () => {
   });
 });
 
+describe('QueryDetailPage — why this outcome (#1452)', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    setUser('REVIEWER');
+  });
+
+  it('explains the outcome above the timeline and leaves the existing notices in place', async () => {
+    getQueryMock.mockResolvedValue({
+      ...pendingReviewQuery(),
+      status: 'APPROVED',
+      decision_explanation: { cause: 'ROUTING_POLICY_APPROVED', factors: [] },
+      matched_policy: {
+        policy_id: 'p-1',
+        policy_name: 'Trusted reads',
+        action: 'AUTO_APPROVE',
+        reason: 'low risk',
+        source: 'POLICY',
+        decision_hook_id: null,
+      },
+      approved_by_grant: {
+        grant_id: 'g-1',
+        approver_id: 'u-9',
+        approver_email: 'gina@example.com',
+        approved_at: '2026-12-01T10:00:00Z',
+        expires_at: '2027-01-01T10:00:00Z',
+      },
+    } as QueryDetail);
+
+    const { container } = render(wrap(<QueryDetailPage />));
+
+    const card = await screen.findByTestId('query-outcome');
+    expect(card).toHaveTextContent('Routing policy "Trusted reads" approved this query automatically.');
+    expect(card).not.toHaveTextContent('gina@example.com');
+    const timelineStage = screen.getByText('Human review');
+    expect(
+      card.compareDocumentPosition(timelineStage) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const notices = container.querySelector('.qd-notices') as HTMLElement;
+    expect(notices).toHaveTextContent('Auto-decided by routing policy (Auto-approve)');
+    expect(notices).toHaveTextContent('Policy "Trusted reads" — low risk');
+    expect(notices).toHaveTextContent('Auto-approved under an access grant');
+    expect(getQueryMock).toHaveBeenCalledOnce();
+  });
+
+  it('moves the reader and the focus to the SQL review findings', async () => {
+    getQueryMock.mockResolvedValue({
+      ...pendingReviewQuery(),
+      decision_explanation: {
+        cause: 'REVIEW_PLAN_REQUIRES_REVIEW',
+        factors: ['SQL_REVIEW_BLOCK'],
+      },
+      sql_review_findings: [
+        {
+          rule_id: 'select_star',
+          severity: 'BLOCK',
+          statement_index: 0,
+          line_number: 1,
+          message: 'SELECT * returns every column',
+        },
+      ],
+    } as QueryDetail);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render(wrap(<QueryDetailPage />));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show the findings' }));
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+      expect(document.activeElement).toContainElement(
+        screen.getByTestId('sql-review-findings-card'),
+      );
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('renders no card for a query without an explanation', async () => {
+    getQueryMock.mockResolvedValue(pendingReviewQuery());
+    render(wrap(<QueryDetailPage />));
+    await screen.findAllByText(/Approve/);
+    expect(screen.queryByTestId('query-outcome')).toBeNull();
+  });
+});
+
 describe('QueryDetailPage — ships in deployment (#1035)', () => {
   beforeEach(() => {
     getQueryMock.mockReset();
@@ -1823,5 +1913,94 @@ describe('QueryDetailPage — data change ledger (#1656)', () => {
   ] as const)('does not for an %s that is %s', async (query_type, status) => {
     await renderQuery({ query_type, status });
     expect(screen.queryByTestId('data-changes-stub')).not.toBeInTheDocument();
+  });
+});
+
+describe('QueryDetailPage — nudge and resubmission (#1458)', () => {
+  beforeEach(() => {
+    getQueryMock.mockReset();
+    cancelQueryMock.mockReset();
+    setUser('ANALYST', 'u-submitter');
+  });
+
+  const show = async (overrides: Partial<QueryDetail>) => {
+    getQueryMock.mockResolvedValue({ ...pendingReviewQuery(), ...overrides });
+    const view = render(wrap(<QueryDetailPage />));
+    await screen.findByTestId('query-summary');
+    return view;
+  };
+
+  it.each<QueryDetail['status']>(['REJECTED', 'TIMED_OUT', 'FAILED', 'CANCELLED'])(
+    'opens the editor with a %s query of the viewer',
+    async (status) => {
+      await show({ status });
+      fireEvent.click(screen.getByText('Edit and resubmit'));
+      expect(screen.getByTestId('location')).toHaveTextContent('/editor?resubmit=q-1');
+    },
+  );
+
+  it.each<[string, Partial<QueryDetail>]>([
+    ['a query in review', { status: 'PENDING_REVIEW' }],
+    ['an executed query', { status: 'EXECUTED' }],
+    ['a run of a series', { status: 'FAILED', recurring_parent_id: 'q-0' }],
+  ])('does not offer Edit and resubmit for %s', async (_name, overrides) => {
+    await show(overrides);
+    expect(screen.queryByText('Edit and resubmit')).toBeNull();
+  });
+
+  it('offers neither action to anyone but the submitter', async () => {
+    setUser('ADMIN');
+    const { unmount } = await show({ status: 'REJECTED' });
+    expect(screen.queryByText('Edit and resubmit')).toBeNull();
+    unmount();
+
+    await show(changesRequestedQuery());
+    expect(screen.queryByText('Cancel and edit')).toBeNull();
+  });
+
+  it('shows the nudge only when the server says so', async () => {
+    const { unmount } = await show({ nudge_available_at: '2026-01-01T00:00:00Z' });
+    expect(screen.getByText('Nudge reviewers').closest('button')).toBeEnabled();
+    unmount();
+
+    await show({});
+    expect(screen.queryByText('Nudge reviewers')).toBeNull();
+  });
+
+  const cancelAndEdit = async () => {
+    await show(changesRequestedQuery());
+    fireEvent.click(screen.getByText('Cancel and edit'));
+    await screen.findByText('Cancel this query and edit it?');
+    expect(cancelQueryMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByText('Cancel and edit').at(-1)!);
+  };
+
+  it('cancels first, then opens the editor', async () => {
+    cancelQueryMock.mockResolvedValue(undefined);
+    await cancelAndEdit();
+    expect(await screen.findByTestId('location')).toHaveTextContent('/editor?resubmit=q-1');
+    expect(cancelQueryMock.mock.calls).toEqual([['q-1']]);
+  });
+
+  it('stays on the page when the query could not be cancelled', async () => {
+    cancelQueryMock.mockRejectedValue(buildAxiosError(409, { detail: 'Already decided' }));
+    await cancelAndEdit();
+    await waitFor(() => expect(document.querySelector('.ant-message-error')).not.toBeNull());
+    expect(screen.queryByTestId('location')).toBeNull();
+  });
+
+  it('links both ways between a query and its resubmission', async () => {
+    await show({
+      resubmission_of: { id: 'older-query', status: 'REJECTED' },
+      resubmitted_as_id: 'newer-query',
+    });
+    expect(within(screen.getByTestId('resubmission-link-of')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/queries/older-query',
+    );
+    expect(within(screen.getByTestId('resubmission-link-as')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/queries/newer-query',
+    );
   });
 });

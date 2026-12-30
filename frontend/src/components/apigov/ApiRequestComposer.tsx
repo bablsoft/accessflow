@@ -21,7 +21,8 @@ interface Props {
   onTooLarge: () => void;
   /**
    * The connector's dynamic variables (AF-613). Drives the Variables tab, which only appears when
-   * at least one variable exists. Pass `[]` where per-request overrides do not apply.
+   * at least one variable exists or the call already carries an override. Omit it where
+   * per-request overrides do not apply.
    */
   connectorVariables?: ApiConnectorVariableSummary[];
 }
@@ -31,13 +32,17 @@ export function ApiRequestComposer({
   onChange,
   defaultHeaders,
   onTooLarge,
-  connectorVariables = [],
+  connectorVariables: variables,
 }: Props) {
   const { t } = useTranslation();
   const patch = (p: Partial<ApiRequestComposition>) => onChange({ ...value, ...p });
 
   const defaultHeaderPairs = Object.entries(defaultHeaders).map(([key, v]) => ({ key, value: v }));
-  const overridableVariables = connectorVariables.filter((v) => v.overridable);
+  const connectorVariables = variables ?? [];
+  // A resubmitted call may carry an override that is no longer allowed. The server refuses it, so
+  // it must stay visible for the user to remove.
+  const hasOverrides = variables != null && value.variableOverrides.length > 0;
+  const showOverrides = hasOverrides || connectorVariables.some((v) => v.overridable);
 
   const updateFormField = (index: number, p: Partial<FormFieldRow>) =>
     patch({ formFields: value.formFields.map((f, i) => (i === index ? { ...f, ...p } : f)) });
@@ -189,7 +194,7 @@ export function ApiRequestComposer({
           ),
         },
         { key: 'body', label: t('apiGov.editor.tabBody'), children: bodyTab },
-        ...(connectorVariables.length > 0
+        ...(connectorVariables.length > 0 || hasOverrides
           ? [
               {
                 key: 'variables',
@@ -197,7 +202,7 @@ export function ApiRequestComposer({
                 children: (
                   <div className="u-flex u-col u-gap-3">
                     <div className="muted">{t('apiGov.editor.variablesHint')}</div>
-                    {overridableVariables.length > 0 ? (
+                    {showOverrides ? (
                       <div>
                         <div className="muted u-mb-1">
                           {t('apiGov.editor.variableOverrides')} ·{' '}
@@ -211,21 +216,23 @@ export function ApiRequestComposer({
                     ) : (
                       <div className="muted">{t('apiGov.editor.noOverridableVariables')}</div>
                     )}
-                    <div>
-                      <div className="muted u-mb-1">
-                        {t('apiGov.editor.availableVariables')}
+                    {connectorVariables.length > 0 && (
+                      <div>
+                        <div className="muted u-mb-1">
+                          {t('apiGov.editor.availableVariables')}
+                        </div>
+                        <div className="u-flex u-wrap u-gap-2">
+                          {connectorVariables.map((v) => (
+                            <Tooltip key={v.name} title={v.description ?? undefined}>
+                              <StatusTag tone={v.overridable ? 'info' : 'neutral'}>
+                                <span className="mono">{`{{${v.name}}}`}</span>{' '}
+                                {apiVariableKindLabel(t, v.kind)}
+                              </StatusTag>
+                            </Tooltip>
+                          ))}
+                        </div>
                       </div>
-                      <div className="u-flex u-wrap u-gap-2">
-                        {connectorVariables.map((v) => (
-                          <Tooltip key={v.name} title={v.description ?? undefined}>
-                            <StatusTag tone={v.overridable ? 'info' : 'neutral'}>
-                              <span className="mono">{`{{${v.name}}}`}</span>{' '}
-                              {apiVariableKindLabel(t, v.kind)}
-                            </StatusTag>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
+                    )}
                   </div>
                 ),
               },

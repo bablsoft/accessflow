@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { apiBase } from './datasources';
+import { isolatePreferences } from './preferences';
 
 // The one admin the main e2e stack seeds (docker-compose.e2e.yml bootstrap).
 export const ADMIN_EMAIL = 'e2e@accessflow.test';
@@ -22,6 +23,12 @@ export const ADMIN_PASSWORD = 'E2ePassword!123';
  * auth-login-failures, TOTP, SSO variants, password-reset re-login) must keep
  * driving the real form instead of using this helper.
  *
+ * The shared admin's UI preferences are kept out of the server by default (#1504). They follow the
+ * user between contexts, and most specs sign in as this one admin on several workers at once: a
+ * sidebar section opened by one spec would open in the middle of another. A spec about the
+ * preferences themselves uses a user of its own, or, in the `serial` project, passes
+ * `syncPreferences: true` and starts from `resetPreferencesViaApi`.
+ *
  * Not usable for TOTP-enrolled users — the login endpoint returns a challenge
  * instead of tokens; TOTP specs drive their own flow.
  */
@@ -29,7 +36,9 @@ export async function login(
   page: Page,
   email: string = ADMIN_EMAIL,
   password: string = ADMIN_PASSWORD,
+  { syncPreferences = email !== ADMIN_EMAIL }: { syncPreferences?: boolean } = {},
 ): Promise<void> {
+  if (!syncPreferences) await isolatePreferences(page.context());
   const res = await page.context().request.post(`${apiBase()}/api/v1/auth/login`, {
     data: { email, password },
   });

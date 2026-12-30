@@ -18,6 +18,8 @@ public enum AuditAction {
     BREAK_GLASS_REVIEWED,
     QUERY_FAILED,
     QUERY_CANCELLED,
+    /** #1455: the submitter reminded the reviewers of their own query. */
+    QUERY_REVIEW_NUDGED,
     RECURRING_SERIES_HALTED,
     RECURRING_API_SERIES_HALTED,
     DATASOURCE_CREATED,
@@ -237,6 +239,8 @@ public enum AuditAction {
     API_REQUEST_EXECUTED,
     API_REQUEST_FAILED,
     API_REQUEST_CANCELLED,
+    /** #1455: the submitter reminded the reviewers of their own API request. */
+    API_REQUEST_REVIEW_NUDGED,
     API_REQUEST_BREAK_GLASS_EXECUTED,
     API_QUOTA_EXCEEDED,
     API_BREAK_GLASS_REVIEWED,
@@ -316,7 +320,10 @@ public enum AuditAction {
     DEPLOYMENT_TIMED_OUT,
     /** #985: a deployment review idle past its plan's escalation_after_hours was escalated. */
     DEPLOYMENT_REVIEW_ESCALATED,
-    /** #985: undecided deployment reviewers were re-nudged on the plan's nudge_interval_hours. */
+    /**
+     * #985: undecided deployment reviewers were re-nudged on the plan's nudge_interval_hours
+     * (null actor), or by the submitter (#1455, {@code trigger=manual}).
+     */
     DEPLOYMENT_REVIEW_NUDGED,
     DEPLOYMENT_CANCELLED,
     /** #1026: a post-deployment verification breached (system row, {@code trigger=verification}). */

@@ -23,10 +23,15 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 class DefaultDatasourceConnectionPoolManager implements DatasourceConnectionPoolManager {
+
+    /** The first {@code (HOST=…)} of an Oracle descriptor, else the {@code host[:port]} after an {@code @}. */
+    private static final Pattern ORACLE_HOST = Pattern.compile(
+            "(?i)@.*?\\(\\s*HOST\\s*=\\s*([^()\\s]+)|@((?:\\[[^]]+]|[^@:/?;()\\[]+)(?::\\d+)?)(?!.*@)");
 
     private static final Logger log = LoggerFactory.getLogger(
             DefaultDatasourceConnectionPoolManager.class);
@@ -183,10 +188,15 @@ class DefaultDatasourceConnectionPoolManager implements DatasourceConnectionPool
      * exposes credentials or query parameters.
      */
     static String label(String rawUrl) {
-        // Oracle's user/password@host form has no authority separator (#1520).
         var url = JdbcUrlCredentials.redact(rawUrl);
         int authorityStart = url.indexOf("//");
         if (authorityStart < 0) {
+            // Oracle's thin forms have no authority separator: [user/password]@host:port:SID (#1520),
+            // @alias or @(DESCRIPTION=…(HOST=h)(PORT=p)…).
+            var oracleHost = ORACLE_HOST.matcher(url);
+            if (oracleHost.find()) {
+                return oracleHost.group(1) != null ? oracleHost.group(1) : oracleHost.group(2);
+            }
             int colon = url.lastIndexOf(':');
             return colon > 0 ? url.substring(0, colon) : url;
         }

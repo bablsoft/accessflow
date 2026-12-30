@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Card, Checkbox, Form, Input, Popconfirm, Segmented, Select, Skeleton, Space, Tag } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import axios from 'axios';
+import { Alert, App, Button, Card, Checkbox, Form, Input, Popconfirm, Segmented, Select, Skeleton, Space, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -20,9 +22,19 @@ import {
   listRequestableDatasources,
   submitAccessRequest,
 } from '@/api/accessRequests';
-import type { AccessRequest, AccessResourceKind } from '@/types/api';
-
-const DURATIONS = ['PT1H', 'PT4H', 'PT8H', 'P1D', 'P3D', 'P7D'] as const;
+import { getMyDatasourceAccess, myAccessKeys } from '@/api/myAccess';
+import type { AccessRequest, AccessResourceKind, MyDatasourceAccessDetail } from '@/types/api';
+import {
+  ACCESS_DURATIONS,
+  DEFAULT_ACCESS_DURATION,
+  durationCovering,
+  justificationStub,
+  mergeWithCurrentGrant,
+  parsePrefill,
+  prefillFormValues,
+  prefillResourceKind,
+  type AccessCapability,
+} from './accessRequestPrefill';
 
 interface RequestFormValues {
   resource_kind: AccessResourceKind;
@@ -37,14 +49,46 @@ interface RequestFormValues {
   pre_approve_queries?: boolean;
 }
 
+const defaultValues = (): Partial<RequestFormValues> => ({
+  resource_kind: 'DATASOURCE',
+  capabilities: ['read'],
+  requested_duration: DEFAULT_ACCESS_DURATION,
+});
+
+/** Every field a prefill may have set, back to the form's blank state. */
+const blankValues = (): Partial<RequestFormValues> => ({
+  ...defaultValues(),
+  datasource_id: undefined,
+  connector_id: undefined,
+  allowed_schemas: undefined,
+  allowed_tables: undefined,
+  allowed_operations: undefined,
+  justification: undefined,
+  pre_approve_queries: undefined,
+});
+
+/** No grant on the datasource is the ordinary case for someone asking for access. */
+function isNotFound(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 404;
+}
+
 export function RequestAccessPage() {
   const { t } = useTranslation();
   const { dirty, markDirty, markClean } = useDirtyState();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<RequestFormValues>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The link that opened the page (#1450) — read once; later edits belong to the form.
+  const [prefill] = useState(() => parsePrefill(searchParams));
+  const [openedAt] = useState(() => Date.now());
+  // Capabilities the last merge ticked for the selected datasource; null until one ran by hand.
+  const carried = useRef<AccessCapability[] | null>(null);
 
-  const resourceKind = Form.useWatch('resource_kind', form) ?? 'DATASOURCE';
+  // Undefined until the form has mounted: a prefilled form waits for its lookups first.
+  const watchedKind = Form.useWatch('resource_kind', form);
+  const formMounted = watchedKind !== undefined;
+  const resourceKind = watchedKind ?? prefillResourceKind(prefill);
   const isConnector = resourceKind === 'API_CONNECTOR';
 
   const datasources = useQuery({
@@ -59,9 +103,103 @@ export function RequestAccessPage() {
     enabled: isConnector,
   });
 
+  const resourceList = isConnector ? connectors : datasources;
   const selectedDatasource = Form.useWatch('datasource_id', form);
   const selectedConnector = Form.useWatch('connector_id', form);
   const selectedSchemas = Form.useWatch('allowed_schemas', form);
+
+  // A prefilled id counts only if the caller may request it; anything else is ignored silently.
+  const prefillList = prefill.connector_id ? connectors : datasources;
+  const prefillId = prefill.datasource_id ?? prefill.connector_id;
+  const prefillListSettled = !prefillId || prefillList.isSuccess || prefillList.isError;
+  const prefillKnown =
+    !!prefillId && (prefillList.data ?? []).some((resource) => resource.id === prefillId);
+  const prefillDatasource = prefillKnown ? prefill.datasource_id : undefined;
+
+  // What the caller already holds on the datasource: an approved request replaces a time-boxed
+  // direct grant, and cannot be approved at all next to a standing one.
+  const accessTarget = formMounted ? selectedDatasource : prefillDatasource;
+  const currentAccess = useQuery({
+    queryKey: myAccessKeys.datasource(accessTarget ?? ''),
+    queryFn: () => getMyDatasourceAccess(accessTarget as string),
+    enabled: !isConnector && !!accessTarget,
+    // A 404 means "no grant on this datasource", which a retry cannot change.
+    retry: false,
+  });
+  const currentGrant = mergeWithCurrentGrant({}, currentAccess.data);
+  const standingGrant = currentAccess.data?.jit_requestable === false;
+  const currentAccessUnknown = currentAccess.isError && !isNotFound(currentAccess.error);
+
+  const prefillSettled =
+    prefillListSettled &&
+    (!prefillDatasource || currentAccess.isSuccess || currentAccess.isError);
+  const showForm = formMounted || prefillSettled;
+  // Read by the form when it mounts, never again.
+  const initialValues: Partial<RequestFormValues> = prefillKnown
+    ? { ...defaultValues(), ...prefillFormValues(prefill, currentAccess.data, t, openedAt) }
+    : defaultValues();
+
+  // Leaving a datasource takes back what was filled in for it: the capabilities its grant added
+  // and a justification that still names its tables. What the user ticked or wrote stays.
+  const leaveDatasource = () => {
+    const added =
+      carried.current ??
+      (prefillDatasource
+        ? mergeWithCurrentGrant(
+            prefill,
+            queryClient.getQueryData<MyDatasourceAccessDetail>(
+              myAccessKeys.datasource(prefillDatasource),
+            ),
+          ).carriedCapabilities
+        : []);
+    carried.current = [];
+    const kept = (form.getFieldValue('capabilities') ?? []).filter(
+      (c: string) => !(added as string[]).includes(c),
+    );
+    const stub = prefill.reason === 'denied' ? justificationStub(prefill, t) : '';
+    form.setFieldsValue({
+      capabilities: kept.length > 0 ? kept : ['read'],
+      allowed_schemas: undefined,
+      allowed_tables: undefined,
+      ...(stub && form.getFieldValue('justification') === stub ? { justification: undefined } : {}),
+    });
+  };
+
+  // Picking a datasource by hand starts the request from the grant it would replace as well.
+  const carryCurrentGrant = async (datasourceId: string) => {
+    let detail: MyDatasourceAccessDetail;
+    try {
+      detail = await queryClient.query({
+        queryKey: myAccessKeys.datasource(datasourceId),
+        queryFn: () => getMyDatasourceAccess(datasourceId),
+        retry: false,
+      });
+    } catch {
+      // No grant (404) leaves nothing to carry; any other failure is shown by the notice below.
+      return;
+    }
+    if (form.getFieldValue('datasource_id') !== datasourceId) return;
+    const merged = mergeWithCurrentGrant(
+      {
+        capabilities: form.getFieldValue('capabilities'),
+        schemas: form.getFieldValue('allowed_schemas'),
+        tables: form.getFieldValue('allowed_tables'),
+      },
+      detail,
+    );
+    if (!merged.replacesCurrent) return;
+    carried.current = merged.carriedCapabilities;
+    form.setFieldsValue({
+      requested_duration: durationCovering(
+        merged.currentExpiresAt,
+        Date.now(),
+        form.getFieldValue('requested_duration'),
+      ),
+      capabilities: merged.prefill.capabilities,
+      allowed_schemas: merged.prefill.schemas?.length ? merged.prefill.schemas : undefined,
+      allowed_tables: merged.prefill.tables?.length ? merged.prefill.tables : undefined,
+    });
+  };
 
   const schema = useQuery({
     queryKey: accessRequestKeys.schema(selectedDatasource ?? ''),
@@ -173,7 +311,11 @@ export function RequestAccessPage() {
     onSuccess: () => {
       invalidateMine();
       markClean();
+      // Back to a blank form: resetFields alone would restore the prefill the page opened with.
       form.resetFields();
+      form.setFieldsValue(blankValues());
+      carried.current = [];
+      if ([...searchParams.keys()].length > 0) setSearchParams({}, { replace: true });
       message.success(t('access.request.submit_success'));
     },
     onError: (err) => showApiError(message, err, reviewErrorMessage),
@@ -266,7 +408,11 @@ export function RequestAccessPage() {
 
   return (
     <Page>
-      <PageHeader title={t('access.request.title')} subtitle={t('access.request.subtitle')} />
+      <PageHeader
+        title={t('access.request.title')}
+        subtitle={t('access.request.subtitle')}
+        actions={<Link to="/my-access">{t('access.request.see_my_access')}</Link>}
+      />
 
       <PageBody>
         {activeRequest && (
@@ -307,16 +453,16 @@ export function RequestAccessPage() {
 
         <h2 className="u-text-lg" style={{ margin: '32px 0 12px' }}>{t('access.request.new_heading')}</h2>
         <Card className="u-mb-6 u-max-w-text">
+          {!showForm ? (
+            <Skeleton active />
+          ) : (
           <Form<RequestFormValues>
             form={form}
+            name="access-request"
             onValuesChange={markDirty}
             layout="vertical"
             onFinish={(values) => submit.mutate(values)}
-            initialValues={{
-              resource_kind: 'DATASOURCE',
-              capabilities: ['read'],
-              requested_duration: 'PT4H',
-            }}
+            initialValues={initialValues}
           >
             <UnsavedChangesGuard when={dirty} />
             <Form.Item name="resource_kind" label={t('access.request.resource_type')}>
@@ -325,7 +471,8 @@ export function RequestAccessPage() {
                   { value: 'DATASOURCE', label: t('access.kind.datasource') },
                   { value: 'API_CONNECTOR', label: t('access.kind.api_connector') },
                 ]}
-                onChange={() =>
+                onChange={() => {
+                  carried.current = [];
                   form.setFieldsValue({
                     datasource_id: undefined,
                     connector_id: undefined,
@@ -334,11 +481,25 @@ export function RequestAccessPage() {
                     allowed_tables: undefined,
                     allowed_operations: undefined,
                     pre_approve_queries: undefined,
-                  })
-                }
+                  });
+                }}
               />
             </Form.Item>
 
+            {resourceList.isError && (
+              <Alert
+                type="error"
+                showIcon
+                className="u-mb-4"
+                data-testid="access-resources-error"
+                title={t('access.request.resources_load_failed')}
+                action={
+                  <Button size="small" onClick={() => void resourceList.refetch()}>
+                    {t('common.retry')}
+                  </Button>
+                }
+              />
+            )}
             {isConnector ? (
               <Form.Item
                 name="connector_id"
@@ -367,11 +528,46 @@ export function RequestAccessPage() {
                   loading={datasources.isLoading}
                   options={(datasources.data ?? []).map((d) => ({ value: d.id, label: d.name }))}
                   showSearch={{ optionFilterProp: 'label' }}
-                  onChange={() =>
-                    form.setFieldsValue({ allowed_schemas: undefined, allowed_tables: undefined })
-                  }
+                  onChange={(id?: string) => {
+                    leaveDatasource();
+                    if (id) void carryCurrentGrant(id);
+                  }}
                 />
               </Form.Item>
+            )}
+
+            {!isConnector && standingGrant && (
+              <Alert
+                type="warning"
+                showIcon
+                className="u-mb-4"
+                data-testid="access-standing-grant"
+                title={t('access.request.standing_grant')}
+              />
+            )}
+            {!isConnector && currentGrant.replacesCurrent && (
+              <Alert
+                type="info"
+                showIcon
+                // Advice, not an error: it must not interrupt a screen reader on every pick.
+                role="status"
+                className="u-mb-4"
+                data-testid="access-replaces-current"
+                title={
+                  currentGrant.currentUnrestricted
+                    ? t('access.request.replaces_current_all_tables')
+                    : t('access.request.replaces_current')
+                }
+              />
+            )}
+            {!isConnector && currentAccessUnknown && (
+              <Alert
+                type="warning"
+                showIcon
+                className="u-mb-4"
+                data-testid="access-current-unknown"
+                title={t('access.request.current_access_unknown')}
+              />
             )}
 
             <Form.Item
@@ -450,7 +646,7 @@ export function RequestAccessPage() {
               rules={[{ required: true, message: t('access.request.validation.duration_required') }]}
             >
               <Select
-                options={DURATIONS.map((d) => ({ value: d, label: t(`access.request.durations.${d}` as const) }))}
+                options={ACCESS_DURATIONS.map((d) => ({ value: d, label: t(`access.request.durations.${d}` as const) }))}
               />
             </Form.Item>
 
@@ -473,6 +669,7 @@ export function RequestAccessPage() {
               {t('access.request.submit')}
             </Button>
           </Form>
+          )}
         </Card>
       </PageBody>
     </Page>

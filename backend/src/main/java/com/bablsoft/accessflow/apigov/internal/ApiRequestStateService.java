@@ -6,6 +6,8 @@ import com.bablsoft.accessflow.apigov.events.ApiReviewEscalatedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiReviewNudgedEvent;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiRequestRepository;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,7 @@ public class ApiRequestStateService {
 
     private final ApiRequestRepository repository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ManualNudgePolicy manualNudgePolicy;
 
     public ApiRequestEntity require(UUID id) {
         return repository.findById(id).orElseThrow(() -> new ApiRequestNotFoundException(id));
@@ -68,17 +71,41 @@ public class ApiRequestStateService {
         return true;
     }
 
-    /** Stamps {@code last_nudged_at} (#622); a no-op once the request has left review. */
+    /** Stamps {@code last_nudged_at} (#622); a no-op after a decision or a later manual nudge. */
     @Transactional
     public boolean markNudged(UUID apiRequestId, Instant at) {
         var entity = repository.findByIdForUpdate(apiRequestId).orElse(null);
         if (entity == null || entity.getStatus() != QueryStatus.PENDING_REVIEW) {
             return false;
         }
+        // The submitter nudged after this scan started (#1455): the next interval runs from then.
+        if (entity.getLastNudgedAt() != null && entity.getLastNudgedAt().isAfter(at)) {
+            return false;
+        }
+        stampNudge(entity, at);
+        return true;
+    }
+
+    /**
+     * {@link #markNudged} at the submitter's request (#1455): same stamp, same event, once
+     * {@link ManualNudgePolicy} allows it. Decided under the row lock, so two simultaneous calls
+     * send one reminder.
+     */
+    @Transactional
+    public ManualNudgeResult markNudgedBySubmitter(UUID apiRequestId, Instant at) {
+        var entity = requireForUpdate(apiRequestId);
+        var result = manualNudgePolicy.evaluate(entity.getStatus(), entity.getCreatedAt(),
+                entity.getLastNudgedAt(), at);
+        if (result.wasNudged()) {
+            stampNudge(entity, at);
+        }
+        return result;
+    }
+
+    private void stampNudge(ApiRequestEntity entity, Instant at) {
         entity.setLastNudgedAt(at);
         repository.save(entity);
-        eventPublisher.publishEvent(new ApiReviewNudgedEvent(apiRequestId));
-        return true;
+        eventPublisher.publishEvent(new ApiReviewNudgedEvent(entity.getId()));
     }
 
     /**

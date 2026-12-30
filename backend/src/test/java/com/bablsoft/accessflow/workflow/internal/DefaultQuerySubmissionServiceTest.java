@@ -1,5 +1,11 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
+import com.bablsoft.accessflow.core.api.QueryRequestSnapshot;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
@@ -56,6 +62,7 @@ class DefaultQuerySubmissionServiceTest {
     @Mock DatasourceAdminService datasourceAdminService;
     @Mock DatasourceUserPermissionLookupService permissionLookupService;
     @Mock QueryRequestPersistenceService queryRequestPersistenceService;
+    @Mock QueryRequestLookupService queryRequestLookupService;
     @Mock com.bablsoft.accessflow.core.api.QuotaService quotaService;
     @Mock SqlReviewService sqlReviewService;
     @Mock SqlReviewFindingService sqlReviewFindingService;
@@ -81,6 +88,7 @@ class DefaultQuerySubmissionServiceTest {
                 new DatasourcePermissionVerifier(permissionLookupService, messageSource,
                         fixedClock),
                 queryRequestPersistenceService,
+                queryRequestLookupService,
                 quotaService,
                 sqlReviewService,
                 sqlReviewFindingService,
@@ -670,5 +678,103 @@ class DefaultQuerySubmissionServiceTest {
                 "localhost", 5432, "appdb", "svc", SslMode.DISABLE, 5, 1000,
                 false, false, null, true, null, false, null, null, null,
                 null, null, active, Instant.now());
+    }
+
+    // ── #1456: resubmission link ─────────────────────────────────────────────
+
+    @ParameterizedTest
+    @EnumSource(value = QueryStatus.class, names = {"REJECTED", "TIMED_OUT", "FAILED", "CANCELLED"})
+    void aResubmissionIsAnOrdinarySubmissionThatCarriesTheLink(QueryStatus status) {
+        var sourceId = UUID.randomUUID();
+        // The original ran on another datasource: the link does not require the same target.
+        when(queryRequestLookupService.findById(sourceId))
+                .thenReturn(Optional.of(original(sourceId, organizationId, userId, status, null)));
+        stubParse("SELECT 1", QueryType.SELECT);
+        stubActiveDatasourceForUser();
+        stubPermission(true, false, false, null);
+        var queryId = stubPersist();
+
+        var result = service.submit(resubmissionInput(sourceId));
+
+        assertThat(result.status()).isEqualTo(QueryStatus.PENDING_AI);
+        verify(eventPublisher).publishEvent(new QuerySubmittedEvent(queryId));
+        var captor = ArgumentCaptor.forClass(SubmitQueryCommand.class);
+        verify(queryRequestPersistenceService).submit(captor.capture());
+        assertThat(captor.getValue().resubmissionOfId()).isEqualTo(sourceId);
+        assertThat(captor.getValue().submissionReason()).isEqualTo(SubmissionReason.USER_SUBMITTED);
+    }
+
+    @Test
+    void anOrdinarySubmissionLooksUpNoOriginal() {
+        stubParse("SELECT 1", QueryType.SELECT);
+        stubActiveDatasourceForUser();
+        stubPermission(true, false, false, null);
+        stubPersist();
+
+        service.submit(input("SELECT 1", false));
+
+        var captor = ArgumentCaptor.forClass(SubmitQueryCommand.class);
+        verify(queryRequestPersistenceService).submit(captor.capture());
+        assertThat(captor.getValue().resubmissionOfId()).isNull();
+        verify(queryRequestLookupService, never()).findById(any());
+    }
+
+    @Test
+    void anOriginalThatIsNotTheSubmittersOwnAnswersLikeAMissingOne() {
+        stubActiveDatasourceForUser();
+        var missing = UUID.randomUUID();
+        var otherUsers = UUID.randomUUID();
+        var foreign = UUID.randomUUID();
+        when(queryRequestLookupService.findById(missing)).thenReturn(Optional.empty());
+        when(queryRequestLookupService.findById(otherUsers)).thenReturn(Optional.of(
+                original(otherUsers, organizationId, UUID.randomUUID(), QueryStatus.REJECTED, null)));
+        when(queryRequestLookupService.findById(foreign)).thenReturn(Optional.of(
+                original(foreign, UUID.randomUUID(), userId, QueryStatus.REJECTED, null)));
+
+        for (var sourceId : List.of(missing, otherUsers, foreign)) {
+            assertThatThrownBy(() -> service.submit(resubmissionInput(sourceId)))
+                    .isInstanceOf(ResubmissionSourceNotFoundException.class);
+        }
+        verify(queryRequestPersistenceService, never()).submit(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QueryStatus.class, names = {"PENDING_AI", "PENDING_REVIEW", "APPROVED", "EXECUTED"})
+    void anOriginalThatWasNotDeclinedIsRefused(QueryStatus status) {
+        stubActiveDatasourceForUser();
+        var sourceId = UUID.randomUUID();
+        when(queryRequestLookupService.findById(sourceId))
+                .thenReturn(Optional.of(original(sourceId, organizationId, userId, status, null)));
+
+        assertThatThrownBy(() -> service.submit(resubmissionInput(sourceId)))
+                .isInstanceOfSatisfying(ResubmissionSourceInvalidException.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(status.name()));
+        verify(queryRequestPersistenceService, never()).submit(any());
+    }
+
+    @Test
+    void anOccurrenceOfARecurringSeriesIsRefused() {
+        stubActiveDatasourceForUser();
+        var sourceId = UUID.randomUUID();
+        when(queryRequestLookupService.findById(sourceId)).thenReturn(Optional.of(
+                original(sourceId, organizationId, userId, QueryStatus.FAILED, UUID.randomUUID())));
+
+        assertThatThrownBy(() -> service.submit(resubmissionInput(sourceId)))
+                .isInstanceOfSatisfying(ResubmissionSourceInvalidException.class,
+                        ex -> assertThat(ex.reason()).isEqualTo("RECURRING_OCCURRENCE"));
+        verify(queryRequestPersistenceService, never()).submit(any());
+    }
+
+    private SubmissionInput resubmissionInput(UUID sourceId) {
+        return new SubmissionInput(datasourceId, "SELECT 1", null, userId, organizationId, false,
+                null, null, null, null, false, null, null, null, null, sourceId);
+    }
+
+    private static QueryRequestSnapshot original(UUID id, UUID organizationId, UUID submitterId,
+                                                 QueryStatus status, UUID recurringParentId) {
+        return new QueryRequestSnapshot(id, UUID.randomUUID(), organizationId, submitterId,
+                "SELECT 2", QueryType.SELECT, false, status, null, null, null, false, null, null,
+                null, recurringParentId);
     }
 }

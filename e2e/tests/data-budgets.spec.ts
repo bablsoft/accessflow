@@ -193,12 +193,22 @@ test.describe.serial('per-user data-volume budgets (#942)', () => {
   test('admin sees a user\'s data usage from the users page', async ({ page }) => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    // The first read of the synced preferences writes to the store; a write by hand before it could
+    // be lost.
+    await page.waitForFunction(
+      () => JSON.parse(localStorage.getItem('af-preferences') ?? '{}').state?.syncAdopted === true,
+    );
     // Collapse the onboarding checklist: it is sticky and would overlay the row actions.
     await page.evaluate(() => {
       const key = 'af-preferences';
       const raw = localStorage.getItem(key);
       const stored = raw ? JSON.parse(raw) : { state: {}, version: 0 };
-      stored.state = { ...(stored.state ?? {}), setupProgressCollapsed: true };
+      stored.state = {
+        ...(stored.state ?? {}),
+        setupProgressCollapsed: true,
+        // Marked as changed here, or the server's value would replace it on the next load (#1504).
+        syncDirty: [...(stored.state?.syncDirty ?? []), 'onboarding.setup'],
+      };
       localStorage.setItem(key, JSON.stringify(stored));
     });
     await page.goto('/admin/users');

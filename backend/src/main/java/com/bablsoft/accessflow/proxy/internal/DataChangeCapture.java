@@ -311,8 +311,11 @@ final class DataChangeCapture {
         if (request.dataChangeOrigin().kind() == DataChangeOrigin.Kind.REQUEST_GROUP_ITEM) {
             throw new NotRecordable(DataChangeUnrecordedReason.REQUEST_GROUP);
         }
-        boolean pinned = !plan.stableWhere()
-                || reader.anyVarying(connection, plan.whereFunctions());
+        // The WHERE can pick other rows by the time the statement runs, or while it runs: what it
+        // computes for one row can change what the WHERE reads for the next.
+        boolean pinned = !plan.stableWhere() || !plan.quietValues()
+                || reader.anyVarying(connection, plan.whereFunctions())
+                || reader.anySideEffect(connection, plan.valueFunctions());
         try (PreparedStatement select = reader.prepareRead(connection, plan.lockingRead(),
                 rewrite.binds())) {
             select.setMaxRows(remainingRows + 1);

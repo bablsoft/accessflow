@@ -4,10 +4,11 @@ import com.bablsoft.accessflow.core.api.AiProviderCapabilities;
 import com.bablsoft.accessflow.core.api.AiProviderType;
 
 /**
- * Whether an {@code ai_config} row can actually be used to analyze a query. Two callers ask the
- * question — {@link AiAnalyzerStrategyHolder}, picking the row to run with, and
- * {@code DefaultAiConfigLookupService}, answering the setup-progress checklist — and before AF-918
- * each carried its own hand-maintained copy of the answer.
+ * Whether an {@code ai_config} row can actually be used to analyze a query. Its callers are
+ * {@link AiAnalyzerStrategyHolder}, picking the row to run with,
+ * {@code DefaultAiConfigLookupService}, answering the setup-progress checklist, and
+ * {@link AiHealthContributor}, reporting a row that cannot run. Before AF-918 the first two each
+ * carried a hand-maintained copy of the answer.
  */
 final class AiConfigUsability {
 

@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 /*
  * AccessFlow service worker (AF-444). Built by vite-plugin-pwa (injectManifest), so it owns:
- *   - an offline-capable app shell: precache the Workbox manifest + index.html, and serve
- *     cached index.html for navigations when the network is unavailable (the review queue shell);
+ *   - the app shell: precache the page and its hashed JS / CSS, so that a reload without a network
+ *     starts the app, which then reports the server as unreachable. No API response is stored;
  *   - Web Push: render the one-tap review notification with approve/reject actions;
  *   - notificationclick: deep-link into /reviews/{id}/decide (carrying the chosen action) and
  *     focus an existing tab if one is open.
@@ -21,18 +21,93 @@ interface PushPayload {
   actions?: { action: string; title: string }[];
 }
 
-const SHELL_CACHE = 'accessflow-shell-v1';
-const SHELL_URLS = ['/', '/index.html', ...self.__WB_MANIFEST.map((entry) => entry.url)];
+const PRECACHE = self.__WB_MANIFEST;
+
+// The page names its hashed entry files, and those name every other chunk, so its revision changes
+// with each release that changes an asset. A release therefore gets a cache of its own, and
+// `activate` deletes the others.
+const SHELL_CACHE = `accessflow-shell-${PRECACHE.find((entry) => entry.url === 'index.html')?.revision}`;
+const SHELL_PAGE = '/';
+
+// Only content-hashed files are served from the cache: the bytes behind such a URL never change.
+// The manifest also lists files that can go stale under a fixed name, `runtime-config.js` above all.
+const ASSET_PATHS = new Set(
+  PRECACHE.filter((entry) => entry.url.startsWith('assets/')).map((entry) => `/${entry.url}`),
+);
+
+const isUsable = (response: Response) => response.ok && !response.redirected;
+
+// A gateway can answer a script's URL with a page or an error body of its own. Served from the cache
+// first, that would break the app until the next release.
+const isAsset = (response: Response) =>
+  isUsable(response) && /javascript|css/.test(response.headers.get('Content-Type') ?? '');
+
+/**
+ * Stores the page if it belongs to this release, that is, if every asset it names is in the
+ * manifest. During a rollout the page can still come from the previous release, and a sign-in proxy
+ * can answer with a page of its own.
+ */
+async function storePage(cache: Cache, response: Response): Promise<void> {
+  if (!isUsable(response)) {
+    return;
+  }
+  const html = await response.clone().text();
+  const assets = html.match(/\/assets\/[^"']+\.(?:js|css)/g) ?? [];
+  if (assets.length > 0 && assets.every((path) => ASSET_PATHS.has(path))) {
+    await cache.put(SHELL_PAGE, response);
+  }
+}
+
+/**
+ * Best effort: Web Push needs the worker installed even when the cache cannot be filled. Whatever is
+ * missed here is stored when a page load next brings it.
+ */
+async function precacheShell(): Promise<void> {
+  const cache = await caches.open(SHELL_CACHE);
+  await Promise.allSettled([
+    fetch(SHELL_PAGE).then((response) => storePage(cache, response)),
+    ...[...ASSET_PATHS].map(async (path) => {
+      const response = await fetch(path);
+      if (isAsset(response)) {
+        await cache.put(path, response);
+      }
+    }),
+  ]);
+}
+
+async function servePage(event: FetchEvent): Promise<Response> {
+  try {
+    const response = await fetch(event.request);
+    const copy = response.clone();
+    event.waitUntil(
+      caches
+        .open(SHELL_CACHE)
+        .then((cache) => storePage(cache, copy))
+        .catch(() => undefined),
+    );
+    return response;
+  } catch {
+    const cache = await caches.open(SHELL_CACHE);
+    return (await cache.match(SHELL_PAGE)) ?? Response.error();
+  }
+}
+
+async function serveAsset(event: FetchEvent, path: string): Promise<Response> {
+  // Cache storage can be unavailable (quota, private mode); the network still works then.
+  const cache = await caches.open(SHELL_CACHE).catch(() => undefined);
+  const cached = await cache?.match(path, { ignoreVary: true }).catch(() => undefined);
+  if (cached) {
+    return cached;
+  }
+  const response = await fetch(event.request);
+  if (cache && isAsset(response)) {
+    event.waitUntil(cache.put(path, response.clone()).catch(() => undefined));
+  }
+  return response;
+}
 
 self.addEventListener('install', (event) => {
-  // Best-effort precache: cache entries individually so one transiently-failing asset doesn't
-  // abort the whole install (cache.addAll is atomic). Keeps the SW installable under load.
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => Promise.allSettled(SHELL_URLS.map((url) => cache.add(url))))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(precacheShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -47,17 +122,19 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const request = event.request;
-  if (request.method !== 'GET' || request.mode !== 'navigate') {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) {
     return;
   }
-  // App shell: try the network first, fall back to the cached index.html when offline.
-  event.respondWith(
-    fetch(request).catch(async () => {
-      const cached = await caches.match('/index.html');
-      return cached ?? Response.error();
-    }),
-  );
+  if (request.mode === 'navigate') {
+    // An API address opened as a page (a single sign-on redirect) is not the app.
+    if (!url.pathname.startsWith('/api/')) {
+      event.respondWith(servePage(event));
+    }
+  } else if (ASSET_PATHS.has(url.pathname)) {
+    event.respondWith(serveAsset(event, url.pathname));
+  }
 });
 
 self.addEventListener('push', (event) => {

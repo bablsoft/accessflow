@@ -194,6 +194,9 @@ services:
       # #627: recurring queries fire every second and accept second-scale cadences under e2e.
       ACCESSFLOW_WORKFLOW_RECURRING_RUN_POLL_INTERVAL: PT1S
       ACCESSFLOW_WORKFLOW_RECURRENCE_MIN_INTERVAL: PT1S
+      # #1458: a new request can be nudged after seconds instead of four hours. Long enough for the
+      # spec to see the button go back to disabled after a click.
+      ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN: PT5S
       # #979: the same for recurring API requests.
       ACCESSFLOW_APIGOV_RECURRING_RUN_POLL_INTERVAL: PT1S
       ACCESSFLOW_APIGOV_RECURRENCE_MIN_INTERVAL: PT1S

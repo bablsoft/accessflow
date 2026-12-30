@@ -67,6 +67,7 @@ describe('api/queries', () => {
       submitted_by: 'user-1',
       query_type: 'SELECT',
       application_name: 'reporting',
+      exclude_occurrences: true,
       from: '2026-01-01T00:00:00Z',
       to: '2026-02-01T00:00:00Z',
       page: 2,
@@ -79,6 +80,7 @@ describe('api/queries', () => {
         submitted_by: 'user-1',
         query_type: 'SELECT',
         application_name: 'reporting',
+        exclude_occurrences: true,
         from: '2026-01-01T00:00:00Z',
         to: '2026-02-01T00:00:00Z',
         page: 2,
@@ -106,6 +108,12 @@ describe('api/queries', () => {
     post.mockResolvedValueOnce({ data: undefined });
     await queriesApi.cancelQuery('q-1');
     expect(post).toHaveBeenCalledWith('/api/v1/queries/q-1/cancel');
+  });
+
+  it('nudgeQuery POSTs /api/v1/queries/{id}/nudge', async () => {
+    post.mockResolvedValueOnce({ data: undefined });
+    await queriesApi.nudgeQuery('q-1');
+    expect(post).toHaveBeenCalledWith('/api/v1/queries/q-1/nudge');
   });
 
   it('executeQuery POSTs /api/v1/queries/{id}/execute', async () => {
@@ -213,5 +221,11 @@ describe('api/queries', () => {
       .toEqual(['queries', 'detail', 'q-1', 'results', 0, 25]);
     expect(queriesApi.queryKeys.list({ status: 'EXECUTED', size: 10 }))
       .toEqual(['queries', 'list', { status: 'EXECUTED', size: 10 }]);
+  });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(queriesApi.queryKeys.infiniteList(filters)).toEqual(['queries', 'list', 'infinite', filters]);
+    expect(queriesApi.queryKeys.infiniteList(filters)).not.toEqual(queriesApi.queryKeys.list(filters));
   });
 });

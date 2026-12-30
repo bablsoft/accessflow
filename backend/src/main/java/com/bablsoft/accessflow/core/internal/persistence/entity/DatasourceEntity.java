@@ -20,6 +20,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcType;
 import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 
@@ -109,6 +110,7 @@ public class DatasourceEntity {
 
     @OneToMany(mappedBy = "datasource", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("position")
+    @BatchSize(size = 100)
     private List<DatasourceReadReplicaEntity> readReplicas = new ArrayList<>();
 
     @Column(name = "result_cache_enabled", nullable = false)

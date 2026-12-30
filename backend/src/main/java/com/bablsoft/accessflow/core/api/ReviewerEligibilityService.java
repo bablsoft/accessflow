@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.core.api;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -18,6 +20,12 @@ public interface ReviewerEligibilityService {
      * datasource (caller should fall back to plan approvers).
      */
     Optional<Set<UUID>> findEligibleReviewerIds(UUID datasourceId);
+
+    /**
+     * {@link #findEligibleReviewerIds(UUID)} for many datasources in a fixed number of queries. A
+     * datasource with no assignment has no entry; one whose assigned groups are empty has an empty set.
+     */
+    Map<UUID, Set<UUID>> findEligibleReviewerIdsByDatasource(Collection<UUID> datasourceIds);
 
     boolean hasDatasourceScopedReviewers(UUID datasourceId);
 }
