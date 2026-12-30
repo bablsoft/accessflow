@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter } from 'react-router-dom';
+import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
@@ -192,7 +193,9 @@ function wrap(node: ReactNode) {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <App>{node}</App>
+        <App>
+          <ShortcutProvider>{node}</ShortcutProvider>
+        </App>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -605,7 +608,9 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     fireEvent.change(screen.getByLabelText('sql-editor'), { target: { value: 'select 1' } });
 
     expect(document.querySelector('.af-editor-submit-hint')).toHaveTextContent(/analy/i);
-    fireEvent.keyDown(window, { key: 'Enter', metaKey: true });
+    // fireEvent returns false once the default is prevented: the gated chord is still taken, or
+    // CodeMirror's own Mod-Enter would add a blank line to the statement (#1478).
+    expect(fireEvent.keyDown(window, { key: 'Enter', metaKey: true })).toBe(false);
     expect(submitQueryMock).not.toHaveBeenCalled();
 
     fireEvent.keyDown(window, { key: 'Enter', metaKey: true, shiftKey: true });

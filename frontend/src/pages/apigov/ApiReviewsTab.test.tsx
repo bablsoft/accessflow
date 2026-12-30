@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
 import type { ReactNode } from 'react';
@@ -93,7 +94,7 @@ function wrap(node: ReactNode) {
       <MemoryRouter initialEntries={['/reviews?tab=api']}>
         <AntdApp>
           <Routes>
-            <Route path="/reviews" element={node} />
+            <Route path="/reviews" element={<ShortcutProvider>{node}</ShortcutProvider>} />
             <Route path="/api-requests/:id" element={<LocationProbe />} />
           </Routes>
         </AntdApp>

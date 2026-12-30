@@ -83,7 +83,6 @@ export function QueryReviewsTab() {
   const [bulkAction, setBulkAction] = useState<BulkAction>(null);
   const [rowStatuses, setRowStatuses] = useState<Record<string, BulkReviewRowStatus>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [helpOpen, setHelpOpen] = useState(false);
   // Wide enough for the list and a preview side by side; below it a row click opens the detail page.
   const split = useMediaQuery('(min-width: 1440px)');
   const { message } = App.useApp();
@@ -202,7 +201,6 @@ export function QueryReviewsTab() {
     onOpen: (id) => navigate(`/queries/${id}`),
     onApprove: (id) => approve.mutate(id),
     onReject: setRejectTargetId,
-    onHelp: () => setHelpOpen((open) => !open),
   });
 
   const bulk = useMutation({
@@ -429,7 +427,7 @@ export function QueryReviewsTab() {
       <div className="af-triage-toolbar">
         <span className="af-triage-toolbar-spacer" />
         <ColumnChooser listKey="reviews_queries" columns={columnOptions} />
-        <TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />
+        <TriageShortcuts />
       </div>
       <div className={`af-triage${list.length > 0 ? ' af-triage--split' : ''}`}>
       <div className="af-triage-list">

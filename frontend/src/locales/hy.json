@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} արգելափակող SQL ստուգման արդյունք — այս հարցումը չէր կարող ինքնահաստատվել։",
     "sql_review_blocking_tooltip_other": "{{count}} արգելափակող SQL ստուգման արդյունք — այս հարցումը չէր կարող ինքնահաստատվել։",
     "shortcuts": {
-      "title": "Ստեղնաշարի դյուրանցումներ",
-      "next": "Հաջորդ հարցումը",
-      "previous": "Նախորդ հարցումը",
-      "open": "Բացել մանրամասները",
-      "approve": "Հաստատել",
-      "reject": "Մերժել",
-      "help": "Ցույց տալ այս ցանկը"
+      "title": "Ստեղնաշարի դյուրանցումներ"
     },
     "preview": {
       "title": "Հարցման նախադիտում",
@@ -7850,6 +7844,34 @@
     "action_new_query": "Նոր հարցում",
     "action_toggle_theme": "Փոխել թեման",
     "action_profile": "Բացել պրոֆիլը"
+  },
+  "shortcuts": {
+    "title": "Ստեղնաշարի դյուրանցումներ",
+    "open": "Ցույց տալ ստեղնաշարի դյուրանցումները",
+    "group_global": "Ամենուր",
+    "group_navigation": "Անցնել էջի",
+    "group_review": "Վերանայման հերթ",
+    "group_editor": "SQL խմբագիր",
+    "on_this_page": "Այս էջում",
+    "or": "կամ",
+    "then": "ապա",
+    "palette_open": "Բացել կամ փակել որոնումը",
+    "palette_open_slash": "Բացել որոնումը",
+    "help_shortcuts": "Ցույց տալ այս ցանկը",
+    "nav_dashboard": "Անցնել վահանակին",
+    "nav_reviews": "Անցնել վերանայման հերթին",
+    "nav_editor": "Անցնել SQL խմբագրին",
+    "nav_queries": "Անցնել հարցումների պատմությանը",
+    "nav_request_access": "Անցնել «Հայցել մուտք» էջին",
+    "nav_datasources": "Անցնել տվյալների աղբյուրներին",
+    "review_next": "Հաջորդ հարցումը",
+    "review_previous": "Նախորդ հարցումը",
+    "review_open": "Բացել մանրամասները",
+    "review_approve": "Հաստատել",
+    "review_reject": "Մերժել",
+    "editor_submit": "Ուղարկել հարցումը",
+    "editor_analyze": "Գործարկել AI վերլուծությունը",
+    "editor_dry_run": "Կատարել փորձնական գործարկում"
   },
   "realtime_status": {
     "open": "Կենդանի թարմացումները միացված են",

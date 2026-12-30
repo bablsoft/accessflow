@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { AuthUser } from '@/api/auth';
@@ -139,6 +139,10 @@ function allQueuesEmpty() {
   listDeploymentRollbackReviewsMock.mockResolvedValue(emptyPage());
 }
 
+function Here() {
+  return <output data-testid="here">{useLocation().pathname}</output>;
+}
+
 function wrap(node: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -149,6 +153,7 @@ function wrap(node: ReactNode) {
         <Routes>
           <Route element={node}>
             <Route path="/queries" element={<div data-testid="page" />} />
+            <Route path="*" element={<Here />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -259,6 +264,42 @@ describe('AppLayout — shell behaviour', () => {
     expect(palette()).toBe('false');
     fireEvent.click(screen.getByText('open-palette'));
     expect(palette()).toBe('true');
+  });
+
+  it('opens the palette with /, and closes the cheat sheet when the palette opens over it', async () => {
+    render(wrap(<AppLayout />));
+    const palette = () => screen.getByTestId('palette-mock').dataset.open;
+    fireEvent.keyDown(window, { key: '/' });
+    expect(palette()).toBe('true');
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(palette()).toBe('false');
+
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    await screen.findByText('Show this list');
+    const modal = document.querySelector('.ant-modal') as HTMLElement;
+    expect(modal.className).not.toMatch(/leave/);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(palette()).toBe('true');
+    await waitFor(() => expect(modal.className).toMatch(/leave/));
+  });
+
+  it('jumps to a destination in the menu with a g sequence', () => {
+    render(wrap(<AppLayout />));
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(screen.getByTestId('here')).toHaveTextContent('/datasources');
+  });
+
+  it('neither lists nor runs a shortcut to a destination the user has no menu entry for', async () => {
+    useAuthStore.setState({ user: analystUser, accessToken: 'jwt-test' });
+    render(wrap(<AppLayout />));
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(screen.getByTestId('page')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: '?' });
+    expect(await screen.findByText('Go to the query history')).toBeInTheDocument();
+    expect(screen.queryByText('Go to datasources')).toBeNull();
+    expect(screen.queryByText('Go to the review queue')).toBeNull();
   });
 
   it('records the visited destination and wraps the page in the main landmark', async () => {

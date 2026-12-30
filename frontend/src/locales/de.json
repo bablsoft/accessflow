@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} blockierender SQL-Prüfbefund — diese Abfrage konnte nicht automatisch freigegeben werden.",
     "sql_review_blocking_tooltip_other": "{{count}} blockierende SQL-Prüfbefunde — diese Abfrage konnte nicht automatisch freigegeben werden.",
     "shortcuts": {
-      "title": "Tastenkürzel",
-      "next": "Nächste Anfrage",
-      "previous": "Vorherige Anfrage",
-      "open": "Details öffnen",
-      "approve": "Genehmigen",
-      "reject": "Ablehnen",
-      "help": "Diese Liste anzeigen"
+      "title": "Tastenkürzel"
     },
     "preview": {
       "title": "Anfragevorschau",
@@ -7850,6 +7844,34 @@
     "action_new_query": "Neue Abfrage",
     "action_toggle_theme": "Design wechseln",
     "action_profile": "Profil öffnen"
+  },
+  "shortcuts": {
+    "title": "Tastenkürzel",
+    "open": "Tastenkürzel anzeigen",
+    "group_global": "Überall",
+    "group_navigation": "Zu einer Seite wechseln",
+    "group_review": "Prüfungswarteschlange",
+    "group_editor": "SQL-Editor",
+    "on_this_page": "Auf dieser Seite",
+    "or": "oder",
+    "then": "dann",
+    "palette_open": "Suche öffnen oder schließen",
+    "palette_open_slash": "Suche öffnen",
+    "help_shortcuts": "Diese Liste anzeigen",
+    "nav_dashboard": "Zum Dashboard",
+    "nav_reviews": "Zur Prüfungswarteschlange",
+    "nav_editor": "Zum SQL-Editor",
+    "nav_queries": "Zum Abfrageverlauf",
+    "nav_request_access": "Zu „Zugriff anfragen“",
+    "nav_datasources": "Zu den Datenquellen",
+    "review_next": "Nächste Anfrage",
+    "review_previous": "Vorherige Anfrage",
+    "review_open": "Details öffnen",
+    "review_approve": "Genehmigen",
+    "review_reject": "Ablehnen",
+    "editor_submit": "Abfrage einreichen",
+    "editor_analyze": "KI-Analyse ausführen",
+    "editor_dry_run": "Probelauf ausführen"
   },
   "realtime_status": {
     "open": "Live-Aktualisierungen verbunden",

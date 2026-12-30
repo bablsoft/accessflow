@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "차단 SQL 검토 결과 {{count}}건 — 이 쿼리는 자동 승인될 수 없었습니다.",
     "sql_review_blocking_tooltip_other": "차단 SQL 검토 결과 {{count}}건 — 이 쿼리는 자동 승인될 수 없었습니다.",
     "shortcuts": {
-      "title": "키보드 단축키",
-      "next": "다음 요청",
-      "previous": "이전 요청",
-      "open": "세부 정보 열기",
-      "approve": "승인",
-      "reject": "거부",
-      "help": "이 목록 표시"
+      "title": "키보드 단축키"
     },
     "preview": {
       "title": "요청 미리보기",
@@ -7850,6 +7844,34 @@
     "action_new_query": "새 쿼리",
     "action_toggle_theme": "테마 전환",
     "action_profile": "프로필 열기"
+  },
+  "shortcuts": {
+    "title": "키보드 단축키",
+    "open": "키보드 단축키 표시",
+    "group_global": "모든 페이지",
+    "group_navigation": "페이지로 이동",
+    "group_review": "검토 대기열",
+    "group_editor": "쿼리 편집기",
+    "on_this_page": "이 페이지에서",
+    "or": "또는",
+    "then": "다음",
+    "palette_open": "검색 열기 또는 닫기",
+    "palette_open_slash": "검색 열기",
+    "help_shortcuts": "이 목록 표시",
+    "nav_dashboard": "대시보드로 이동",
+    "nav_reviews": "검토 대기열로 이동",
+    "nav_editor": "쿼리 편집기로 이동",
+    "nav_queries": "쿼리 기록으로 이동",
+    "nav_request_access": "액세스 요청으로 이동",
+    "nav_datasources": "데이터소스로 이동",
+    "review_next": "다음 요청",
+    "review_previous": "이전 요청",
+    "review_open": "세부 정보 열기",
+    "review_approve": "승인",
+    "review_reject": "거부",
+    "editor_submit": "쿼리 제출",
+    "editor_analyze": "AI 분석 실행",
+    "editor_dry_run": "드라이 런 실행"
   },
   "realtime_status": {
     "open": "실시간 업데이트 연결됨",

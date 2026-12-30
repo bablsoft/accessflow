@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, App, Button, DatePicker, Input, Modal, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import {
@@ -36,14 +36,13 @@ import { getBreakGlassEligibility, meKeys } from '@/api/me';
 import { apiErrorMessage, datasourceAccessDenial } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { usePermission } from '@/utils/permissions';
+import { shortcutHint } from '@/shortcuts/definitions';
+import { useShortcut } from '@/shortcuts/useShortcut';
 import { isResubmittable } from '@/utils/resubmission';
 import { buildRequestAccessUrl, prefillFromDenial } from '@/pages/access-requests/accessRequestPrefill';
 import type { DatasourceAccessDenial, QueryDetail, SubmissionReason } from '@/types/api';
 import type { SqlChangeSource } from '@/components/editor/useQueryAuthoring';
 import './editor.css';
-
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 
 const SUBMISSION_REASON_BY_SOURCE: Partial<Record<SqlChangeSource, SubmissionReason>> = {
   ai_suggestion: 'AI_SUGGESTION',
@@ -245,32 +244,24 @@ function QueryEditor({
     saveEditorDraft(userId, { datasourceId: dsId, sql, justification });
   }, [userId, dsId, sql, justification]);
 
-  // Latest actions for the window-level shortcuts, so the listener is registered once.
-  const shortcuts = useRef({ submit: () => {}, analyze: () => {}, dryRun: () => {} });
-  useEffect(() => {
-    shortcuts.current = {
-      submit: () => { if (canSubmit && ds) submitMutation.mutate(); },
-      analyze: () => { if (authoring.aiSupported && authoring.canAnalyze) authoring.analyze(); },
-      dryRun: () => { if (authoring.canDryRun) authoring.dryRun(); },
-    };
-  });
-  useEffect(() => {
-    // Capture phase: CodeMirror binds Mod-Enter itself and would swallow the event otherwise.
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) return;
-      const mod = event.metaKey || event.ctrlKey;
-      let action: 'submit' | 'analyze' | 'dryRun' | null = null;
-      if (mod && event.shiftKey && !event.altKey) action = 'analyze';
-      else if (mod && !event.shiftKey && !event.altKey) action = 'submit';
-      else if (event.altKey && !mod && !event.shiftKey) action = 'dryRun';
-      if (!action) return;
-      event.preventDefault();
-      event.stopPropagation();
-      shortcuts.current[action]();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, []);
+  // The guards are inside the handlers, not in `enabled`: a gated chord must still be taken, or
+  // CodeMirror's own Mod-Enter would add a blank line to the statement.
+  const editorShown = ds !== null;
+  useShortcut(
+    'editor.submit',
+    () => { if (canSubmit && ds) submitMutation.mutate(); },
+    { enabled: editorShown },
+  );
+  useShortcut(
+    'editor.analyze',
+    () => { if (authoring.aiSupported && authoring.canAnalyze) authoring.analyze(); },
+    { enabled: editorShown, listed: authoring.aiSupported },
+  );
+  useShortcut(
+    'editor.dry_run',
+    () => { if (authoring.canDryRun) authoring.dryRun(); },
+    { enabled: editorShown },
+  );
 
   const discardDraft = () => {
     clearEditorDraft(userId);
@@ -344,7 +335,7 @@ function QueryEditor({
               onClick={authoring.dryRun}
             >
               {authoring.dryRunning ? t('editor.dry_running_button') : t('editor.dry_run_button')}
-              <span className="kbd af-editor-kbd" aria-hidden>{IS_MAC ? '⌥↵' : 'Alt+↵'}</span>
+              <span className="kbd af-editor-kbd" aria-hidden>{shortcutHint('editor.dry_run')}</span>
             </Button>
             {authoring.aiSupported && (
               <Button
@@ -353,7 +344,7 @@ function QueryEditor({
                 onClick={authoring.analyze}
               >
                 {authoring.analyzing ? t('editor.analyzing_button') : t('editor.analyze_button')}
-                <span className="kbd af-editor-kbd" aria-hidden>{`${MOD}⇧↵`}</span>
+                <span className="kbd af-editor-kbd" aria-hidden>{shortcutHint('editor.analyze')}</span>
               </Button>
             )}
             {breakGlassEligible && (
@@ -388,7 +379,7 @@ function QueryEditor({
                 {submitMutation.isPending
                   ? t('editor.submitting_button')
                   : t('editor.submit_button')}
-                <span className="kbd af-editor-kbd" aria-hidden>{`${MOD}↵`}</span>
+                <span className="kbd af-editor-kbd" aria-hidden>{shortcutHint('editor.submit')}</span>
               </Button>
             </Tooltip>
           </>

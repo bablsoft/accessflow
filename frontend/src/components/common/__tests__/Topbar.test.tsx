@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { ShortcutCheatSheet } from '@/shortcuts/ShortcutCheatSheet';
+import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
@@ -62,6 +64,21 @@ describe('Topbar', () => {
     expect(screen.getByLabelText('Open user menu')).toBeInTheDocument();
     expect(screen.getByLabelText('Light theme')).toBeInTheDocument();
     expect(screen.getByLabelText('Dark theme')).toBeInTheDocument();
+  });
+});
+
+describe('Topbar — keyboard shortcuts', () => {
+  it('opens the cheat sheet from its button', async () => {
+    render(
+      wrap(
+        <ShortcutProvider>
+          <Topbar onOpenMobileNav={vi.fn()} onOpenCommandPalette={vi.fn()} />
+          <ShortcutCheatSheet />
+        </ShortcutProvider>,
+      ),
+    );
+    fireEvent.click(screen.getByLabelText('Show keyboard shortcuts'));
+    expect(await screen.findByText('Show this list')).toBeInTheDocument();
   });
 });
 

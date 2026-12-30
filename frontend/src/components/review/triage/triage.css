@@ -30,27 +30,6 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.af-triage-shortcuts {
-  margin: 0;
-  display: grid;
-  gap: var(--sp-2);
-  min-width: 200px;
-}
-.af-triage-shortcuts > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-}
-.af-triage-shortcuts dt,
-.af-triage-shortcuts dd {
-  margin: 0;
-  font-size: var(--text-xs);
-}
-.af-triage-shortcuts dd {
-  color: var(--fg-muted);
-}
-
 .af-preview {
   display: flex;
   flex-direction: column;

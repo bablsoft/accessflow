@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} hallazgo bloqueante de revisión SQL — esta consulta no pudo aprobarse automáticamente.",
     "sql_review_blocking_tooltip_other": "{{count}} hallazgos bloqueantes de revisión SQL — esta consulta no pudo aprobarse automáticamente.",
     "shortcuts": {
-      "title": "Atajos de teclado",
-      "next": "Solicitud siguiente",
-      "previous": "Solicitud anterior",
-      "open": "Abrir detalles",
-      "approve": "Aprobar",
-      "reject": "Rechazar",
-      "help": "Mostrar esta lista"
+      "title": "Atajos de teclado"
     },
     "preview": {
       "title": "Vista previa de la solicitud",
@@ -7850,6 +7844,34 @@
     "action_new_query": "Nueva consulta",
     "action_toggle_theme": "Cambiar tema",
     "action_profile": "Abrir perfil"
+  },
+  "shortcuts": {
+    "title": "Atajos de teclado",
+    "open": "Mostrar atajos de teclado",
+    "group_global": "En cualquier lugar",
+    "group_navigation": "Ir a una página",
+    "group_review": "Cola de revisión",
+    "group_editor": "Editor SQL",
+    "on_this_page": "En esta página",
+    "or": "o",
+    "then": "luego",
+    "palette_open": "Abrir o cerrar la búsqueda",
+    "palette_open_slash": "Abrir la búsqueda",
+    "help_shortcuts": "Mostrar esta lista",
+    "nav_dashboard": "Ir al panel",
+    "nav_reviews": "Ir a la cola de revisión",
+    "nav_editor": "Ir al editor SQL",
+    "nav_queries": "Ir al historial de consultas",
+    "nav_request_access": "Ir a «Solicitar acceso»",
+    "nav_datasources": "Ir a las fuentes de datos",
+    "review_next": "Solicitud siguiente",
+    "review_previous": "Solicitud anterior",
+    "review_open": "Abrir detalles",
+    "review_approve": "Aprobar",
+    "review_reject": "Rechazar",
+    "editor_submit": "Enviar la consulta",
+    "editor_analyze": "Ejecutar el análisis de IA",
+    "editor_dry_run": "Ejecutar una simulación"
   },
   "realtime_status": {
     "open": "Actualizaciones en vivo conectadas",

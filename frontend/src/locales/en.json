@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} blocking SQL review finding — this query could not auto-approve.",
     "sql_review_blocking_tooltip_other": "{{count}} blocking SQL review findings — this query could not auto-approve.",
     "shortcuts": {
-      "title": "Keyboard shortcuts",
-      "next": "Next request",
-      "previous": "Previous request",
-      "open": "Open details",
-      "approve": "Approve",
-      "reject": "Reject",
-      "help": "Show this list"
+      "title": "Keyboard shortcuts"
     },
     "preview": {
       "title": "Request preview",
@@ -7850,6 +7844,34 @@
     "action_new_query": "New query",
     "action_toggle_theme": "Switch theme",
     "action_profile": "Open profile"
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "open": "Show keyboard shortcuts",
+    "group_global": "Anywhere",
+    "group_navigation": "Go to a page",
+    "group_review": "Review queue",
+    "group_editor": "Query editor",
+    "on_this_page": "On this page",
+    "or": "or",
+    "then": "then",
+    "palette_open": "Open or close search",
+    "palette_open_slash": "Open search",
+    "help_shortcuts": "Show this list",
+    "nav_dashboard": "Go to the dashboard",
+    "nav_reviews": "Go to the review queue",
+    "nav_editor": "Go to the query editor",
+    "nav_queries": "Go to the query history",
+    "nav_request_access": "Go to Request access",
+    "nav_datasources": "Go to datasources",
+    "review_next": "Next request",
+    "review_previous": "Previous request",
+    "review_open": "Open details",
+    "review_approve": "Approve",
+    "review_reject": "Reject",
+    "editor_submit": "Submit the query",
+    "editor_analyze": "Run the AI analysis",
+    "editor_dry_run": "Run a dry run"
   },
   "realtime_status": {
     "open": "Live updates connected",

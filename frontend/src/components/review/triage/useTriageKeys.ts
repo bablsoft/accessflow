@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useShortcut } from '@/shortcuts/useShortcut';
 
 export interface TriageKeyHandlers {
   /** Ids of the rows on screen, in order. */
@@ -8,80 +8,50 @@ export interface TriageKeyHandlers {
   onOpen?: (id: string) => void;
   onApprove?: (id: string) => void;
   onReject?: (id: string) => void;
-  onHelp?: () => void;
   enabled?: boolean;
 }
 
-const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="combobox"]';
-/** Its popup is worked with the keyboard, where a stray `A` must not approve the row behind it. */
-const COLUMN_CHOOSER = '.af-column-chooser';
 /** Sorts on Enter (#1506). */
 const SORTABLE_HEADER = '.ant-table-column-has-sorters';
 
 /**
  * Keyboard triage for a review queue: `J`/`K` (or the arrow keys) move, `Enter` opens, `A`
- * approves, `R` rejects, `?` shows the shortcut list. Inactive while the user is typing, while a
- * dialog is open, and for any chord with a modifier, so it never shadows a browser or app shortcut.
+ * approves, `R` rejects. When the keys are left alone is decided by `ShortcutProvider`.
  */
-export function useTriageKeys(handlers: TriageKeyHandlers): void {
-  const ref = useRef(handlers);
-  useEffect(() => {
-    ref.current = handlers;
-  });
+export function useTriageKeys({
+  ids,
+  activeId,
+  onActiveChange,
+  onOpen,
+  onApprove,
+  onReject,
+  enabled = true,
+}: TriageKeyHandlers): void {
+  const index = activeId === null ? -1 : ids.indexOf(activeId);
+  const move = (delta: number) => {
+    if (ids.length === 0) return;
+    const next = index < 0 ? 0 : Math.min(Math.max(index + delta, 0), ids.length - 1);
+    onActiveChange(ids[next] as string);
+  };
+  const act = (action: ((id: string) => void) | undefined) => {
+    if (index < 0 || !action) return false;
+    action(activeId as string);
+  };
 
-  const enabled = handlers.enabled ?? true;
-  useEffect(() => {
-    if (!enabled) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest?.(`${TYPING}, ${COLUMN_CHOOSER}`) || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) {
-        return;
-      }
-      const { ids, activeId, onActiveChange, onOpen, onApprove, onReject, onHelp } = ref.current;
-      const index = activeId === null ? -1 : ids.indexOf(activeId);
-      const move = (delta: number) => {
-        if (ids.length === 0) return;
-        const next = index < 0 ? 0 : Math.min(Math.max(index + delta, 0), ids.length - 1);
-        onActiveChange(ids[next] as string);
-      };
-      switch (event.key) {
-        case 'j':
-        case 'J':
-        case 'ArrowDown':
-          move(1);
-          break;
-        case 'k':
-        case 'K':
-        case 'ArrowUp':
-          move(-1);
-          break;
-        case 'Enter':
-          if (index < 0 || !onOpen || target?.closest?.(SORTABLE_HEADER)) return;
-          onOpen(activeId as string);
-          break;
-        case 'a':
-        case 'A':
-          if (index < 0 || !onApprove) return;
-          onApprove(activeId as string);
-          break;
-        case 'r':
-        case 'R':
-          if (index < 0 || !onReject) return;
-          onReject(activeId as string);
-          break;
-        case '?':
-          if (!onHelp) return;
-          onHelp();
-          break;
-        default:
-          return;
-      }
-      event.preventDefault();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enabled]);
+  useShortcut('review.next', () => move(1), { enabled });
+  useShortcut('review.previous', () => move(-1), { enabled });
+  useShortcut(
+    'review.open',
+    (event) =>
+      (event.target as HTMLElement | null)?.closest?.(SORTABLE_HEADER) ? false : act(onOpen),
+    { enabled: enabled && onOpen !== undefined },
+  );
+  useShortcut('review.approve', () => act(onApprove), {
+    enabled: enabled && onApprove !== undefined,
+  });
+  useShortcut('review.reject', () => act(onReject), {
+    enabled: enabled && onReject !== undefined,
+  });
 }
 
 /** The row to select once `removedId` leaves the list: the one after it, else the one before. */

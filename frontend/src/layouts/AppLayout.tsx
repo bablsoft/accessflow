@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { buildNavGroups, Sidebar } from '@/components/common/Sidebar';
 import { activeNavEntry, flattenNav, visibleNavGroups } from '@/components/common/navModel';
@@ -15,10 +15,29 @@ import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { usePendingReviewCounts } from '@/hooks/usePendingReviewCounts';
 import { usePreferencesSync } from '@/hooks/usePreferencesSync';
+import { SHORTCUT_DEFINITIONS, type ShortcutId } from '@/shortcuts/definitions';
+import { ShortcutCheatSheet } from '@/shortcuts/ShortcutCheatSheet';
+import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
+import { useShortcut, useShortcutSheet } from '@/shortcuts/useShortcut';
 import '@/components/common/common.css';
 import './app-layout.css';
 
+/** One `g …` shortcut, in use while its destination is in the user's menu. */
+function NavShortcut({ id, to }: { id: ShortcutId; to: string }) {
+  const navigate = useNavigate();
+  useShortcut(id, () => void navigate(to));
+  return null;
+}
+
 export function AppLayout() {
+  return (
+    <ShortcutProvider>
+      <AppShell />
+    </ShortcutProvider>
+  );
+}
+
+function AppShell() {
   const user = useAuthStore((s) => s.user);
   const sidebarCollapsed = usePreferencesStore((s) => s.sidebarCollapsed);
   const toggleSidebar = usePreferencesStore((s) => s.toggleSidebar);
@@ -31,6 +50,7 @@ export function AppLayout() {
   const { total: pendingCount } = usePendingReviewCounts();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const sheet = useShortcutSheet();
   const recordNavVisit = usePreferencesStore((s) => s.recordNavVisit);
   // Between the phone drawer (≤720px) and a full desktop, the sidebar is an icon rail.
   const narrow = useMediaQuery('(min-width: 721px) and (max-width: 1024px)');
@@ -41,26 +61,23 @@ export function AppLayout() {
     setMobileOpen(false);
   }, [location.pathname]);
 
-  const activeNavId = useMemo(() => {
-    if (!user) return null;
-    const entries = flattenNav(visibleNavGroups(buildNavGroups(t), user));
-    return activeNavEntry(entries, location.pathname)?.item.id ?? null;
-  }, [t, user, location.pathname]);
+  const navEntries = useMemo(
+    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user)) : []),
+    [t, user],
+  );
+  const activeNavId = activeNavEntry(navEntries, location.pathname)?.item.id ?? null;
 
   useEffect(() => {
     if (activeNavId) recordNavVisit(activeNavId);
   }, [activeNavId, recordNavVisit]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setPaletteOpen((open) => !open);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  const setPalette = (next: boolean) => {
+    // One overlay at a time: ⌘K also works while the cheat sheet is open.
+    if (next) sheet.setOpen(false);
+    setPaletteOpen(next);
+  };
+  useShortcut('palette.open', () => setPalette(!paletteOpen), { enabled: user !== null });
+  useShortcut('palette.open_slash', () => setPalette(true), { enabled: user !== null });
 
   if (!user) return null;
 
@@ -81,7 +98,7 @@ export function AppLayout() {
       <div className="af-app-main">
         <Topbar
           onOpenMobileNav={() => setMobileOpen(true)}
-          onOpenCommandPalette={() => setPaletteOpen(true)}
+          onOpenCommandPalette={() => setPalette(true)}
         />
         <div className="af-app-content">
           <SetupProgressWidget />
@@ -95,6 +112,11 @@ export function AppLayout() {
       {/* Authenticated-only by construction: AppLayout never renders on /login or /setup. */}
       <HelpChatLauncher />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} user={user} />
+      {SHORTCUT_DEFINITIONS.map(({ id, navId }) => {
+        const entry = navId && navEntries.find((e) => e.item.id === navId);
+        return entry ? <NavShortcut key={id} id={id} to={entry.item.to} /> : null;
+      })}
+      <ShortcutCheatSheet />
     </div>
   );
 }
