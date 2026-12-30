@@ -92,6 +92,38 @@ key; `PUT` replaces the whole document, including keys another client has just w
 
 ---
 
+## saved_views
+
+A user's named views of a list — filters, sort and hidden columns — behind `/me/saved-views` (#1505,
+V234; see [04-api-spec.md → Me Saved Views](04-api-spec.md#me-saved-views-mesaved-views)). A table of
+its own rather than a key in `user_preferences`: a view has an identity, a unique name and a default
+flag, and is edited from several browsers.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `user_id` | UUID NOT NULL, FK → `users` ON DELETE CASCADE — the owner, and the only user who can read or change the view |
+| `list_key` | VARCHAR(64) NOT NULL — `queries`, `audit_log` or `reviews_queries`, the query review queue (`core.api.SavedViewList`). Not a PostgreSQL enum, so a new list needs no migration. Never changes after the insert |
+| `name` | VARCHAR(80) NOT NULL |
+| `state` | JSONB NOT NULL — an object of at most 8 KiB and 32 nesting levels, enforced by the service |
+| `is_default` | BOOLEAN NOT NULL DEFAULT FALSE — the view the list opens with |
+| `created_at` / `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()`. Losing the default to another view does not change `updated_at` |
+
+Indexes:
+
+- `uq_saved_views_user_list_name` — UNIQUE `(user_id, list_key, lower(name))`
+- `uq_saved_views_user_list_default` — UNIQUE `(user_id, list_key) WHERE is_default`: at most one
+  default per user and list
+
+**`state` is opaque UI state.** The frontend owns its shape. The server never interprets it, and
+nothing outside `/me/saved-views` reads the table: a view is never an input to a list query, so it
+cannot widen what a user may see. It must never hold a credential, a token, SQL text or result data.
+
+There is no version column. Every write takes a transaction-scoped advisory lock on the user, so
+concurrent requests cannot exceed the cap of 20 views per user and list. The last write to a view wins.
+
+---
+
 ## roles
 
 Roles composable from the fixed, code-defined functional-permission catalog (AF-522, V114). The 5
@@ -1182,7 +1214,7 @@ The SSO group-sync flow replaces only `source = 'IDP'` rows per user on each log
 
 ## datasource_reviewers
 
-Per-datasource reviewer assignment. Each row attaches **either** a user or a group to a datasource as an eligible reviewer. When a datasource has at least one row in this table, **only** listed reviewers (and members of listed groups) can see and decide its queries. Datasources with zero rows fall back to the existing plan-approver logic.
+Per-datasource reviewer assignment. Each row attaches **either** a user or a group to a datasource as an eligible reviewer. When a datasource has at least one row in this table, **only** listed reviewers (and members of listed groups) can see and decide its queries, and only when the review plan also makes them approvers: the two sets are intersected. A review delegate is checked as the person they stand in for. Datasources with zero rows fall back to the plan's approvers alone. On a datasource with no review plan the rows do not affect query review. In a request group the listed reviewers of a member datasource that has a plan are *added* to the plans' approvers (`GroupReviewPlanResolver`). The same rows also scope access-request, erasure and recertification reviewers.
 
 | Column | Type / Notes |
 |--------|-------------|

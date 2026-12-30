@@ -74,6 +74,10 @@ import com.bablsoft.accessflow.core.api.SetupAlreadyCompletedException;
 import com.bablsoft.accessflow.core.api.SystemSmtpDeliveryException;
 import com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException;
 import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
+import com.bablsoft.accessflow.core.api.SavedViewInvalidException;
+import com.bablsoft.accessflow.core.api.SavedViewLimitExceededException;
+import com.bablsoft.accessflow.core.api.SavedViewNameConflictException;
+import com.bablsoft.accessflow.core.api.SavedViewNotFoundException;
 import com.bablsoft.accessflow.core.api.UnsupportedLanguageException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
@@ -939,6 +943,46 @@ class GlobalExceptionHandler {
             var key = ex.key().substring(0, Math.min(ex.key().length(), 100));
             pd.setProperty("key", new String(key.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
         }
+        return pd;
+    }
+
+    @ExceptionHandler(SavedViewNotFoundException.class)
+    ProblemDetail handleSavedViewNotFound(SavedViewNotFoundException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, msg("error.saved_view.not_found"));
+        pd.setProperty("error", "SAVED_VIEW_NOT_FOUND");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(SavedViewNameConflictException.class)
+    ProblemDetail handleSavedViewNameConflict(SavedViewNameConflictException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, msg("error.saved_view.name_conflict"));
+        pd.setProperty("error", "SAVED_VIEW_NAME_CONFLICT");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(SavedViewLimitExceededException.class)
+    ProblemDetail handleSavedViewLimitExceeded(SavedViewLimitExceededException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, msg("error.saved_view.limit_reached", ex.limit()));
+        pd.setProperty("error", "SAVED_VIEW_LIMIT_REACHED");
+        pd.setProperty("limit", ex.limit());
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(SavedViewInvalidException.class)
+    ProblemDetail handleSavedViewInvalid(SavedViewInvalidException ex) {
+        var detailKey = switch (ex.reason()) {
+            case LIST_UNKNOWN -> "error.saved_view.list_unknown";
+            case NAME_INVALID -> "error.saved_view.name_invalid";
+            case STATE_INVALID -> "error.saved_view.state_invalid";
+            case STATE_TOO_LARGE -> "error.saved_view.state_too_large";
+        };
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, msg(detailKey));
+        pd.setProperty("error", "SAVED_VIEW_INVALID");
+        pd.setProperty("reason", ex.reason().name().toLowerCase(Locale.ROOT));
+        pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }
 

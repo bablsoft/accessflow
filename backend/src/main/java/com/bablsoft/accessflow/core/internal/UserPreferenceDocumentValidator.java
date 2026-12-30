@@ -3,10 +3,7 @@ package com.bablsoft.accessflow.core.internal;
 import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
 import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException.Reason;
 import com.bablsoft.accessflow.core.api.UserPreferenceNamespace;
-import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Collection;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -22,10 +19,10 @@ class UserPreferenceDocumentValidator {
     /** Owned by {@code /me/localization}. */
     private static final String LANGUAGE_KEY = "ui.language";
 
-    private final ObjectMapper objectMapper;
+    private final OpaqueJson json;
 
-    UserPreferenceDocumentValidator(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
+    UserPreferenceDocumentValidator(OpaqueJson json) {
+        this.json = json;
     }
 
     void validateEntry(String key, Object value) {
@@ -35,35 +32,17 @@ class UserPreferenceDocumentValidator {
         if (UserPreferenceNamespace.fromPrefix(key.substring(0, key.indexOf('.'))).isEmpty()) {
             throw new UserPreferenceInvalidException(Reason.NAMESPACE_UNKNOWN, key);
         }
-        if (!isStorable(value)) {
+        if (!OpaqueJson.isStorable(value)) {
             throw new UserPreferenceInvalidException(Reason.VALUE_INVALID, key);
         }
-        if (sizeOf(value) > MAX_VALUE_BYTES) {
+        if (json.sizeOf(value) > MAX_VALUE_BYTES) {
             throw new UserPreferenceInvalidException(Reason.VALUE_TOO_LARGE, key);
         }
     }
 
     void validateDocument(Map<String, Object> document) {
-        if (document.size() > MAX_KEYS || sizeOf(document) > MAX_DOCUMENT_BYTES) {
+        if (document.size() > MAX_KEYS || json.sizeOf(document) > MAX_DOCUMENT_BYTES) {
             throw new UserPreferenceInvalidException(Reason.DOCUMENT_TOO_LARGE, null);
         }
-    }
-
-    private int sizeOf(Object value) {
-        return objectMapper.writeValueAsString(value).getBytes(StandardCharsets.UTF_8).length;
-    }
-
-    // PostgreSQL refuses U+0000 in jsonb, an unpaired surrogate has no UTF-8 form, and a number too
-    // large for a double was already read as infinity.
-    private static boolean isStorable(Object value) {
-        return switch (value) {
-            case null -> true;
-            case String text -> text.indexOf('\0') < 0 && StandardCharsets.UTF_8.newEncoder().canEncode(text);
-            case Double number -> Double.isFinite(number);
-            case Map<?, ?> members -> members.entrySet().stream()
-                    .allMatch(member -> isStorable(member.getKey()) && isStorable(member.getValue()));
-            case Collection<?> items -> items.stream().allMatch(UserPreferenceDocumentValidator::isStorable);
-            default -> true;
-        };
     }
 }
