@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "ac609aec133f",
-  "generatedAt": "2026-12-30T18:41:31.836Z",
-  "sourceCommit": "8dceb1fcc9f9d3b7467844da0051d06935e19bbc",
+  "corpusVersion": "ede913222a29",
+  "generatedAt": "2026-12-30T21:11:28.328Z",
+  "sourceCommit": "d24d31b97d28576fb66edd56cc9100233ec79c9c",
   "chunkCount": 700,
-  "sha256": "ac609aec133fc1cd46b90d354ca68cc94d22b4d1b7bf47471578c8cdc77821d5",
+  "sha256": "ede913222a29c8b3bae4fb29e6cafd89435d9610975ffca8075b67c4ed4ec0ca",
   "quickReferenceSha256": "50c8896834bb42bb888dd4327aaaa27ce739306e348d77457aaa5b9e7ad0bc42",
   "sources": [
     {
@@ -373,7 +373,7 @@
       "url": "https://accessflow.io/features/database-access-governance/",
       "section": "Features",
       "chunks": 20,
-      "sha256": "7d4deacf82a96aa15bfb8c0ea50ffcf7344434940d3beb0c8f3f7c878e3fc63f"
+      "sha256": "d151e5e32fd9e670cbfd095570ad1718daeaf40dd9670b447f22363762866c94"
     },
     {
       "path": "website/features/deployment-governance/index.html",
@@ -413,7 +413,7 @@
       "url": "https://accessflow.io/use-cases/",
       "section": "Use cases",
       "chunks": 8,
-      "sha256": "ed56bbcf379fdbcd5b8aa00036cbb8ffbab2e587acce7b5df216e0e6123e6bed"
+      "sha256": "bf477e0bfb9a1d3bb350e0fb22afc5310938cd006f52affbedafe98dd56f3b15"
     },
     {
       "path": "docs/09-deployment.md",
