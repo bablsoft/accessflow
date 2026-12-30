@@ -365,6 +365,20 @@ describe('CommandPalette — entity search (#1479)', () => {
     expect(went().to).toBe('/access-requests?datasource_id=ds-9');
   });
 
+  it('neither searches nor offers access requests when the organization switched them off', async () => {
+    get.mockImplementation(
+      answer({
+        '/api/v1/admin/groups': [{ id: 'g1', name: 'web team' }],
+        '/api/v1/access-requests/datasources': [{ id: 'ds-9', name: 'web-db' }],
+      }),
+    );
+    renderPalette({ ...admin, offers_access_requests: false });
+    type('web');
+    expect(await screen.findByText('web team')).toBeInTheDocument();
+    expect(screen.queryByText('Request access to web-db')).toBeNull();
+    expect(get.mock.calls.map(([path]) => path)).not.toContain('/api/v1/access-requests/datasources');
+  });
+
   it('opens the review queue, and only for a reviewer', () => {
     renderPalette();
     fireEvent.click(screen.getByText('Open review queue'));
