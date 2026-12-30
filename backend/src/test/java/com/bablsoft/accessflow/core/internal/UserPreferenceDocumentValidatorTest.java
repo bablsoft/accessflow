@@ -28,8 +28,7 @@ class UserPreferenceDocumentValidatorTest {
     private static final String SEGMENT_32 = "a".repeat(32);
 
     private final UserPreferenceDocumentValidator validator =
-            new UserPreferenceDocumentValidator(DefaultUserPreferenceService.documentMapper(
-                    JsonMapper.builder().build()));
+            new UserPreferenceDocumentValidator(new OpaqueJson(JsonMapper.builder().build()));
 
     @ParameterizedTest
     @EnumSource(UserPreferenceNamespace.class)
