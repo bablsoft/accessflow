@@ -10,6 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { LoadError } from '@/components/common/LoadError';
 import { PageHeader } from '@/components/common/PageHeader';
 import {
   ColumnChooser,
@@ -28,6 +29,7 @@ import { exportQueriesCsv, listQueries, queryKeys } from '@/api/queries';
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import {
   enumOptions,
@@ -98,10 +100,12 @@ export function QueryListPage() {
     [status, type, datasource, values.application_name, from, to, page],
   );
 
-  const { data, isLoading } = useQuery({
+  const listQuery = useQuery({
     queryKey: queryKeys.list(filters),
     queryFn: () => listQueries(filters),
   });
+  const { data } = listQuery;
+  const failure = useLoadFailure(listQuery);
   const { data: datasources } = useQuery({
     queryKey: datasourceKeys.list(DATASOURCE_PAGE),
     queryFn: () => listDatasources(DATASOURCE_PAGE),
@@ -336,26 +340,42 @@ export function QueryListPage() {
           }
         />
         <FilterBar.Count>
-          {t('queries.list.count_label', {
-            filtered: filtered.length,
-            total: data?.total_elements ?? 0,
-          })}
+          {data &&
+            t('queries.list.count_label', {
+              filtered: filtered.length,
+              total: data.total_elements,
+            })}
         </FilterBar.Count>
         <ColumnChooser listKey="queries" columns={columnOptions} />
       </FilterBar>
       <PageBody flush>
-        <DataTable
-          rowKey="id"
-          skeleton={isLoading || pastEnd}
-          scroll={{ x: 'max-content' }}
-          dataSource={filtered}
-          columns={visible}
-          page={page}
-          pageSize={PAGE_SIZE}
-          total={data?.total_elements ?? 0}
-          onPageChange={setPage}
-          onRowActivate={(record) => navigate(`/queries/${record.id}`)}
-        />
+        {failure && (
+          <div className="u-p-4">
+            <LoadError
+              title={t('queries.list.load_error')}
+              error={failure.error}
+              onRetry={failure.retry}
+              retrying={failure.retrying}
+              testId="queries-load-error"
+            />
+          </div>
+        )}
+        {/* A failed refresh keeps the rows already loaded; without any, an empty table would claim
+            that there are no queries. */}
+        {(!failure || rows.length > 0) && (
+          <DataTable
+            rowKey="id"
+            skeleton={listQuery.isPending || pastEnd}
+            scroll={{ x: 'max-content' }}
+            dataSource={filtered}
+            columns={visible}
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={data?.total_elements ?? 0}
+            onPageChange={setPage}
+            onRowActivate={(record) => navigate(`/queries/${record.id}`)}
+          />
+        )}
       </PageBody>
     </Page>
   );

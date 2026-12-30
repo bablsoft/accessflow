@@ -766,6 +766,7 @@
     "list": {
       "title": "查询历史",
       "subtitle": "您提交的或您有权查看的所有查询。",
+      "load_error": "无法加载查询",
       "search_placeholder": "搜索 SQL、ID 或提交者…",
       "filter_all_statuses": "所有状态",
       "filter_all_types": "所有类型",
@@ -1025,6 +1026,7 @@
       "tab_deployments": "部署 · {{count}}",
       "tab_rollbacks": "回滚 · {{count}}"
     },
+    "load_error": "无法加载审核队列",
     "empty_title": "全部已处理",
     "empty_description": "目前没有查询在等待您。",
     "empty_page_title": "此页没有需要您决定的内容",

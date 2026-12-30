@@ -54,6 +54,37 @@ test.describe('unified review queue (#772)', () => {
     await expect(page.getByPlaceholder('Search pipeline, environment or version')).toHaveCount(0);
   });
 
+  test('a queue that cannot be loaded says so instead of "All caught up"', async ({ page }) => {
+    let failing = true;
+    await page.route('**/api/v1/reviews/pending**', async (route) => {
+      if (!failing) return route.fallback();
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'about:blank',
+          title: 'Internal Server Error',
+          status: 500,
+          detail: 'forced by e2e stub',
+        }),
+      });
+    });
+    await login(page);
+    await page.goto('/reviews');
+
+    // The error appears once TanStack Query has used up its own retries, and stays while realtime
+    // events have the queue read again.
+    const loadError = page.getByRole('alert').filter({ hasText: 'Could not load the review queue' });
+    await expect(loadError).toBeVisible({ timeout: 20_000 });
+    await expect(loadError).toContainText('forced by e2e stub');
+    await expect(page.getByText('All caught up')).toHaveCount(0);
+
+    // Clicked while the queue still fails, so that no realtime event can clear the error first.
+    await loadError.getByRole('button', { name: 'Retry' }).click({ timeout: 20_000 });
+    failing = false;
+    await expect(loadError).toHaveCount(0, { timeout: 20_000 });
+  });
+
   test('legacy queue URLs redirect into the matching tab', async ({ page }) => {
     await login(page);
 

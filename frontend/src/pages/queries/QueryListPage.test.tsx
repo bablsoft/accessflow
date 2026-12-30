@@ -4,6 +4,7 @@ import { App } from 'antd';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import dayjs from 'dayjs';
+import { AxiosError, AxiosHeaders } from 'axios';
 import '@/i18n';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import type { QueryListItem } from '@/types/api';
@@ -46,7 +47,7 @@ function Search() {
   return <output data-testid="search">{decodeURIComponent(useLocation().search)}</output>;
 }
 
-async function renderPage(search = '') {
+function mount(search = '') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
@@ -58,8 +59,24 @@ async function renderPage(search = '') {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
+}
+
+async function renderPage(search = '') {
+  const view = mount(search);
   await screen.findByText('aaaaaaaa');
   return view;
+}
+
+function serverError(detail: string): AxiosError {
+  const config = { headers: new AxiosHeaders() };
+  return new AxiosError('failed', 'ERR_BAD_RESPONSE', config, null, {
+    status: 500,
+    statusText: '',
+    headers: {},
+    config,
+    data: { title: 'Internal Server Error', detail },
+  });
 }
 
 const filterBar = () => within(screen.getByRole('search'));
@@ -158,5 +175,45 @@ describe('QueryListPage (#1506)', () => {
     act(() => usePreferencesStore.getState().setHiddenColumns('queries', ['submitter', 'id']));
     expect(headers(view)).not.toContain('Submitter');
     expect(headers(view)).toContain('ID');
+  });
+
+  describe('when the list cannot be loaded (#1511)', () => {
+    const loadError = () => screen.findByTestId('queries-load-error');
+
+    it('says so with the server detail instead of showing an empty list, and retries', async () => {
+      listQueriesMock.mockRejectedValueOnce(serverError('The replica is down'));
+      const view = mount();
+      const block = await loadError();
+      expect(block).toHaveAttribute('role', 'alert');
+      expect(block).toHaveTextContent('Could not load the queries');
+      expect(block).toHaveTextContent('The replica is down');
+      expect(view.container.querySelector('.ant-table')).toBeNull();
+      expect(filterBar().queryByText(/0 of 0/)).toBeNull();
+
+      fireEvent.click(within(block).getByText('Retry'));
+      expect(await screen.findByText('aaaaaaaa')).toBeInTheDocument();
+      expect(screen.queryByTestId('queries-load-error')).toBeNull();
+    });
+
+    it('keeps the error, not a skeleton, while an event reads the list again', async () => {
+      listQueriesMock.mockRejectedValueOnce(serverError('The replica is down'));
+      const view = mount();
+      await loadError();
+      listQueriesMock.mockReturnValue(new Promise(() => undefined));
+      act(() => void view.client.invalidateQueries({ queryKey: ['queries', 'list'] }));
+      await waitFor(() => expect(listQueriesMock).toHaveBeenCalledTimes(2));
+      const block = await loadError();
+      await waitFor(() => expect(block.querySelector('.ant-btn-loading')).not.toBeNull());
+      expect(block).toHaveTextContent('The replica is down');
+      expect(view.container.querySelector('.ant-skeleton')).toBeNull();
+    });
+
+    it('keeps the rows already loaded when a refresh fails', async () => {
+      const view = await renderPage();
+      listQueriesMock.mockRejectedValue(serverError('The replica is down'));
+      act(() => void view.client.invalidateQueries({ queryKey: ['queries', 'list'] }));
+      await loadError();
+      expect(screen.getByText('aaaaaaaa')).toBeInTheDocument();
+    });
   });
 });

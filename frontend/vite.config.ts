@@ -99,6 +99,7 @@ export default defineConfig({
         'src/hooks/useColumnVisibility.ts',
         'src/hooks/useLastPageFallback.ts',
         'src/hooks/useListUrlState.ts',
+        'src/hooks/useLoadFailure.ts',
         'src/components/layout/ColumnChooser.tsx',
         'src/components/layout/FilterInput.tsx',
         'src/pages/queries/QueryListPage.tsx',

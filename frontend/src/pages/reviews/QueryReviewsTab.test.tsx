@@ -781,4 +781,84 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     await waitFor(() => expect(screen.queryByText('00000000')).toBeNull());
     expect(screen.queryByRole('toolbar')).toBeNull();
   });
+
+  describe('when the queue cannot be loaded (#1511)', () => {
+    function mount(entry = '/reviews') {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[entry]}>
+            <App>
+              <QueryReviewsTab />
+            </App>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      const event = () =>
+        act(() => void client.invalidateQueries({ queryKey: ['reviews', 'pending'] }));
+      return { ...view, event };
+    }
+    const loadError = () => screen.findByTestId('reviews-load-error');
+
+    it('never claims the queue is empty, and loads it on retry', async () => {
+      listPendingReviewsMock
+        .mockRejectedValueOnce(new Error('The replica is down'))
+        .mockResolvedValue(rows(3, 0, 3));
+      mount();
+      const block = await loadError();
+      expect(block).toHaveTextContent('Could not load the review queue');
+      expect(block).toHaveTextContent('The replica is down');
+      expect(screen.queryByText('All caught up')).toBeNull();
+
+      fireEvent.click(screen.getByText('Retry'));
+      expect(await screen.findByText('00000000')).toBeInTheDocument();
+      expect(screen.queryByTestId('reviews-load-error')).toBeNull();
+    });
+
+    it('keeps the error, not a skeleton, while an event reads the queue again', async () => {
+      listPendingReviewsMock.mockRejectedValueOnce(new Error('The replica is down'));
+      const view = mount();
+      await loadError();
+      listPendingReviewsMock.mockReturnValue(new Promise(() => undefined));
+      view.event();
+      const block = await loadError();
+      await waitFor(() => expect(block.querySelector('.ant-btn-loading')).not.toBeNull());
+      expect(block).toHaveTextContent('The replica is down');
+      expect(view.container.querySelector('.ant-skeleton')).toBeNull();
+      expect(screen.queryByText('All caught up')).toBeNull();
+    });
+
+    it('keeps the error of a later page while that page is read again', async () => {
+      listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+        page === 0 ? Promise.resolve(rows(20, 0, 45)) : Promise.reject(new Error('down')),
+      );
+      const view = mount();
+      await goToPage('2');
+      await loadError();
+      listPendingReviewsMock.mockReturnValue(new Promise(() => undefined));
+      view.event();
+      const block = await loadError();
+      await waitFor(() => expect(block.querySelector('.ant-btn-loading')).not.toBeNull());
+      expect(view.container.querySelector('.ant-table')).toBeNull();
+    });
+
+    it('keeps the rows when a refresh fails, but not an "all caught up"', async () => {
+      listPendingReviewsMock.mockResolvedValueOnce(rows(3, 0, 3));
+      const withRows = mount();
+      await screen.findByText('00000000');
+      listPendingReviewsMock.mockRejectedValue(new Error('down'));
+      withRows.event();
+      await loadError();
+      expect(screen.getByText('00000000')).toBeInTheDocument();
+      withRows.unmount();
+
+      listPendingReviewsMock.mockReset().mockResolvedValueOnce(rows(0, 0, 0));
+      const empty = mount();
+      await screen.findByText('All caught up');
+      listPendingReviewsMock.mockRejectedValue(new Error('down'));
+      empty.event();
+      await loadError();
+      expect(screen.queryByText('All caught up')).toBeNull();
+    });
+  });
 });

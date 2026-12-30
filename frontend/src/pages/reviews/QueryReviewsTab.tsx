@@ -7,6 +7,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useTranslation } from 'react-i18next';
 import { ColumnChooser, DataTable, StatusTag } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
+import { LoadError } from '@/components/common/LoadError';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { Pill } from '@/components/common/Pill';
@@ -25,6 +26,7 @@ import '@/components/review/triage/triage.css';
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useAuthStore } from '@/store/authStore';
 import { createdSortColumn, onCreatedSort } from '@/utils/createdSort';
@@ -93,11 +95,13 @@ export function QueryReviewsTab() {
     size: PAGE_SIZE,
     ...(SERVER_SORT[sort] && { sort: SERVER_SORT[sort] }),
   };
-  const { data, isLoading, isPlaceholderData } = useQuery({
+  const queueQuery = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),
     placeholderData: keepPreviousData,
   });
+  const { data, isPending, isPlaceholderData } = queueQuery;
+  const failure = useLoadFailure(queueQuery);
 
   // Deciding the last row of the last page leaves this page past the end: fall back to the new
   // last page rather than report an empty queue.
@@ -465,7 +469,20 @@ export function QueryReviewsTab() {
             </Button>
           </div>
         )}
-        {isLoading || pastEnd ? (
+        {failure && (
+          <div className="u-mb-4">
+            <LoadError
+              title={t('reviews.load_error')}
+              error={failure.error}
+              onRetry={failure.retry}
+              retrying={failure.retrying}
+              testId="reviews-load-error"
+            />
+          </div>
+        )}
+        {/* A failed refresh keeps the rows already loaded; without any there is no telling whether
+            the queue is empty. */}
+        {failure && list.length === 0 ? null : isPending || pastEnd ? (
           <Skeleton active paragraph={{ rows: 6 }} />
         ) : queueEmpty ? (
           <EmptyState

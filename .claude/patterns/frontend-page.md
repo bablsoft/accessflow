@@ -57,7 +57,7 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
     <FilterBar.Count>{…}</FilterBar.Count>
   </FilterBar>
   <PageBody flush>
-    <DataTable rowKey="id" skeleton={isLoading} page={page} total={…}
+    <DataTable rowKey="id" skeleton={query.isPending} page={page} total={…}
                onPageChange={setPage} onRowActivate={(r) => navigate(`/queries/${r.id}`)} />
   </PageBody>
 </Page>
@@ -100,6 +100,9 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
       `src/utils/apiErrors.ts` or `apiErrorMessage(e, () => t('…'))`.
 - [ ] `Skeleton` while loading (not a centred spinner); `<EmptyState>` when empty. Route groups
       lazy-loaded via `React.lazy`.
+- [ ] A failed read shows `<LoadError>` with **Retry**, never an empty list
+      (`QueryListPage.tsx`). Where a WebSocket event invalidates the query, take the failure from
+      `useLoadFailure(query)` (`src/hooks/useLoadFailure.ts`), not from `isError`.
 - [ ] Config only via `getApiBaseUrl()` / `getWsUrl()` from `src/config/runtimeConfig.ts:15`.
 - [ ] All requests through `src/api/client.ts` — never a bare `fetch`.
 - [ ] New user-facing flow → an `e2e/tests/` spec in the same PR ([e2e-spec.md](e2e-spec.md)).
@@ -116,6 +119,8 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
   `detail`, which is already localized by the backend's request-locale resolution. The static
   fallback should only appear when the envelope carries no detail. Passing a *static* builder to
   `showApiError` is the same bug wearing a helper.
+- **A list that reads only `data` and `isLoading`** → a 500 renders as "No data" or "All caught
+  up", which tells the user there is nothing to do.
 - **Server data in Zustand** → two sources of truth, and no cache invalidation. If a non-React
   caller needs it, use `useQueryClient().getQueryData(...)`.
 - **`useEffect` + `useState` to fetch** → no dedupe, no retry, no invalidation, and a race on
