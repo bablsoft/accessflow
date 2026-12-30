@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} 项阻断性 SQL 审查发现——该查询无法自动批准。",
     "sql_review_blocking_tooltip_other": "{{count}} 项阻断性 SQL 审查发现——该查询无法自动批准。",
     "shortcuts": {
-      "title": "键盘快捷键",
-      "next": "下一个请求",
-      "previous": "上一个请求",
-      "open": "打开详情",
-      "approve": "批准",
-      "reject": "拒绝",
-      "help": "显示此列表"
+      "title": "键盘快捷键"
     },
     "preview": {
       "title": "请求预览",
@@ -7850,6 +7844,35 @@
     "action_new_query": "新建查询",
     "action_toggle_theme": "切换主题",
     "action_profile": "打开个人资料"
+  },
+  "shortcuts": {
+    "title": "键盘快捷键",
+    "open": "显示键盘快捷键",
+    "group_global": "任意位置",
+    "group_navigation": "前往页面",
+    "group_review": "审核队列",
+    "group_editor": "SQL 编辑器",
+    "on_this_page": "本页",
+    "or": "或",
+    "then": "然后",
+    "palette_open": "打开或关闭搜索",
+    "palette_open_slash": "打开搜索",
+    "help_shortcuts": "显示此列表",
+    "nav_dashboard": "前往仪表板",
+    "nav_reviews": "前往审核队列",
+    "nav_editor": "前往 SQL 编辑器",
+    "nav_queries": "前往查询历史",
+    "nav_request_access": "前往申请访问",
+    "nav_datasources": "前往数据源",
+    "review_next": "下一个请求",
+    "review_previous": "上一个请求",
+    "review_open": "打开详情",
+    "review_approve": "批准",
+    "review_reject": "拒绝",
+    "editor_submit": "提交查询",
+    "editor_analyze": "运行 AI 分析",
+    "editor_dry_run": "试运行",
+    "editor_format": "编辑时格式化 SQL"
   },
   "realtime_status": {
     "open": "实时更新已连接",

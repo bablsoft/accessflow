@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { ShortcutCheatSheet } from '@/shortcuts/ShortcutCheatSheet';
+import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
@@ -79,7 +81,9 @@ function wrap(node: ReactNode, entry = '/reviews') {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <App>{node}</App>
+        <App>
+          <ShortcutProvider>{node}</ShortcutProvider>
+        </App>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -485,9 +489,22 @@ describe('QueryReviewsTab — triage', () => {
     expect(document.querySelector('.ant-message-success')).toBeInTheDocument();
   });
 
+  it('does not decide the selected request from the second key of a g sequence (#1478)', async () => {
+    listPendingReviewsMock.mockResolvedValue(twoRows());
+    approveQueryMock.mockResolvedValue(undefined);
+    render(wrap(<QueryReviewsTab />));
+    await screen.findByText('aaaaaaaa');
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 'a' });
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(approveQueryMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'a' });
+    await waitFor(() => expect(approveQueryMock).toHaveBeenCalledTimes(1));
+  });
+
   it('lists the shortcuts from the ? key', async () => {
     listPendingReviewsMock.mockResolvedValue(twoRows());
-    render(wrap(<QueryReviewsTab />));
+    render(wrap(<><QueryReviewsTab /><ShortcutCheatSheet /></>));
     await screen.findByText('aaaaaaaa');
     fireEvent.keyDown(window, { key: '?' });
     expect(await screen.findByText('Next request')).toBeInTheDocument();

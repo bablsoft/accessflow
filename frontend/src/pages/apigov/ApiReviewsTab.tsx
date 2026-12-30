@@ -56,7 +56,6 @@ export function ApiReviewsTab() {
   );
   const [comment, setComment] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [helpOpen, setHelpOpen] = useState(false);
   // Wide enough for the list and a preview side by side; below it a row click opens the detail page.
   const split = useMediaQuery('(min-width: 1440px)');
 
@@ -176,7 +175,6 @@ export function ApiReviewsTab() {
     onOpen: (id) => navigate(`/api-requests/${id}`),
     onApprove: (id) => setDecisionFor({ id, kind: 'approve' }),
     onReject: (id) => setDecisionFor({ id, kind: 'reject' }),
-    onHelp: () => setHelpOpen((open) => !open),
   });
 
   const columns: TableColumnsType<PendingApiReview> = [
@@ -306,7 +304,7 @@ export function ApiReviewsTab() {
           className="u-w-xs"
         />
         <div className="u-flex-1" />
-        <TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />
+        <TriageShortcuts />
         <span className="mono muted u-text-2xs">
           {t('apiGov.requests.countLabel', {
             filtered: filtered.length,

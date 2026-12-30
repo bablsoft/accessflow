@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} блокирующее срабатывание проверки SQL — запрос не мог быть одобрен автоматически.",
     "sql_review_blocking_tooltip_other": "{{count}} блокирующих срабатываний проверки SQL — запрос не мог быть одобрен автоматически.",
     "shortcuts": {
-      "title": "Сочетания клавиш",
-      "next": "Следующий запрос",
-      "previous": "Предыдущий запрос",
-      "open": "Открыть сведения",
-      "approve": "Одобрить",
-      "reject": "Отклонить",
-      "help": "Показать этот список"
+      "title": "Сочетания клавиш"
     },
     "preview": {
       "title": "Предпросмотр запроса",
@@ -7850,6 +7844,35 @@
     "action_new_query": "Новый запрос",
     "action_toggle_theme": "Сменить тему",
     "action_profile": "Открыть профиль"
+  },
+  "shortcuts": {
+    "title": "Сочетания клавиш",
+    "open": "Показать сочетания клавиш",
+    "group_global": "Везде",
+    "group_navigation": "Переход на страницу",
+    "group_review": "Очередь проверки",
+    "group_editor": "Редактор SQL",
+    "on_this_page": "На этой странице",
+    "or": "или",
+    "then": "затем",
+    "palette_open": "Открыть или закрыть поиск",
+    "palette_open_slash": "Открыть поиск",
+    "help_shortcuts": "Показать этот список",
+    "nav_dashboard": "Перейти на панель",
+    "nav_reviews": "Перейти в очередь проверки",
+    "nav_editor": "Перейти в редактор SQL",
+    "nav_queries": "Перейти в историю запросов",
+    "nav_request_access": "Перейти на страницу «Запросить доступ»",
+    "nav_datasources": "Перейти к источникам данных",
+    "review_next": "Следующий запрос",
+    "review_previous": "Предыдущий запрос",
+    "review_open": "Открыть сведения",
+    "review_approve": "Одобрить",
+    "review_reject": "Отклонить",
+    "editor_submit": "Отправить запрос",
+    "editor_analyze": "Запустить AI-анализ",
+    "editor_dry_run": "Выполнить пробный запуск",
+    "editor_format": "Форматировать SQL при редактировании"
   },
   "realtime_status": {
     "open": "Обновления в реальном времени подключены",

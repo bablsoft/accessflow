@@ -95,6 +95,7 @@ export default defineConfig({
         'src/components/review/NudgeReviewersButton.tsx',
         'src/components/review/ResubmissionBanner.tsx',
         'src/components/review/ResubmissionLinks.tsx',
+        'src/shortcuts/**/*.{ts,tsx}',
         'src/hooks/useConfigurationCheckup.ts',
         'src/hooks/useColumnVisibility.ts',
         'src/hooks/useLastPageFallback.ts',

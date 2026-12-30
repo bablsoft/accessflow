@@ -1,0 +1,50 @@
+.af-shortcuts-group + .af-shortcuts-group {
+  margin-top: var(--sp-4);
+}
+.af-shortcuts-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-2);
+}
+.af-shortcuts-heading h2 {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--fg);
+}
+.af-shortcuts-page {
+  font-size: var(--text-2xs);
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+.af-shortcuts-list {
+  margin: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.af-shortcuts-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.af-shortcuts-list dt,
+.af-shortcuts-list dd {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.af-shortcuts-list dt {
+  color: var(--fg-muted);
+}
+.af-shortcuts-list dd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+}
+.af-shortcuts-separator {
+  font-size: var(--text-2xs);
+  color: var(--fg-muted);
+}

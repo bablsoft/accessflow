@@ -3,6 +3,8 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { ShortcutCheatSheet } from '@/shortcuts/ShortcutCheatSheet';
+import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import '@/i18n';
 import type { PendingReviewItem } from '@/types/api';
 import {
@@ -22,9 +24,10 @@ function setup(activeId: string | null, extra: Partial<Parameters<typeof useTria
     onOpen: vi.fn(),
     onApprove: vi.fn(),
     onReject: vi.fn(),
-    onHelp: vi.fn(),
   };
-  const view = renderHook(() => useTriageKeys({ ids, activeId, ...handlers, ...extra }));
+  const view = renderHook(() => useTriageKeys({ ids, activeId, ...handlers, ...extra }), {
+    wrapper: ShortcutProvider,
+  });
   return { ...handlers, ...view };
 }
 
@@ -90,12 +93,10 @@ describe('useTriageKeys', () => {
     press('Enter');
     press('A');
     press('R');
-    press('?');
     press('x');
     expect(h.onOpen).toHaveBeenCalledWith('b');
     expect(h.onApprove).toHaveBeenCalledWith('b');
     expect(h.onReject).toHaveBeenCalledWith('b');
-    expect(h.onHelp).toHaveBeenCalledTimes(1);
   });
 
   it('ignores chords, typing, open dialogs and a disabled hook', () => {
@@ -121,11 +122,10 @@ describe('useTriageKeys', () => {
   });
 
   it('skips keys whose handler is not provided', () => {
-    const h = setup('a', { onOpen: undefined, onApprove: undefined, onReject: undefined, onHelp: undefined });
+    const h = setup('a', { onOpen: undefined, onApprove: undefined, onReject: undefined });
     press('Enter');
     press('a');
     press('r');
-    press('?');
     expect(h.onActiveChange).not.toHaveBeenCalled();
   });
 });
@@ -140,12 +140,26 @@ describe('nextActiveId', () => {
 });
 
 describe('TriageShortcuts', () => {
-  it('lists decision keys by default and omits them on request', () => {
-    const { rerender } = render(<TriageShortcuts open onOpenChange={vi.fn()} />);
+  it('opens the cheat sheet, which has no decision keys on a queue without decisions', async () => {
+    function Queue({ decisions }: { decisions: boolean }) {
+      const decide = decisions ? vi.fn() : undefined;
+      useTriageKeys({ ids, activeId: 'a', onActiveChange: vi.fn(), onApprove: decide, onReject: decide });
+      return <TriageShortcuts />;
+    }
+    const tree = (decisions: boolean) => (
+      <ShortcutProvider>
+        <Queue decisions={decisions} />
+        <ShortcutCheatSheet />
+      </ShortcutProvider>
+    );
+    const { rerender } = render(tree(true));
+    expect(screen.queryByText('Next request')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Keyboard shortcuts'));
+    expect(await screen.findByText('Next request')).toBeInTheDocument();
     expect(screen.getByText('Approve')).toBeInTheDocument();
-    expect(screen.getByText('Next request')).toBeInTheDocument();
-    rerender(<TriageShortcuts open onOpenChange={vi.fn()} decisions={false} />);
+    rerender(tree(false));
     expect(screen.queryByText('Approve')).toBeNull();
+    expect(screen.getByText('Next request')).toBeInTheDocument();
   });
 });
 

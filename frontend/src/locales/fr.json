@@ -1113,13 +1113,7 @@
     "sql_review_blocking_tooltip_one": "{{count}} constat de revue SQL bloquant — cette requête n'a pas pu être approuvée automatiquement.",
     "sql_review_blocking_tooltip_other": "{{count}} constats de revue SQL bloquants — cette requête n'a pas pu être approuvée automatiquement.",
     "shortcuts": {
-      "title": "Raccourcis clavier",
-      "next": "Demande suivante",
-      "previous": "Demande précédente",
-      "open": "Ouvrir les détails",
-      "approve": "Approuver",
-      "reject": "Rejeter",
-      "help": "Afficher cette liste"
+      "title": "Raccourcis clavier"
     },
     "preview": {
       "title": "Aperçu de la demande",
@@ -7850,6 +7844,35 @@
     "action_new_query": "Nouvelle requête",
     "action_toggle_theme": "Changer de thème",
     "action_profile": "Ouvrir le profil"
+  },
+  "shortcuts": {
+    "title": "Raccourcis clavier",
+    "open": "Afficher les raccourcis clavier",
+    "group_global": "Partout",
+    "group_navigation": "Aller à une page",
+    "group_review": "File de revue",
+    "group_editor": "Éditeur SQL",
+    "on_this_page": "Sur cette page",
+    "or": "ou",
+    "then": "puis",
+    "palette_open": "Ouvrir ou fermer la recherche",
+    "palette_open_slash": "Ouvrir la recherche",
+    "help_shortcuts": "Afficher cette liste",
+    "nav_dashboard": "Aller au tableau de bord",
+    "nav_reviews": "Aller à la file de revue",
+    "nav_editor": "Aller à l’éditeur SQL",
+    "nav_queries": "Aller à l’historique des requêtes",
+    "nav_request_access": "Aller à « Demander l’accès »",
+    "nav_datasources": "Aller aux sources de données",
+    "review_next": "Demande suivante",
+    "review_previous": "Demande précédente",
+    "review_open": "Ouvrir les détails",
+    "review_approve": "Approuver",
+    "review_reject": "Rejeter",
+    "editor_submit": "Soumettre la requête",
+    "editor_analyze": "Lancer l’analyse IA",
+    "editor_dry_run": "Lancer une simulation",
+    "editor_format": "Mettre en forme le SQL pendant l'édition"
   },
   "realtime_status": {
     "open": "Mises à jour en direct connectées",

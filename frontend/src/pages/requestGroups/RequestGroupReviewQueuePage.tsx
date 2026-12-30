@@ -103,7 +103,6 @@ export default function RequestGroupReviewQueuePage() {
   const [comment, setComment] = useState('');
   const [page, setPage] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [helpOpen, setHelpOpen] = useState(false);
 
   const filters = useMemo(() => ({ page, size: PAGE_SIZE }), [page]);
 
@@ -208,7 +207,6 @@ export default function RequestGroupReviewQueuePage() {
     onOpen: (id) => navigate(`/request-groups/${id}`),
     onApprove: (id) => setDecisionFor({ id, kind: 'approve' }),
     onReject: (id) => setDecisionFor({ id, kind: 'reject' }),
-    onHelp: () => setHelpOpen((open) => !open),
   });
 
   return (
@@ -216,7 +214,7 @@ export default function RequestGroupReviewQueuePage() {
       <PageHeader
         title={t('requestGroups.reviews.title')}
         subtitle={t('requestGroups.reviews.subtitle')}
-        actions={<TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />}
+        actions={<TriageShortcuts />}
       />
       <PageBody flush>
         {queueQuery.isLoading ? (

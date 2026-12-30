@@ -159,7 +159,7 @@ describe('QueryAuthoringPanel', () => {
     // Single-syntax engine → no syntax toggle.
     expect(screen.queryByLabelText('Query syntax')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Format/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Format (⌘⇧F|Ctrl\+⇧\+F)/ }));
     expect((screen.getByLabelText('sql-editor') as HTMLTextAreaElement).value).toContain('SELECT');
   });
 
