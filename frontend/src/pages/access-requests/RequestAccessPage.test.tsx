@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
@@ -507,6 +507,26 @@ describe('RequestAccessPage — prefill from the URL (#1450)', () => {
     await waitFor(() => expect(leaving()).toBe(false));
   });
 
+  it('takes a second link while it is already open (#1479)', async () => {
+    listRequestableDatasources.mockResolvedValue([
+      { id: DS_ID, name: 'analytics' },
+      { id: OTHER_DS_ID, name: 'ledger' },
+    ]);
+    render(
+      wrap(
+        <>
+          <RequestAccessPage />
+          <Link to={`/access-requests?datasource_id=${OTHER_DS_ID}`}>other</Link>
+        </>,
+        `/access-requests?datasource_id=${DS_ID}`,
+      ),
+    );
+    expect(await screen.findByTitle('analytics')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('other'));
+    expect(await screen.findByTitle('ledger')).toBeInTheDocument();
+    expect(screen.queryByTitle('analytics')).toBeNull();
+  });
+
   it('prefills an API connection with its operations', async () => {
     render(
       wrap(
@@ -521,5 +541,79 @@ describe('RequestAccessPage — prefill from the URL (#1450)', () => {
     expect(screen.getByRole('checkbox', { name: 'Read' })).not.toBeChecked();
     await waitFor(() => expect(form()).toHaveTextContent('GET /pets'));
     expect(getMyDatasourceAccess).not.toHaveBeenCalled();
+  });
+});
+
+// `UnsavedChangesGuard` blocks only under a data router.
+describe('RequestAccessPage — links to itself over unsaved input (#1479)', () => {
+  const HERE = `/access-requests?datasource_id=${DS_ID}`;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listRequestableDatasources.mockResolvedValue([
+      { id: DS_ID, name: 'analytics' },
+      { id: OTHER_DS_ID, name: 'ledger' },
+    ]);
+    listRequestableConnectors.mockResolvedValue([]);
+    listMyAccessRequests.mockResolvedValue(emptyPage);
+    getRequestableDatasourceSchema.mockResolvedValue({ schemas: [] });
+    getMyDatasourceAccess.mockRejectedValue(httpError(404));
+  });
+
+  async function openEdited() {
+    const router = createMemoryRouter(
+      [
+        {
+          path: '*',
+          element: (
+            <AntdApp>
+              <RequestAccessPage />
+              <Link to={HERE}>same</Link>
+              <Link to={`/access-requests?datasource_id=${OTHER_DS_ID}`}>other</Link>
+              <Link to="/access-requests">plain</Link>
+              <Link to={`${HERE}#main`}>skip</Link>
+            </AntdApp>
+          ),
+        },
+      ],
+      { initialEntries: [HERE] },
+    );
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    fireEvent.change(await screen.findByLabelText('Justification'), {
+      target: { value: 'typed by hand' },
+    });
+    return router;
+  }
+  const text = () => screen.getByLabelText('Justification');
+  const follow = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)); });
+
+  it.each(['same', 'other'])('asks before the %s prefill replaces it', async (link) => {
+    await openEdited();
+    await follow(link);
+    expect((await screen.findAllByText('Discard unsaved changes?')).length).toBeGreaterThan(0);
+    expect(text()).toHaveValue('typed by hand');
+    await follow('Discard changes');
+    await waitFor(() => expect(screen.getByLabelText('Justification')).toHaveValue(''));
+  });
+
+  it.each(['plain', 'skip'])('keeps it, without asking, on the %s link', async (link) => {
+    await openEdited();
+    await follow(link);
+    expect(screen.queryByText('Discard unsaved changes?')).toBeNull();
+    expect(text()).toHaveValue('typed by hand');
+  });
+
+  it('does not ask when a submitted request drops the prefill from the URL', async () => {
+    submitAccessRequest.mockResolvedValue(baseRequest({}));
+    const router = await openEdited();
+    await follow('Submit request');
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.queryByText('Discard unsaved changes?')).toBeNull();
   });
 });

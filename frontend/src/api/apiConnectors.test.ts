@@ -78,6 +78,12 @@ describe('api/apiConnectors', () => {
     expect(page.content).toHaveLength(1);
   });
 
+  it('forwards q', async () => {
+    get.mockResolvedValue({ data: { content: [] } });
+    await api.listApiConnectors({ q: 'pay', size: 5 });
+    expect(get).toHaveBeenCalledWith('/api/v1/api-connectors', { params: { q: 'pay', size: 5 } });
+  });
+
   it('omits pagination params when not provided', async () => {
     get.mockResolvedValue({ data: { content: [] } });
     await api.listApiConnectors();

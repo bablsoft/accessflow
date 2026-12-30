@@ -51,6 +51,8 @@ export interface QueryListFilters {
   query_type?: QueryType;
   /** Exact match on the recorded calling application (#938). */
   application_name?: string;
+  /** Start of the query id, or text in its SQL (#1477); the server takes at most 100 characters. */
+  q?: string;
   /** Leave out the runs of recurring series; the series itself stays. */
   exclude_occurrences?: boolean;
   page?: number;
@@ -205,6 +207,7 @@ function toQueryParams(filters: QueryListFilters): Record<string, string | numbe
   if (filters.to) params.to = filters.to;
   if (filters.query_type) params.query_type = filters.query_type;
   if (filters.application_name) params.application_name = filters.application_name;
+  if (filters.q) params.q = filters.q;
   if (filters.exclude_occurrences) params.exclude_occurrences = true;
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;

@@ -10,22 +10,28 @@ import type {
 
 const BASE = '/api/v1/admin/groups';
 
+export interface UserGroupListFilters {
+  page?: number;
+  size?: number;
+  sort?: string;
+  /** Keeps the rows whose name contains the text (#1476); the server takes at most 100 characters. */
+  q?: string;
+}
+
 export const groupKeys = {
   all: ['groups'] as const,
   lists: () => ['groups', 'list'] as const,
-  list: (filters: { page?: number; size?: number; sort?: string }) =>
-    ['groups', 'list', filters] as const,
+  list: (filters: UserGroupListFilters) => ['groups', 'list', filters] as const,
   detail: (id: string) => ['groups', 'detail', id] as const,
   members: (id: string) => ['groups', 'members', id] as const,
 };
 
-export async function listGroups(
-  filters: { page?: number; size?: number; sort?: string } = {},
-): Promise<UserGroupPage> {
+export async function listGroups(filters: UserGroupListFilters = {}): Promise<UserGroupPage> {
   const params: Record<string, string | number> = {};
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;
   if (filters.sort) params.sort = filters.sort;
+  if (filters.q) params.q = filters.q;
   const { data } = await apiClient.get<UserGroupPage>(BASE, { params });
   return data;
 }

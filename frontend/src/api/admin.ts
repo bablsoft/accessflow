@@ -163,6 +163,7 @@ export async function listUsers(filters: UserListFilters = {}): Promise<UserPage
   if (typeof filters.size === 'number') params.size = filters.size;
   if (filters.sort) params.sort = filters.sort;
   if (filters.principal_type) params.principal_type = filters.principal_type;
+  if (filters.q) params.q = filters.q;
   const { data } = await apiClient.get<UserPage>(USERS_BASE, { params });
   return data;
 }

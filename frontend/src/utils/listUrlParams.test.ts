@@ -115,4 +115,11 @@ describe('isUuid', () => {
     expect(isUuid(` ${ID}`)).toBe(false);
     expect(isUuid('')).toBe(false);
   });
+
+  it('textParam drops a value longer than its own limit', () => {
+    const q = textParam(3);
+    const read = (value: string) => readListParams(new URLSearchParams({ q: value }), { q });
+    expect(read('abc').q).toBe('abc');
+    expect(read('abcd').q).toBe('');
+  });
 });

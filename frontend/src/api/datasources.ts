@@ -20,6 +20,8 @@ const BASE = '/api/v1/datasources';
 export interface DatasourceListFilters {
   page?: number;
   size?: number;
+  /** Keeps the rows whose name contains the text (#1476); the server takes at most 100 characters. */
+  q?: string;
 }
 
 export const datasourceKeys = {
@@ -47,9 +49,10 @@ export interface SampleRowsParams {
 export async function listDatasources(
   filters: DatasourceListFilters = {},
 ): Promise<DatasourcePage> {
-  const params: Record<string, number> = {};
+  const params: Record<string, string | number> = {};
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;
+  if (filters.q) params.q = filters.q;
   const { data } = await apiClient.get<DatasourcePage>(BASE, { params });
   return data;
 }

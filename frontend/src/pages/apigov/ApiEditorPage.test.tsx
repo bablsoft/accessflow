@@ -149,7 +149,11 @@ function newClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-function wrap(node: ReactNode, url = '/api-editor', client = newClient()) {
+function wrap(
+  node: ReactNode,
+  url: string | { pathname: string; state?: unknown } = '/api-editor',
+  client = newClient(),
+) {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
@@ -563,5 +567,32 @@ describe('ApiEditorPage — edit and resubmit (#1458)', () => {
       fireEvent.click(screen.getByText(link));
       await waitFor(() => expect(screen.getByLabelText('Path')).toHaveValue(value));
     }
+  });
+});
+
+describe('ApiEditorPage — a connector picked elsewhere (#1479)', () => {
+  const billing: ApiConnector = { ...baseConnector, id: 'conn-2', name: 'Billing' };
+
+  beforeEach(() => {
+    navigateMock.mockReset();
+    listApiConnectorsMock.mockReset().mockResolvedValue(pageOf([baseConnector, billing]));
+  });
+
+  it('starts on it, and takes another one while already open without losing the call', async () => {
+    render(
+      wrap(
+        <>
+          <ApiEditorPage />
+          <Link to="/api-editor" state={{ connectorId: 'conn-1' }}>other</Link>
+        </>,
+        { pathname: '/api-editor', state: { connectorId: 'conn-2' } },
+      ),
+    );
+    expect(await screen.findByText('Billing')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Justification/), { target: { value: 'typed' } });
+    fireEvent.click(screen.getByText('other'));
+    expect(await screen.findByText('Petstore')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Justification/)).toHaveValue('typed');
+    expect(screen.queryByText('Billing')).toBeNull();
   });
 });
