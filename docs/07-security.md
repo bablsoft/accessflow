@@ -721,9 +721,11 @@ submitter rules as `GET /queries`: non-admin callers receive only their own quer
 override `submitted_by` to scope to a specific user. No additional role is required, and the
 endpoint never returns SQL text — only the metadata fields already visible on the list page.
 
-**Searching query history** (`GET /queries?q=`, #1477). The list and the detail have different
-readers: `QUERY_ADMIN` lists every query of the organization, while `GET /queries/{id}` answers only
-the submitter and holders of `QUERY_VIEW_ALL`. The SQL-text match therefore applies to a row only
+**Searching query history** (`GET /queries?q=`, #1477;
+[rules](04-api-spec.md#get-queries--query-parameters)). The list and the detail have different
+readers: `QUERY_ADMIN` lists every query of the organization and everyone else only their own, while
+`GET /queries/{id}` answers the submitter and holders of `QUERY_VIEW_ALL`. The search never adds a row
+to the list. The SQL-text match therefore applies to a row only
 when the caller could open that query, so a search never tells whether SQL the caller cannot read
 contains a given text. The match on the start of the id follows the list. The person named by an
 `X-AccessFlow-On-Behalf-Of` header gains nothing here. The CSV export has no text search.

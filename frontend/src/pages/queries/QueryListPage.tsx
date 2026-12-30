@@ -142,9 +142,9 @@ export function QueryListPage() {
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows, datasources, datasource]);
 
-  // Free-text + risk filter happen client-side over the current page (server has no full-text
-  // filter; risk lives on the embedded ai_analysis snapshot, which is also not server-filterable
-  // yet). Both are in the URL like the other filters, but changing one keeps the page.
+  // Free-text + risk filter happen client-side over the current page (the server's own `q` matches
+  // the id prefix and the SQL, not the submitter or datasource; risk lives on the embedded
+  // ai_analysis snapshot, which is not server-filterable yet). Both are in the URL like the other filters, but changing one keeps the page.
   const filtered = useMemo(
     () =>
       rows.filter((qr) => {
