@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryListItemView;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
@@ -24,6 +25,7 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEnti
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import com.bablsoft.accessflow.core.api.QueryListFilter;
 import com.bablsoft.accessflow.workflow.api.QueryCsvExportService;
@@ -48,6 +50,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -58,6 +61,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +72,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 @SpringBootTest
@@ -240,6 +245,57 @@ class QueryReadControllerIntegrationTest {
                 .excludeOccurrences()).isTrue();
     }
 
+    @Test
+    void aPlainUserSearchesTheirOwnQueriesAndTheirOwnSql() {
+        var filter = listFilterVia("/api/v1/queries?q=orders", analystToken);
+
+        assertThat(filter.search()).isEqualTo("orders");
+        assertThat(filter.submittedByUserId()).isEqualTo(analyst.getId());
+        assertThat(filter.sqlSearchSubmitterId()).isEqualTo(analyst.getId());
+    }
+
+    @Test
+    void aQueryViewAllHolderSearchesTheSqlOfEveryListedQuery() {
+        var filter = listFilterVia("/api/v1/queries?q=orders", adminToken);
+
+        assertThat(filter.submittedByUserId()).isNull();
+        assertThat(filter.sqlSearchSubmitterId()).isNull();
+    }
+
+    /** QUERY_ADMIN lists every query without opening it, so it must not search the SQL of others. */
+    @Test
+    void queryAdminWithoutQueryViewAllSearchesOnlyTheirOwnSql() {
+        var caller = new JwtClaims(UUID.randomUUID(), "steward@example.com", null, UUID.randomUUID(), "Steward",
+                Set.of(Permission.QUERY_ADMIN), org.getId(), false);
+        when(queryRequestLookupService.findForOrganization(any(), any()))
+                .thenReturn(new com.bablsoft.accessflow.core.api.PageResponse<>(List.of(), 0, 20, 0L, 0));
+
+        assertThat(mvc.get().uri("/api/v1/queries?q=orders")
+                .with(authentication(new UsernamePasswordAuthenticationToken(caller, null, List.of()))))
+                .hasStatus(200);
+
+        var captor = ArgumentCaptor.forClass(QueryListFilter.class);
+        verify(queryRequestLookupService).findForOrganization(captor.capture(), any());
+        assertThat(captor.getValue().submittedByUserId()).isNull();
+        assertThat(captor.getValue().sqlSearchSubmitterId()).isEqualTo(caller.userId());
+    }
+
+    @Test
+    void listWithoutTextSearchesNothing() {
+        assertThat(listFilterVia("/api/v1/queries", adminToken).search()).isNull();
+    }
+
+    @Test
+    void listRefusesTextOverOneHundredCharacters() {
+        listFilterVia("/api/v1/queries?q=" + "a".repeat(100), analystToken);
+
+        var response = mvc.get().uri("/api/v1/queries?q=" + "a".repeat(101))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(400).bodyJson().extractingPath("$.error").isEqualTo("VALIDATION_ERROR");
+    }
+
     private QueryListFilter listFilterVia(String uri, String token) {
         when(queryRequestLookupService.findForOrganization(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.PageResponse<>(
@@ -309,6 +365,22 @@ class QueryReadControllerIntegrationTest {
         var captor = ArgumentCaptor.forClass(QueryListFilter.class);
         verify(queryCsvExportService).exportQueries(captor.capture());
         assertThat(captor.getValue().excludeOccurrences()).isTrue();
+    }
+
+    @Test
+    void exportCsvIgnoresTheTextSearch() {
+        when(queryCsvExportService.exportQueries(any()))
+                .thenReturn(new QueryCsvExportService.CsvExport(new byte[0],
+                        "queries-20260511-100000.csv", false));
+
+        var response = mvc.get().uri("/api/v1/queries/export.csv?q=" + "a".repeat(101))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        var captor = ArgumentCaptor.forClass(QueryListFilter.class);
+        verify(queryCsvExportService).exportQueries(captor.capture());
+        assertThat(captor.getValue().search()).isNull();
     }
 
     @Test

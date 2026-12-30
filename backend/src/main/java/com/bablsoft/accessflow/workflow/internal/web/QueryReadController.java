@@ -36,6 +36,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -94,6 +95,7 @@ class QueryReadController {
     @GetMapping
     @Operation(summary = "List query requests in the caller's organization")
     @ApiResponse(responseCode = "200", description = "Page of query requests, ordered by createdAt DESC, then id")
+    @ApiResponse(responseCode = "400", description = "q is longer than 100 characters, or the page size is over 100")
     QueryListPageResponse list(
             @Parameter(description = "Filter by status enum value")
             @RequestParam(required = false) QueryStatus status,
@@ -111,6 +113,10 @@ class QueryReadController {
             @RequestParam(name = "application_name", required = false) String applicationName,
             @Parameter(description = "Leave out the runs of recurring series; the series itself stays")
             @RequestParam(name = "exclude_occurrences", defaultValue = "false") boolean excludeOccurrences,
+            @Parameter(description = "Keep only queries whose id starts with this text, or whose SQL contains it "
+                    + "(case-insensitive); the SQL is searched only on queries the caller could open")
+            @RequestParam(required = false)
+            @Size(max = 100, message = "{validation.search_query_size}") String q,
             @Parameter(hidden = true)
             @RequestParam(name = "datasourceId", required = false) UUID legacyDatasourceId,
             @Parameter(hidden = true)
@@ -128,7 +134,7 @@ class QueryReadController {
                 firstNonNull(datasourceId, legacyDatasourceId),
                 firstNonNull(submittedBy, legacySubmittedBy),
                 firstNonNull(queryType, legacyQueryType), from, to, applicationName,
-                excludeOccurrences);
+                excludeOccurrences, q);
         var page = queryRequestLookupService.findForOrganization(filter,
                         SpringPageableAdapter.toPageRequest(pageable))
                 .map(QueryListItem::from);
@@ -136,7 +142,7 @@ class QueryReadController {
     }
 
     @GetMapping(value = "/export.csv", produces = "text/csv")
-    @Operation(summary = "Export query requests as CSV (same filter set as GET /queries)")
+    @Operation(summary = "Export query requests as CSV (the filters of GET /queries, without q)")
     @ApiResponse(responseCode = "200", description = "CSV body of query rows")
     ResponseEntity<byte[]> exportCsv(
             @Parameter(description = "Filter by status enum value")
@@ -167,7 +173,7 @@ class QueryReadController {
                 firstNonNull(datasourceId, legacyDatasourceId),
                 firstNonNull(submittedBy, legacySubmittedBy),
                 firstNonNull(queryType, legacyQueryType), from, to, applicationName,
-                excludeOccurrences);
+                excludeOccurrences, null);
         var export = queryCsvExportService.exportQueries(filter);
 
         var headers = new HttpHeaders();
@@ -184,10 +190,14 @@ class QueryReadController {
                                                UUID datasourceId, UUID submittedBy,
                                                QueryType queryType, Instant from, Instant to,
                                                String applicationName,
-                                               boolean excludeOccurrences) {
+                                               boolean excludeOccurrences, String search) {
         var effectiveSubmitter = caller.has(Permission.QUERY_ADMIN) ? submittedBy : caller.userId();
+        // QUERY_ADMIN lists every query, but only QUERY_VIEW_ALL opens someone else's
+        // (QueryReadAccessService), so anyone else searches the SQL of their own queries only.
+        var sqlSearchSubmitter = caller.has(Permission.QUERY_VIEW_ALL) ? null : caller.userId();
         return new QueryListFilter(caller.organizationId(), effectiveSubmitter, datasourceId,
-                status, queryType, from, to, applicationName, null, excludeOccurrences);
+                status, queryType, from, to, applicationName, null, excludeOccurrences, search,
+                sqlSearchSubmitter);
     }
 
     // The camelCase names are the original bindings, kept as deprecated aliases so existing

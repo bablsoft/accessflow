@@ -14,6 +14,10 @@ import java.util.UUID;
  * contributes to a page or a count.
  * {@code excludeOccurrences} (#1836) leaves out the runs of recurring series, which would otherwise bury a
  * submitter's other queries; the series itself stays.
+ * {@code search} (#1477) keeps the rows whose id starts with the text or whose SQL contains it, under the
+ * {@link TextSearch} rule. {@code sqlSearchSubmitterId} limits the SQL match, and only that, to the queries
+ * of one submitter; {@code null} lets it search every row. A caller who may list queries but not open them
+ * must set it to themselves, or the search tells them what SQL they cannot read contains.
  */
 public record QueryListFilter(
         UUID organizationId,
@@ -25,10 +29,20 @@ public record QueryListFilter(
         Instant to,
         String applicationName,
         Set<UUID> datasourceIds,
-        boolean excludeOccurrences) {
+        boolean excludeOccurrences,
+        String search,
+        UUID sqlSearchSubmitterId) {
 
     public QueryListFilter {
         datasourceIds = datasourceIds == null ? null : Set.copyOf(datasourceIds);
+    }
+
+    /** Constructor without the #1477 text search. */
+    public QueryListFilter(UUID organizationId, UUID submittedByUserId, UUID datasourceId,
+                           QueryStatus status, QueryType queryType, Instant from, Instant to,
+                           String applicationName, Set<UUID> datasourceIds, boolean excludeOccurrences) {
+        this(organizationId, submittedByUserId, datasourceId, status, queryType, from, to, applicationName,
+                datasourceIds, excludeOccurrences, null, null);
     }
 
     /** Constructor without the #1423 datasource restriction; keeps the runs of recurring series. */
@@ -55,6 +69,6 @@ public record QueryListFilter(
             narrowed.retainAll(allowed);
         }
         return new QueryListFilter(organizationId, submittedByUserId, datasourceId, status, queryType, from, to,
-                applicationName, narrowed, excludeOccurrences);
+                applicationName, narrowed, excludeOccurrences, search, sqlSearchSubmitterId);
     }
 }

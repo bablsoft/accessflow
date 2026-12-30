@@ -1,13 +1,22 @@
 package com.bablsoft.accessflow.core.internal;
 
 import com.bablsoft.accessflow.core.api.QueryListFilter;
+import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 final class QueryRequestSpecifications {
+
+    /** Text that can start a UUID. It holds no {@code LIKE} wildcard, so it needs no escaping. */
+    private static final Pattern ID_PREFIX = Pattern.compile("[0-9a-fA-F-]{1,36}");
 
     private QueryRequestSpecifications() {
     }
@@ -50,7 +59,28 @@ final class QueryRequestSpecifications {
             if (filter.excludeOccurrences()) {
                 predicates.add(cb.isNull(root.get("recurringParentId")));
             }
+            var search = TextSearch.normalize(filter.search());
+            if (search != null) {
+                predicates.add(matchesText(root, cb, search, filter));
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /**
+     * The id starts with the text, or the SQL contains it. Only the SQL match is limited to
+     * {@link QueryListFilter#sqlSearchSubmitterId()}: the id is on every listed row, the SQL is not.
+     */
+    private static Predicate matchesText(Root<QueryRequestEntity> root, CriteriaBuilder cb, String search,
+                                         QueryListFilter filter) {
+        var pattern = cb.lower(((HibernateCriteriaBuilder) cb).value(TextSearch.likePattern(search)));
+        var bySql = cb.like(cb.lower(root.get("sqlText")), pattern, TextSearch.LIKE_ESCAPE);
+        if (filter.sqlSearchSubmitterId() != null) {
+            bySql = cb.and(cb.equal(root.get("submittedBy").get("id"), filter.sqlSearchSubmitterId()), bySql);
+        }
+        if (!ID_PREFIX.matcher(search).matches()) {
+            return bySql;
+        }
+        return cb.or(cb.like(root.get("id").cast(String.class), search.toLowerCase(Locale.ROOT) + "%"), bySql);
     }
 }
