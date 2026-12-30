@@ -95,6 +95,21 @@ class UserAdminServiceImplTest {
     }
 
     @Test
+    void listUsersKeepsASortByEmailAndIgnoresOneByThePasswordHash() {
+        when(userRepository.findAll(ArgumentMatchers.<Specification<UserEntity>>any(),
+                any(org.springframework.data.domain.Pageable.class))).thenReturn(new PageImpl<>(List.of(),
+                org.springframework.data.domain.PageRequest.of(0, 20), 0));
+
+        service.listUsers(orgId, null, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20,
+                com.bablsoft.accessflow.core.api.SortOrder.asc("passwordHash"),
+                com.bablsoft.accessflow.core.api.SortOrder.asc("email")));
+
+        verify(userRepository).findAll(ArgumentMatchers.<Specification<UserEntity>>any(),
+                eq(org.springframework.data.domain.PageRequest.of(0, 20,
+                        org.springframework.data.domain.Sort.by("email", "id"))));
+    }
+
+    @Test
     void listUsersFiltersByPrincipalTypeAndTextInTheQuery() {
         var bot = buildUser(userId, orgId, "bot@example.com", UserRoleType.READONLY);
         bot.setPrincipalType(com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT);

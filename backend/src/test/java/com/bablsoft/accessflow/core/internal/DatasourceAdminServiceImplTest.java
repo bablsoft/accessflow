@@ -196,7 +196,7 @@ class DatasourceAdminServiceImplTest {
     @Test
     void listForAdminKeepsARequestedSort() {
         assertThat(sortUsedByListForAdmin(PageRequest.of(0, 50, SortOrder.asc("name"))))
-                .isEqualTo(Sort.by(Sort.Order.asc("name")));
+                .isEqualTo(Sort.by("name", "id"));
     }
 
     @Test
@@ -207,7 +207,15 @@ class DatasourceAdminServiceImplTest {
     @Test
     void listForUserKeepsARequestedSort() {
         assertThat(sortUsedByListForUser(PageRequest.of(0, 50, SortOrder.asc("name"))))
-                .isEqualTo(Sort.by(Sort.Order.asc("name")));
+                .isEqualTo(Sort.by("name", "id"));
+    }
+
+    @Test
+    void theListsIgnoreASortByACredential() {
+        var byPassword = PageRequest.of(0, 50, SortOrder.asc("passwordEncrypted"));
+
+        assertThat(sortUsedByListForAdmin(byPassword)).isEqualTo(NEWEST_FIRST_THEN_ID);
+        assertThat(sortUsedByListForUser(byPassword)).isEqualTo(NEWEST_FIRST_THEN_ID);
     }
 
     private Sort sortUsedByListForAdmin(PageRequest pageRequest) {

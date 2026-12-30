@@ -7,6 +7,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
+import java.util.Set;
+
 /**
  * Bridges AccessFlow's library-agnostic {@link PageRequest}/{@link PageResponse} types and
  * Spring Data's {@code Pageable}/{@code Page}. Lives in {@code core/internal} so the
@@ -35,6 +37,27 @@ public final class PageAdapter {
         }
         return org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(),
                 pageable.getPageSize(), defaultSort);
+    }
+
+    /**
+     * For a list whose entity holds, or joins, a column the caller cannot read: the order of the rows
+     * would tell them what is in it. A requested property outside {@code sortableProperties} is ignored
+     * rather than refused; without a usable sort the order is {@link #NEWEST_FIRST}. {@code id} always
+     * breaks ties.
+     */
+    static Pageable toSpringPageable(PageRequest request, Set<String> sortableProperties) {
+        if (request == null) {
+            return Pageable.unpaged();
+        }
+        var orders = request.sort().stream()
+                .filter(order -> sortableProperties.contains(order.property()))
+                .map(PageAdapter::toSpringOrder)
+                .toList();
+        var sort = orders.isEmpty() ? NEWEST_FIRST : Sort.by(orders);
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(Sort.by("id"));
+        }
+        return org.springframework.data.domain.PageRequest.of(request.page(), request.size(), sort);
     }
 
     public static <T> PageResponse<T> toPageResponse(Page<T> page) {
