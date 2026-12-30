@@ -91,7 +91,7 @@ class DefaultQueryExecutorLexicalGuardTest {
         executor = new DefaultQueryExecutor(router, lookupService, properties,
                 new JdbcResultRowMapper(), new SqlExceptionTranslator(messageSource),
                 new RowSecurityRewriter(messageSource), engineCatalog,
-                new DryRunPlannerRegistry(List.of(dryRunPlanner)), resultCache, clock, messageSource,
+                new DryRunPlannerRegistry(List.of(dryRunPlanner)), resultCache, mock(DataChangeCaptureFactory.class), clock, messageSource,
                 observationRegistry);
     }
 
