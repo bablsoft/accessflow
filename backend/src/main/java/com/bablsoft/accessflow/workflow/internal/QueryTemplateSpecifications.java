@@ -40,12 +40,12 @@ final class QueryTemplateSpecifications {
                     predicates.add(cb.equal(root.get("visibility"), filter.visibility()));
                 }
                 if (filter.tag() != null && !filter.tag().isBlank()) {
-                    // PostgreSQL's array_position returns the 1-based index of value in array,
-                    // or NULL when not present — IS NOT NULL gives us "tag is in the array".
+                    // array_position is the 1-based index of the tag. Hibernate renders it as
+                    // coalesce(array_position(...), 0), so IS NOT NULL would match every row.
                     Expression<Integer> position = cb.function(
                             "array_position", Integer.class,
                             root.get("tags"), cb.literal(filter.tag()));
-                    predicates.add(cb.isNotNull(position));
+                    predicates.add(cb.gt(position, 0));
                 }
                 if (filter.search() != null && !filter.search().isBlank()) {
                     String like = "%" + filter.search().toLowerCase() + "%";

@@ -2,11 +2,15 @@ package com.bablsoft.accessflow.workflow.internal.persistence.repo;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.workflow.api.QueryTemplateFilter;
+import com.bablsoft.accessflow.workflow.api.QueryTemplateService;
+import com.bablsoft.accessflow.workflow.api.QueryTemplateView;
 import com.bablsoft.accessflow.workflow.api.QueryTemplateVisibility;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.QueryTemplateEntity;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +21,7 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +35,7 @@ class QueryTemplateRepositoryIntegrationTest {
     @Autowired QueryTemplateRepository queryTemplateRepository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
+    @Autowired QueryTemplateService queryTemplateService;
 
     private OrganizationEntity organization;
     private UserEntity owner;
@@ -52,6 +58,29 @@ class QueryTemplateRepositoryIntegrationTest {
         var loaded = queryTemplateRepository.findById(entity.getId()).orElseThrow();
         assertThat(loaded.getTags()).containsExactly("billing", "ops");
         assertThat(loaded.getVisibility()).isEqualTo(QueryTemplateVisibility.TEAM);
+    }
+
+    @Test
+    void listTagFilterReturnsOnlyTemplatesHoldingTheExactTag() {
+        var tagged = newTemplate("Tagged", QueryTemplateVisibility.PRIVATE);
+        tagged.setTags(new String[]{"ops", "billing"});
+        queryTemplateRepository.save(tagged);
+        var otherTag = newTemplate("Other tag", QueryTemplateVisibility.TEAM);
+        otherTag.setTags(new String[]{"billing-eu"});
+        queryTemplateRepository.save(otherTag);
+        queryTemplateRepository.save(newTemplate("Untagged", QueryTemplateVisibility.PRIVATE));
+
+        assertThat(namesTagged("billing")).containsExactly("Tagged");
+        assertThat(namesTagged("ops")).containsExactly("Tagged");
+        assertThat(namesTagged("Billing")).isEmpty();
+        assertThat(namesTagged("unknown")).isEmpty();
+        assertThat(namesTagged(null)).hasSize(3);
+    }
+
+    private List<String> namesTagged(String tag) {
+        return queryTemplateService.list(organization.getId(), owner.getId(),
+                        new QueryTemplateFilter(null, tag, null, null), PageRequest.of(0, 20)).content().stream()
+                .map(QueryTemplateView::name).toList();
     }
 
     @Test
