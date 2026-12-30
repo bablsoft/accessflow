@@ -55,6 +55,7 @@ const AiConfigCreateWizardPage = lazy(
   () => import('@/pages/admin/ai-configs/AiConfigCreateWizardPage'),
 );
 const AiConfigEditPage = lazy(() => import('@/pages/admin/ai-configs/AiConfigEditPage'));
+const SettingsHubPage = lazy(() => import('@/pages/admin/hub/SettingsHubPage'));
 const AiAnalysesPage = lazy(() => import('@/pages/admin/AiAnalysesPage'));
 const AnomaliesPage = lazy(() => import('@/pages/admin/AnomaliesPage'));
 const AuditSinksPage = lazy(() => import('@/pages/admin/AuditSinksPage'));
@@ -233,6 +234,15 @@ export function App() {
             element={
               <Suspense fallback={<RouteFallback />}>
                 <DashboardPage />
+              </Suspense>
+            }
+          />
+          {/* No permission guard: the hub lists only what the user's own menu offers. */}
+          <Route
+            path="/admin"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <SettingsHubPage />
               </Suspense>
             }
           />

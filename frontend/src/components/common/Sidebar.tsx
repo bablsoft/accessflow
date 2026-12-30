@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   EditOutlined,
   EyeOutlined,
@@ -67,6 +67,7 @@ import {
   SendOutlined,
   SnippetsOutlined,
   PushpinFilled,
+  SettingOutlined,
 } from '@ant-design/icons';
 import { Tooltip } from 'antd';
 import type { TFunction } from 'i18next';
@@ -82,6 +83,9 @@ import { Avatar } from './Avatar';
 import {
   activeNavEntry,
   flattenNav,
+  hubGroups,
+  isSettingsHub,
+  SETTINGS_HUB_PATH,
   visibleNavGroups,
   type NavGroup,
   type NavItem,
@@ -293,6 +297,15 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
   return GROUPS;
 }
 
+/**
+ * The settings hub's own link (#1465). Outside `GROUPS` because the hub lists what the tree holds
+ * and so is not one of its entries; offered to whoever `hubGroups` leaves something for.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function settingsNavItem(t: TFunction): NavItem {
+  return { id: 'settings', to: SETTINGS_HUB_PATH, label: t('nav.settings'), icon: <SettingOutlined />, permissions: [] };
+}
+
 /** Destinations that are always on screen and so cannot be pinned. */
 const UNPINNABLE_GROUP = 'general';
 
@@ -317,12 +330,21 @@ export function Sidebar({
 
   const visibleGroups = visibleNavGroups(buildNavGroups(t), user);
   const entries = flattenNav(visibleGroups);
-  const activePath = activeNavEntry(entries, location.pathname)?.item.to ?? null;
+  const activePath = isSettingsHub(location.pathname)
+    ? SETTINGS_HUB_PATH
+    : (activeNavEntry(entries, location.pathname)?.item.to ?? null);
   const isActive = (to: string) => to === activePath;
 
-  const unpinnable = new Set(
-    visibleGroups.filter((g) => g.id === UNPINNABLE_GROUP).flatMap((g) => g.items.map((i) => i.id)),
-  );
+  const settingsItem = settingsNavItem(t);
+  /** The group the settings link is rendered above; absent when the hub would be empty. */
+  const firstHubGroupId = hubGroups(visibleGroups)[0]?.id;
+
+  const unpinnable = new Set([
+    settingsItem.id,
+    ...visibleGroups
+      .filter((g) => g.id === UNPINNABLE_GROUP)
+      .flatMap((g) => g.items.map((i) => i.id)),
+  ]);
   // In the order the user pinned them; an id the user can no longer see simply stops matching.
   const pinnedItems = pinnedIds
     .map((id) => entries.find((e) => e.item.id === id)?.item)
@@ -332,11 +354,12 @@ export function Sidebar({
     const active = isActive(item.to);
     const pinned = pinnedIds.includes(item.id);
     const link = (
-      <NavLink
+      // Not a NavLink: its matching is plain-prefix, which is exactly what `isActive` exists to
+      // override, and it would announce `/admin` as the current page on every `/admin/...` route.
+      <Link
         to={item.to}
-        // The callback form so react-router does not append its own `active` class on top: its
-        // matching is plain-prefix, which is exactly what `isActive` exists to override.
-        className={() => `af-sidebar-item${active ? ' active' : ''}`}
+        className={`af-sidebar-item${active ? ' active' : ''}`}
+        aria-current={active ? 'page' : undefined}
         aria-label={collapsed ? item.label : undefined}
       >
         {active && (
@@ -359,7 +382,7 @@ export function Sidebar({
             <span className="af-sidebar-badge mono">{pendingCount}</span>
           )
         )}
-      </NavLink>
+      </Link>
     );
     return (
       <div key={inPinned ? `pinned-${item.id}` : item.id} className="af-sidebar-row">
@@ -382,6 +405,7 @@ export function Sidebar({
   // Icon rail: no room for headers, so every block (a group's own items, then each sub-section)
   // renders flat and is separated by the thin divider line.
   const railBlocks = visibleGroups.flatMap((g, gi) => [
+    ...(g.id === firstHubGroupId ? [{ key: 'settings', items: [settingsItem], pinned: false }] : []),
     ...(g.items.length > 0 ? [{ key: g.id, items: g.items, pinned: false }] : []),
     ...(gi === 0 && pinnedItems.length > 0 ? [{ key: 'pinned', items: pinnedItems, pinned: true }] : []),
     ...g.subgroups.map((s) => ({ key: s.id, items: s.items, pinned: false })),
@@ -430,6 +454,9 @@ export function Sidebar({
               // are still told apart by assistive tech. It borrows the visible heading rather
               // than repeating it in an aria-label, which would be announced twice.
               <Fragment key={group.id}>
+              {group.id === firstHubGroupId && (
+                <div className="af-sidebar-group af-sidebar-settings">{renderItem(settingsItem)}</div>
+              )}
               <div
                 className="af-sidebar-group"
                 role={group.label ? 'group' : undefined}

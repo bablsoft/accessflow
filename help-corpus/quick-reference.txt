@@ -192,7 +192,7 @@ Buttons and fields on the main screens (quote these labels verbatim)
     "Profile settings" — menu entry. Opens the profile screen, from the avatar menu at the top right.
     "Sign out" — menu entry. Ends the session, from that same menu.
 
-Screens with no menu entry
+Screens outside the menu sections
   / — Lands on the dashboard once signed in. How you get there: the application root; signing in lands here.
   /queries/:id — One query: SQL, AI analysis, approval chain, results, audit trail. How you get there: open a row in Query history, or follow the link in a notification.
   /reviews/:id/decide — Approve or reject one request, re-authenticating with your password or TOTP code. There is no comment field on this screen — the review queue is where a decision takes a comment. How you get there: follow the decision link in a review notification or push message.
@@ -215,6 +215,7 @@ Screens with no menu entry
   /forgot-password — Ask for a password-reset email. How you get there: the forgotten-password link on the sign-in screen.
   /reset-password/:token — Set a new password from the link in that email. How you get there: the link in the password-reset email.
   /invite/:token — Accept an invitation and choose a password. How you get there: the link in the invitation email.
+  /admin — Settings: every configuration page you may open, as searchable cards. Admins also see which areas are configured and which need attention. How you get there: the Settings link in the sidebar, or the command palette.
   /admin/groups/:id — One group: its members and the permissions it grants them. How you get there: open a row in Groups.
   /admin/service-accounts/:id — One service account: overview, API keys (issue, rotate, revoke), MCP tool allow-list, rate limits, on-behalf-of principals and activity. How you get there: open an account from Service accounts.
   /admin/organizations/:id — One organization and its settings. How you get there: open a row in Organizations.

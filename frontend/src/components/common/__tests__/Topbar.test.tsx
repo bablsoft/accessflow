@@ -106,6 +106,13 @@ describe('Topbar — navigation aids', () => {
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 
+  it('shows the settings hub title as the only crumb (#1465)', () => {
+    render(wrap(<Topbar onOpenMobileNav={vi.fn()} onOpenCommandPalette={vi.fn()} />, '/admin'));
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(crumbs).toHaveTextContent(/^Settings$/);
+    expect(screen.getByText('Settings')).toHaveAttribute('aria-current', 'page');
+  });
+
   it('opens the command palette from the search trigger', () => {
     const onOpen = vi.fn();
     render(wrap(<Topbar onOpenMobileNav={vi.fn()} onOpenCommandPalette={onOpen} />));

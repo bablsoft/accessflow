@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
@@ -70,6 +70,16 @@ describe('CommandPalette', () => {
     fireEvent.click(users);
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByTestId('where')).toHaveTextContent('/admin/users');
+  });
+
+  it('offers the settings hub only to a user it has cards for (#1465)', () => {
+    renderPalette({ ...admin, role: 'READONLY', permissions: SYSTEM_ROLE_PERMISSIONS.READONLY });
+    expect(screen.queryByText('Settings')).toBeNull();
+    cleanup();
+
+    renderPalette();
+    fireEvent.click(screen.getByText('Settings'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin$/);
   });
 
   it('filters by typed text and shows the empty state', () => {

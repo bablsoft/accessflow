@@ -43,6 +43,12 @@ describe('routeLabel', () => {
     expect(routeLabelKey('/my-requests')).toBe('nav.myRequests');
   });
 
+  it('names the settings hub without naming every unlisted admin page after it (#1465)', () => {
+    expect(routeLabelKey('/admin')).toBe('nav.settings');
+    expect(routeLabelKey('/admin/')).toBe('nav.settings');
+    expect(routeLabelKey('/admin/network-zones')).toBeNull();
+  });
+
   it('does not match a route that merely starts with the same characters', () => {
     expect(routeLabelKey('/queries-archive')).toBeNull();
   });

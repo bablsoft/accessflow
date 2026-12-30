@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "d0ad3ee08213",
-  "generatedAt": "2026-12-29T20:00:31.353Z",
-  "sourceCommit": "c9c79daadebac38354a848f04ffb461259ee3f83",
-  "chunkCount": 692,
-  "sha256": "d0ad3ee08213e12ac69dd85fe3a3ed9cb5695f5a05397eabfd14e96975048d45",
-  "quickReferenceSha256": "5af2eb3411bbc2413c3c161c2b28cfc214da4b6c484cf82c4e40886a0fb892b1",
+  "corpusVersion": "bf2dc6d4dade",
+  "generatedAt": "2026-12-29T20:47:16.441Z",
+  "sourceCommit": "ee2693ec6d55bae43c0aa04e2c40c2ca853b8aec",
+  "chunkCount": 694,
+  "sha256": "bf2dc6d4dade11dd69625a4d9854ae81ca8989cc49084a15abd1cef31b304bfd",
+  "quickReferenceSha256": "54843ce8e9f26a06613e4bcc77c62fc3b7350dcfd264084749eef6d671351db8",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -228,8 +228,8 @@
       "title": "Users, roles & organizations",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
-      "chunks": 19,
-      "sha256": "9ce261267700bd7756ca1fd3358fa7535f14a7752b89707e4a848c2d71131bd5"
+      "chunks": 20,
+      "sha256": "76ff5ae00632a8c93b0def08b06d7752ead38b4ed824e9697cdd4c8eac359b0b"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -428,8 +428,8 @@
       "title": "Finding your way around the AccessFlow interface",
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
-      "chunks": 10,
-      "sha256": "825f2785e426e5747c8a87cae1e58b49fdbed62cf8104617c21fa3b7fa22eec5"
+      "chunks": 11,
+      "sha256": "99a881e8ddea664da2e4252ec3e1c95069d19477bc230a27c621aeeca677411d"
     }
   ]
 }

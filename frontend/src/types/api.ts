@@ -405,6 +405,74 @@ export interface SetupProgress {
   complete: boolean;
 }
 
+// ── Configuration checkup (#1462) ───────────────────────────────────────────
+
+export type ConfigurationSeverity = 'CRITICAL' | 'WARNING' | 'INFO';
+
+export type ConfigurationArea =
+  | 'SYSTEM'
+  | 'DATASOURCES'
+  | 'CONNECTORS'
+  | 'REVIEW_PLANS'
+  | 'AI_CONFIGS'
+  | 'NOTIFICATION_CHANNELS'
+  | 'AUDIT_SINKS'
+  | 'SAML'
+  | 'SCIM';
+
+export type ConfigurationCheckCode =
+  | 'ENCRYPTION_KEY_DEMO'
+  | 'JWT_KEY_DEMO'
+  | 'DATASOURCE_FOREIGN_REVIEW_PLAN'
+  | 'REVIEW_PLAN_NO_APPROVER_RULES'
+  | 'REVIEW_STAGE_APPROVER_SHORTFALL'
+  | 'DATASOURCE_ENGINE_UNAVAILABLE'
+  | 'SAML_ACTIVE_WITHOUT_CERTIFICATE'
+  | 'SAML_IDP_CERTIFICATE_EXPIRED'
+  | 'SAML_SP_CERTIFICATE_EXPIRED'
+  | 'DATASOURCE_NO_REVIEW_PLAN'
+  | 'REVIEW_STAGE_SELF_APPROVAL_GAP'
+  | 'REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY'
+  | 'DATASOURCE_HIGH_ERROR_RATE'
+  | 'DATASOURCE_REPLICA_DOWN'
+  | 'NOTIFICATION_NO_ACTIVE_CHANNEL'
+  | 'NOTIFICATION_DELIVERY_FAILING'
+  | 'AUDIT_SINK_FAILING'
+  | 'SAML_IDP_CERTIFICATE_EXPIRING'
+  | 'SAML_SP_CERTIFICATE_EXPIRING'
+  | 'SCIM_ENABLED_WITHOUT_TOKEN'
+  | 'AI_CONFIG_UNUSABLE'
+  | 'AI_ANALYSIS_FAILING'
+  | 'UPDATE_AVAILABLE';
+
+/** `ERROR`: the check itself could not be evaluated, so nothing is known about its subject. */
+export type ConfigurationCheckStatus = 'PASSED' | 'FAILED' | 'ERROR';
+
+export interface ConfigurationFinding {
+  /** Absent when the finding is about the whole installation rather than one object. */
+  subject_id?: string;
+  subject_name?: string;
+  args: Record<string, string>;
+}
+
+export interface ConfigurationCheckResult {
+  code: ConfigurationCheckCode;
+  area: ConfigurationArea;
+  severity: ConfigurationSeverity;
+  status: ConfigurationCheckStatus;
+  /** The true total; `findings` may be a capped prefix of it. */
+  finding_count: number;
+  findings: ConfigurationFinding[];
+}
+
+export interface ConfigurationCheckup {
+  evaluated_at: string;
+  summary: { critical: number; warning: number; info: number };
+  /** An area is absent when no contributor could report on it. */
+  areas: { area: ConfigurationArea; configured: boolean }[];
+  checks: ConfigurationCheckResult[];
+}
+
 // ── Governance presets (#1433) ────────────────────────────────────────────────
 // The backend leaves out every field without a value, so those are optional here, never null.
 

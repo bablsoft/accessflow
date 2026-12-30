@@ -152,6 +152,48 @@ describe('Sidebar', () => {
     expect(screen.getByText('AI configurations')).toBeInTheDocument();
   });
 
+  describe('settings link (#1465)', () => {
+    const settings = (container: HTMLElement) =>
+      container.querySelector<HTMLAnchorElement>('a[href="/admin"]');
+
+    it('sits above the first group the hub covers and cannot be pinned', () => {
+      const { container } = renderSidebar(adminUser);
+      const row = settings(container)?.closest('.af-sidebar-settings');
+      expect(row).toHaveTextContent('Settings');
+      expect(row?.nextElementSibling).toBe(group('Connections'));
+      expect(row?.querySelector('button')).toBeNull();
+    });
+
+    it('is hidden when the hub would be empty', () => {
+      const { container } = renderSidebar(readonlyUser);
+      expect(settings(container)).toBeNull();
+    });
+
+    it('is shown to a user with a single configuration page', () => {
+      const { container } = renderSidebar({ ...readonlyUser, permissions: ['AUDIT_LOG_VIEW'] });
+      expect(settings(container)).not.toBeNull();
+    });
+
+    it('is active on the hub only, not on the pages below it', () => {
+      const { container, unmount } = renderSidebar(adminUser, false, '/admin');
+      expect(settings(container)).toHaveClass('active');
+      expect(container.querySelectorAll('a.active')).toHaveLength(1);
+      unmount();
+
+      expandAll();
+      const below = renderSidebar(adminUser, false, '/admin/users');
+      expect(settings(below.container)).not.toHaveClass('active');
+      // Assistive tech is told the same: one current page, and it is not the hub.
+      const current = [...below.container.querySelectorAll('a[aria-current="page"]')];
+      expect(current.map((a) => a.getAttribute('href'))).toEqual(['/admin/users']);
+    });
+
+    it('stays reachable by name on the icon rail', () => {
+      const { container } = renderSidebar(adminUser, true);
+      expect(settings(container)).toHaveAttribute('aria-label', 'Settings');
+    });
+  });
+
   it('hides admin groups for a READONLY user', () => {
     renderSidebar(readonlyUser);
     expect(screen.queryByRole('group', { name: 'Connections' })).not.toBeInTheDocument();
@@ -422,9 +464,9 @@ describe('Sidebar — icon rail (AF-837)', () => {
 
   it('separates each block with a divider line (one fewer than the block count)', () => {
     const { container } = renderSidebar(adminUser, true);
-    // general + 6 workflow + 3 connections + 4 security + system items + system AI = 16.
-    expect(container.querySelectorAll('.af-sidebar-group').length).toBe(16);
-    expect(container.querySelectorAll('.af-sidebar-divider-line').length).toBe(15);
+    // general + 6 workflow + settings + 3 connections + 4 security + system items + system AI = 17.
+    expect(container.querySelectorAll('.af-sidebar-group').length).toBe(17);
+    expect(container.querySelectorAll('.af-sidebar-divider-line').length).toBe(16);
   });
 
   it('ignores the collapsed sub-section preference — the rail never hides items', () => {
