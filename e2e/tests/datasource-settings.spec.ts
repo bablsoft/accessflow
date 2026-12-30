@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import {
   acceptInvitationViaApi,
   apiBase,
@@ -9,22 +9,8 @@ import {
   waitForInviteToken,
   type CreatedDatasource,
 } from '../helpers/datasources';
+import { createGroupViaApi } from '../helpers/groups';
 import { login } from '../helpers/login';
-
-async function createGroupViaApi(
-  request: APIRequestContext,
-  token: string,
-  name: string,
-): Promise<string> {
-  const res = await request.post(`${apiBase()}/api/v1/admin/groups`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: { name },
-  });
-  if (!res.ok()) {
-    throw new Error(`create group failed: ${res.status()} ${await res.text()}`);
-  }
-  return (await res.json()).id as string;
-}
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
