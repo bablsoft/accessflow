@@ -52,9 +52,12 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -84,6 +87,7 @@ class DefaultQueryExecutorTest {
             mock(com.bablsoft.accessflow.core.api.QueryEngineCatalog.class);
     private final DryRunPlanner dryRunPlanner = mock(DryRunPlanner.class);
     private final SelectResultCache resultCache = mock(SelectResultCache.class);
+    private final DataChangeCaptureFactory captureFactory = mock(DataChangeCaptureFactory.class);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final ObservationRegistry observationRegistry = ObservationRegistry.create();
 
@@ -113,7 +117,7 @@ class DefaultQueryExecutorTest {
         var dryRunRegistry = new DryRunPlannerRegistry(List.of(dryRunPlanner));
         executor = new DefaultQueryExecutor(router, lookupService, properties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
-                engineCatalog, dryRunRegistry, resultCache, mock(DataChangeCaptureFactory.class), clock, messageSource,
+                engineCatalog, dryRunRegistry, resultCache, captureFactory, clock, messageSource,
                 observationRegistry);
     }
 
@@ -338,6 +342,184 @@ class DefaultQueryExecutorTest {
                 .isInstanceOf(QueryExecutionFailedException.class)
                 .satisfies(ex -> assertThat(((QueryExecutionFailedException) ex).sqlState())
                         .isEqualTo("42P01"));
+    }
+
+    @Test
+    void aConnectionLostWhileAWriteRunsLeavesItsOutcomeUnknown() throws SQLException {
+        when(messageSource.getMessage(eq("error.query_execution_outcome_unknown"), any(), any()))
+                .thenReturn("outcome unknown");
+        when(statement.execute()).thenThrow(new SQLException(
+                "An I/O error occurred while sending to the backend.", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class, ex -> {
+                    assertThat(ex.outcomeUnknown()).isTrue();
+                    assertThat(ex).hasMessage("outcome unknown");
+                    assertThat(ex.sqlState()).isEqualTo("08006");
+                    assertThat(ex.detail())
+                            .isEqualTo("An I/O error occurred while sending to the backend.");
+                });
+    }
+
+    @Test
+    void aWriteTheServerAnsweredWithAnErrorHasAKnownOutcome() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("deadlock detected", "40P01"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+    }
+
+    @Test
+    void aConnectionThatCouldNotBeOpenedSentNothing() throws SQLException {
+        when(dataSource.getConnection()).thenThrow(new SQLException("connection refused", "08001"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+    }
+
+    @Test
+    void aConnectionLostWhileReadingChangedNothing() throws SQLException {
+        when(statement.executeQuery()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasourceId,
+                "SELECT 1", QueryType.SELECT, null, null)))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+    }
+
+    @Test
+    void aConnectionLostDuringTheCommitLeavesTheOutcomeUnknown() throws SQLException {
+        doThrow(new SQLException("connection reset", "08006")).when(connection).commit();
+
+        assertThatThrownBy(() -> executor.execute(transactionalUpdate()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isTrue());
+    }
+
+    @Test
+    void aConnectionLostBeforeTheCommitCommittedNothing() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(transactionalUpdate()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+        verify(connection, never()).commit();
+    }
+
+    @Test
+    void aRecordedWriteWhoseConnectionIsLostBeforeTheCommitChangedNothing() throws SQLException {
+        var capture = mock(DataChangeCapture.class);
+        when(captureFactory.open(any(), any(), anyInt(), anyLong())).thenReturn(Optional.of(capture));
+        when(capture.run(any(), any(), anyInt()))
+                .thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+        verify(capture, never()).commit(any());
+        verify(connection).rollback();
+    }
+
+    @Test
+    void aRecordedWriteWhoseConnectionIsLostDuringTheCommitLeavesTheOutcomeUnknown()
+            throws SQLException {
+        var capture = mock(DataChangeCapture.class);
+        when(captureFactory.open(any(), any(), anyInt(), anyLong())).thenReturn(Optional.of(capture));
+        doThrow(new SQLException("connection reset", "08006")).when(capture).commit(connection);
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isTrue());
+    }
+
+    @Test
+    void aRecordedBatchWhoseConnectionIsLostDuringTheCommitLeavesTheOutcomeUnknown()
+            throws SQLException {
+        var capture = mock(DataChangeCapture.class);
+        when(captureFactory.open(any(), any(), anyInt(), anyLong())).thenReturn(Optional.of(capture));
+        doThrow(new SQLException("connection reset", "08006")).when(capture).commit(connection);
+
+        assertThatThrownBy(() -> executor.execute(transactionalUpdate()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isTrue());
+        verify(connection, never()).commit();
+    }
+
+    @Test
+    void aStatementStopsWaitingForAnAnswerSomeTimeAfterItsTimeout() throws SQLException {
+        var rs = emptyResultSet();
+        when(statement.executeQuery()).thenReturn(rs);
+
+        executor.execute(update());
+        executor.execute(transactionalUpdate());
+        executor.execute(new QueryExecutionRequest(datasourceId, "SELECT 1", QueryType.SELECT,
+                null, null));
+
+        verify(connection, times(3)).setNetworkTimeout(any(), eq(60_000));
+    }
+
+    @Test
+    void aShorterNetworkTimeoutOfTheConnectionIsKept() throws SQLException {
+        when(connection.getNetworkTimeout()).thenReturn(5_000);
+
+        executor.execute(update());
+
+        verify(connection, never()).setNetworkTimeout(any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void aDriverWithoutNetworkTimeoutsStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        when(connection.getNetworkTimeout())
+                .thenThrow(new java.sql.SQLFeatureNotSupportedException("no"));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    @Test
+    void aDriverThatCannotReadItsNetworkTimeoutStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        when(connection.getNetworkTimeout()).thenThrow(new SQLException("Method not supported"));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    @Test
+    void aDriverThatCannotSetItsNetworkTimeoutStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        doThrow(new SQLException("Method not supported"))
+                .when(connection).setNetworkTimeout(any(), eq(60_000));
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    @Test
+    void aDriverOlderThanNetworkTimeoutsStillRunsTheStatement() throws SQLException {
+        when(statement.getLargeUpdateCount()).thenReturn(1L);
+        when(connection.getNetworkTimeout()).thenThrow(new AbstractMethodError());
+
+        var result = (UpdateExecutionResult) executor.execute(update());
+
+        assertThat(result.rowsAffected()).isEqualTo(1L);
+    }
+
+    private QueryExecutionRequest update() {
+        return new QueryExecutionRequest(datasourceId, "UPDATE t SET v = 1", QueryType.UPDATE,
+                null, null);
+    }
+
+    private QueryExecutionRequest transactionalUpdate() {
+        return new QueryExecutionRequest(datasourceId, "BEGIN; UPDATE t SET v = 1; COMMIT;",
+                QueryType.UPDATE, null, null, List.of(), List.of(), List.of(), true,
+                List.of("UPDATE t SET v = 1"));
     }
 
     @Test
@@ -700,6 +882,41 @@ class DefaultQueryExecutorTest {
                 List.of(), java.util.Set.of("t")));
 
         verify(resultCache).invalidateTables(datasourceId, java.util.Set.of("t"));
+    }
+
+    @Test
+    void aWriteWithAnUnknownOutcomeInvalidatesCachedEntries() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasourceId,
+                "UPDATE t SET v = 1", QueryType.UPDATE, null, null, List.of(), List.of(),
+                List.of(), false, null, List.of(), java.util.Set.of("t"))))
+                .isInstanceOf(QueryExecutionFailedException.class);
+
+        verify(resultCache).invalidateTables(datasourceId, java.util.Set.of("t"));
+    }
+
+    @Test
+    void aCommitWithAnUnknownOutcomeInvalidatesCachedEntries() throws SQLException {
+        doThrow(new SQLException("connection reset", "08006")).when(connection).commit();
+
+        assertThatThrownBy(() -> executor.execute(new QueryExecutionRequest(datasourceId,
+                "BEGIN; UPDATE t SET v = 1; COMMIT;", QueryType.UPDATE, null, null, List.of(),
+                List.of(), List.of(), true, List.of("UPDATE t SET v = 1"), List.of(),
+                java.util.Set.of("t"))))
+                .isInstanceOf(QueryExecutionFailedException.class);
+
+        verify(resultCache).invalidateTables(datasourceId, java.util.Set.of("t"));
+    }
+
+    @Test
+    void aWriteTheServerRefusedKeepsCachedEntries() throws SQLException {
+        when(statement.execute()).thenThrow(new SQLException("deadlock detected", "40P01"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOf(QueryExecutionFailedException.class);
+
+        verify(resultCache, never()).invalidateTables(any(), any());
     }
 
     @Test
