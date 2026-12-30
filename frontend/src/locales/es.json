@@ -3176,7 +3176,7 @@
       "label_access_requests": "Ofrecer solicitudes de acceso",
       "help_access_requests": "Mostrar «Solicitar acceso» y la página de revisión «Solicitudes de acceso».",
       "label_erasure_requests": "Ofrecer solicitudes de borrado",
-      "help_erasure_requests": "Mostrar «Solicitar borrado» y la página «Revisión de borrado».",
+      "help_erasure_requests": "Mostrar «Solicitar borrado» y la página «Revisión de borrado». Si se desactiva, «Solicitar borrado» sigue visible para los usuarios que tienen solicitudes de borrado propias.",
       "save_button": "Guardar",
       "save_success": "Dominios de gobernanza actualizados",
       "load_error": "No se pudieron cargar los dominios de gobernanza"

@@ -3176,7 +3176,7 @@
       "label_access_requests": "Offer access requests",
       "help_access_requests": "Show Request access and the Access requests review page.",
       "label_erasure_requests": "Offer erasure requests",
-      "help_erasure_requests": "Show Request erasure and the Erasure review page.",
+      "help_erasure_requests": "Show Request erasure and the Erasure review page. When off, Request erasure stays for users who have erasure requests of their own.",
       "save_button": "Save",
       "save_success": "Governance domains updated",
       "load_error": "Could not load the governance domains"

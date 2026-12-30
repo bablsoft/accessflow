@@ -703,7 +703,8 @@ always on and has no flag. A bootstrapped install never runs the first-run wizar
 the organization keeps the provisioning default — **both off**, which since #926 means the SPA does
 not offer the API or Deployments navigation, review-hub tabs or dashboard widgets. Both are boxed
 booleans: unset leaves the stored value; a set one applies on create and when the declared spec
-changes. `ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS` / `..._OFFERS_ERASURE_REQUESTS` (default on) do the same for
+changes. `ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS` /
+`..._OFFERS_ERASURE_REQUESTS` (default on) follow the same rules and decide whether the SPA offers
 **Request access** / **Request erasure**. All are visibility hints only; an org admin can change
 them at `/admin/governance-domains`.
 

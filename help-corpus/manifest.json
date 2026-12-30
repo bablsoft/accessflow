@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "ede913222a29",
-  "generatedAt": "2026-12-30T21:11:28.328Z",
-  "sourceCommit": "d24d31b97d28576fb66edd56cc9100233ec79c9c",
+  "corpusVersion": "2150618d1ad7",
+  "generatedAt": "2026-12-30T21:11:28.822Z",
+  "sourceCommit": "4d5e44396fac3813c81d8af1346da96da3a0c438",
   "chunkCount": 700,
-  "sha256": "ede913222a29c8b3bae4fb29e6cafd89435d9610975ffca8075b67c4ed4ec0ca",
+  "sha256": "2150618d1ad7b8ecd61f6654959dc4403abe1201f64cc809ce1450c43f7ddd92",
   "quickReferenceSha256": "50c8896834bb42bb888dd4327aaaa27ce739306e348d77457aaa5b9e7ad0bc42",
   "sources": [
     {
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 22,
-      "sha256": "92904dea356b09675057575184972b987acfc1e38a9825f3ef3bc89e836412f3"
+      "sha256": "7da18bc02ce60e11ea447c3d33c24f7ef7b59807a6dab90968c85cd91afe0844"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 131,
-      "sha256": "10afb846699b21c623d2df915be2934f319dad48af318bf94198c94ea7ef7253"
+      "sha256": "8437e128624570aa91784bf939d64b7c59727762d268602eb74072db761ddf22"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 12,
-      "sha256": "83489474f6d1c8771552c52d0d33fc76c3688c3a0fc0c1a80f9e9d832368615b"
+      "sha256": "ebd44bd00568e7ff447320731354277436a57d9f40b36fc77c8e1b9712ab75ef"
     }
   ]
 }

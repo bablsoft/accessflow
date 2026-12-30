@@ -3176,7 +3176,7 @@
       "label_access_requests": "Proposer les demandes d'accès",
       "help_access_requests": "Afficher « Demander l'accès » et la page de revue « Demandes d'accès ».",
       "label_erasure_requests": "Proposer les demandes d'effacement",
-      "help_erasure_requests": "Afficher « Demander l’effacement » et la page « Revue des effacements ».",
+      "help_erasure_requests": "Afficher « Demander l’effacement » et la page « Revue des effacements ». Une fois désactivé, « Demander l’effacement » reste visible pour les utilisateurs qui ont leurs propres demandes d’effacement.",
       "save_button": "Enregistrer",
       "save_success": "Domaines de gouvernance mis à jour",
       "load_error": "Impossible de charger les domaines de gouvernance"

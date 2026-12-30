@@ -198,6 +198,8 @@ test.describe.serial('/admin/governance-domains (#926)', () => {
     browser,
     request,
   }) => {
+    // Two sign-ins, a seeded request and its scope detection do not fit the default 30 s.
+    test.setTimeout(120_000);
     // Both surfaces are still off (previous test). Seed one pending erasure request of our own
     // rather than rely on what earlier specs left behind.
     const adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
@@ -276,5 +278,8 @@ test.describe.serial('/admin/governance-domains (#926)', () => {
     await expandSelfServiceSections(page);
     await expect(navLink(page, '/access-requests')).toBeVisible();
     await expect(navLink(page, '/lifecycle/erasure')).toBeVisible();
+
+    await page.goto('/dashboard');
+    await expect(page.getByTestId('dashboard-widget-myAccessRequests')).toBeVisible();
   });
 });

@@ -3176,7 +3176,7 @@
       "label_access_requests": "提供访问申请",
       "help_access_requests": "显示“申请访问”和“访问申请”审核页面。",
       "label_erasure_requests": "提供删除申请",
-      "help_erasure_requests": "显示“申请删除”和“删除审核”页面。",
+      "help_erasure_requests": "显示“申请删除”和“删除审核”页面。关闭后，已有自己的删除申请的用户仍会看到“申请删除”。",
       "save_button": "保存",
       "save_success": "治理域已更新",
       "load_error": "无法加载治理域"

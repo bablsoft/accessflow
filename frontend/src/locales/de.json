@@ -3176,7 +3176,7 @@
       "label_access_requests": "Zugriffsanfragen anbieten",
       "help_access_requests": "„Zugriff anfragen“ und die Prüfseite „Zugriffsanfragen“ anzeigen.",
       "label_erasure_requests": "Löschanfragen anbieten",
-      "help_erasure_requests": "„Löschung anfordern“ und die Seite „Löschprüfung“ anzeigen.",
+      "help_erasure_requests": "„Löschung anfordern“ und die Seite „Löschprüfung“ anzeigen. Ausgeschaltet bleibt „Löschung anfordern“ für Nutzer sichtbar, die eigene Löschanfragen haben.",
       "save_button": "Speichern",
       "save_success": "Governance-Bereiche aktualisiert",
       "load_error": "Die Governance-Bereiche konnten nicht geladen werden"

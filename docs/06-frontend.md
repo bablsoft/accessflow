@@ -692,7 +692,7 @@ Home routing is permission-driven since AF-522: `homePathForUser` (`utils/homePa
 open, as cards. It has no route guard of its own and **grants nothing** — every card links to a route
 that keeps its own `AuthGuard`.
 
-- **Derived, never listed.** The cards are `hubGroups(visibleNavGroups(buildNavGroups(t), user))`:
+- **Derived, never listed.** The cards are `hubGroups(visibleNavGroups(buildNavGroups(t), user, switchedOffWork))`:
   the sidebar's own tree minus the `general` and `workflow` groups, so permission and
   governance-domain filtering are exactly the sidebar's, and a new group joins the hub by itself.
 - **Descriptions** live in `HUB_DESCRIPTION_KEYS` (`pages/admin/hub/settingsHub.ts`), keyed by nav
@@ -2074,10 +2074,13 @@ reachable:
   `useSwitchedOffSurfaceWork(user)` probes (`size=1`) only a surface that is off and only what the
   user could act on — a queue they may review (re-checked every 30 s), their own erasure requests —
   and `visibleNavGroups` offers the entry while the answer is non-empty. A probe that fails counts
-  as work, so a failing check never hides an entry; one still loading counts as none. This brings
-  the entry back within about 30 s for someone who has the app open; it is not a notification.
-  `visibleNavGroups` takes the result as a required argument, so a consumer cannot omit it; every
-  one (sidebar, command palette, breadcrumbs, settings hub, checkup) passes the same probe.
+  as work, so a failing check never hides an entry; one still loading counts as none. A review
+  page comes back within about 30 s for someone who has the app open; it is not a notification.
+  The user's own erasure requests are not polled: submitting or cancelling one in the app
+  refreshes the answer, and one filed through the API shows after the next page load. Requests of
+  any status count, because that page is also the only history of them. `visibleNavGroups` takes
+  the result as a required argument, so a consumer cannot omit it; every one (sidebar, command
+  palette, breadcrumbs, `g` shortcuts, settings hub, checkup) passes the same probe.
 - **A user's own access requests stay on My requests.** `useMyRequests` always fetches the `access`
   kind; with the surface off it is offered as a filter only while the user has any.
 
