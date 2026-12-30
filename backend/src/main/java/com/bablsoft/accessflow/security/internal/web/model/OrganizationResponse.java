@@ -15,6 +15,8 @@ public record OrganizationResponse(
         Integer maxQueriesPerDay,
         boolean governsApis,
         boolean governsDeployments,
+        boolean offersAccessRequests,
+        boolean offersErasureRequests,
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -29,6 +31,8 @@ public record OrganizationResponse(
                 view.maxQueriesPerDay(),
                 view.governsApis(),
                 view.governsDeployments(),
+                view.offersAccessRequests(),
+                view.offersErasureRequests(),
                 view.createdAt(),
                 view.updatedAt());
     }

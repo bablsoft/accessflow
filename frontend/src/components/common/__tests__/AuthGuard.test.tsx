@@ -70,3 +70,33 @@ describe('AuthGuard requirePlatformAdmin', () => {
     expect(screen.getByText('login page')).toBeInTheDocument();
   });
 });
+
+describe('AuthGuard and the self-service surface flags', () => {
+  beforeEach(() => setUser(null));
+
+  // The flags only stop offering the entries; the guard must keep honouring the permission alone,
+  // so a notification or bookmark deep link into a switched-off surface still opens.
+  it('still renders a permitted page when the organization offers neither surface', () => {
+    setUser({
+      permissions: ['ACCESS_REQUEST_REVIEW'],
+      offers_access_requests: false,
+      offers_erasure_requests: false,
+    });
+    render(
+      <MemoryRouter initialEntries={['/admin/access-requests']}>
+        <Routes>
+          <Route
+            path="/admin/access-requests"
+            element={
+              <AuthGuard requirePermission="ACCESS_REQUEST_REVIEW">
+                <div>access request queue</div>
+              </AuthGuard>
+            }
+          />
+          <Route path="/dashboard" element={<div>dashboard page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('access request queue')).toBeInTheDocument();
+  });
+});

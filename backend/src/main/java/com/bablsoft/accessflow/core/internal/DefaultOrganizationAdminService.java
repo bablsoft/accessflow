@@ -76,6 +76,12 @@ class DefaultOrganizationAdminService implements OrganizationAdminService {
         if (command.governsDeployments() != null) {
             organization.setGovernsDeployments(command.governsDeployments());
         }
+        if (command.offersAccessRequests() != null) {
+            organization.setOffersAccessRequests(command.offersAccessRequests());
+        }
+        if (command.offersErasureRequests() != null) {
+            organization.setOffersErasureRequests(command.offersErasureRequests());
+        }
         organization.setUpdatedAt(clock.instant());
         return toView(organization);
     }
@@ -116,6 +122,8 @@ class DefaultOrganizationAdminService implements OrganizationAdminService {
                 entity.getMaxQueriesPerDay(),
                 entity.isGovernsApis(),
                 entity.isGovernsDeployments(),
+                entity.isOffersAccessRequests(),
+                entity.isOffersErasureRequests(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt());
     }

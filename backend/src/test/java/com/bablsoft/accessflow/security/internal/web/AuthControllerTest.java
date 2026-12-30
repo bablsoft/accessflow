@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.security.internal.web;
 
 import com.bablsoft.accessflow.core.api.OrganizationSetupLookupService;
+import com.bablsoft.accessflow.core.api.OrganizationSurfaces;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -84,6 +85,7 @@ class AuthControllerTest {
         localizationConfigService = mock(LocalizationConfigService.class);
         stepUpService = mock(StepUpService.class);
         organizationSetupLookupService = mock(OrganizationSetupLookupService.class);
+        when(organizationSetupLookupService.surfaces(any())).thenReturn(OrganizationSurfaces.NONE);
         controller = new AuthController(authenticationService,
                 new UserSummaryFactory(
                         (roleId, fallback) -> fallback != null
@@ -193,6 +195,21 @@ class AuthControllerTest {
         assertThat(login.getStatusCode().value()).isEqualTo(200);
         assertThat(login.getBody().accessToken()).isEqualTo("access");
         verify(auditLogService).record(any(AuditEntry.class));
+    }
+
+    @Test
+    void loginPayloadCarriesTheOrganizationsSelfServiceSurfaces() {
+        var user = userView(UserRoleType.ANALYST);
+        when(authenticationService.login(any()))
+                .thenReturn(new AuthResult("access", "refresh", "Bearer", 900L, user));
+        when(organizationSetupLookupService.surfaces(any()))
+                .thenReturn(new OrganizationSurfaces(false, false, true, false));
+
+        var login = controller.login(new LoginRequest("alice@example.com", "Password123!", null),
+                auditContext, new MockHttpServletResponse());
+
+        assertThat(login.getBody().user().offersAccessRequests()).isTrue();
+        assertThat(login.getBody().user().offersErasureRequests()).isFalse();
     }
 
     @Test
@@ -314,11 +331,17 @@ class AuthControllerTest {
         var user = userView(UserRoleType.ANALYST);
         when(authenticationService.refresh("token"))
                 .thenReturn(new AuthResult("new-access", "new-refresh", "Bearer", 900L, user));
+        when(organizationSetupLookupService.surfaces(any()))
+                .thenReturn(new OrganizationSurfaces(false, true, false, true));
 
         var resp = controller.refresh("token", new MockHttpServletResponse());
 
         assertThat(resp.getStatusCode().value()).isEqualTo(200);
         assertThat(resp.getBody().accessToken()).isEqualTo("new-access");
+        // The refresh payload comes from the same factory as login, so it carries the same flags.
+        assertThat(resp.getBody().user().governsDeployments()).isTrue();
+        assertThat(resp.getBody().user().offersAccessRequests()).isFalse();
+        assertThat(resp.getBody().user().offersErasureRequests()).isTrue();
     }
 
     @Test

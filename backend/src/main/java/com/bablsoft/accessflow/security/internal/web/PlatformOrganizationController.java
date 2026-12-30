@@ -98,7 +98,8 @@ class PlatformOrganizationController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update an organization's name, quotas and governance domains")
+    @Operation(summary = "Update an organization's name, quotas, governance domains and "
+            + "self-service surfaces")
     @ApiResponse(responseCode = "200", description = "Organization updated")
     @ApiResponse(responseCode = "404", description = "Organization not found")
     OrganizationResponse update(@PathVariable UUID id,
@@ -112,8 +113,15 @@ class PlatformOrganizationController {
                 request.maxUsers(),
                 request.maxQueriesPerDay(),
                 request.governsApis(),
-                request.governsDeployments()));
-        recordAudit(AuditAction.ORGANIZATION_UPDATED, id, caller, auditContext, Map.of());
+                request.governsDeployments(),
+                request.offersAccessRequests(),
+                request.offersErasureRequests()));
+        // Same trail as the org-admin path (PUT /admin/governance-domains): the resulting flags.
+        recordAudit(AuditAction.ORGANIZATION_UPDATED, id, caller, auditContext, Map.of(
+                "governs_apis", updated.governsApis(),
+                "governs_deployments", updated.governsDeployments(),
+                "offers_access_requests", updated.offersAccessRequests(),
+                "offers_erasure_requests", updated.offersErasureRequests()));
         return OrganizationResponse.from(updated);
     }
 

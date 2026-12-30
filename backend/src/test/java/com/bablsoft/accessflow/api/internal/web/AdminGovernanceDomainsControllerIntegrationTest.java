@@ -73,6 +73,9 @@ class AdminGovernanceDomainsControllerIntegrationTest {
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().extractingPath("$.governs_apis").asBoolean().isTrue();
         assertThat(result).bodyJson().extractingPath("$.governs_deployments").asBoolean().isFalse();
+        // Both self-service surfaces are on by default.
+        assertThat(result).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isTrue();
+        assertThat(result).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isTrue();
     }
 
     @Test
@@ -103,7 +106,8 @@ class AdminGovernanceDomainsControllerIntegrationTest {
         var result = mvc.put().uri(URI)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"governs_apis\":true,\"governs_deployments\":false}")
+                .content("{\"governs_apis\":true,\"governs_deployments\":false,"
+                        + "\"offers_erasure_requests\":false}")
                 .exchange();
 
         assertThat(result).hasStatus(200);
@@ -115,7 +119,67 @@ class AdminGovernanceDomainsControllerIntegrationTest {
         assertThat(row.get("actor_id")).isEqualTo(admin.getId());
         assertThat(row.get("organization_id")).isEqualTo(org.getId());
         assertThat(row.get("resource_id")).isEqualTo(org.getId());
-        assertThat((String) row.get("metadata")).contains("governs_apis");
+        // The resulting values, not just the keys — jsonb renders them as `"key": value`.
+        assertThat((String) row.get("metadata"))
+                .contains("\"governs_apis\": true")
+                .contains("\"governs_deployments\": false")
+                .contains("\"offers_access_requests\": true")
+                .contains("\"offers_erasure_requests\": false");
+    }
+
+    @Test
+    void omittedSelfServiceFlagsAreLeftUnchanged() {
+        org.setOffersAccessRequests(false);
+        organizationRepository.save(org);
+
+        var result = mvc.put().uri(URI)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"governs_apis\":true,\"governs_deployments\":false}")
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isFalse();
+        assertThat(result).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isTrue();
+        var reloaded = organizationRepository.findById(org.getId()).orElseThrow();
+        assertThat(reloaded.isOffersAccessRequests()).isFalse();
+        assertThat(reloaded.isOffersErasureRequests()).isTrue();
+    }
+
+    @Test
+    void switchesTheSelfServiceSurfacesOffAndBackOn() {
+        var off = mvc.put().uri(URI)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"governs_apis":false,"governs_deployments":false,
+                         "offers_access_requests":false,"offers_erasure_requests":false}
+                        """)
+                .exchange();
+
+        assertThat(off).hasStatus(200);
+        assertThat(off).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isFalse();
+        assertThat(off).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isFalse();
+        var reloaded = organizationRepository.findById(org.getId()).orElseThrow();
+        assertThat(reloaded.isOffersAccessRequests()).isFalse();
+        assertThat(reloaded.isOffersErasureRequests()).isFalse();
+        // Another tenant's flags are untouched.
+        var other = organizationRepository.findById(otherOrg.getId()).orElseThrow();
+        assertThat(other.isOffersAccessRequests()).isTrue();
+        assertThat(other.isOffersErasureRequests()).isTrue();
+
+        var on = mvc.put().uri(URI)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"governs_apis":false,"governs_deployments":false,
+                         "offers_access_requests":true}
+                        """)
+                .exchange();
+
+        assertThat(on).hasStatus(200);
+        assertThat(on).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isTrue();
+        assertThat(on).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isFalse();
     }
 
     @Test

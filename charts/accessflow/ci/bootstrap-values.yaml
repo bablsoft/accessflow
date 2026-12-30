@@ -12,6 +12,9 @@ bootstrap:
   enabled: true
   organization:
     name: Acme
+    # An explicit false must survive the template (`kindIs "invalid"`, not truthiness); the
+    # undeclared offersAccessRequests must render nothing. Both are asserted in CI.
+    offersErasureRequests: false
   admin:
     email: admin@acme.com
     displayName: Initial Admin

@@ -8,6 +8,7 @@ import {
   visibleNavGroups,
   type NavGroup,
 } from '../navModel';
+import { NO_SWITCHED_OFF_WORK } from '@/hooks/useSwitchedOffSurfaceWork';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   id: 'u',
@@ -51,7 +52,7 @@ const groups: NavGroup[] = [
 
 describe('visibleNavGroups', () => {
   it('filters by permission and drops empty sub-sections and groups', () => {
-    const visible = visibleNavGroups(groups, user());
+    const visible = visibleNavGroups(groups, user(), NO_SWITCHED_OFF_WORK);
     expect(visible.map((g) => g.id)).toEqual(['general', 'work']);
     expect(flattenNav(visible).map((e) => e.item.id)).toEqual(['reviews', 'att', 'api']);
   });
@@ -60,10 +61,81 @@ describe('visibleNavGroups', () => {
     const visible = visibleNavGroups(
       groups,
       user({ platform_admin: true, governs_apis: false }),
+      NO_SWITCHED_OFF_WORK,
     );
     const ids = flattenNav(visible).map((e) => e.item.id);
     expect(ids).toContain('orgs');
     expect(ids).not.toContain('api');
+  });
+
+  it('hides an item whose own surface is switched off, keeping its siblings', () => {
+    const lifecycle: NavGroup[] = [
+      {
+        id: 'work',
+        label: 'Work',
+        subgroups: [
+          {
+            id: 'lifecycle',
+            label: 'Lifecycle',
+            items: [
+              { id: 'req', to: '/access-requests', label: 'Request access', icon: null, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'accessRequests' },
+              { id: 'era', to: '/lifecycle/erasure', label: 'Request erasure', icon: null, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'erasureRequests' },
+              { id: 'att', to: '/reviews/attestations', label: 'Attestations', icon: null, permissions: ['QUERY_SUBMIT_SELECT'] },
+            ],
+          },
+          {
+            id: 'only-erasure',
+            label: 'Only erasure',
+            items: [
+              { id: 'era2', to: '/lifecycle/erasure-reviews', label: 'Erasure review', icon: null, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'erasureRequests' },
+            ],
+          },
+        ],
+      },
+    ];
+    const ids = (u: AuthUser) => flattenNav(visibleNavGroups(lifecycle, u, NO_SWITCHED_OFF_WORK)).map((e) => e.item.id);
+
+    expect(ids(user())).toEqual(['req', 'era', 'att', 'era2']);
+    expect(ids(user({ offers_access_requests: false }))).toEqual(['era', 'att', 'era2']);
+    const noErasure = visibleNavGroups(lifecycle, user({ offers_erasure_requests: false }), NO_SWITCHED_OFF_WORK);
+    expect(flattenNav(noErasure).map((e) => e.item.id)).toEqual(['req', 'att']);
+    // A sub-section emptied by the item-level filter is dropped like any other empty one.
+    expect(noErasure[0]?.subgroups.map((s) => s.id)).toEqual(['lifecycle']);
+  });
+
+  it('never reveals a switched-on item the user lacks the permission for', () => {
+    const one: NavGroup[] = [
+      { id: 'g', items: [{ id: 'adm', to: '/admin/access-requests', label: 'Access requests', icon: null, permissions: ['ACCESS_REQUEST_REVIEW'], domain: 'accessRequests' }] },
+    ];
+    expect(visibleNavGroups(one, user({ offers_access_requests: true }), NO_SWITCHED_OFF_WORK)).toEqual([]);
+  });
+
+  it('offers a switched-off entry again only while its own kind of work reaches it', () => {
+    const lifecycle: NavGroup[] = [
+      {
+        id: 'g',
+        items: [
+          { id: 'queue', to: '/lifecycle/erasure-reviews', label: 'Erasure review', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhile: 'reviewQueue' },
+          { id: 'form', to: '/lifecycle/erasure', label: 'Request erasure', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhile: 'ownRequests' },
+          { id: 'plain', to: '/x', label: 'Plain', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests' },
+        ],
+      },
+    ];
+    const reviewer = user({ permissions: ['ERASURE_REVIEW'], offers_erasure_requests: false });
+    const ids = (work: Parameters<typeof visibleNavGroups>[2]) =>
+      flattenNav(visibleNavGroups(lifecycle, reviewer, work)).map((e) => e.item.id);
+
+    expect(ids(NO_SWITCHED_OFF_WORK)).toEqual([]);
+    // A pending queue reveals the queue only; the user's own requests reveal their page only.
+    expect(ids({ reviewQueues: { erasureRequests: true }, ownRequests: {} })).toEqual(['queue']);
+    expect(ids({ reviewQueues: {}, ownRequests: { erasureRequests: true } })).toEqual(['form']);
+    // Work grants nothing: the permission still decides.
+    expect(
+      visibleNavGroups(lifecycle, user({ offers_erasure_requests: false }), {
+        reviewQueues: { erasureRequests: true },
+        ownRequests: { erasureRequests: true },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -74,7 +146,7 @@ describe('settings hub scope (#1465)', () => {
       { id: 'workflow', items: groups[0]!.items },
       { id: 'brand-new', items: groups[0]!.items },
     ];
-    const visible = visibleNavGroups(all, user({ platform_admin: true }));
+    const visible = visibleNavGroups(all, user({ platform_admin: true }), NO_SWITCHED_OFF_WORK);
     expect(hubGroups(visible).map((g) => g.id)).toEqual(['work', 'platform', 'brand-new']);
   });
 
@@ -104,17 +176,17 @@ describe('requireAllPermissions (#1436)', () => {
   ];
 
   it('hides the entry until the user holds every listed permission', () => {
-    expect(visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE'] }))).toEqual([]);
+    expect(visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE'] }), NO_SWITCHED_OFF_WORK)).toEqual([]);
     expect(
       flattenNav(
-        visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE'] })),
+        visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE'] }), NO_SWITCHED_OFF_WORK),
       ).map((e) => e.item.id),
     ).toEqual(['presets']);
   });
 });
 
 describe('flattenNav / activeNavEntry', () => {
-  const entries = flattenNav(visibleNavGroups(groups, user()));
+  const entries = flattenNav(visibleNavGroups(groups, user(), NO_SWITCHED_OFF_WORK));
 
   it('carries the headings each destination sits under', () => {
     expect(entries[0]?.groupLabel).toBeUndefined();

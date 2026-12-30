@@ -20,6 +20,7 @@ import { ShortcutCheatSheet } from '@/shortcuts/ShortcutCheatSheet';
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { useShortcut, useShortcutSheet } from '@/shortcuts/useShortcut';
 import '@/components/common/common.css';
+import { useSwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
 import './app-layout.css';
 
 /** One `g …` shortcut, in use while its destination is in the user's menu. */
@@ -61,9 +62,10 @@ function AppShell() {
     setMobileOpen(false);
   }, [location.pathname]);
 
+  const switchedOffWork = useSwitchedOffSurfaceWork(user);
   const navEntries = useMemo(
-    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user)) : []),
-    [t, user],
+    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user, switchedOffWork)) : []),
+    [t, user, switchedOffWork],
   );
   const activeNavId = activeNavEntry(navEntries, location.pathname)?.item.id ?? null;
 

@@ -11,8 +11,13 @@ import {
 } from '../reviewHubTabs';
 import type { GovernanceDomains } from '@/hooks/useGovernanceDomains';
 
-const ALL_DOMAINS: GovernanceDomains = { apis: true, deployments: true };
-const DB_ONLY: GovernanceDomains = { apis: false, deployments: false };
+const ALL_DOMAINS: GovernanceDomains = {
+  apis: true,
+  deployments: true,
+  accessRequests: true,
+  erasureRequests: true,
+};
+const DB_ONLY: GovernanceDomains = { ...ALL_DOMAINS, apis: false, deployments: false };
 
 function user(permissions: string[]): AuthUser {
   return {
@@ -61,9 +66,9 @@ describe('reviewHubTabs (#772)', () => {
     const everything = user(['QUERY_REVIEW', 'API_REQUEST_REVIEW', 'DEPLOYMENT_REVIEW']);
 
     it('drops the tabs whose domain the organization switched off', () => {
-      expect(visibleReviewHubTabs(everything, { apis: false, deployments: true }))
+      expect(visibleReviewHubTabs(everything, { ...ALL_DOMAINS, apis: false }))
         .toEqual(['queries', 'deployments', 'rollbacks']);
-      expect(visibleReviewHubTabs(everything, { apis: true, deployments: false }))
+      expect(visibleReviewHubTabs(everything, { ...ALL_DOMAINS, deployments: false }))
         .toEqual(['queries', 'api']);
       expect(visibleReviewHubTabs(everything, DB_ONLY)).toEqual(['queries']);
     });

@@ -26,12 +26,14 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * The organization's own governance-domain switches (#926) — the in-app way back for an admin who
+ * The organization's own governance-domain switches (#926) and self-service surface switches
+ * ("Request access" / "Request erasure", visibility only) — the in-app way back for an admin who
  * declined a domain in the first-run wizard, which before this needed a platform admin on
  * {@code /admin/organizations/:id}. Scoped to the caller's organization from the JWT: there is no
  * id in the path, so this can never edit another tenant. Gated on {@code SETUP_PROGRESS_VIEW},
- * the permission that already exposes both flags through {@code GET /admin/setup-progress} — so
- * that permission authorizes this write too, which its Javadoc and role-catalog label say.
+ * the permission that already exposes both governance-domain flags through
+ * {@code GET /admin/setup-progress} — so that permission authorizes this write too, which its
+ * Javadoc and role-catalog label say.
  *
  * <p>The write is audited as {@code ORGANIZATION_UPDATED}, exactly as the platform-admin path
  * ({@code PUT /platform/organizations/{id}}) audits the same column write — the two surfaces
@@ -41,7 +43,8 @@ import java.util.UUID;
 @RequestMapping("/api/v1/admin/governance-domains")
 @PreAuthorize("hasAuthority('PERM_SETUP_PROGRESS_VIEW')")
 @Tag(name = "Admin Governance Domains",
-        description = "Which governance domains the caller's organization uses (ADMIN only)")
+        description = "Which governance domains the caller's organization uses and which "
+                + "self-service surfaces it offers (ADMIN only)")
 @RequiredArgsConstructor
 @Slf4j
 class AdminGovernanceDomainsController {
@@ -50,8 +53,9 @@ class AdminGovernanceDomainsController {
     private final AuditLogService auditLogService;
 
     @GetMapping
-    @Operation(summary = "Return the governance domains the caller's organization has opted into")
-    @ApiResponse(responseCode = "200", description = "Current domain flags")
+    @Operation(summary = "Return the governance domains and self-service surfaces of the caller's "
+            + "organization")
+    @ApiResponse(responseCode = "200", description = "Current governance-domain and self-service flags")
     @ApiResponse(responseCode = "401", description = "Caller is not authenticated")
     @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN")
     GovernanceDomainsResponse get(Authentication authentication) {
@@ -60,9 +64,11 @@ class AdminGovernanceDomainsController {
     }
 
     @PutMapping
-    @Operation(summary = "Replace the governance domains the caller's organization has opted into")
-    @ApiResponse(responseCode = "200", description = "Updated domain flags")
-    @ApiResponse(responseCode = "400", description = "Validation error (a flag is missing)")
+    @Operation(summary = "Replace the governance domains (and optionally the self-service surfaces) "
+            + "of the caller's organization")
+    @ApiResponse(responseCode = "200", description = "Updated governance-domain and self-service flags")
+    @ApiResponse(responseCode = "400",
+            description = "Validation error (a governance-domain flag is missing)")
     @ApiResponse(responseCode = "401", description = "Caller is not authenticated")
     @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN")
     GovernanceDomainsResponse update(Authentication authentication,
@@ -70,10 +76,13 @@ class AdminGovernanceDomainsController {
                                      RequestAuditContext auditContext) {
         var caller = (JwtClaims) authentication.getPrincipal();
         var updated = governanceDomainsService.update(
-                caller.organizationId(), request.governsApis(), request.governsDeployments());
+                caller.organizationId(), request.governsApis(), request.governsDeployments(),
+                request.offersAccessRequests(), request.offersErasureRequests());
         recordAudit(caller, auditContext, Map.of(
                 "governs_apis", updated.governsApis(),
-                "governs_deployments", updated.governsDeployments()));
+                "governs_deployments", updated.governsDeployments(),
+                "offers_access_requests", updated.offersAccessRequests(),
+                "offers_erasure_requests", updated.offersErasureRequests()));
         return GovernanceDomainsResponse.from(updated);
     }
 

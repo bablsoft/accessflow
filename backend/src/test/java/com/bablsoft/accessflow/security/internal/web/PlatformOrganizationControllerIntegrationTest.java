@@ -15,6 +15,7 @@ import com.bablsoft.accessflow.security.internal.persistence.repo.SamlConfigRepo
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpHeaders;
@@ -40,6 +41,7 @@ class PlatformOrganizationControllerIntegrationTest {
     @Autowired SamlConfigRepository samlConfigRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     private MockMvcTester mvc;
     private OrganizationEntity primaryOrg;
@@ -154,6 +156,37 @@ class PlatformOrganizationControllerIntegrationTest {
         // Omitted governance flags are left alone (null-means-skip).
         assertThat(result).bodyJson().extractingPath("$.governs_apis").asBoolean().isFalse();
         assertThat(result).bodyJson().extractingPath("$.governs_deployments").asBoolean().isFalse();
+        // Omitted self-service flags keep their default (on).
+        assertThat(result).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isTrue();
+        assertThat(result).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isTrue();
+    }
+
+    @Test
+    void updateChangesSelfServiceSurfaces() {
+        var result = mvc.put().uri("/api/v1/platform/organizations/" + otherOrg.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + platformToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"offers_access_requests":false,"offers_erasure_requests":true}
+                        """)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isFalse();
+        assertThat(result).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isTrue();
+        var reloaded = organizationRepository.findById(otherOrg.getId()).orElseThrow();
+        assertThat(reloaded.isOffersAccessRequests()).isFalse();
+        assertThat(reloaded.isOffersErasureRequests()).isTrue();
+        // Same trail as the org-admin path: the resulting flags, so the row says what moved.
+        var metadata = jdbcTemplate.queryForObject(
+                "SELECT metadata::text FROM audit_log WHERE action = 'ORGANIZATION_UPDATED' "
+                        + "AND resource_id = ? ORDER BY created_at DESC LIMIT 1",
+                String.class, otherOrg.getId());
+        assertThat(metadata)
+                .contains("\"offers_access_requests\": false")
+                .contains("\"offers_erasure_requests\": true")
+                .contains("\"governs_apis\": " + otherOrg.isGovernsApis())
+                .contains("\"governs_deployments\": " + otherOrg.isGovernsDeployments());
     }
 
     @Test

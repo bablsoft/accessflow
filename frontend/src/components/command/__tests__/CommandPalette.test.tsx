@@ -117,6 +117,21 @@ describe('CommandPalette', () => {
     expect(await screen.findByText('No results')).toBeInTheDocument();
   });
 
+  it('drops the self-service request pages the organization does not offer', () => {
+    renderPalette({ ...admin, offers_access_requests: false, offers_erasure_requests: false });
+    expect(screen.queryByText('Request access')).toBeNull();
+    expect(screen.queryByText('Access requests')).toBeNull();
+    expect(screen.queryByText('Request erasure')).toBeNull();
+    expect(screen.queryByText('Erasure review')).toBeNull();
+    expect(screen.getByText('Users')).toBeInTheDocument();
+  });
+
+  it('lists the self-service request pages for a session that predates the flags', () => {
+    renderPalette();
+    expect(screen.getByText('Request access')).toBeInTheDocument();
+    expect(screen.getByText('Request erasure')).toBeInTheDocument();
+  });
+
   it('shows recent pages first and skips ids no longer visible', () => {
     usePreferencesStore.setState({ navRecent: ['audit', 'gone'] });
     renderPalette();
@@ -348,6 +363,20 @@ describe('CommandPalette — entity search (#1479)', () => {
     expect(went().to).toBe('/admin/groups/g1');
     fireEvent.click(screen.getByText('Request access to web-db'));
     expect(went().to).toBe('/access-requests?datasource_id=ds-9');
+  });
+
+  it('neither searches nor offers access requests when the organization switched them off', async () => {
+    get.mockImplementation(
+      answer({
+        '/api/v1/admin/groups': [{ id: 'g1', name: 'web team' }],
+        '/api/v1/access-requests/datasources': [{ id: 'ds-9', name: 'web-db' }],
+      }),
+    );
+    renderPalette({ ...admin, offers_access_requests: false });
+    type('web');
+    expect(await screen.findByText('web team')).toBeInTheDocument();
+    expect(screen.queryByText('Request access to web-db')).toBeNull();
+    expect(get.mock.calls.map(([path]) => path)).not.toContain('/api/v1/access-requests/datasources');
   });
 
   it('opens the review queue, and only for a reviewer', () => {

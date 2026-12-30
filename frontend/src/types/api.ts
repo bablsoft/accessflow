@@ -195,6 +195,9 @@ export interface Organization {
   /** Onboarding governance-domain hints (AF-898) — they only add checklist steps, never access. */
   governs_apis: boolean;
   governs_deployments: boolean;
+  /** Whether the self-service Request access / Request erasure surfaces are offered — visibility only. */
+  offers_access_requests: boolean;
+  offers_erasure_requests: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -292,6 +295,8 @@ export interface UpdateOrganizationInput {
   max_queries_per_day?: number | null;
   governs_apis?: boolean | null;
   governs_deployments?: boolean | null;
+  offers_access_requests?: boolean | null;
+  offers_erasure_requests?: boolean | null;
 }
 
 export interface UpdateProfileInput {
@@ -388,6 +393,10 @@ export interface UserAttributes {
 export interface GovernanceDomainsConfig {
   governs_apis: boolean;
   governs_deployments: boolean;
+  /** Whether the self-service JIT Request access surface is offered. */
+  offers_access_requests: boolean;
+  /** Whether the self-service Request erasure surface is offered. */
+  offers_erasure_requests: boolean;
 }
 
 export interface SetupProgress {

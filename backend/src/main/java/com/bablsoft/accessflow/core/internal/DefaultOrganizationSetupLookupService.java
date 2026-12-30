@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.internal;
 
 import com.bablsoft.accessflow.core.api.OrganizationSetupLookupService;
+import com.bablsoft.accessflow.core.api.OrganizationSurfaces;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
@@ -40,5 +41,11 @@ class DefaultOrganizationSetupLookupService implements OrganizationSetupLookupSe
     @Transactional(readOnly = true)
     public boolean governsDeployments(UUID organizationId) {
         return organizationRepository.existsByIdAndGovernsDeploymentsTrue(organizationId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrganizationSurfaces surfaces(UUID organizationId) {
+        return organizationRepository.findSurfacesById(organizationId).orElse(OrganizationSurfaces.NONE);
     }
 }

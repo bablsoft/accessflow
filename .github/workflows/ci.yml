@@ -329,6 +329,12 @@ jobs:
           helm template accessflow charts/accessflow \
             -f charts/accessflow/ci/bootstrap-values.yaml \
             > /tmp/rendered-bootstrap.yaml
+          # An explicit false is rendered, an undeclared flag is not (unset keeps the stored value).
+          grep -q 'ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ERASURE_REQUESTS: "false"' /tmp/rendered-bootstrap.yaml
+          if grep -q "ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS" /tmp/rendered-bootstrap.yaml; then
+            echo "::error::an undeclared bootstrap.organization.offersAccessRequests was rendered"
+            exit 1
+          fi
 
       - name: Render with observability (OTLP export + Grafana dashboards)
         run: |

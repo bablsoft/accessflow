@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal;
 
+import com.bablsoft.accessflow.core.api.OrganizationSurfaces;
 import com.bablsoft.accessflow.core.internal.persistence.repo.DatasourceRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.ReviewPlanRepository;
@@ -9,6 +10,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -84,5 +86,23 @@ class DefaultOrganizationSetupLookupServiceTest {
         when(organizationRepository.existsByIdAndGovernsDeploymentsTrue(orgId)).thenReturn(false);
 
         assertThat(service.governsDeployments(orgId)).isFalse();
+    }
+
+    @Test
+    void surfacesReadsTheOrganizationRowOnce() {
+        var orgId = UUID.randomUUID();
+        // Asymmetric on purpose — a transposed pair would not pass.
+        var surfaces = new OrganizationSurfaces(true, false, false, true);
+        when(organizationRepository.findSurfacesById(orgId)).thenReturn(Optional.of(surfaces));
+
+        assertThat(service.surfaces(orgId)).isEqualTo(surfaces);
+    }
+
+    @Test
+    void surfacesOfAMissingOrganizationAreNone() {
+        var orgId = UUID.randomUUID();
+        when(organizationRepository.findSurfacesById(orgId)).thenReturn(Optional.empty());
+
+        assertThat(service.surfaces(orgId)).isEqualTo(OrganizationSurfaces.NONE);
     }
 }

@@ -45,7 +45,7 @@ public class OrganizationReconciler {
         }
         var orgId = organizationProvisioningService.create(spec.name(), spec.slug());
         log.info("Bootstrap: created organization '{}' (id={})", spec.name(), orgId);
-        if (spec.governsApis() != null || spec.governsDeployments() != null) {
+        if (declaresAnyFlag(spec)) {
             writeGovernanceDomains(orgId, spec);
         }
 
@@ -62,29 +62,32 @@ public class OrganizationReconciler {
     }
 
     /**
-     * Re-applies the declared governance-domain hints to an organization that already exists — but
-     * only when the declared spec itself changed, which is the same fingerprint short-circuit every
-     * other reconciler uses. Without it this would be the one bootstrap write that runs on every
-     * restart: it would bump {@code organizations.updated_at} for nothing, emit no audit event, and
-     * silently revert a change an admin had just made through
-     * {@code PUT /admin/governance-domains} — with nothing in the log to explain why their
-     * navigation came back.
+     * Re-applies the declared governance-domain hints and self-service flags to an organization
+     * that already exists — but only when the declared spec itself changed, which is the same
+     * fingerprint short-circuit every other reconciler uses. Without it this would be the one
+     * bootstrap write that runs on every restart: it would bump {@code organizations.updated_at}
+     * for nothing, emit no audit event, and silently revert a change an admin had just made
+     * through {@code PUT /admin/governance-domains} — with nothing in the log to explain why
+     * their navigation came back.
      */
     private void applyGovernanceDomains(UUID orgId, OrganizationSpec spec, String specFingerprint,
                                         Map<String, Object> specFields) {
-        if (spec.governsApis() == null && spec.governsDeployments() == null) {
+        if (!declaresAnyFlag(spec)) {
+            followUndeclaredSpec(orgId, specFingerprint);
             return;
         }
         var storedFingerprint = stateTracker
                 .findFingerprint(orgId, BootstrapResourceType.ORGANIZATION, orgId)
                 .orElse(null);
         if (specFingerprint.equals(storedFingerprint)) {
-            log.debug("Bootstrap: organization '{}' unchanged, leaving governance domains alone",
+            log.debug("Bootstrap: organization '{}' unchanged, leaving its governance domains and "
+                    + "self-service surfaces alone",
                     spec.name());
             return;
         }
         writeGovernanceDomains(orgId, spec);
-        log.info("Bootstrap: updated governance domains on organization '{}' (id={})",
+        log.info("Bootstrap: updated governance domains and self-service surfaces on organization "
+                + "'{}' (id={})",
                 spec.name(), orgId);
         stateTracker.recordFingerprintAndPublish(orgId, BootstrapResourceType.ORGANIZATION, orgId,
                 specFingerprint,
@@ -97,16 +100,36 @@ public class OrganizationReconciler {
                         Map.of("name", spec.name(), "slug", effectiveSlug(spec))));
     }
 
+    /**
+     * Nothing is declared, so nothing is written — but the stored fingerprint still has to follow
+     * the spec. Otherwise declaring a flag, removing it, changing it in the UI and declaring the
+     * same value again would compare against the first declaration and be skipped as unchanged.
+     */
+    private void followUndeclaredSpec(UUID orgId, String specFingerprint) {
+        stateTracker.findFingerprint(orgId, BootstrapResourceType.ORGANIZATION, orgId)
+                .filter(stored -> !stored.equals(specFingerprint))
+                .ifPresent(stale -> stateTracker.recordFingerprint(
+                        orgId, BootstrapResourceType.ORGANIZATION, orgId, specFingerprint));
+    }
+
     /** A null flag leaves the stored value alone; every other column is left untouched. */
     private void writeGovernanceDomains(UUID orgId, OrganizationSpec spec) {
         organizationAdminService.update(orgId, new UpdateOrganizationCommand(
-                null, null, null, null, spec.governsApis(), spec.governsDeployments()));
+                null, null, null, null, spec.governsApis(), spec.governsDeployments(),
+                spec.offersAccessRequests(), spec.offersErasureRequests()));
+    }
+
+    private static boolean declaresAnyFlag(OrganizationSpec spec) {
+        return spec.governsApis() != null || spec.governsDeployments() != null
+                || spec.offersAccessRequests() != null || spec.offersErasureRequests() != null;
     }
 
     /**
      * The declared spec, fingerprinted. The two governance-domain flags are part of it (#926) —
      * leaving them out would make the fingerprint blind to the only field this reconciler can
-     * update, so a changed declaration would never be applied to an existing organization.
+     * update, so a changed declaration would never be applied to an existing organization. The two
+     * self-service surface flags join it only when declared: an undeclared one adds no key, so an
+     * install that predates them keeps its stored fingerprint and is not re-applied on upgrade.
      */
     private static Map<String, Object> specFields(OrganizationSpec spec, String slug) {
         var map = new LinkedHashMap<String, Object>();
@@ -114,6 +137,12 @@ public class OrganizationReconciler {
         map.put("slug", slug);
         map.put("governs_apis", spec.governsApis());
         map.put("governs_deployments", spec.governsDeployments());
+        if (spec.offersAccessRequests() != null) {
+            map.put("offers_access_requests", spec.offersAccessRequests());
+        }
+        if (spec.offersErasureRequests() != null) {
+            map.put("offers_erasure_requests", spec.offersErasureRequests());
+        }
         return map;
     }
 

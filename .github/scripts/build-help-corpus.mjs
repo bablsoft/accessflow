@@ -34,8 +34,10 @@ const SCHEMA_VERSION = 1;
 // runtime TokenTextSplitter uses, so a chunk that fits here fits there.
 const MAX_CHUNK_TOKENS = 800;
 // Guard rails: a broken selector must fail loudly rather than silently emit three chunks.
+// Raised from 700 when the docs reached 699 and the self-service bootstrap variables (#1849)
+// would have hit the ceiling exactly; it guards against a runaway selector, not a size budget.
 const MIN_CHUNKS = 350;
-const MAX_CHUNKS = 700;
+const MAX_CHUNKS = 800;
 // Below this a "section" is a label and a date stamp, not an answer.
 const MIN_SECTION_TOKENS = 40;
 const MIN_QUICK_REF_TOKENS = 1500;
@@ -552,7 +554,7 @@ const ROUTES = [
   ['/admin/organizations/:id', 'One organization and its settings.', 'open a row in Organizations'],
   ['/admin/jobs', 'Scheduled background jobs: their health and execution history (platform admins, read-only).'],
   ['/admin/languages', 'Which of the eight interface languages are offered.'],
-  ['/admin/governance-domains', 'Whether this organization governs outbound API calls and CI/CD deployments — which navigation, review tabs and dashboard widgets are shown.'],
+  ['/admin/governance-domains', 'Whether this organization governs outbound API calls and CI/CD deployments, and whether it offers self-service access and erasure requests — which navigation, review tabs and dashboard widgets are shown.'],
   ['/admin/governance-presets', 'Preview a quick-start preset, then create its review plan, routing policies and SQL review ruleset.'],
   ['/admin/access-requests', 'Approve or reject incoming access requests.'],
   ['/admin/break-glass', 'Break-glass grants and the mandatory retro-review of each use.'],

@@ -21,6 +21,7 @@ import {
 } from '@/components/common/navModel';
 import { LoadTemplateModal } from '@/components/editor/LoadTemplateModal';
 import { usePreferencesStore } from '@/store/preferencesStore';
+import { useSwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
 import type { QueryTemplate } from '@/types/api';
 import { extractPlaceholders } from '@/utils/sqlPlaceholders';
 import { EntityResults, QueryRow } from './EntityResults';
@@ -55,7 +56,11 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
   const theme = usePreferencesStore((s) => s.theme);
   const setTheme = usePreferencesStore((s) => s.setTheme);
 
-  const visibleGroups = useMemo(() => visibleNavGroups(buildNavGroups(t), user), [t, user]);
+  const switchedOffWork = useSwitchedOffSurfaceWork(user);
+  const visibleGroups = useMemo(
+    () => visibleNavGroups(buildNavGroups(t), user, switchedOffWork),
+    [t, user, switchedOffWork],
+  );
   const entries = useMemo(() => flattenNav(visibleGroups), [visibleGroups]);
   const recent = recentIds
     .map((id) => entries.find((e) => e.item.id === id))

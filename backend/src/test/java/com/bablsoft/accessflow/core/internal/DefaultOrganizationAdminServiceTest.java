@@ -107,13 +107,15 @@ class DefaultOrganizationAdminServiceTest {
         var entity = org();
         when(organizationRepository.findById(orgId)).thenReturn(Optional.of(entity));
 
-        var result = service().update(orgId, new UpdateOrganizationCommand("Renamed", null, 99, null, null, null));
+        var result = service().update(orgId, new UpdateOrganizationCommand("Renamed", null, 99, null, null, null, null, null));
 
         assertThat(result.name()).isEqualTo("Renamed");
         assertThat(result.maxDatasources()).isEqualTo(10); // unchanged (null skip)
         assertThat(result.maxUsers()).isEqualTo(99);
         assertThat(result.governsApis()).isFalse();        // unchanged (null skip)
         assertThat(result.governsDeployments()).isFalse(); // unchanged (null skip)
+        assertThat(result.offersAccessRequests()).isTrue();   // unchanged (entity default)
+        assertThat(result.offersErasureRequests()).isTrue();  // unchanged (entity default)
         assertThat(entity.getUpdatedAt()).isEqualTo(clock.instant());
     }
 
@@ -126,12 +128,39 @@ class DefaultOrganizationAdminServiceTest {
         // Asymmetric on purpose: false-vs-true and set-vs-skip both have to survive, so a
         // transposed pair in toView() or a dropped setter cannot pass.
         var result = service().update(orgId,
-                new UpdateOrganizationCommand(null, null, null, null, false, true));
+                new UpdateOrganizationCommand(null, null, null, null, false, true, null, null));
 
         assertThat(result.governsApis()).isFalse();
         assertThat(result.governsDeployments()).isTrue();
         assertThat(entity.isGovernsApis()).isFalse();
         assertThat(entity.isGovernsDeployments()).isTrue();
+    }
+
+    @Test
+    void newOrganizationOffersBothSelfServiceSurfacesByDefault() {
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org()));
+
+        var result = service().get(orgId);
+
+        assertThat(result.offersAccessRequests()).isTrue();
+        assertThat(result.offersErasureRequests()).isTrue();
+    }
+
+    @Test
+    void updateAppliesSelfServiceSurfacesIndependently() {
+        var entity = org();
+        entity.setOffersErasureRequests(false);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(entity));
+
+        // Asymmetric on purpose, as above: one flag flips off, the other flips back on.
+        var result = service().update(orgId,
+                new UpdateOrganizationCommand(null, null, null, null, null, null, false, true));
+
+        assertThat(result.offersAccessRequests()).isFalse();
+        assertThat(result.offersErasureRequests()).isTrue();
+        assertThat(entity.isOffersAccessRequests()).isFalse();
+        assertThat(entity.isOffersErasureRequests()).isTrue();
+        assertThat(entity.isGovernsApis()).isFalse(); // untouched (null skip)
     }
 
     @Test

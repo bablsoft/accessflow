@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "e2c8f60cc93f",
-  "generatedAt": "2026-12-30T20:59:35.731Z",
-  "sourceCommit": "81706aae012b4869a50dec26897be09c8f11742d",
-  "chunkCount": 699,
-  "sha256": "e2c8f60cc93fced373857e9c500d94da772cdf8eb7073810d81da0e0a725e376",
-  "quickReferenceSha256": "3a8dc5fc4e877be569995fbc958d1d2cdaf41435f319a96d12705fd2ae3241f7",
+  "corpusVersion": "236e59715cd8",
+  "generatedAt": "2026-12-30T21:22:53.439Z",
+  "sourceCommit": "b0132047df569f766eb6968517c3250c728d6c8f",
+  "chunkCount": 700,
+  "sha256": "236e59715cd826e1fca4d0b158408c4c909d2c566b3c30d769e4c686978873b1",
+  "quickReferenceSha256": "50c8896834bb42bb888dd4327aaaa27ce739306e348d77457aaa5b9e7ad0bc42",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 22,
-      "sha256": "f11329b5baddd41a827d673b28b89de3dc27166bd4988487f627f56142ee4f74"
+      "sha256": "7da18bc02ce60e11ea447c3d33c24f7ef7b59807a6dab90968c85cd91afe0844"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -309,7 +309,7 @@
       "url": "https://accessflow.io/docs/guides/team/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "d75ccf7e358e8218d605d1c7fefd142aaa5c5c2a5775a55c5b38540923db9a0c"
+      "sha256": "9865a76b6a7a63ec0aeaa137bfb951dbe63f72becb4eac70c8877bce4200e167"
     },
     {
       "path": "website/docs/guides/terraform/index.html",
@@ -420,8 +420,8 @@
       "title": "Deploying and configuring AccessFlow",
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
-      "chunks": 130,
-      "sha256": "93da082480eb56f9b3cc40f498c6caca55eb20840ca4675d5dedcba8917a574a"
+      "chunks": 131,
+      "sha256": "8437e128624570aa91784bf939d64b7c59727762d268602eb74072db761ddf22"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 12,
-      "sha256": "8502d053c28781440e5519b47c76872c329312af3bc9267a859757b22c728722"
+      "sha256": "e2040caf2a638b6e4fd26d4a32a7c3291f5c5d4798e17e60172b255b7f3f020e"
     }
   ]
 }

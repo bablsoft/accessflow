@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { useState, type ReactNode } from 'react';
 import type { Datasource } from '@/types/api';
+import type { AuthUser } from '@/api/auth';
+import { useAuthStore } from '@/store/authStore';
 import '@/i18n';
 
 const { analyzeOnlyMock, dryRunQueryMock, evaluateSqlReviewMock } = vi.hoisted(() => ({
@@ -208,6 +210,30 @@ describe('QueryAuthoringPanel', () => {
 
     render(wrap(<Harness ds={pgDs} initialSql="select 1" variant="drawer" />));
     expect(screen.getByTestId('schema-tree-stub')).toHaveAttribute('data-request-access', 'false');
+  });
+
+  it('hides the request-access link when the organization switched Request access off', () => {
+    useAuthStore.setState({
+      user: {
+        id: 'u-1',
+        email: 'dev@example.com',
+        display_name: 'Dev',
+        role: 'ANALYST',
+        role_id: null,
+        permissions: ['QUERY_SUBMIT_SELECT'],
+        auth_provider: 'LOCAL',
+        totp_enabled: false,
+        platform_admin: false,
+        preferred_language: null,
+        offers_access_requests: false,
+      } satisfies AuthUser,
+    });
+    try {
+      render(wrap(<Harness ds={pgDs} initialSql="select 1" />));
+      expect(screen.getByTestId('schema-tree-stub')).toHaveAttribute('data-request-access', 'false');
+    } finally {
+      useAuthStore.setState({ user: null });
+    }
   });
 
   it('keeps the drawer variant on its own fixed columns, with no resize handles', () => {

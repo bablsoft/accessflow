@@ -46,7 +46,10 @@ export interface MyRequests {
    * not change it.
    */
   recentRows: MyRequestRow[];
-  /** The kinds this organization governs — the ones that are fetched and offered as a filter. */
+  /**
+   * The kinds offered as a filter: those this organization governs, plus access requests while the
+   * user has any even though the organization no longer offers the surface.
+   */
   kinds: MyRequestKind[];
   /** True until every kind has answered once, successfully or not. */
   loading: boolean;
@@ -130,6 +133,8 @@ export function useMyRequests(): MyRequests {
       fetchPage: (page) => listRequestGroups({ ...mine, page }),
       toRow: requestGroupToRow,
     }),
+    // Fetched even with the Request access surface switched off: a request the user already filed
+    // stays in their list until it is decided.
     access: useKind({
       enabled: signedIn,
       queryKey: accessRequestKeys.infiniteMine({ size }),
@@ -138,8 +143,12 @@ export function useMyRequests(): MyRequests {
     }),
   } satisfies Record<MyRequestKind, unknown>;
 
-  const kinds = MY_REQUEST_KINDS.filter((kind) => slices[kind].enabled);
-  const active = kinds.map((kind) => ({ kind, ...slices[kind] }));
+  const fetched = MY_REQUEST_KINDS.filter((kind) => slices[kind].enabled);
+  const active = fetched.map((kind) => ({ kind, ...slices[kind] }));
+  // A switched-off surface is offered as a filter only while the user has requests of that kind.
+  const kinds = fetched.filter(
+    (kind) => kind !== 'access' || domains.accessRequests || slices.access.recentRows.length > 0,
+  );
   const { rows, hasMore } = mergeMyRequests(active);
 
   return {
