@@ -48,7 +48,7 @@ describe('useTriageKeys', () => {
     expect(last.onActiveChange).toHaveBeenLastCalledWith('c');
   });
 
-  it('leaves Enter to a sortable header and to the column chooser (#1506)', () => {
+  it('leaves Enter to a sortable header and every key to the column chooser (#1506)', () => {
     const h = setup('a');
     const { container } = render(
       <>
@@ -57,8 +57,12 @@ describe('useTriageKeys', () => {
       </>,
     );
     press('Enter', {}, container.querySelector('.ant-table-column-has-sorters')!);
-    press('Enter', {}, screen.getByText('Columns'));
-    expect(h.onOpen).not.toHaveBeenCalled();
+    ['Enter', 'a', 'r', 'j', 'ArrowDown'].forEach((key) =>
+      press(key, {}, screen.getByText('Columns')),
+    );
+    for (const handler of [h.onOpen, h.onApprove, h.onReject, h.onActiveChange]) {
+      expect(handler).not.toHaveBeenCalled();
+    }
     press('Enter', {}, container);
     expect(h.onOpen).toHaveBeenCalledWith('a');
   });

@@ -332,7 +332,7 @@ Features:
 Available to users holding `QUERY_REVIEW`:
 
 - Server-paginated list of the queries in `PENDING_REVIEW` status this reviewer can act on: 20 per page, newest first. `sort` and `page` live in the URL (#1506), and the **Created** header switches between newest and oldest. For newest the tab sends no `sort`: the endpoint's default is newest first with `id` as the tie-breaker, so no row repeats or goes missing between pages. A `sort` in the request replaces that whole default, so oldest is sent as `createdAt,id,asc` while the URL says `createdAt,asc`. The pager's total is the response's `total_elements`, which is an upper bound (the server filters each page after loading it), so a page can hold fewer than 20 rows or none. An empty page with others remaining keeps the table and pager and says *Nothing to decide on this page*; *All caught up* appears only when no further page exists. A page left past the end by a decision falls back to the new last page. While the next page loads, the previous page's rows are not shown. The bulk selection is the ticked rows still on the visible page — a page or sort change clears it, and a row a refetch moves off the page drops out. Rendered as an Ant Design `<Table>` with `rowSelection` so the reviewer can drive both single-row and batch flows from the same page.
-- Columns: ID (short hash + full UUID + tooltip), query type, AI risk badge, approval likelihood, approvals, datasource, submitter (avatar + email), time elapsed, optional per-row status badge for failed bulk rows, and a row-actions column with per-row approve/reject buttons. The column chooser beside the shortcuts button hides any of them except ID, status and actions.
+- Columns: ID (short hash + full UUID + tooltip), query type, AI risk badge, approval likelihood, approvals, datasource, submitter (avatar + email), time elapsed, *Delegated* tag (see below), optional per-row status badge for failed bulk rows, and a row-actions column with per-row approve/reject buttons. The column chooser beside the shortcuts button hides any of them except ID, status and actions.
 - The **AI risk** cell also carries a "N block" pill (#865, `data-testid="sql-review-blocking"`, `--risk-high` tokens) when `sql_review_blocking_count > 0` on the queue row — the deterministic-rule reason the query could not auto-approve and is in front of a human. The tooltip spells it out; the findings themselves are on the detail page.
 - The **approval-likelihood** column (AF-645) renders `approval_probability` as a neutral percentage badge (`components/review/ApprovalPredictionBadge.tsx`, tooltip explaining it is an advisory statistical estimate) and a muted `—` when the row is unscored or its persisted prediction is a skipped / failed sentinel. The queue payload carries only `approval_probability` and no skip reason, so that dash's tooltip points at the detail page ("No approval likelihood for this query. Open it to see why.") rather than guessing which of the sentinels applies.
 - The **Approvals** column (#1363) renders the row's `review_progress` through `components/review/ReviewProgressCell.tsx` (`data-testid="review-progress"`): "N of M approvals" — prefixed "Stage X of Y ·" on a multi-stage plan, built from `stage_position` rather than the plan stage number — and, once anyone has approved, a muted "Approved by …" line (`data-testid="review-progress-approvers"`) naming each approver by display name or email, a delegated approval as "A (on behalf of B)". The wording comes from `queueProgressLabel` / `queueApproverNames` in `utils/reviewApprovers.ts`, which reuse the detail timeline's `queries.detail.timeline_*` keys so a row and its detail page read the same. A row without `review_progress` shows a muted `—`. The split-view preview carries the same cell as an **Approvals** meta row.
@@ -340,7 +340,7 @@ Available to users holding `QUERY_REVIEW`:
 - Quick approve inline on the row. Reject opens `RejectModal` ([components/review/RejectModal.tsx](../frontend/src/components/review/RejectModal.tsx)) — a comment is required (the confirm button stays disabled until the textarea is non-whitespace), mirroring the backend `@NotBlank` constraint on `POST /reviews/{id}/reject`.
 - Selecting one or more rows reveals a **sticky action bar** above the table with "Approve selected", "Reject selected", "Request changes", and "Clear selection". Each button opens the shared `BulkDecisionModal` ([components/review/BulkDecisionModal.tsx](../frontend/src/components/review/BulkDecisionModal.tsx)), which collects one comment to apply to every selected query and submits to `POST /api/v1/reviews/bulk`. After submit, successful rows leave the queue; failed rows stay selected with a per-row status tag (Forbidden / Not pending review / Not found) so the reviewer can retry.
 - Row click opens the full detail page (`/queries/:id`) below 1440px; the row-actions column buttons stop propagation so they don't trigger navigation. At ≥ 1440px the queue is a **split view**: a click selects the row and `QueryReviewPreview` (`components/review/triage/`) shows its SQL, justification, AI summary and blocking-rule count beside the list, with Approve / Reject and an *Open full details* link; double-click or `Enter` opens the detail page. The preview is built from the queue payload — no extra request.
-- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` toggles the `TriageShortcuts` popover. The hook ignores key chords with a modifier, keys typed into a field, `Enter` on a sortable header or in the column chooser, and everything while an Ant Design modal is open. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
+- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` toggles the `TriageShortcuts` popover. The hook ignores key chords with a modifier, keys typed into a field, `Enter` on a sortable header, every key pressed in the column chooser, and everything while an Ant Design modal is open. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
 - **Preview and optimistic decisions on every hub tab.** The API requests and Deployments tabs share the query tab's split view through the generic `ReviewPreview` (`components/review/triage/`), fed from the queue payload, and remove a decided row through `useOptimisticRemoval` (snapshot in `onMutate`, restored in `onError`). Their decisions still go through the comment modal; the comment travels in the mutation variables, not component state.
 - **Optimistic decisions.** Approve and reject remove the row from the cached queue in `onMutate` and move the selection to its neighbour (`nextActiveId`); `onError` restores the snapshot and shows the server's reason; `onSettled` invalidates. A completed rejection is announced with `message.success` — it is a successful action, not an error.
 - There is no sub-filter. The *Assigned to you* / *All pending* switch was removed (#1364): the endpoint already returns only what the caller can act on, and *Assigned to you* was merely the first eight rows of the same list. *Recently decided* went earlier, as no endpoint backs it.
@@ -1587,13 +1587,15 @@ user's change.
 
 ### List state and column chooser (#1506)
 
-The queries list, the audit log and the Queries tab of the review hub keep their filters, sort and
-page in the URL, so a reload, back navigation and a pasted link restore them.
+The queries list (filters, page), the audit log (filters, sort, page) and the Queries tab of the
+review hub (sort, page) keep their state in the URL, so a reload, back navigation and a pasted link
+restore it.
 
 - **`useListUrlState(spec)`** returns `{ values, set, reset }`. `spec` is a constant outside the
   component that maps each query parameter to a parser from `utils/listUrlParams.ts` (`enumParam`,
-  `uuidParam`, `instantParam`, `textParam`, `createdSortParam`, `pageParam`). The names are the API's
-  own snake_case ones where the API has the filter.
+  `uuidParam`, `instantParam`, `textParam`, `createdSortParam`, `pageParam`). The names are
+  snake_case and match the filter object of the API module, which translates them where the endpoint
+  spells them differently (`actor_id` is sent to the audit log as `actorId`).
 - A value that its parser does not accept counts as absent. A stale or hand-edited link therefore
   opens the list; it never causes a 400.
 - Defaults are not written, parameters the spec does not name are kept, and every write uses
@@ -1605,7 +1607,7 @@ page in the URL, so a reload, back navigation and a pasted link restore them.
 - **`FilterInput`** is the text filter to use. It keeps what is typed until the typing pauses for
   300 ms, on `Enter` or on blur. An input bound straight to the URL loses characters, because the
   router applies a change in a transition. With `isValid`, unusable text stays in the field with an
-  error and the filter is dropped.
+  error and the filter is dropped. The reason shows while the field has the focus or the icon is hovered.
 - A sortable *Created* column spreads `createdSortColumn(sort, t)` and the table takes
   `onCreatedSort(setSort)`. The header has two states, newest and oldest, never "unsorted".
 
@@ -1615,8 +1617,8 @@ for `<ColumnChooser>`. Every column needs a `key`. Only the *hidden* keys are st
 shows, and a stored key this version does not know is ignored but kept, since a newer client on
 another device may use it. The choice follows the user (see [Preference sync](#preference-sync-1504)).
 
-To add a list: a value in `ListKey` (`types/api.ts`), a `lists.*` row in `SyncedPreferences` and
-`SYNCED_KEYS`, a spec, and a `key` on each column.
+To add a list: a value in `ListKey` (`types/api.ts`), a `listColumnsKey('…')` entry in `SYNCED_KEYS`,
+a spec, and a `key` on each column.
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 

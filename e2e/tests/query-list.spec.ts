@@ -246,13 +246,12 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     expect(datasourceA).not.toBeNull();
     const dsAName = datasourceA!.name;
     const datasourceSelect = page.getByRole('combobox').nth(3);
+    // The list holds every datasource, more than Ant Design keeps in the DOM: search for ours.
     await datasourceSelect.click();
-    await waitForListReady(page, () =>
-      page
-        .locator('.ant-select-item-option')
-        .filter({ hasText: dsAName })
-        .click(),
-    );
+    await datasourceSelect.fill(dsAName);
+    const option = page.locator('.ant-select-item-option').filter({ hasText: dsAName });
+    await expect(option).toHaveCount(1);
+    await waitForListReady(page, () => option.click());
 
     await expect(
       page.getByText(queryAId.slice(0, 8), { exact: true }),
@@ -334,7 +333,7 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
       .filter({ hasText: queryCancelledId.slice(0, 8) });
     await expect(cancelled).toBeVisible();
 
-    await page.getByRole('combobox').nth(0).click();
+    await page.getByRole('combobox', { name: 'Status' }).click();
     await page
       .locator('.ant-select-item-option')
       .filter({ hasText: /^Pending review$/ })

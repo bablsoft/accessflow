@@ -74,7 +74,6 @@ export function ColumnChooser({ listKey, columns }: ColumnChooserProps) {
               type="link"
               size="small"
               className="af-column-chooser-reset"
-              disabled={hidden.length === 0}
               onClick={() => setHiddenColumns(listKey, [])}
             >
               {t('lists.columns.reset')}
@@ -82,14 +81,17 @@ export function ColumnChooser({ listKey, columns }: ColumnChooserProps) {
           </div>
         }
       >
-        <Button
-          ref={button}
-          icon={<TableOutlined />}
-          aria-expanded={open}
-          aria-controls={open ? panelId : undefined}
-        >
-          {t('lists.columns.button')}
-        </Button>
+        {/* The popover describes its trigger with the whole panel. The span keeps that off the button. */}
+        <span>
+          <Button
+            ref={button}
+            icon={<TableOutlined />}
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+          >
+            {t('lists.columns.button')}
+          </Button>
+        </span>
       </Popover>
     </span>
   );

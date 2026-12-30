@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
@@ -58,6 +58,10 @@ function pendingPage(): PendingReviewsPage {
     total_elements: 1,
     total_pages: 1,
   };
+}
+
+function Pathname() {
+  return <output data-testid="pathname">{useLocation().pathname}</output>;
 }
 
 function wrap(node: ReactNode, entry = '/reviews') {
@@ -615,7 +619,15 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
       Promise.resolve(rows(20, page, 45)),
     );
-    const { container } = render(wrap(<QueryReviewsTab />, '/reviews?page=1'));
+    const { container } = render(
+      wrap(
+        <>
+          <QueryReviewsTab />
+          <Pathname />
+        </>,
+        '/reviews?page=1',
+      ),
+    );
     await screen.findByText('10000000');
     await act(async () => {
       fireEvent.click(screen.getAllByRole('checkbox')[1]!);
@@ -634,9 +646,15 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     });
     expect(screen.queryByRole('toolbar')).toBeNull();
 
+    // Enter on the header sorts too, and does not open the selected request.
+    fireEvent.keyDown(window, { key: 'j' });
     await act(async () => {
-      fireEvent.click(container.querySelector('.ant-table-column-has-sorters')!);
+      fireEvent.keyDown(container.querySelector('.ant-table-column-has-sorters')!, {
+        key: 'Enter',
+        keyCode: 13,
+      });
     });
+    expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/reviews$/);
     await waitFor(() =>
       expect(listPendingReviewsMock).toHaveBeenLastCalledWith({ page: 0, size: 20 }),
     );

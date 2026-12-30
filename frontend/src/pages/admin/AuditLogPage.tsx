@@ -383,6 +383,7 @@ export function AuditLogPage() {
       />
       <FilterBar>
         <Select
+          aria-label={t('admin.audit.col_action')}
           value={values.action ?? 'all'}
           onChange={(v) => set({ action: v === 'all' ? null : v })}
           className="u-w-md"
@@ -393,6 +394,7 @@ export function AuditLogPage() {
           ]}
         />
         <Select
+          aria-label={t('admin.audit.col_resource')}
           value={values.resource_type ?? 'all'}
           onChange={(v) => set({ resource_type: v === 'all' ? null : v })}
           className="u-w-md"

@@ -85,6 +85,21 @@ describe('FilterInput', () => {
     expect(onCommit).toHaveBeenLastCalledWith('43');
   });
 
+  it('shows the reason while the field has the focus, not only to a mouse', () => {
+    render(element('', { isValid: () => false, invalidMessage: 'Not a number' }));
+    fireEvent.focus(field());
+    type('x');
+    pause();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Not a number');
+  });
+
+  it('turns a pasted control character into a space', () => {
+    render(element(''));
+    type('a\tb');
+    pause();
+    expect(onCommit).toHaveBeenCalledWith('a b');
+  });
+
   it('does not commit after it is gone', () => {
     const { unmount } = render(element('', { search: true }));
     type('a');

@@ -7,6 +7,8 @@ import { FilterBar } from './FilterBar';
 export const FILTER_COMMIT_DELAY_MS = 300;
 /** What `textParam` accepts: longer text could not be kept in the URL. */
 const MAX_LENGTH = 200;
+/** A pasted tab, say. The URL does not take them either. */
+const CONTROL_CHARACTERS = /\p{Cc}+/gu;
 
 interface FilterInputProps extends Omit<InputProps, 'value' | 'defaultValue' | 'onChange'> {
   /** The filter in effect, as the URL has it. */
@@ -38,6 +40,8 @@ export function FilterInput({
   const [pending, setPending] = useState(false);
   const [committed, setCommitted] = useState(value);
   const [seen, setSeen] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
 
   // A value that did not come from here (a reset, a link) replaces the text, but never newer typing.
   if (value !== seen) {
@@ -50,7 +54,7 @@ export function FilterInput({
 
   const accepts = (text: string) => text === '' || !isValid || isValid(text);
   const commit = (text: string) => {
-    const trimmed = text.trim();
+    const trimmed = text.replace(CONTROL_CHARACTERS, ' ').trim();
     const next = accepts(trimmed) ? trimmed : '';
     setPending(false);
     if (next === committed) return;
@@ -78,7 +82,7 @@ export function FilterInput({
       aria-describedby={invalid ? messageId : undefined}
       suffix={
         invalid ? (
-          <Tooltip title={invalidMessage}>
+          <Tooltip title={invalidMessage} open={focused || hovered} onOpenChange={setHovered}>
             <span>
               <WarningOutlined aria-hidden />
               <span id={messageId} role="alert" className="af-visually-hidden">
@@ -97,7 +101,11 @@ export function FilterInput({
         else setPending(true);
       }}
       onPressEnter={() => commit(draft)}
-      onBlur={() => commit(draft)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
     />
   );
 }

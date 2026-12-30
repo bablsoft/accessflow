@@ -279,6 +279,7 @@ export function QueryListPage() {
           onCommit={(v) => set({ q: v })}
         />
         <Select<QueryStatus | 'all'>
+          aria-label={t('queries.list.col_status')}
           value={status ?? 'all'}
           onChange={(v) => set({ status: v === 'all' ? null : v })}
           options={[
@@ -288,6 +289,7 @@ export function QueryListPage() {
           className="u-w-sm"
         />
         <Select<QueryType | 'all'>
+          aria-label={t('queries.list.col_type')}
           value={type ?? 'all'}
           onChange={(v) => set({ query_type: v === 'all' ? null : v })}
           options={[
@@ -297,6 +299,7 @@ export function QueryListPage() {
           className="u-w-xs"
         />
         <Select<RiskLevel | 'all'>
+          aria-label={t('queries.list.col_risk')}
           value={risk ?? 'all'}
           onChange={(v) => set({ risk: v === 'all' ? null : v })}
           options={[
@@ -306,6 +309,8 @@ export function QueryListPage() {
           className="u-w-xs"
         />
         <Select
+          showSearch={{ optionFilterProp: 'label' }}
+          aria-label={t('queries.list.col_datasource')}
           value={datasource ?? 'all'}
           onChange={(v) => set({ datasource_id: v === 'all' ? null : v })}
           options={[

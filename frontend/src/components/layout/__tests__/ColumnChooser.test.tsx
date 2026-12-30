@@ -53,14 +53,18 @@ describe('ColumnChooser', () => {
     fireEvent.click(screen.getByLabelText('Risk'));
     expect(hidden()).toEqual(['fromTheFuture', 'risk']);
     const reset = screen.getByRole('button', { name: 'Reset to default' });
+    reset.focus();
     fireEvent.click(reset);
     expect(hidden()).toEqual([]);
-    expect(reset).toBeDisabled();
+    // Disabling it here would drop the keyboard focus.
+    expect(reset).toHaveFocus();
+    expect(reset).toBeEnabled();
   });
 
   it('closes on Escape and gives the focus back to the button', async () => {
     const button = open();
     expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(button).not.toHaveAccessibleDescription();
     const risk = screen.getByLabelText('Risk');
     risk.focus();
     fireEvent.keyDown(risk, { key: 'Escape' });
