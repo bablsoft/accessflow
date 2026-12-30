@@ -32,11 +32,12 @@ class PooledSessionReset {
      * Must run before the caller touches the connection: the reset also clears a read-only setting,
      * and {@code DISCARD ALL} cannot run inside a transaction.
      */
-    void apply(Connection connection, DbType dbType) throws SQLException {
+    void apply(Connection connection, DbType dbType, int timeoutSeconds) throws SQLException {
         if (dbType != DbType.POSTGRESQL || !properties.resetOnBorrow()) {
             return;
         }
         try (var statement = connection.prepareStatement(POSTGRES_RESET)) {
+            statement.setQueryTimeout(timeoutSeconds);
             statement.execute();
         }
     }
