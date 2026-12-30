@@ -43,6 +43,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 class DefaultUserGroupService implements UserGroupService {
 
+    /** The entity also holds the SCIM external id, which the list does not show. */
+    private static final Set<String> SORTABLE_PROPERTIES = Set.of("name", "createdAt", "id");
+
     private final UserGroupRepository userGroupRepository;
     private final UserGroupMembershipRepository membershipRepository;
     private final UserRepository userRepository;
@@ -53,7 +56,7 @@ class DefaultUserGroupService implements UserGroupService {
     @Transactional(readOnly = true)
     public PageResponse<UserGroupView> listGroups(UUID organizationId, String q, PageRequest pageRequest) {
         var page = userGroupRepository.findPage(organizationId, TextSearch.likePattern(q),
-                PageAdapter.toSpringPageable(pageRequest, PageAdapter.NEWEST_FIRST));
+                PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES));
         var counts = countMembersByGroupIds(
                 page.getContent().stream().map(UserGroupEntity::getId).toList());
         return PageAdapter.toPageResponse(page.map(entity -> toView(entity,

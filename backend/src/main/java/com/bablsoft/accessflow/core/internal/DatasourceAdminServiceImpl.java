@@ -71,7 +71,6 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.core.api.PageRequest;
-import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -105,6 +104,9 @@ import java.util.function.Predicate;
 class DatasourceAdminServiceImpl implements DatasourceAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(DatasourceAdminServiceImpl.class);
+
+    /** The entity also holds the encrypted credentials and a JDBC URL not every caller is shown. */
+    private static final Set<String> SORTABLE_PROPERTIES = Set.of("name", "dbType", "createdAt", "id");
 
     private static final Set<String> POSTGRES_SYSTEM_SCHEMAS = Set.of(
             "pg_catalog", "information_schema", "pg_toast");
@@ -146,7 +148,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     @Transactional(readOnly = true)
     public PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds, String q,
                                                      PageRequest pageRequest) {
-        var pageable = PageAdapter.toSpringPageable(withDefaultSort(pageRequest));
+        var pageable = PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES);
         if (datasourceIds != null && datasourceIds.isEmpty()) {
             return PageAdapter.toPageResponse(Page.<DatasourceEntity>empty(pageable).map(this::toView));
         }
@@ -166,7 +168,7 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     @Transactional(readOnly = true)
     public PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
                                                     String q, PageRequest pageRequest) {
-        var pageable = PageAdapter.toSpringPageable(withDefaultSort(pageRequest));
+        var pageable = PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES);
         var pattern = TextSearch.likePattern(q);
         if (datasourceIds == null) {
             return PageAdapter.toPageResponse(datasourceRepository
@@ -178,15 +180,6 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
         return PageAdapter.toPageResponse(datasourceRepository
                 .findAllVisibleToUserAmong(organizationId, userId, datasourceIds, pattern, Instant.now(), pageable)
                 .map(this::toView));
-    }
-
-    // Without a sort the page order is unspecified heap order, so offset paging can repeat or skip
-    // rows. Newest first keeps a new datasource on page 0, the only page the health dashboard reads.
-    private static PageRequest withDefaultSort(PageRequest pageRequest) {
-        return pageRequest != null && pageRequest.sort().isEmpty()
-                ? PageRequest.of(pageRequest.page(), pageRequest.size(),
-                        SortOrder.desc("createdAt"), SortOrder.asc("id"))
-                : pageRequest;
     }
 
     @Override

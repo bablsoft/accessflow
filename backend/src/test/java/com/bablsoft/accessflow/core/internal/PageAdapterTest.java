@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -46,6 +47,23 @@ class PageAdapterTest {
                 .isEqualTo(org.springframework.data.domain.PageRequest.of(3, 25, Sort.by("name")));
         assertThat(PageAdapter.toSpringPageable(null, PageAdapter.NEWEST_FIRST))
                 .isEqualTo(Pageable.unpaged());
+    }
+
+    @Test
+    void toSpringPageableKeepsOnlySortablePropertiesAndEndsInTheId() {
+        var sortable = Set.of("name", "id");
+
+        assertThat(PageAdapter.toSpringPageable(PageRequest.of(3, 25,
+                SortOrder.desc("secret"), SortOrder.desc("name"), SortOrder.asc("owner.name")), sortable))
+                .isEqualTo(org.springframework.data.domain.PageRequest.of(3, 25,
+                        Sort.by(Sort.Order.desc("name"), Sort.Order.asc("id"))));
+        assertThat(PageAdapter.toSpringPageable(PageRequest.of(0, 5, SortOrder.desc("id")), sortable).getSort())
+                .isEqualTo(Sort.by(Sort.Order.desc("id")));
+        assertThat(PageAdapter.toSpringPageable(PageRequest.of(0, 5, SortOrder.asc("secret")), sortable).getSort())
+                .isEqualTo(PageAdapter.NEWEST_FIRST);
+        assertThat(PageAdapter.toSpringPageable(PageRequest.of(0, 5), sortable).getSort())
+                .isEqualTo(PageAdapter.NEWEST_FIRST);
+        assertThat(PageAdapter.toSpringPageable(null, sortable)).isEqualTo(Pageable.unpaged());
     }
 
     @Test

@@ -5,7 +5,6 @@ import com.bablsoft.accessflow.core.api.EmailAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.IllegalUserOperationException;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PrincipalType;
-import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.QuotaService;
@@ -36,12 +35,17 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 class UserAdminServiceImpl implements UserAdminService {
+
+    /** The entity also holds the password hash and the encrypted TOTP secret. */
+    private static final Set<String> SORTABLE_PROPERTIES =
+            Set.of("email", "displayName", "lastLoginAt", "createdAt", "id");
 
     private static final TypeReference<Map<String, Object>> ATTR_TYPE = new TypeReference<>() {};
 
@@ -58,14 +62,7 @@ class UserAdminServiceImpl implements UserAdminService {
     @Transactional(readOnly = true)
     public PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType, String q,
                                             PageRequest pageRequest) {
-        // Default to newest-first when the caller specifies no sort — without it the
-        // page order is unspecified heap order and a freshly provisioned user can land
-        // on any page. Mirrors DatasourceAdminServiceImpl.listForAdmin.
-        var effective = pageRequest != null && pageRequest.sort().isEmpty()
-                ? new PageRequest(pageRequest.page(), pageRequest.size(),
-                        java.util.List.of(SortOrder.desc("createdAt"), SortOrder.asc("id")))
-                : pageRequest;
-        var pageable = PageAdapter.toSpringPageable(effective);
+        var pageable = PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES);
         var page = userRepository.findAll(UserSpecifications.forList(organizationId, principalType, q), pageable);
         return PageAdapter.toPageResponse(page.map(this::toView));
     }

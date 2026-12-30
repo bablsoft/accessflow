@@ -10,6 +10,7 @@
 - **CSV responses:** every CSV export AccessFlow writes — all the `text/csv` responses in this document except `GET /api-requests/{id}/response`, which passes on a stored upstream body — is RFC 4180 with CRLF record ends, and a cell that holds a `;` or a tab is quoted as well. In a text cell — a name, an email address, a comment, statement text, a result cell or column name — a **single quote** is put in front of the cell, and of whatever follows a `;`, a tab or a line end inside it, when that begins with `=`, `+`, `-` or `@`, so that a spreadsheet does not read it as a formula. A text cell that is only a plain decimal number (`-12.50`) is left alone, and numbers, timestamps, ids and enum names are never changed. A client that parses these files should expect those quotes. The full rule and its limits are in [docs/07-security.md](07-security.md#csv-exports-opened-in-a-spreadsheet).
 - **Unconvertible path / query values (#875):** a value Spring cannot bind — an unknown enum literal such as `?principal_type=ROBOT`, a malformed UUID in a path or query — is a client error and answers `400 VALIDATION_ERROR` from the global handler, the same shape as a Bean Validation failure, on every endpoint. (Before #875 only endpoints with a local handler did; the rest fell into the `500` catch-all.)
 - **Text filter (`q`, #1476):** five list endpoints take an optional `q` that keeps only the rows whose searched field contains it: `GET /datasources`, `GET /api-connectors`, `GET /deployment-pipelines` and `GET /admin/groups` match `name`; `GET /admin/users` matches `email` or `display_name`. The value is trimmed, and a blank or absent `q` filters nothing. The match is a case-insensitive substring match in which `%`, `_` and `\` stand for themselves. On a database created with the `C` locale, PostgreSQL ignores the case of ASCII letters only. A value longer than 100 characters, counted before trimming, answers `400 VALIDATION_ERROR`. `GET /query-templates` and `GET /api-call-templates` match `name` or `description` under the same rule, but set no length limit. [`GET /queries`](#get-queries--query-parameters) (#1477) searches the SQL text of the listed queries the caller could open, under the same rule and the same 100-character limit, and also matches the start of the query id. `q` only narrows: it never returns a row the caller would not see without it, `total_elements` counts the filtered rows, and the order is unchanged.
+- **Sorting (`sort`) on lists that hold more than they show:** some lists accept `sort` only for the properties named in their section, because ordering by a column the caller cannot read would tell them what is in it. This applies to `GET /queries`, `GET /reviews/pending`, `GET /datasources`, `GET /admin/datasource-health`, `GET /admin/users`, `GET /admin/users/invitations` and `GET /admin/groups`. The syntax is `property,asc` or `property,desc` with the camelCase property name (`createdAt`, not `created_at`). Any other property, a nested path such as `submittedBy.email` included, is ignored rather than refused. Without a usable `sort` the order is `createdAt,desc` (newest first), and `id,asc` always breaks ties.
 - **A request the HTTP firewall refuses:** Spring Security's firewall refuses a method or URL it does not allow when the request arrives, and, when something reads it, a header's value holding a control character other than a tab, or a header's name or a parameter's name holding any control character; a code point Unicode has not assigned is refused in all three. Tomcat reads headers as ISO-8859-1, so every byte from 0x80 to 0x9F counts, which includes some UTF-8 text (an en dash). The answer is `400 REQUEST_REJECTED` (`error.request_rejected`) with nothing of what the request asked for done, because whatever is read is read before a controller acts: `Accept`, `Range`, `If-Range`, `If-Match`, `If-None-Match`, `If-Modified-Since` and `If-Unmodified-Since` when the request arrives, `Authorization`, `X-API-Key`, `Origin` and `X-AccessFlow-On-Behalf-Of` in a filter, and the `User-Agent` and `X-Forwarded-For` of the audit row, like any header a controller binds itself, before the controller runs. (A request that presented an API key has by then used it: the key's `last_used_at` is stamped and a slot of its rate limit taken.) A header nothing reads is not checked and does not refuse the request. On `/scim/v2/**` the `400` is in the SCIM error envelope when a SCIM controller did the reading, and this ProblemDetail when the firewall or a filter refused the request first. The refusal never quotes a header's value or a parameter, and names at most the header: not in the answer, which names nothing, not where it is logged at `DEBUG`, not in the error marked on the request's trace span (see [07-security.md → Requests the HTTP firewall refuses](07-security.md#requests-the-http-firewall-refuses)). Two headers are read leniently instead: a refused `User-Agent` does not fail an OAuth2 or SAML sign-in (see [07-security.md → Audit Log Integrity](07-security.md#audit-log-integrity)), and a refused `X-AccessFlow-Application` is dropped like any other unusable value of that header — except on `/mcp` and on the `/ws` handshake, which read every header of a request, so that any header the firewall refuses there refuses the request.
 - **A request the framework cannot take as it came:** a body that is no JSON or holds a value of the wrong kind, and a multipart body that cannot be parsed, answer `400 VALIDATION_ERROR` (`error.request_body_unreadable`) on every endpoint; the controllers with a handler of their own keep their wording. A missing required parameter or header answers `400 VALIDATION_ERROR`, a method the endpoint does not have `405 METHOD_NOT_ALLOWED` with an `Allow` header, a `Content-Type` it does not take `415 UNSUPPORTED_MEDIA_TYPE`, an upload or form body over the size limit `413 CONTENT_TOO_LARGE`, and an `Accept` it cannot answer in `406 NOT_ACCEPTABLE`. A query string or form body that cannot be read as parameters (`?a=%zz`, more than 1,000 parameters) answers `400 REQUEST_REJECTED`, like a request the HTTP firewall refuses (above), where something reads the parameters; where nothing does, the request is served. Neither the answer nor, at the default log level, the log quotes what was sent; the parsers' own messages do, line breaks included, and `DEBUG` on `org.springframework.web` prints them. Two limits: on the OAuth2 and SAML paths a Spring Security filter reads the parameters before Spring MVC does, so an oversized form body there, or an undecodable query on the OAuth2 authorize endpoint, is answered through the error page (`401`), not as above. And **the `406` is the one answer here that comes after the request was carried out:** Spring MVC learns that it cannot write the answer in an accepted form only once the controller has returned, so a `POST` sent with `Accept: text/plain` has happened by the time it is refused. Send `Accept: application/json`, `*/*`, or no `Accept` at all.
 - **Error format:** Every error response follows RFC 9457 `ProblemDetail` and includes a `traceId` that correlates the response with backend logs. Frontends should surface the `traceId` next to the error message so users can include it in support requests.
@@ -341,7 +342,7 @@ missing.
 |-------|------|-------------|
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
-| `sort` | string | e.g. `name,asc` (Spring Data sort syntax — uses **JPA property names** (camelCase Java field names), not column names). When omitted, every caller gets `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
+| `sort` | string | `name`, `dbType`, `createdAt` or `id`, e.g. `name,asc` (camelCase property names, not column names); any other property is ignored (see **Sorting** under [General](#general)). When omitted, every caller gets `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `q` | string | Optional — keeps the datasources whose `name` contains the text (max 100 characters; see **Text filter** under [General](#general), #1476). |
 
 **Response 200:**
@@ -2283,8 +2284,11 @@ self-acknowledge with 403 `SELF_ACKNOWLEDGE_NOT_ALLOWED` — the submitter and t
 | `q` | string | Matches the start of the query id; also matches the SQL text of listed queries the caller could open (#1477; max 100 characters, see below) |
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
+| `sort` | string | `createdAt` or `id`, e.g. `createdAt,asc`; any other property is ignored (see **Sorting** under [General](#general)) |
 
-The order is newest first (`created_at DESC`), then `id`.
+The default order is newest first (`createdAt,desc`), then `id`. The SQL text is not sortable: a
+caller who holds `QUERY_ADMIN` without `QUERY_VIEW_ALL` lists queries they cannot open, and the order
+would reveal what their SQL contains.
 
 **Searching with `q` (#1477).** `q` searches the rows the list would show without it: every query of the
 organization for a holder of `QUERY_ADMIN`, and only their own for everyone else, reviewers included.
@@ -3200,7 +3204,7 @@ All `/reviews/*` endpoints require `REVIEWER` or `ADMIN` role. The submitter of 
 
 ### GET /reviews/pending — Query Parameters
 
-Standard pagination (`page`, `size`) plus an optional `sort` (e.g. `sort=createdAt,desc` — the entity property name, not the `created_at` wire field). Without `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. `total_elements` is an upper bound: the current-stage check runs after each page is loaded, so a page may hold fewer rows than `size`. Result is filtered to queries the caller can act on at the current stage; queries the reviewer can see but cannot yet act on (e.g. they're a stage-2 approver and stage 1 is still pending) are omitted.
+Standard pagination (`page`, `size`) plus an optional `sort` (e.g. `sort=createdAt,desc` — the entity property name, not the `created_at` wire field). Only `createdAt` and `id` are sortable; any other property is ignored (see **Sorting** under [General](#general)). Without `sort` the order is `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. `total_elements` is an upper bound: the current-stage check runs after each page is loaded, so a page may hold fewer rows than `size`. Result is filtered to queries the caller can act on at the current stage; queries the reviewer can see but cannot yet act on (e.g. they're a stage-2 approver and stage 1 is still pending) are omitted.
 
 **Response 200:**
 
@@ -4399,7 +4403,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 |-------|------|-------------|
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
-| `sort` | string | e.g. `email,asc` (Spring Data sort syntax). When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
+| `sort` | string | `email`, `displayName`, `lastLoginAt`, `createdAt` or `id`, e.g. `email,asc`; any other property is ignored (see **Sorting** under [General](#general)). When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `principal_type` | enum | Optional — `HUMAN` or `SERVICE_ACCOUNT` (#875). Omitted = every principal. An unknown literal is `400 VALIDATION_ERROR`. |
 | `q` | string | Optional — keeps the users whose `email` or `display_name` contains the text (max 100 characters; see **Text filter** under [General](#general), #1476). |
 
@@ -4841,7 +4845,7 @@ User groups bundle reviewers so admins can assign reviewer access by group inste
 |-------|------|-------|
 | `page` | integer | 0-indexed, default 0 |
 | `size` | integer | default 20, max 100 |
-| `sort` | string | e.g. `name,asc`. When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
+| `sort` | string | `name`, `createdAt` or `id`, e.g. `name,asc`; any other property is ignored (see **Sorting** under [General](#general)). When omitted, defaults to `createdAt,desc` (newest first) with `id,asc` as the tie-breaker. |
 | `q` | string | Optional — keeps the groups whose `name` contains the text (max 100 characters; see **Text filter** under [General](#general), #1476). |
 
 **Response 200:** Paginated `UserGroup` envelope.
@@ -6822,7 +6826,7 @@ Email-based user invitations. The token is delivered via the organization's syst
 
 #### GET /admin/users/invitations
 
-Paginated list of invitations for the caller's organization, ordered by `createdAt,desc` with `id,asc` as the tie-breaker by default. Same envelope as `/admin/users`.
+Paginated list of invitations for the caller's organization, ordered by `createdAt,desc` with `id,asc` as the tie-breaker by default. `sort` accepts `email`, `displayName`, `status`, `expiresAt`, `createdAt` and `id`; any other property is ignored (see **Sorting** under [General](#general)). Same envelope as `/admin/users`.
 
 #### POST /admin/users/invitations/{id}/resend
 
@@ -9131,7 +9135,7 @@ Per-datasource operational health for the caller's organization, powering the `/
 
 The snapshot is cached ~30 s per `(organization_id, datasource_id)` (Spring cache abstraction, Caffeine-backed; TTL configurable via `ACCESSFLOW_PROXY_HEALTH_CACHE_TTL`), so the dashboard's 30 s auto-refresh does not re-run the aggregate on every poll. Pool gauges are `null` when no live pool is currently cached for the datasource (it has not been queried since the last restart or pool eviction — pools are created lazily). Latency percentiles are `null` when no executed query carried an execution duration in the window.
 
-**Query parameters:** `page` (0-indexed, default `0`), `size` (default `50`, clamped to `100`).
+**Query parameters:** `page` (0-indexed, default `0`), `size` (default `50`, clamped to `100`), `sort` (the properties and default order of [`GET /datasources`](#get-datasources--query-parameters)).
 
 **Response 200:**
 ```json

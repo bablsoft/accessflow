@@ -242,7 +242,7 @@ class DefaultQueryRequestLookupServiceTest {
                 "alice@example.com", QueryStatus.PENDING_AI);
         entity.setApplicationName("reporting");
         entity.setApplicationNameSource(com.bablsoft.accessflow.core.api.ApplicationNameSource.API_KEY);
-        var pageable = PageRequest.of(0, 20);
+        var pageable = PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID);
         when(queryRequestRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
                 eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
@@ -279,7 +279,7 @@ class DefaultQueryRequestLookupServiceTest {
         ai.setRiskScore(42);
         ai.setSummary("ok");
 
-        var pageable = PageRequest.of(0, 20);
+        var pageable = PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID);
         when(queryRequestRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
                 eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
@@ -387,7 +387,7 @@ class DefaultQueryRequestLookupServiceTest {
         var entity = entityWith(UUID.randomUUID(), UUID.randomUUID(), orgId, UUID.randomUUID(),
                 "alice@example.com", QueryStatus.PENDING_AI);
         entity.setResubmissionOfId(originalId);
-        var pageable = PageRequest.of(0, 20);
+        var pageable = PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID);
         when(queryRequestRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
                 eq(pageable))).thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
 
@@ -808,7 +808,7 @@ class DefaultQueryRequestLookupServiceTest {
         var reviewerId = UUID.randomUUID();
         var entity = entityWith(UUID.randomUUID(), UUID.randomUUID(), orgId, UUID.randomUUID(),
                 "alice@example.com", QueryStatus.PENDING_REVIEW);
-        var pageable = PageRequest.of(0, 20);
+        var pageable = PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID);
         when(queryRequestRepository.findPendingForReviewer(eq(orgId), eq(reviewerId),
                 eq(List.of(reviewerId)), eq(List.of("reviewer")), eq(true),
                 eq(QueryStatus.PENDING_REVIEW), any()))
@@ -832,7 +832,7 @@ class DefaultQueryRequestLookupServiceTest {
         var datasourceId = UUID.randomUUID();
         var entity = entityWith(UUID.randomUUID(), datasourceId, orgId, UUID.randomUUID(),
                 "alice@example.com", QueryStatus.PENDING_REVIEW);
-        var pageable = PageRequest.of(0, 20);
+        var pageable = PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID);
         when(queryRequestRepository.findPendingForReviewerScoped(eq(orgId), eq(reviewerId),
                 eq(List.of(reviewerId)), eq(List.of("")), eq(false), eq(true), eq(java.util.Set.of(datasourceId)),
                 eq(QueryStatus.PENDING_REVIEW), any()))
@@ -857,7 +857,28 @@ class DefaultQueryRequestLookupServiceTest {
 
         verify(queryRequestRepository).findPendingForReviewer(any(), any(), any(), any(),
                 org.mockito.ArgumentMatchers.anyBoolean(), any(),
-                eq(PageRequest.of(0, 20, Sort.by("createdAt"))));
+                eq(PageRequest.of(0, 20, Sort.by("createdAt", "id"))));
+    }
+
+    @Test
+    void theQueryListAndTheReviewQueueIgnoreASortByAnythingButTheCreationTimeAndTheId() {
+        when(queryRequestRepository.findPendingForReviewer(any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), any(), any())).thenReturn(Page.empty(PageRequest.of(0, 20)));
+        when(queryRequestRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class))).thenReturn(Page.empty(PageRequest.of(0, 20)));
+
+        for (var property : List.of("sqlText", "submittedBy.passwordHash")) {
+            var request = com.bablsoft.accessflow.core.api.PageRequest.of(0, 20, SortOrder.asc(property));
+            service.findForOrganization(
+                    new QueryListFilter(UUID.randomUUID(), null, null, null, null, null, null), request);
+            service.findPendingForReviewer(UUID.randomUUID(), UUID.randomUUID(), List.of(), List.of(), false, request);
+        }
+
+        var newestFirst = PageRequest.of(0, 20, NEWEST_FIRST_THEN_ID);
+        verify(queryRequestRepository, times(2)).findAll(
+                any(org.springframework.data.jpa.domain.Specification.class), eq(newestFirst));
+        verify(queryRequestRepository, times(2)).findPendingForReviewer(any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), any(), eq(newestFirst));
     }
 
     @Test

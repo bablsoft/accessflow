@@ -287,7 +287,15 @@ class DefaultUserInvitationServiceTest {
     @Test
     void listKeepsARequestedSort() {
         assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("email"))))
-                .isEqualTo(Sort.by("email"));
+                .isEqualTo(Sort.by("email", "id"));
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.desc("id"))))
+                .isEqualTo(Sort.by(Sort.Order.desc("id")));
+    }
+
+    @Test
+    void listIgnoresASortByTheTokenHash() {
+        assertThat(sortUsedByList(PageRequest.of(0, 20, SortOrder.asc("tokenHash"))))
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
     }
 
     private Sort sortUsedByList(PageRequest pageRequest) {

@@ -128,3 +128,9 @@ For a paginated endpoint, accept Spring's `Pageable`, convert with the module's
 Postgres picks the row order and offset paging repeats or skips rows, so the service applies a
 default order when the client sends no `sort`, ending in a unique column (usually `createdAt,desc`,
 then `id,asc`). State it in `docs/04-api-spec.md`.
+
+`Pageable` binds any property name, nested paths included, so `?sort=submittedBy.passwordHash` reaches
+the query. When the entity holds, or joins, a column the caller cannot read, the order of the rows
+tells them what is in it. Pass the service's own set of sortable properties to the module's page
+adapter (`core/internal/PageAdapter.toSpringPageable(request, SORTABLE_PROPERTIES)`), which ignores
+every other property, and name the set in the spec.

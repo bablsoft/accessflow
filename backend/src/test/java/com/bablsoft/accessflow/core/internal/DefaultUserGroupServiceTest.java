@@ -98,7 +98,13 @@ class DefaultUserGroupServiceTest {
     @Test
     void listGroupsKeepsARequestedSort() {
         assertThat(sortUsedByListGroups(PageRequest.of(0, 20, SortOrder.asc("name"))))
-                .isEqualTo(Sort.by("name"));
+                .isEqualTo(Sort.by("name", "id"));
+    }
+
+    @Test
+    void listGroupsIgnoresASortByTheScimExternalId() {
+        assertThat(sortUsedByListGroups(PageRequest.of(0, 20, SortOrder.asc("scimExternalId"))))
+                .isEqualTo(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
     }
 
     private Sort sortUsedByListGroups(PageRequest pageRequest) {
