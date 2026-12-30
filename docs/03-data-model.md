@@ -2437,6 +2437,101 @@ CREATE INDEX idx_user_notifications_user_unread
 
 ---
 
+## user_notification_preferences
+
+A user's personal notification settings: quiet hours, their time zone and the daily-digest hour
+(#1482, V235, epic #1481). Owned by the `notifications` module. **A user without a row gets the
+default behaviour**: bell on, email immediately, web push on, no Slack direct message, no quiet hours
+and no digest. Nothing is backfilled.
+
+**Storage only so far.** No code reads or writes this table, `user_notification_category_preferences`
+or `notification_digest_items` yet, so every notification is still delivered as before.
+
+A preference only removes one user from a personal delivery path. It never changes who may review a
+request, and it does not affect shared channels, webhooks, PagerDuty or ticketing. The table is
+separate from [`user_preferences`](#user_preferences), whose opaque document no notification decision
+may depend on, and from [`dashboard_digest_subscription`](#dashboard_digest_subscription), which is the
+opt-in for the weekly dashboard digest.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `user_id` | UUID PK, FK → `users` ON DELETE CASCADE |
+| `organization_id` | UUID NOT NULL, FK → `organizations` ON DELETE CASCADE |
+| `timezone` | VARCHAR(64), nullable — an IANA zone id; NULL means UTC |
+| `quiet_hours_start` / `quiet_hours_end` | TIME, nullable — local times in `timezone`. Both or neither (`chk_user_notification_preferences_quiet_hours`). The window may wrap midnight |
+| `digest_hour` | SMALLINT NOT NULL DEFAULT 8 — the local hour the daily digest is sent, 0–23 (`chk_user_notification_preferences_digest_hour`) |
+| `created_at` / `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()` |
+| `version` | BIGINT NOT NULL DEFAULT 0 — optimistic lock |
+
+Index: `idx_user_notification_preferences_organization` on `(organization_id)`.
+
+---
+
+## user_notification_category_preferences
+
+One row per category a user has changed (#1482, V235). A category without a row keeps the defaults
+below. Storage only so far, like `user_notification_preferences`.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `user_id` | UUID NOT NULL, FK → `user_notification_preferences(user_id)` ON DELETE CASCADE |
+| `category` | ENUM `notification_category`, NOT NULL |
+| `in_app` | BOOLEAN NOT NULL DEFAULT TRUE — the bell |
+| `email_mode` | ENUM `notification_email_mode`, NOT NULL DEFAULT `IMMEDIATE` |
+| `push` | BOOLEAN NOT NULL DEFAULT TRUE — web push |
+| `slack_dm` | BOOLEAN NOT NULL DEFAULT FALSE — a personal Slack direct message |
+
+Primary key `(user_id, category)`. `CHECK (in_app OR email_mode <> 'OFF')`
+(`chk_user_notification_category_preferences_reachable`): the bell and email cannot both be off. The
+check looks at the settings only. Some event types never send an email (access requests and grants,
+API requests, approved erasures), so with the bell off those reach the user by neither path.
+
+**`notification_email_mode` values:** `IMMEDIATE`, `DAILY_DIGEST` (held for the daily digest) and
+`OFF`.
+
+**`notification_category` values.** Every `NotificationEventType` belongs to exactly one category,
+except `WEEKLY_DIGEST` and `TEST`, which have none and are never filtered. The mapping is
+`notifications.internal.NotificationCategories`, which also holds the two rules in the last column. The
+database does not enforce them.
+
+| Category | Event types | Daily digest allowed |
+|---|---|---|
+| `REVIEW_REQUESTS` | `QUERY_SUBMITTED`, `QUERY_ESCALATED`, `REVIEW_STAGE_ADVANCED`, `ACCESS_REQUEST_SUBMITTED`, `API_REQUEST_SUBMITTED`, `DEPLOYMENT_SUBMITTED`, `SCHEMA_CHANGE_PROMOTION_SUBMITTED`, `ATTESTATION_CAMPAIGN_OPENED` | no — someone is waiting |
+| `REVIEW_REMINDERS` | `REVIEW_NUDGE`, `REVIEW_ESCALATED`, `REVIEW_TIMEOUT` | yes |
+| `MY_REQUESTS` | `QUERY_APPROVED`, `QUERY_REJECTED`, `QUERY_EXECUTED`, `API_REQUEST_APPROVED`, `API_REQUEST_EXECUTED`, `API_REQUEST_FAILED`, `DEPLOYMENT_APPROVED`, `DEPLOYMENT_REJECTED`, `SCHEMA_CHANGE_PROMOTION_APPLIED`, `SCHEMA_CHANGE_PROMOTION_FAILED`, `ERASURE_APPROVED` | yes |
+| `ACCESS_AND_LIMITS` | `ACCESS_REQUEST_APPROVED`, `ACCESS_REQUEST_REJECTED`, `ACCESS_GRANT_EXPIRED`, `ACCESS_GRANT_REVOKED`, `DATA_BUDGET_THRESHOLD_REACHED`, `DATA_BUDGET_EXHAUSTED` | yes |
+| `OPERATIONAL_ALERTS` | `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, `API_CONNECTOR_DRIFT`, `API_CONNECTOR_UNHEALTHY`, `API_CONNECTOR_BUDGET_EXCEEDED`, `API_CONNECTOR_SECRET_STALE`, `SCHEMA_DRIFT_DETECTED`, `GRANT_STALE`, `DEPLOYMENT_OUTCOME_FAILED`, `DEPLOYMENT_VERIFICATION_FAILED` | yes |
+| `SECURITY_ALERTS` | `BREAK_GLASS_EXECUTED`, `DEPLOYMENT_BREAK_GLASS_EXECUTED`, `AI_HIGH_RISK`, `ANOMALY_DETECTED`, `SENSITIVE_RESULT_EXPORTED` | no — locked, cannot be muted |
+
+The mandatory rule is decided per notification, not per event type
+(`notifications.internal.MandatoryNotifications`). A break-glass API call notifies the admins as
+`API_REQUEST_EXECUTED`, and that notification cannot be muted either, although the category of an
+ordinary `API_REQUEST_EXECUTED` is `MY_REQUESTS`.
+
+---
+
+## notification_digest_items
+
+Emails held back for one user, either for the daily digest or until quiet hours end (#1482, V235).
+Storage only so far: the job that sends them is part of #1485.
+
+| Column | Type / Notes |
+|--------|-------------|
+| `id` | UUID PK |
+| `user_id` | UUID NOT NULL, FK → `users` ON DELETE CASCADE — recipient |
+| `organization_id` | UUID NOT NULL — a bare id without a foreign key |
+| `event_type` | VARCHAR(64) NOT NULL — one of the `NotificationEventType` values |
+| `category` | ENUM `notification_category`, NOT NULL |
+| `subject` | TEXT NOT NULL — the rendered subject line |
+| `link_url` | TEXT, nullable — deep link to the subject of the notification |
+| `deliver_after` | TIMESTAMPTZ NOT NULL — the earliest time the item may be sent |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()` |
+
+Indexes: `idx_notification_digest_items_deliver_after` on `(deliver_after)` and
+`idx_notification_digest_items_user` on `(user_id)`.
+
+---
+
 ## localization_config
 
 Org-singleton localization settings: which UI languages users in the organization may pick from, the default language for new accounts, and the language the AI analyzer responds in for every query in the org. One row per organization.

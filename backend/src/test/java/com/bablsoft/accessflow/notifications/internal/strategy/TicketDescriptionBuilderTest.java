@@ -769,6 +769,7 @@ class TicketDescriptionBuilderTest {
         all.put("recipients", List.of());
         all.put("occurredAt", Instant.parse("2026-12-27T10:15:00Z"));
         all.put("locale", "en");
+        all.putIfAbsent("emergencyAccess", false);
         var components = NotificationContext.class.getRecordComponents();
         assertThat(Arrays.stream(components).map(RecordComponent::getName).toList())
                 .as("a component this test sets no longer exists").containsAll(all.keySet());
