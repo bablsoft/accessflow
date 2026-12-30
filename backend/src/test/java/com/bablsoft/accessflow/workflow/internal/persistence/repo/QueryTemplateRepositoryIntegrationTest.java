@@ -61,6 +61,29 @@ class QueryTemplateRepositoryIntegrationTest {
     }
 
     @Test
+    void listTagFilterReturnsOnlyTemplatesHoldingTheExactTag() {
+        var tagged = newTemplate("Tagged", QueryTemplateVisibility.PRIVATE);
+        tagged.setTags(new String[]{"ops", "billing"});
+        queryTemplateRepository.save(tagged);
+        var otherTag = newTemplate("Other tag", QueryTemplateVisibility.TEAM);
+        otherTag.setTags(new String[]{"billing-eu"});
+        queryTemplateRepository.save(otherTag);
+        queryTemplateRepository.save(newTemplate("Untagged", QueryTemplateVisibility.PRIVATE));
+
+        assertThat(namesTagged("billing")).containsExactly("Tagged");
+        assertThat(namesTagged("ops")).containsExactly("Tagged");
+        assertThat(namesTagged("Billing")).isEmpty();
+        assertThat(namesTagged("unknown")).isEmpty();
+        assertThat(namesTagged(null)).hasSize(3);
+    }
+
+    private List<String> namesTagged(String tag) {
+        return queryTemplateService.list(organization.getId(), owner.getId(),
+                        new QueryTemplateFilter(null, tag, null, null), PageRequest.of(0, 20)).content().stream()
+                .map(QueryTemplateView::name).toList();
+    }
+
+    @Test
     void uniqueIndexOnOrgOwnerLowerNameIsCaseInsensitive() {
         queryTemplateRepository.save(newTemplate("Top USERS", QueryTemplateVisibility.PRIVATE));
         queryTemplateRepository.flush();

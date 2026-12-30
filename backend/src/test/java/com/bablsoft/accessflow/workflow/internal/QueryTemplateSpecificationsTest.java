@@ -88,7 +88,7 @@ class QueryTemplateSpecificationsTest {
         when(cb.like(any(Expression.class), any(Expression.class), anyChar())).thenReturn(predicate);
         when(cb.lower(any(Expression.class))).thenReturn(expression);
         when(cb.function(anyString(), any(Class.class), any(Expression[].class))).thenReturn(expression);
-        when(cb.isNotNull(any(Expression.class))).thenReturn(predicate);
+        when(cb.gt(any(Expression.class), any(Number.class))).thenReturn(predicate);
         when(cb.literal(any())).thenReturn(expression);
         when(cb.value(any())).thenReturn(mock(JpaExpression.class));
     }
@@ -106,7 +106,7 @@ class QueryTemplateSpecificationsTest {
         verify(cb).equal(visibilityPath, QueryTemplateVisibility.TEAM);
         verify(cb, never()).equal(eq(datasourceIdPath), any(Object.class));
         verify(cb, never()).like(any(Expression.class), any(Expression.class), anyChar());
-        verify(cb, never()).isNotNull(any(Expression.class));
+        verify(cb, never()).gt(any(Expression.class), any(Number.class));
     }
 
     @Test
@@ -134,7 +134,8 @@ class QueryTemplateSpecificationsTest {
                 .toPredicate(root, cq, cb);
 
         verify(cb, atLeastOnce()).function(eq("array_position"), eq(Integer.class), any(Expression[].class));
-        verify(cb).isNotNull(any(Expression.class));
+        verify(cb).gt(expression, 0);
+        verify(cb, never()).isNotNull(any(Expression.class));
     }
 
     @Test
@@ -143,7 +144,7 @@ class QueryTemplateSpecificationsTest {
                 new QueryTemplateFilter(null, "   ", null, null))
                 .toPredicate(root, cq, cb);
 
-        verify(cb, never()).isNotNull(any(Expression.class));
+        verify(cb, never()).gt(any(Expression.class), any(Number.class));
     }
 
     @Test
