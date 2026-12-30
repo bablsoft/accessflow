@@ -9,9 +9,17 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface DataChangeEntryRepository extends JpaRepository<DataChangeEntryEntity, UUID> {
+
+    List<DataChangeEntryEntity> findByQueryRequestIdAndOrganizationIdOrderByCapturedAtAscStatementIndexAscIdAsc(
+            UUID queryRequestId, UUID organizationId);
+
+    Optional<DataChangeEntryEntity> findByIdAndQueryRequestIdAndOrganizationId(
+            UUID id, UUID queryRequestId, UUID organizationId);
 
     // Bulk statements throughout; the database deletes the row chunks of a deleted entry.
 
