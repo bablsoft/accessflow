@@ -262,10 +262,10 @@
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Compare</p>
+            <a href="#read-first">Which tool suits which need</a>
             <a href="#how-we-compare">How these pages are written</a>
             <a href="#pages">The four comparisons</a>
             <a href="#what-accessflow-is">What AccessFlow is, and is not</a>
-            <a href="#read-first">Which one to read first</a>
             <a href="#sources">Sources</a>
             <p class="docs-toc-label">Every comparison</p>
             <a href="/compare/" class="docs-toc-current" aria-current="page">All comparisons</a>
@@ -295,12 +295,11 @@
           <span class="eyebrow">Compare</span>
           <h1>AccessFlow compared with Bytebase, hoop.dev, StrongDM and Teleport</h1>
           <p>
-            Four sourced comparisons. Each one puts AccessFlow next to a product people
-            evaluate it against, says plainly where the other tool is the better choice, and cites
-            the vendor's own documentation for every claim it makes about them. AccessFlow is an
-            open-source, self-hosted proxy that reviews every database query, API call and
-            deployment before it runs; none of the four products below is quite the same thing,
-            and the pages are written to make the differences clear rather than to win.
+            Choose AccessFlow to have database queries approved before they run, Bytebase to manage
+            schema migrations, hoop.dev or Teleport to let people keep connecting with their own
+            tools, and StrongDM for a commercial platform that covers servers and clusters too.
+            AccessFlow is open source and runs on your own servers. Each comparison cites the
+            vendor's own documentation and says plainly where the other tool is the better choice.
           </p>
           <div class="hero-cta">
             <a href="/#install" class="btn btn-primary">
@@ -314,6 +313,18 @@
         <div class="docs-callout info" id="disclaimer">
           <strong>How to read this page.</strong> Product names are the property of their respective owners, and AccessFlow (made by bablsoft) is not affiliated with or endorsed by any of them. Everything said about another product comes from that vendor's public documentation as it read on the date in <a href="#sources">Sources</a>; where we could not find a capability documented, the table says <em>Not documented</em> rather than <em>No</em>. This AccessFlow is bablsoft's open-source database access governance project, and it is unrelated to Alcor's AccessFlow for ServiceNow or to any other product that shares the name.
         </div>
+
+        <section class="docs-section scroll-pad" id="read-first">
+          <h2>Which tool suits which need</h2>
+          <ul>
+            <li><strong>You want queries checked and approved before they reach production data.</strong> That is what AccessFlow is for. It covers reads as well as writes, and requests from AI agents as well as people.</li>
+            <li><strong>You want schema migrations to go from a pull request to production.</strong> Choose Bytebase, which is built around that path. <a href="/compare/accessflow-vs-bytebase/">AccessFlow vs Bytebase</a></li>
+            <li><strong>You want AI agents and existing clients to keep connecting, with rules applied on the way.</strong> Look at hoop.dev. <a href="/compare/accessflow-vs-hoop-dev/">AccessFlow vs hoop.dev</a></li>
+            <li><strong>You want one way in to servers, Kubernetes and databases, based on short-lived certificates.</strong> Look at Teleport. <a href="/compare/open-source-teleport-database-access-alternative/">AccessFlow vs Teleport</a></li>
+            <li><strong>You want a commercial platform for all of your infrastructure, or are looking to replace one.</strong> The StrongDM page says which part AccessFlow can take over and which it cannot. <a href="/compare/open-source-strongdm-alternative/">AccessFlow vs StrongDM</a></li>
+          </ul>
+          <p>These tools can also run side by side, and each comparison has a section on doing that.</p>
+        </section>
 
         <section class="docs-section scroll-pad" id="how-we-compare">
           <h2>How these pages are written</h2>
@@ -330,7 +341,7 @@
             </div>
             <div class="feat">
               <h3>AccessFlow vs hoop.dev</h3>
-              <p>hoop.dev is a gateway that keeps your existing clients working and records the session; AccessFlow is a proxy you submit a statement to and wait for a decision. The page explains why that difference matters more than any feature list. <a class="prose-link" href="/compare/accessflow-vs-hoop-dev/">Read the hoop.dev comparison →</a></p>
+              <p>hoop.dev sits on the connection, so existing clients and AI agents keep working while it applies rules; AccessFlow is a proxy you submit a statement to and wait for a decision. The page explains why that difference matters more than any feature list. <a class="prose-link" href="/compare/accessflow-vs-hoop-dev/">Read the hoop.dev comparison →</a></p>
             </div>
             <div class="feat">
               <h3>Open-source StrongDM alternative</h3>
@@ -347,11 +358,6 @@
           <h2>What AccessFlow is, and is not</h2>
           <p>AccessFlow is a governance layer you put between your team and your databases. A person or an AI agent submits a query through AccessFlow's own editor, REST API or Model Context Protocol (MCP) server; the statement is parsed, checked against a schema allow-list and, on the relational engines, a set of written review rules, then risk-scored by an AI analyzer, routed by policy to the right approvers, and only then executed, under column masking, row-level security and export controls, with every step written to an audit log whose entries are chained with a keyed hash so that a later edit is detectable. The same pipeline governs outbound API calls and CI/CD deployments. It is released under the Apache 2.0 licence, it has one edition with nothing held back, and it runs entirely inside your own infrastructure; with a local model behind it, it works with no internet access at all.</p>
           <p>It is just as important to say what it is not. AccessFlow does not speak any database wire protocol and offers no driver, so <code>psql</code>, DBeaver, Tableau or an application cannot point at it as if it were the database; programmatic access goes through the REST API or MCP, and both paths pass through review. It does not govern SSH, Kubernetes or remote-desktop access, it does not record interactive sessions, it does not manage schema migrations as versioned files, and there is no hosted edition. Several of the products on these pages do exactly those things, which is why each comparison has a section on running both. <a href="/docs/integrations/#no-driver">The full list of what AccessFlow is not →</a></p>
-        </section>
-
-        <section class="docs-section scroll-pad" id="read-first">
-          <h2>Which one to read first</h2>
-          <p>If your problem is migrations, that is, schema-changing DDL moving from a pull request through staging to production, start with <a href="/compare/accessflow-vs-bytebase/">Bytebase</a>; it is the only one of the four built around that lifecycle. If your engineers already have SSH or Kubernetes access through a single gateway and you want databases to follow the same door, read <a href="/compare/open-source-teleport-database-access-alternative/">Teleport</a> or <a href="/compare/accessflow-vs-hoop-dev/">hoop.dev</a>, depending on whether you lean towards certificates and a large managed-database catalogue or towards a lighter gateway with command-level reviews. If you are pricing a commercial platform and want to know what an open-source, self-hosted option covers and what it leaves out, read <a href="/compare/open-source-strongdm-alternative/">StrongDM</a>. And if the question is simply "who reviews the statement before it touches production data", every page answers that one the same way, because that is the thing AccessFlow was built to do.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="sources">
