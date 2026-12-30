@@ -69,6 +69,8 @@ import { MaskingTab } from '@/components/datasources/MaskingTab';
 import { listMaskingPolicies, maskingPolicyKeys } from '@/api/maskingPolicies';
 import { ExportPolicyTab } from '@/components/datasources/ExportPolicyTab';
 import { exportPolicyKeys, listExportPolicies } from '@/api/exportPolicies';
+import { ReviewersTab } from '@/components/datasources/ReviewersTab';
+import { datasourceReviewerKeys, listReviewers } from '@/api/datasourceReviewers';
 import { RowSecurityTab } from '@/components/datasources/RowSecurityTab';
 import { RowLimitTab } from '@/components/datasources/RowLimitTab';
 import { listRowLimitPolicies, rowLimitPolicyKeys } from '@/api/rowLimitPolicies';
@@ -92,6 +94,7 @@ import { noUrlCredentialsRule } from '@/utils/jdbcUrlCredentials';
 const SETTINGS_TABS = [
   'config',
   'permissions',
+  'reviewers',
   'effective-access',
   'schema',
   'masking',
@@ -114,7 +117,7 @@ export function DatasourceSettingsPage() {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [tab, setTab] = useUrlTab(SETTINGS_TABS, 'config');
-  const canExplainAccess = usePermission('DATASOURCE_PERMISSION_MANAGE');
+  const canManageAccess = usePermission('DATASOURCE_PERMISSION_MANAGE');
 
   const dsQuery = useQuery({
     queryKey: id ? datasourceKeys.detail(id) : ['datasources', 'detail', 'idle'],
@@ -127,6 +130,12 @@ export function DatasourceSettingsPage() {
     queryKey: id ? datasourceKeys.permissions(id) : ['datasources', 'permissions', 'idle'],
     queryFn: () => listPermissions(id!),
     enabled: !!id,
+  });
+
+  const reviewersQuery = useQuery({
+    queryKey: id ? datasourceReviewerKeys.list(id) : ['datasourceReviewers', 'list', 'idle'],
+    queryFn: () => listReviewers(id!),
+    enabled: !!id && canManageAccess,
   });
 
   const maskingPoliciesQuery = useQuery({
@@ -234,6 +243,7 @@ export function DatasourceSettingsPage() {
 
   const ds = dsQuery.data;
   const permissionsCount = permissionsQuery.data?.length ?? 0;
+  const reviewersCount = reviewersQuery.data?.length ?? 0;
   const maskingCount = maskingPoliciesQuery.data?.length ?? 0;
   const rowSecurityCount = rowSecurityPoliciesQuery.data?.length ?? 0;
   const exportPolicyCount = exportPoliciesQuery.data?.length ?? 0;
@@ -322,8 +332,12 @@ export function DatasourceSettingsPage() {
                   key: 'permissions',
                   label: t('datasources.settings.tab_permissions', { count: permissionsCount }),
                 },
-                ...(canExplainAccess
+                ...(canManageAccess
                   ? [
+                      {
+                        key: 'reviewers',
+                        label: t('datasources.settings.tab_reviewers', { count: reviewersCount }),
+                      },
                       {
                         key: 'effective-access',
                         label: t('datasources.settings.tab_effective_access'),
@@ -400,6 +414,7 @@ export function DatasourceSettingsPage() {
             />
           </div>
         )}
+        {tab === 'reviewers' && canManageAccess && <ReviewersTab dsId={ds.id} />}
         {tab === 'schema' && <SchemaTab dsId={ds.id} />}
         {tab === 'masking' && <MaskingTab dsId={ds.id} />}
         {tab === 'row-security' && <RowSecurityTab dsId={ds.id} />}
@@ -409,7 +424,7 @@ export function DatasourceSettingsPage() {
         {tab === 'classification' && <ClassificationTab dsId={ds.id} />}
         {tab === 'discovery' && <DiscoveryTab dsId={ds.id} />}
         {tab === 'er-diagram' && <ErDiagramTab dsId={ds.id} />}
-        {tab === 'effective-access' && canExplainAccess && (
+        {tab === 'effective-access' && canManageAccess && (
           <div className="u-p-gutter">
             <EffectivePermissionExplorer datasourceId={ds.id} />
           </div>

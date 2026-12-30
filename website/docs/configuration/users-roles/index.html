@@ -808,9 +808,10 @@
               users from the dropdown. Manually-added members are tagged
               <em>Manual</em> and stay put regardless of the IdP sync.</li>
             <li><strong>Use the group.</strong> On a datasource's <em>Reviewers</em> tab
-              (<code>/datasources/&lt;id&gt;/settings</code>), add the group as a reviewer. From
-              that point on, members of the group can see and decide queries against that
-              datasource (in addition to plan-approver rules). On the same page's
+              (<code>/datasources/&lt;id&gt;/settings</code>, under <em>Access</em>), click
+              <em>Add reviewer</em>, switch from <em>User</em> to <em>Group</em> and pick the group.
+              Its members can then see and decide queries on that datasource, as long as the
+              review plan also names them as approvers. On the same page's
               <em>Permissions</em> tab (and an API connector's <em>Permissions</em> tab) you can also
               <em>grant the group access</em> — switch the grant target from <em>User</em> to
               <em>Group</em> and every member inherits the read / write / DDL / break-glass grant.</li>
@@ -822,9 +823,13 @@
           </ol>
           <p>
             <strong>Per-datasource reviewer scoping.</strong> Once a datasource has at least one
-            assigned reviewer (a user or a group), only those reviewers see its queries. Datasources
-            with none fall back to the review-plan approvers — so adopting groups is purely additive,
-            no migration required.
+            assigned reviewer (a user or a group), only those reviewers can review its queries, and
+            only if the review plan names them too. If the only assignment is a group with no
+            members, nobody can. Remove the last reviewer and every approver in the plan can review
+            again, which is also how every datasource starts. There are two exceptions: on a
+            datasource with no review plan, assignments do not change who reviews its queries, and
+            in a <a href="/docs/workflows/#flow-request-groups">request group</a> the assigned
+            reviewers can approve in addition to the plans' approvers.
           </p>
           <figure class="docs-figure">
             <picture>
