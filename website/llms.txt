@@ -66,11 +66,13 @@ Sourced, dated comparisons with the products AccessFlow is evaluated against. Ev
 - [Add a datasource](https://accessflow.io/docs/guides/datasource/): Install an engine connector, connect a database, read its schema, and limit and mask what can be queried
 - [Send notifications](https://accessflow.io/docs/guides/notifications/): Configure system email so invitations work, then route review events to Slack, Teams, PagerDuty or a signed webhook
 - [Invite your team](https://accessflow.io/docs/guides/team/): Create accounts, choose roles, group people, and grant database access that expires on its own
+- [Grant temporary access](https://accessflow.io/docs/guides/temporary-access/): Let people request a few hours or days of access to a production database, have another person approve it, and let it expire on its own
 - [Connect SSO](https://accessflow.io/docs/guides/sso/): Sign in through your identity provider with OAuth 2.0 / OIDC or SAML 2.0, and provision users over SCIM
 - [Turn on AI analysis](https://accessflow.io/docs/guides/ai-analysis/): Point AccessFlow at an AI provider so every query reaches review with a risk level and an explanation
 - [Connect an AI agent](https://accessflow.io/docs/guides/ai-agents/): Let an AI agent query a production database over MCP through an account of its own, with table limits, masking, human approval and an audit trail
 - [Govern an API call](https://accessflow.io/docs/guides/api-governance/): Put review and approval in front of outbound REST, SOAP, GraphQL and gRPC calls, then replay a finished call or compare its response with the last run
 - [Gate a CI/CD pipeline](https://accessflow.io/docs/guides/deployment-approval/): Make a CI/CD deploy job wait for human approval before it releases, and record who approved it
+- [Approve schema changes](https://accessflow.io/docs/guides/schema-changes/): Promote database schema changes from dev to staging to production with an approval before each environment, plus drift checks
 - [Automate with Terraform](https://accessflow.io/docs/guides/terraform/): Declare datasources, review plans and policies as code with the Terraform / OpenTofu provider
 - [Ask the help assistant](https://accessflow.io/docs/guides/help-assistant/): Start AccessFlow, bind an AI provider, and ask the in-app assistant anything about the application — answered from the bundled documentation, with citations, for new users and admins alike
 - [Users & roles](https://accessflow.io/docs/configuration/users-roles/): Configure organizations, quotas, users, RBAC roles, groups and service accounts, grant just-in-time or break-glass access, limit datasources by client network (network zones), and monitor scheduled jobs
