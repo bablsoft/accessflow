@@ -16,4 +16,9 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
     boolean existsByIdAndGovernsApisTrue(UUID id);
 
     boolean existsByIdAndGovernsDeploymentsTrue(UUID id);
+
+    /** Self-service surface flags (V233); false for a missing organization. */
+    boolean existsByIdAndOffersAccessRequestsTrue(UUID id);
+
+    boolean existsByIdAndOffersErasureRequestsTrue(UUID id);
 }

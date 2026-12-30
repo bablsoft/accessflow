@@ -16,6 +16,7 @@ import { SaveTemplateModal } from '@/components/editor/SaveTemplateModal';
 import { LoadTemplateModal } from '@/components/editor/LoadTemplateModal';
 import { useSchemaIntrospect } from '@/hooks/useSchemaIntrospect';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import {
   EDITOR_PANEL_LIMITS,
   usePreferencesStore,
@@ -60,6 +61,7 @@ export function QueryAuthoringPanel({
   footer,
 }: QueryAuthoringPanelProps) {
   const { t } = useTranslation();
+  const { accessRequests } = useGovernanceDomains();
   const schemaQuery = useSchemaIntrospect(ds.id);
   const narrow = useMediaQuery('(max-width: 900px)');
   const schema = schemaQuery.data ?? EMPTY_SCHEMA;
@@ -90,7 +92,7 @@ export function QueryAuthoringPanel({
         datasources={datasources}
         onChangeDs={onChangeDs}
         // The group builder's drawer holds an unsaved draft that the link would abandon.
-        showRequestAccess={variant !== 'drawer'}
+        showRequestAccess={variant !== 'drawer' && accessRequests}
       />
       <div className="af-editor-center">
         <div className="af-editor-toolbar">

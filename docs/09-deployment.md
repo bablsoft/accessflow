@@ -684,6 +684,8 @@ accessflow.bootstrap.enabled                              → ACCESSFLOW_BOOTSTR
 accessflow.bootstrap.organization.name                    → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_NAME
 accessflow.bootstrap.organization.governs-apis            → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_GOVERNS_APIS
 accessflow.bootstrap.organization.governs-deployments     → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_GOVERNS_DEPLOYMENTS
+accessflow.bootstrap.organization.offers-access-requests  → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS
+accessflow.bootstrap.organization.offers-erasure-requests → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ERASURE_REQUESTS
 accessflow.bootstrap.admin.display-name                   → ACCESSFLOW_BOOTSTRAP_ADMIN_DISPLAY_NAME
 accessflow.bootstrap.service-accounts[0].email            → ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_0_EMAIL
 accessflow.bootstrap.service-accounts[0].api-key          → ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_0_API_KEY
@@ -704,6 +706,16 @@ booleans: an unset variable leaves whatever the row already holds, and the recon
 value on every run, to a freshly-created organization and a pre-existing one alike. They are a
 visibility hint only — they gate no route, permission or endpoint authorization, and an org admin
 can change the answer at `/admin/governance-domains`.
+
+`ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS` / `..._OFFERS_ERASURE_REQUESTS` declare
+whether the organization offers its users the self-service **Request access** (just-in-time access)
+and **Request erasure** surfaces. Both default to **on**; set one to `false` to hide its navigation
+entries — including the reviewer queues (*Access requests*, *Erasure review*) — its dashboard
+widget and the request shortcuts in the query editor, on *My access* and on *My requests*. Same rules as the `GOVERNS_*` pair: boxed booleans (unset leaves the
+stored value alone), re-applied to an existing organization only when the declared organization
+spec changes, visibility only (access and erasure requests stay fully usable through the API), and
+changeable later by an org admin at `/admin/governance-domains`. Helm:
+`bootstrap.organization.offersAccessRequests` / `.offersErasureRequests`.
 
 ### Reconcile order
 
@@ -775,6 +787,7 @@ bootstrap:
     name: Acme
     governsApis: true          # optional (#926) — omit to leave the stored value alone
     governsDeployments: true
+    offersErasureRequests: false   # optional — self-service surfaces default to on
   admin:
     email: admin@acme.com
     displayName: Initial Admin

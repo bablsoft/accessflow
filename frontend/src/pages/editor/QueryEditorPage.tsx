@@ -19,6 +19,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RouteFallback } from '@/components/layout/RouteFallback';
 import { useAuthStore } from '@/store/authStore';
+import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { clearEditorDraft, loadEditorDraft, saveEditorDraft } from './editorDraft';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
 import { RecurrencePicker } from '@/components/editor/RecurrencePicker';
@@ -95,6 +96,7 @@ function QueryEditor({
   resubmitProblem: loadedProblem,
 }: QueryEditorProps) {
   const { t } = useTranslation();
+  const { accessRequests } = useGovernanceDomains();
   const [original] = useState(loadedOriginal);
   const [resubmitProblem] = useState(loadedProblem);
   // Dismissing the banner keeps the text and drops the link to the original.
@@ -301,18 +303,22 @@ function QueryEditor({
       <EmptyState
         title={t('editor.no_datasource_title')}
         description={
-          canAddDatasource ? t('datasources.list.empty') : t('editor.no_datasource_description')
+          canAddDatasource
+            ? t('datasources.list.empty')
+            : accessRequests
+              ? t('editor.no_datasource_description')
+              : t('editor.no_datasource_description_ask_admin')
         }
         action={
           canAddDatasource ? (
             <Button type="primary" onClick={() => navigate('/datasources/new')}>
               {t('datasources.list.add_button')}
             </Button>
-          ) : (
+          ) : accessRequests ? (
             <Button type="primary" onClick={() => navigate(buildRequestAccessUrl())}>
               {t('editor.request_access')}
             </Button>
-          )
+          ) : undefined
         }
       />
     );
@@ -440,10 +446,14 @@ function QueryEditor({
                 data-testid="access-denied-alert"
                 title={accessDenial.detail ?? t('editor.submit_error')}
                 description={
-                  accessDenial.requestable ? undefined : t('editor.access_denied_ask_admin')
+                  !accessDenial.requestable
+                    ? t('editor.access_denied_ask_admin')
+                    : accessRequests
+                      ? undefined
+                      : t('editor.access_denied_ask_admin_for_access')
                 }
                 action={
-                  accessDenial.requestable ? (
+                  accessDenial.requestable && accessRequests ? (
                     <Button
                       size="small"
                       onClick={() => navigate(buildRequestAccessUrl(prefillFromDenial(accessDenial)))}

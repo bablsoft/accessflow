@@ -627,6 +627,22 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     expect(navigateMock).toHaveBeenCalledWith('/access-requests');
   });
 
+  it('offers no access request when the organization switched Request access off', async () => {
+    const { useAuthStore } = await import('@/store/authStore');
+    const user = useAuthStore.getState().user!;
+    useAuthStore.setState({ user: { ...user, offers_access_requests: false } });
+    try {
+      listDatasourcesMock.mockResolvedValue(page([]));
+      render(wrap(<QueryEditorPage />));
+      expect(await screen.findByText('No datasource to query')).toBeInTheDocument();
+      expect(screen.getByText(/Ask an administrator for access to start querying/)).toBeInTheDocument();
+      expect(screen.queryByText(/Request access to one/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+    } finally {
+      useAuthStore.setState({ user });
+    }
+  });
+
   it('points a user who can create datasources at the create wizard', async () => {
     const { useAuthStore } = await import('@/store/authStore');
     const user = useAuthStore.getState().user!;
@@ -743,6 +759,24 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
     const alert = await screen.findByTestId('access-denied-alert');
     expect(alert).toHaveTextContent('Ask an administrator');
     expect(within(alert).queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+  });
+
+  it('sends the user to an administrator when Request access is switched off', async () => {
+    const { useAuthStore } = await import('@/store/authStore');
+    const user = useAuthStore.getState().user!;
+    useAuthStore.setState({ user: { ...user, offers_access_requests: false } });
+    try {
+      submitQueryMock.mockRejectedValue(refusal());
+      await submit();
+
+      const alert = await screen.findByTestId('access-denied-alert');
+      expect(alert).toHaveTextContent('Ask an administrator for access.');
+      // A request would cure this refusal; the organization just does not offer the form.
+      expect(alert).not.toHaveTextContent('An access request cannot fix this');
+      expect(within(alert).queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+    } finally {
+      useAuthStore.setState({ user });
+    }
   });
 
   it('clears the notice when the statement changes', async () => {

@@ -49,6 +49,15 @@ public class OrganizationEntity {
     @Column(name = "governs_deployments", nullable = false)
     private boolean governsDeployments = false;
 
+    // Self-service surfaces the org offers (V233): the JIT "Request access" and "Request erasure"
+    // flows. Visibility only, like the two flags above — they never gate the access or lifecycle
+    // modules. On by default so an existing org keeps offering both.
+    @Column(name = "offers_access_requests", nullable = false)
+    private boolean offersAccessRequests = true;
+
+    @Column(name = "offers_erasure_requests", nullable = false)
+    private boolean offersErasureRequests = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 

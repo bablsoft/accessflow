@@ -34,6 +34,8 @@ class UserSummaryFactoryTest {
     void carriesResolvedPermissionsSortedAndTheOrganizationsGovernanceDomains() {
         when(lookup.governsApis(ORG)).thenReturn(true);
         when(lookup.governsDeployments(ORG)).thenReturn(false);
+        when(lookup.offersAccessRequests(ORG)).thenReturn(true);
+        when(lookup.offersErasureRequests(ORG)).thenReturn(false);
 
         var summary = factory.of(view(UserRoleType.ANALYST));
 
@@ -46,6 +48,31 @@ class UserSummaryFactoryTest {
                         .map(Permission::name).sorted().toArray(String[]::new));
         assertThat(summary.governsApis()).isTrue();
         assertThat(summary.governsDeployments()).isFalse();
+        // Asymmetric on purpose — a transposed pair in the factory would pass if both were equal.
+        assertThat(summary.offersAccessRequests()).isTrue();
+        assertThat(summary.offersErasureRequests()).isFalse();
+    }
+
+    @Test
+    void reportsNeitherSelfServiceSurfaceWhenTheOrganizationOffersNone() {
+        when(lookup.offersAccessRequests(ORG)).thenReturn(false);
+        when(lookup.offersErasureRequests(ORG)).thenReturn(false);
+
+        var summary = factory.of(view(UserRoleType.ANALYST));
+
+        assertThat(summary.offersAccessRequests()).isFalse();
+        assertThat(summary.offersErasureRequests()).isFalse();
+    }
+
+    @Test
+    void reportsBothSelfServiceSurfacesWhenTheOrganizationOffersThem() {
+        when(lookup.offersAccessRequests(ORG)).thenReturn(true);
+        when(lookup.offersErasureRequests(ORG)).thenReturn(true);
+
+        var summary = factory.of(view(UserRoleType.ANALYST));
+
+        assertThat(summary.offersAccessRequests()).isTrue();
+        assertThat(summary.offersErasureRequests()).isTrue();
     }
 
     @Test

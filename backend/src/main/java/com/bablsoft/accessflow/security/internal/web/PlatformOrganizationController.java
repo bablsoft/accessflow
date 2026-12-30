@@ -98,7 +98,8 @@ class PlatformOrganizationController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update an organization's name, quotas and governance domains")
+    @Operation(summary = "Update an organization's name, quotas, governance domains and "
+            + "self-service surfaces")
     @ApiResponse(responseCode = "200", description = "Organization updated")
     @ApiResponse(responseCode = "404", description = "Organization not found")
     OrganizationResponse update(@PathVariable UUID id,
@@ -112,7 +113,9 @@ class PlatformOrganizationController {
                 request.maxUsers(),
                 request.maxQueriesPerDay(),
                 request.governsApis(),
-                request.governsDeployments()));
+                request.governsDeployments(),
+                request.offersAccessRequests(),
+                request.offersErasureRequests()));
         recordAudit(AuditAction.ORGANIZATION_UPDATED, id, caller, auditContext, Map.of());
         return OrganizationResponse.from(updated);
     }

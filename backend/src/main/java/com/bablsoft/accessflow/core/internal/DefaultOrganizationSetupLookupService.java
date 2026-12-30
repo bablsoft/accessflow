@@ -41,4 +41,16 @@ class DefaultOrganizationSetupLookupService implements OrganizationSetupLookupSe
     public boolean governsDeployments(UUID organizationId) {
         return organizationRepository.existsByIdAndGovernsDeploymentsTrue(organizationId);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean offersAccessRequests(UUID organizationId) {
+        return organizationRepository.existsByIdAndOffersAccessRequestsTrue(organizationId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean offersErasureRequests(UUID organizationId) {
+        return organizationRepository.existsByIdAndOffersErasureRequestsTrue(organizationId);
+    }
 }

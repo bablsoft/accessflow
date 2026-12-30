@@ -85,4 +85,36 @@ class DefaultOrganizationSetupLookupServiceTest {
 
         assertThat(service.governsDeployments(orgId)).isFalse();
     }
+
+    @Test
+    void offersAccessRequestsDelegatesToRepository() {
+        var orgId = UUID.randomUUID();
+        when(organizationRepository.existsByIdAndOffersAccessRequestsTrue(orgId)).thenReturn(true);
+
+        assertThat(service.offersAccessRequests(orgId)).isTrue();
+    }
+
+    @Test
+    void offersAccessRequestsReturnsFalseWhenFlagUnset() {
+        var orgId = UUID.randomUUID();
+        when(organizationRepository.existsByIdAndOffersAccessRequestsTrue(orgId)).thenReturn(false);
+
+        assertThat(service.offersAccessRequests(orgId)).isFalse();
+    }
+
+    @Test
+    void offersErasureRequestsDelegatesToRepository() {
+        var orgId = UUID.randomUUID();
+        when(organizationRepository.existsByIdAndOffersErasureRequestsTrue(orgId)).thenReturn(true);
+
+        assertThat(service.offersErasureRequests(orgId)).isTrue();
+    }
+
+    @Test
+    void offersErasureRequestsReturnsFalseWhenFlagUnset() {
+        var orgId = UUID.randomUUID();
+        when(organizationRepository.existsByIdAndOffersErasureRequestsTrue(orgId)).thenReturn(false);
+
+        assertThat(service.offersErasureRequests(orgId)).isFalse();
+    }
 }

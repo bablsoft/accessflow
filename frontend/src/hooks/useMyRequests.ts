@@ -131,7 +131,7 @@ export function useMyRequests(): MyRequests {
       toRow: requestGroupToRow,
     }),
     access: useKind({
-      enabled: signedIn,
+      enabled: signedIn && domains.accessRequests,
       queryKey: accessRequestKeys.infiniteMine({ size }),
       fetchPage: (page) => listMyAccessRequests({ size, page }),
       toRow: accessRequestToRow,

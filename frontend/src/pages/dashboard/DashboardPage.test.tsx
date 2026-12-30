@@ -130,7 +130,12 @@ const { default: DashboardPage } = await import('./DashboardPage');
 /** `domains` omitted ⇒ the flags are absent from the payload, which must fail open (#926). */
 function setRole(
   role: keyof typeof SYSTEM_ROLE_PERMISSIONS,
-  domains?: { governs_apis?: boolean; governs_deployments?: boolean },
+  domains?: {
+    governs_apis?: boolean;
+    governs_deployments?: boolean;
+    offers_access_requests?: boolean;
+    offers_erasure_requests?: boolean;
+  },
 ) {
   useAuthStore.setState({
     user: {
@@ -468,6 +473,24 @@ describe('DashboardPage', () => {
 
       expect(screen.getByTestId('dashboard-widget-recentApiRequests')).toBeInTheDocument();
       expect(screen.getByTestId('dashboard-widget-myDeployments')).toBeInTheDocument();
+      expect(screen.getByTestId('dashboard-widget-myAccessRequests')).toBeInTheDocument();
+    });
+
+    it('drops the access-requests widget when the org offers no self-service access requests', async () => {
+      setRole('ADMIN', { offers_access_requests: false });
+      renderPage();
+      await waitFor(() => expect(screen.getByTestId('dashboard-stat-pending')).toBeInTheDocument());
+
+      expect(screen.queryByTestId('dashboard-widget-myAccessRequests')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dashboard-widget-recentQueries')).toBeInTheDocument();
+    });
+
+    it('keeps the access-requests widget when only erasure requests are switched off', async () => {
+      setRole('ADMIN', { offers_erasure_requests: false });
+      renderPage();
+      await waitFor(() => expect(screen.getByTestId('dashboard-stat-pending')).toBeInTheDocument());
+
+      expect(screen.getByTestId('dashboard-widget-myAccessRequests')).toBeInTheDocument();
     });
   });
 

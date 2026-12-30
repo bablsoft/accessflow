@@ -46,7 +46,7 @@ class OrganizationReconcilerTest {
 
     @Test
     void throwsWhenNameIsBlank() {
-        assertThatThrownBy(() -> reconciler.reconcile(new OrganizationSpec("  ", null, null, null)))
+        assertThatThrownBy(() -> reconciler.reconcile(new OrganizationSpec("  ", null, null, null, null, null)))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -55,7 +55,7 @@ class OrganizationReconcilerTest {
         var existingId = UUID.randomUUID();
         when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
 
-        var result = reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null));
+        var result = reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, null, null));
 
         assertThat(result).isEqualTo(existingId);
         verify(organizationProvisioningService, never()).create(org.mockito.ArgumentMatchers.anyString(),
@@ -70,7 +70,7 @@ class OrganizationReconcilerTest {
         when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.empty());
         when(organizationProvisioningService.create("Acme", null)).thenReturn(newId);
 
-        var result = reconciler.reconcile(new OrganizationSpec("Acme", null, null, null));
+        var result = reconciler.reconcile(new OrganizationSpec("Acme", null, null, null, null, null));
 
         assertThat(result).isEqualTo(newId);
         var captor = ArgumentCaptor.forClass(BootstrapResourceUpsertedEvent.class);
@@ -91,7 +91,7 @@ class OrganizationReconcilerTest {
         when(organizationProvisioningService.findBySlug("custom-slug")).thenReturn(Optional.empty());
         when(organizationProvisioningService.create("Acme", "custom-slug")).thenReturn(newId);
 
-        var result = reconciler.reconcile(new OrganizationSpec("Acme", "custom-slug", null, null));
+        var result = reconciler.reconcile(new OrganizationSpec("Acme", "custom-slug", null, null, null, null));
 
         assertThat(result).isEqualTo(newId);
     }
@@ -102,7 +102,7 @@ class OrganizationReconcilerTest {
         when(organizationProvisioningService.findBySlug("org")).thenReturn(Optional.empty());
         when(organizationProvisioningService.create("!!!", null)).thenReturn(newId);
 
-        var result = reconciler.reconcile(new OrganizationSpec("!!!", null, null, null));
+        var result = reconciler.reconcile(new OrganizationSpec("!!!", null, null, null, null, null));
 
         assertThat(result).isEqualTo(newId);
     }
@@ -113,7 +113,7 @@ class OrganizationReconcilerTest {
         when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.empty());
         when(organizationProvisioningService.create("Acme", "acme")).thenReturn(orgId);
 
-        reconciler.reconcile(new OrganizationSpec("Acme", "acme", true, false));
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", true, false, null, null));
 
         var command = ArgumentCaptor.forClass(UpdateOrganizationCommand.class);
         verify(organizationAdminService).update(eq(orgId), command.capture());
@@ -130,7 +130,7 @@ class OrganizationReconcilerTest {
         when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
                 .thenReturn(Optional.of("a-stale-fingerprint"));
 
-        var result = reconciler.reconcile(new OrganizationSpec("Acme", "acme", true, true));
+        var result = reconciler.reconcile(new OrganizationSpec("Acme", "acme", true, true, null, null));
 
         assertThat(result).isEqualTo(existingId);
         var command = ArgumentCaptor.forClass(UpdateOrganizationCommand.class);
@@ -145,8 +145,9 @@ class OrganizationReconcilerTest {
     void leavesAnExistingOrganizationAloneWhenTheDeclaredSpecIsUnchanged() {
         var existingId = UUID.randomUUID();
         when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
-        // The fingerprint the previous run stored for exactly this spec.
-        var spec = new OrganizationSpec("Acme", "acme", true, true);
+        // The fingerprint the previous run stored for exactly this spec. It has no offers_* keys,
+        // which also pins that undeclared self-service flags keep a pre-V233 fingerprint stable.
+        var spec = new OrganizationSpec("Acme", "acme", true, true, null, null);
         var stored = fingerprinter.fingerprint(new java.util.LinkedHashMap<>(java.util.Map.of(
                 "name", "Acme", "slug", "acme", "governs_apis", true, "governs_deployments", true)));
         when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
@@ -161,11 +162,63 @@ class OrganizationReconcilerTest {
     }
 
     @Test
+    void appliesSelfServiceSurfacesToANewlyCreatedOrganization() {
+        var orgId = UUID.randomUUID();
+        when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.empty());
+        when(organizationProvisioningService.create("Acme", "acme")).thenReturn(orgId);
+
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, false, true));
+
+        var command = ArgumentCaptor.forClass(UpdateOrganizationCommand.class);
+        verify(organizationAdminService).update(eq(orgId), command.capture());
+        assertThat(command.getValue().offersAccessRequests()).isFalse();
+        assertThat(command.getValue().offersErasureRequests()).isTrue();
+        // Undeclared governance domains stay null, so the provisioning default is kept.
+        assertThat(command.getValue().governsApis()).isNull();
+        assertThat(command.getValue().governsDeployments()).isNull();
+    }
+
+    @Test
+    void appliesSelfServiceSurfacesToAnExistingOrganizationWhoseDeclaredSpecChanged() {
+        var existingId = UUID.randomUUID();
+        when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
+        when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
+                .thenReturn(Optional.of("a-stale-fingerprint"));
+
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, null, false));
+
+        var command = ArgumentCaptor.forClass(UpdateOrganizationCommand.class);
+        verify(organizationAdminService).update(eq(existingId), command.capture());
+        assertThat(command.getValue().offersAccessRequests()).isNull();
+        assertThat(command.getValue().offersErasureRequests()).isFalse();
+    }
+
+    @Test
+    void leavesAnExistingOrganizationAloneWhenTheDeclaredSelfServiceSpecIsUnchanged() {
+        var existingId = UUID.randomUUID();
+        when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
+        var fields = new java.util.LinkedHashMap<String, Object>();
+        fields.put("name", "Acme");
+        fields.put("slug", "acme");
+        fields.put("governs_apis", null);
+        fields.put("governs_deployments", null);
+        fields.put("offers_access_requests", false);
+        fields.put("offers_erasure_requests", false);
+        var stored = fingerprinter.fingerprint(fields);
+        when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
+                .thenReturn(Optional.of(stored));
+
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, false, false));
+
+        verify(organizationAdminService, never()).update(any(), any());
+    }
+
+    @Test
     void leavesGovernanceDomainsAloneWhenTheSpecSetsNeither() {
         var existingId = UUID.randomUUID();
         when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
 
-        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null));
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, null, null));
 
         verify(organizationAdminService, never()).update(any(), any());
     }

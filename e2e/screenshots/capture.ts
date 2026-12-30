@@ -39,7 +39,7 @@ import {
   executeApiRequestViaApi,
   waitForApiConnectorProbed,
 } from '../helpers/apiConnectors';
-import { setGovernanceDomainsViaApi } from '../helpers/governanceDomains';
+import { ALL_GOVERNANCE_DOMAINS_ON, setGovernanceDomainsViaApi } from '../helpers/governanceDomains';
 import {
   createDeploymentPipelineViaApi,
   createDeploymentEnvironmentViaApi,
@@ -718,10 +718,7 @@ async function seedData() {
   // pipeline seeded above satisfy the two onboarding steps the domains add, so the admin
   // setup-progress banner stays hidden instead of appearing across every capture.
   try {
-    await setGovernanceDomainsViaApi(api, adminToken, {
-      governs_apis: true,
-      governs_deployments: true,
-    });
+    await setGovernanceDomainsViaApi(api, adminToken, ALL_GOVERNANCE_DOMAINS_ON);
     console.log('[seed] governance domains: API + deployments on');
   } catch (e) {
     console.warn(`  [warn] governance domains: ${(e as Error).message}`);

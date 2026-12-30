@@ -154,6 +154,27 @@ class PlatformOrganizationControllerIntegrationTest {
         // Omitted governance flags are left alone (null-means-skip).
         assertThat(result).bodyJson().extractingPath("$.governs_apis").asBoolean().isFalse();
         assertThat(result).bodyJson().extractingPath("$.governs_deployments").asBoolean().isFalse();
+        // Omitted self-service flags keep their default (on).
+        assertThat(result).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isTrue();
+        assertThat(result).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isTrue();
+    }
+
+    @Test
+    void updateChangesSelfServiceSurfaces() {
+        var result = mvc.put().uri("/api/v1/platform/organizations/" + otherOrg.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + platformToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"offers_access_requests":false,"offers_erasure_requests":true}
+                        """)
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertThat(result).bodyJson().extractingPath("$.offers_access_requests").asBoolean().isFalse();
+        assertThat(result).bodyJson().extractingPath("$.offers_erasure_requests").asBoolean().isTrue();
+        var reloaded = organizationRepository.findById(otherOrg.getId()).orElseThrow();
+        assertThat(reloaded.isOffersAccessRequests()).isFalse();
+        assertThat(reloaded.isOffersErasureRequests()).isTrue();
     }
 
     @Test

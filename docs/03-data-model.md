@@ -27,6 +27,8 @@ through the `/api/v1/platform/organizations` endpoints (see [04-api-spec.md → 
 | `max_queries_per_day` | INTEGER nullable (AF-456) — per-org cap on query submissions. NULL or 0 = unlimited. Enforced as a rolling trailing-24h count over `query_requests` (no counter table, no reset job); breach → HTTP 409 `QUOTA_EXCEEDED`. |
 | `governs_apis` | BOOLEAN NOT NULL DEFAULT false (AF-898) — the org opted into API access governance in the first-run wizard. A **visibility hint, not an entitlement**: it adds the "create your first API connector" step to `GET /admin/setup-progress` and, since #926, decides whether the SPA offers the API sidebar sub-sections, the API review-hub tab and the API dashboard widgets. It gates no route, permission or endpoint authorization — `apigov` stays fully usable either way and every deep link keeps working. Settable at `POST /auth/setup`, changeable by an org admin via `PUT /admin/governance-domains` or by a platform admin via `PUT /platform/organizations/{id}`. |
 | `governs_deployments` | BOOLEAN NOT NULL DEFAULT false (AF-898) — the same for deployment approval governance: the "create your first deployment pipeline" step, plus the Deployments sidebar sub-sections, the Deployments/Rollbacks review-hub tabs and the three deployment dashboard widgets (#926). |
+| `offers_access_requests` | BOOLEAN NOT NULL DEFAULT true — the org offers the self-service just-in-time **Request access** surface (`/access-requests`, AF-378 / #582). Visibility only, like the two `governs_*` flags: when false the SPA hides the navigation entry and dashboard widget, but no route, permission, endpoint or submission reads it — access requests stay fully usable. Changeable by an org admin via `PUT /admin/governance-domains`, by a platform admin via `PUT /platform/organizations/{id}`, or declared at bootstrap. |
+| `offers_erasure_requests` | BOOLEAN NOT NULL DEFAULT true — the same for the self-service **Request erasure** surface (`/lifecycle/erasure`, AF-499 / AF-519). |
 | `created_at` | TIMESTAMPTZ |
 | `updated_at` | TIMESTAMPTZ |
 
@@ -34,6 +36,8 @@ The `disabled` / `max_*` columns are added by `V87__org_isolation_quotas_platfor
 `governs_*` columns are added by `V158__organization_governance_domains.sql`, whose backfill sets each
 flag to `true` for any organization that already owns an `api_connectors` / `deployment_pipelines`
 row — an upgraded tenant never gets its checklist re-opened with a step it has already satisfied.
+The two `offers_*` columns are added by `V233__organization_self_service_surfaces.sql`; they default
+to `true`, so every existing organization keeps offering both surfaces and no backfill is needed.
 
 ---
 

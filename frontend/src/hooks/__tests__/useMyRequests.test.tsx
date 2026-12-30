@@ -113,6 +113,15 @@ describe('useMyRequests (#1457)', () => {
     expect(mocks.deployments).not.toHaveBeenCalled();
   });
 
+  it('neither fetches nor offers access requests when the organization does not offer them', async () => {
+    signIn({ offers_access_requests: false });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.kinds).not.toContain('access');
+    expect(result.current.rows.map((r) => r.kind)).not.toContain('access');
+    expect(mocks.access).not.toHaveBeenCalled();
+  });
+
   it('keeps the other kinds when one fails, and retries that one', async () => {
     mocks.apis.mockRejectedValueOnce(new Error('down'));
     const { result } = setup();

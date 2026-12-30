@@ -83,7 +83,9 @@
     "platform_admin": false,
     "preferred_language": "es",
     "governs_apis": true,
-    "governs_deployments": false
+    "governs_deployments": false,
+    "offers_access_requests": true,
+    "offers_erasure_requests": true
   }
 }
 ```
@@ -91,7 +93,7 @@
 `role` is the user's effective role **name** — a system role or a custom role's name — and
 `permissions` is the resolved functional-permission set of that role (AF-522); the SPA gates
 navigation and routes on `permissions`, never on the role string. The same fields appear on
-`GET /api/v1/me`. `preferred_language` is the BCP-47 code the user has chosen via `PUT /me/localization`, or `null` when they have never set one (the SPA falls back to the org's `default_language` from `GET /me/localization`). `auth_provider` and `totp_enabled` let the SPA decide whether to expose the password and 2FA sections on `/profile`. `platform_admin` (AF-456) is a boolean — `true` for super-admins who additionally hold the `PLATFORM_ADMIN` authority and may reach the cross-org `/api/v1/platform/organizations` management plane; the SPA uses it to show the "Platform" navigation group. The same user object (including `platform_admin`) is returned by `GET /api/v1/me`, except for the two `governs_*` flags below, which ride the authentication payloads only.
+`GET /api/v1/me`. `preferred_language` is the BCP-47 code the user has chosen via `PUT /me/localization`, or `null` when they have never set one (the SPA falls back to the org's `default_language` from `GET /me/localization`). `auth_provider` and `totp_enabled` let the SPA decide whether to expose the password and 2FA sections on `/profile`. `platform_admin` (AF-456) is a boolean — `true` for super-admins who additionally hold the `PLATFORM_ADMIN` authority and may reach the cross-org `/api/v1/platform/organizations` management plane; the SPA uses it to show the "Platform" navigation group. The same user object (including `platform_admin`) is returned by `GET /api/v1/me`, except for the two `governs_*` and two `offers_*` flags below, which ride the authentication payloads only.
 
 `governs_apis` / `governs_deployments` (#926) echo the organization's governance-domain flags
 (`organizations.governs_apis` / `.governs_deployments`, AF-898). They are the SPA's single source
@@ -104,6 +106,13 @@ explicit `false` hides anything. They ride the same payload from `POST /auth/log
 `POST /auth/refresh`, `POST /auth/saml/exchange` and `POST /auth/oauth2/exchange`, and refresh with
 the session; an admin who changes them through `PUT /admin/governance-domains` sees the navigation
 react immediately because the SPA patches its cached user.
+
+`offers_access_requests` / `offers_erasure_requests` echo the organization's **self-service
+surface** flags (`organizations.offers_access_requests` / `.offers_erasure_requests`, default
+`true`): whether the SPA offers the just-in-time **Request access** entry (`/access-requests`) and
+the **Request erasure** entry (`/lifecycle/erasure`) in its navigation and dashboard widgets. Same
+contract as the `governs_*` pair — visibility only, carried by the same four payloads, changed
+through the same `PUT /admin/governance-domains`, and the SPA fails open when one is absent.
 
 The response also sets a `refresh_token` cookie scoped to `Path=/api/v1/auth` with `HttpOnly; Secure; SameSite=Strict` and a 7-day max-age.
 
@@ -8650,7 +8659,8 @@ its areas are left out, the reason goes to the server log, and every other check
 
 ### GET /admin/governance-domains
 
-Returns the governance domains the **caller's own** organization has opted into (#926). Scoped from
+Returns the governance domains the **caller's own** organization has opted into (#926), and the
+self-service surfaces it offers. Scoped from
 the JWT — there is no id in the path, so it can never read another tenant. Gated on
 `SETUP_PROGRESS_VIEW`, the permission that already exposes both flags through
 `GET /admin/setup-progress`; no new permission was minted.
@@ -8659,9 +8669,14 @@ the JWT — there is no id in the path, so it can never read another tenant. Gat
 ```json
 {
   "governs_apis": true,
-  "governs_deployments": false
+  "governs_deployments": false,
+  "offers_access_requests": true,
+  "offers_erasure_requests": true
 }
 ```
+
+`offers_access_requests` / `offers_erasure_requests` are the self-service surface flags (default
+`true`) — whether the SPA offers the **Request access** and **Request erasure** entries.
 
 **Response 401:** Not authenticated. **Response 403:** Caller lacks `SETUP_PROGRESS_VIEW`.
 
@@ -8669,26 +8684,34 @@ the JWT — there is no id in the path, so it can never read another tenant. Gat
 
 Replaces both flags for the caller's own organization — the in-app way back for an admin who
 declined a domain in the first-run wizard, which before #926 needed a platform admin on
-`PUT /platform/organizations/{id}`. There is no partial update: both booleans are required.
-Internally this reuses `UpdateOrganizationCommand` with every name/quota field left null, so this
-path can only ever move the two flags.
+`PUT /platform/organizations/{id}`. The two `governs_*` booleans are required and always replaced.
+The two `offers_*` booleans are optional: an omitted (or `null`) one leaves the stored value
+unchanged, so a client that predates them cannot reset them. Internally this reuses
+`UpdateOrganizationCommand` with every name/quota field left null, so this path can only ever move
+these four flags.
 
 Turning a domain off is a **visibility** change: it stops the SPA offering that domain's sidebar
 sub-sections, review-hub tabs and dashboard widgets. It revokes no permission, unregisters no
 route, and changes no endpoint's authorization — `apigov` and `deploygov` stay fully usable, and a
-deep link into either keeps working.
+deep link into either keeps working. Turning a self-service surface off is the same kind of
+change: the SPA stops offering **Request access** / **Request erasure**, while access and erasure
+requests stay fully usable through the API and every deep link.
 
 **Request:**
 ```json
 {
   "governs_apis": true,
-  "governs_deployments": true
+  "governs_deployments": true,
+  "offers_access_requests": false,
+  "offers_erasure_requests": true
 }
 ```
 
-Validation: both fields are required (`400` when either is missing).
+Validation: `governs_apis` and `governs_deployments` are required (`400` when either is missing);
+`offers_access_requests` and `offers_erasure_requests` are optional.
 
-Audited as `ORGANIZATION_UPDATED` against the caller's own organization, with the two new values in
+Audited as `ORGANIZATION_UPDATED` against the caller's own organization, with the four resulting
+values (`governs_apis`, `governs_deployments`, `offers_access_requests`, `offers_erasure_requests`) in
 the metadata — the same action the platform-admin path records for the same column write, so
 neither surface is a silent way to change what the organization sees. The `GET` is not audited.
 
@@ -9118,6 +9141,8 @@ caller without the authority gets `403`. Every mutation is audited against the t
   "max_queries_per_day": 5000,
   "governs_apis": true,
   "governs_deployments": false,
+  "offers_access_requests": true,
+  "offers_erasure_requests": true,
   "created_at": "2026-06-18T10:30:00Z",
   "updated_at": "2026-06-18T10:30:00Z"
 }
@@ -9127,6 +9152,8 @@ A `max_*` value of `null` or `0` means unlimited. `governs_apis` / `governs_depl
 governance-domain flags (AF-898) first set by the setup wizard — see
 [`POST /auth/setup`](#post-authsetup). Since #926 they decide which sidebar sub-sections,
 review-hub tabs and dashboard widgets the SPA offers, on top of the onboarding checklist steps.
+`offers_access_requests` / `offers_erasure_requests` are the self-service surface flags (default
+`true`, visibility only) — see [`PUT /admin/governance-domains`](#put-admingovernance-domains).
 
 ### GET /platform/organizations — Query Parameters
 
@@ -9150,6 +9177,8 @@ review-hub tabs and dashboard widgets the SPA offers, on top of the onboarding c
       "max_queries_per_day": 5000,
       "governs_apis": true,
       "governs_deployments": false,
+      "offers_access_requests": true,
+      "offers_erasure_requests": true,
       "created_at": "2026-06-18T10:30:00Z",
       "updated_at": "2026-06-18T10:30:00Z"
     }
@@ -9195,16 +9224,19 @@ The organization response object.
   "max_users": 200,
   "max_queries_per_day": 10000,
   "governs_apis": true,
-  "governs_deployments": true
+  "governs_deployments": true,
+  "offers_access_requests": true,
+  "offers_erasure_requests": false
 }
 ```
 
-Updates the name, quotas and governance-domain flags. A `null` field is left unchanged; a quota of
-`0` sets the limit to unlimited. This is the **cross-org** way to change the answer given in the
-first-run wizard; an org admin changes it for their own tenant at
-[`PUT /admin/governance-domains`](#put-admingovernance-domains), and both paths write the same two
+Updates the name, quotas, governance-domain flags and self-service surface flags. A `null` field
+is left unchanged; a quota of `0` sets the limit to unlimited. This is the **cross-org** way to
+change the answer given in the first-run wizard; an org admin changes it for their own tenant at
+[`PUT /admin/governance-domains`](#put-admingovernance-domains), and both paths write the same four
 columns. The flags decide what the SPA *offers* — onboarding checklist steps, sidebar sub-sections,
-review-hub tabs and dashboard widgets — and never what anyone may access (#926).
+review-hub tabs, the **Request access** / **Request erasure** entries and dashboard widgets — and
+never what anyone may access (#926).
 
 **Response 200:** The updated organization response object.
 **Response 404:** `ORGANIZATION_NOT_FOUND`.

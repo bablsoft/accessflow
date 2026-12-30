@@ -196,6 +196,21 @@ class AuthControllerTest {
     }
 
     @Test
+    void loginPayloadCarriesTheOrganizationsSelfServiceSurfaces() {
+        var user = userView(UserRoleType.ANALYST);
+        when(authenticationService.login(any()))
+                .thenReturn(new AuthResult("access", "refresh", "Bearer", 900L, user));
+        when(organizationSetupLookupService.offersAccessRequests(any())).thenReturn(true);
+        when(organizationSetupLookupService.offersErasureRequests(any())).thenReturn(false);
+
+        var login = controller.login(new LoginRequest("alice@example.com", "Password123!", null),
+                auditContext, new MockHttpServletResponse());
+
+        assertThat(login.getBody().user().offersAccessRequests()).isTrue();
+        assertThat(login.getBody().user().offersErasureRequests()).isFalse();
+    }
+
+    @Test
     void loginPropagatesTotpRequiredWithoutAudit() {
         when(authenticationService.login(any()))
                 .thenThrow(new TotpRequiredException("totp required"));
@@ -319,6 +334,8 @@ class AuthControllerTest {
 
         assertThat(resp.getStatusCode().value()).isEqualTo(200);
         assertThat(resp.getBody().accessToken()).isEqualTo("new-access");
+        // An unstubbed lookup reads false — the refresh payload comes from the same factory.
+        assertThat(resp.getBody().user().offersAccessRequests()).isFalse();
     }
 
     @Test

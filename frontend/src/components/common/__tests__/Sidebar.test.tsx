@@ -650,6 +650,55 @@ describe('Sidebar — unified review queue (#772)', () => {
       expect(screen.queryByText('Governance domains')).not.toBeInTheDocument();
     });
   });
+
+  describe('self-service surface visibility', () => {
+    const SELF_SERVICE = ['/access-requests', '/admin/access-requests', '/lifecycle/erasure', '/lifecycle/erasure-reviews'];
+
+    /** Every nav link's href, across all (expanded) sub-sections. */
+    function hrefs(container: HTMLElement): string[] {
+      return Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href') ?? '');
+    }
+
+    it('offers all four entries for a session that predates the flags', () => {
+      expandAll();
+      const { container } = renderSidebar(adminUser);
+      expect(hrefs(container)).toEqual(expect.arrayContaining(SELF_SERVICE));
+    });
+
+    it('hides Request access and the access-request review page when access requests are off', () => {
+      expandAll();
+      const { container } = renderSidebar({ ...adminUser, offers_access_requests: false });
+      const shown = hrefs(container);
+      expect(shown).not.toContain('/access-requests');
+      expect(shown).not.toContain('/admin/access-requests');
+      expect(shown).toContain('/lifecycle/erasure');
+      expect(shown).toContain('/lifecycle/erasure-reviews');
+      // Siblings in the same sub-sections stay.
+      expect(shown).toContain('/reviews/attestations');
+      expect(shown).toContain('/admin/review-plans');
+    });
+
+    it('hides Request erasure and the erasure review page when erasure requests are off', () => {
+      expandAll();
+      const { container } = renderSidebar({ ...adminUser, offers_erasure_requests: false });
+      const shown = hrefs(container);
+      expect(shown).not.toContain('/lifecycle/erasure');
+      expect(shown).not.toContain('/lifecycle/erasure-reviews');
+      expect(shown).toContain('/access-requests');
+      expect(shown).toContain('/admin/access-requests');
+    });
+
+    it('hides all four with both surfaces off', () => {
+      expandAll();
+      const { container } = renderSidebar({
+        ...adminUser,
+        offers_access_requests: false,
+        offers_erasure_requests: false,
+      });
+      const shown = hrefs(container);
+      for (const href of SELF_SERVICE) expect(shown).not.toContain(href);
+    });
+  });
 });
 
 describe('Sidebar — governance presets (#1436)', () => {

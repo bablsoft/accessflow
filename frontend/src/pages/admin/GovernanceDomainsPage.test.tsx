@@ -33,7 +33,12 @@ function renderPage() {
   return render(<GovernanceDomainsPage />, { wrapper });
 }
 
-const both: GovernanceDomainsConfig = { governs_apis: true, governs_deployments: true };
+const all: GovernanceDomainsConfig = {
+  governs_apis: true,
+  governs_deployments: true,
+  offers_access_requests: true,
+  offers_erasure_requests: true,
+};
 
 describe('GovernanceDomainsPage (#926)', () => {
   beforeEach(() => {
@@ -58,32 +63,79 @@ describe('GovernanceDomainsPage (#926)', () => {
     });
   });
 
-  it('renders both switches checked for an organization governing both domains', async () => {
-    getDomains.mockResolvedValue(both);
+  it('renders every switch checked for an organization offering everything', async () => {
+    getDomains.mockResolvedValue(all);
     renderPage();
 
     const apis = await screen.findByRole('switch', { name: 'Govern outbound API calls' });
     expect(apis).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Gate CI/CD deployments' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Offer access requests' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Offer erasure requests' })).toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Self-service requests' })).toBeInTheDocument();
+  });
+
+  it('renders the self-service switches off when the organization offers neither', async () => {
+    getDomains.mockResolvedValue({
+      ...all,
+      offers_access_requests: false,
+      offers_erasure_requests: false,
+    });
+    renderPage();
+
+    expect(await screen.findByRole('switch', { name: 'Offer access requests' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Offer erasure requests' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Govern outbound API calls' })).toBeChecked();
   });
 
   it('saves the toggled flags and pushes them into the cached session user', async () => {
-    getDomains.mockResolvedValue(both);
-    updateDomains.mockResolvedValue({ governs_apis: false, governs_deployments: true });
+    getDomains.mockResolvedValue(all);
+    updateDomains.mockResolvedValue({ ...all, governs_apis: false });
     renderPage();
 
     fireEvent.click(await screen.findByRole('switch', { name: 'Govern outbound API calls' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
+    // All four flags go out on every save, even the untouched ones.
     await waitFor(() =>
       expect(updateDomains).toHaveBeenCalledWith({
         governs_apis: false,
         governs_deployments: true,
+        offers_access_requests: true,
+        offers_erasure_requests: true,
       }),
     );
     // The nav must react on this render, not at the next token refresh.
     await waitFor(() => expect(useAuthStore.getState().user?.governs_apis).toBe(false));
     expect(useAuthStore.getState().user?.governs_deployments).toBe(true);
+  });
+
+  it('saves the self-service flags and pushes them into the cached session user', async () => {
+    getDomains.mockResolvedValue(all);
+    updateDomains.mockResolvedValue({
+      ...all,
+      offers_access_requests: false,
+      offers_erasure_requests: false,
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Offer access requests' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Offer erasure requests' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateDomains).toHaveBeenCalledWith({
+        governs_apis: true,
+        governs_deployments: true,
+        offers_access_requests: false,
+        offers_erasure_requests: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(useAuthStore.getState().user?.offers_access_requests).toBe(false),
+    );
+    expect(useAuthStore.getState().user?.offers_erasure_requests).toBe(false);
+    expect(useAuthStore.getState().user?.governs_apis).toBe(true);
   });
 
   it('shows the load error when the read fails', async () => {
