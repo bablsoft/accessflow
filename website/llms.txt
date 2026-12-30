@@ -68,6 +68,7 @@ Sourced, dated comparisons with the products AccessFlow is evaluated against. Ev
 - [Invite your team](https://accessflow.io/docs/guides/team/): Create accounts, choose roles, group people, and grant database access that expires on its own
 - [Connect SSO](https://accessflow.io/docs/guides/sso/): Sign in through your identity provider with OAuth 2.0 / OIDC or SAML 2.0, and provision users over SCIM
 - [Turn on AI analysis](https://accessflow.io/docs/guides/ai-analysis/): Point AccessFlow at an AI provider so every query reaches review with a risk level and an explanation
+- [Connect an AI agent](https://accessflow.io/docs/guides/ai-agents/): Let an AI agent query a production database over MCP through an account of its own, with table limits, masking, human approval and an audit trail
 - [Govern an API call](https://accessflow.io/docs/guides/api-governance/): Put review and approval in front of outbound REST, SOAP, GraphQL and gRPC calls, then replay a finished call or compare its response with the last run
 - [Gate a CI/CD pipeline](https://accessflow.io/docs/guides/deployment-approval/): Make a CI/CD deploy job wait for human approval before it releases, and record who approved it
 - [Automate with Terraform](https://accessflow.io/docs/guides/terraform/): Declare datasources, review plans and policies as code with the Terraform / OpenTofu provider

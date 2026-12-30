@@ -65,7 +65,7 @@
         "inLanguage": "en",
         "articleSection": "AI agents",
         "datePublished": "2026-08-25",
-        "dateModified": "2026-12-30",
+        "dateModified": "2026-12-31",
         "url": "https://accessflow.io/ai-agents/",
         "mainEntityOfPage": "https://accessflow.io/ai-agents/",
         "image": "https://accessflow.io/og-image.png",
@@ -301,10 +301,12 @@
         </div>
 
         <div class="docs-callout ok">
-          <strong>The property that matters.</strong> Agents cannot bypass AI analysis, multi-stage
-          approvals, or column-level restrictions. There is no agent fast-path, because the tools
-          call the same services the web UI calls — the guards live in the service layer, below
-          both.
+          <strong>The property that matters.</strong> A query an agent submits
+          gets the same AI analysis, approvals and column restrictions as one a person submits. The tools
+          call the same services the web UI calls — the guards live in the service layer, below both. One
+          tool, <span class="mono">get_column_samples</span>, returns up to 200 sample rows, masked, without a
+          review, as the web UI's table preview does; leave it off the tool list if an agent should not
+          have it.
         </div>
       </section>
 
@@ -367,12 +369,13 @@
           with a narrow role and only the tools it needs, and use a key issued on its
           <em>API keys</em> tab. For trying an agent on your own machine, a personal key from
           <strong>Profile → API keys</strong> works too, with exactly your own permissions. The server speaks stateless Streamable HTTP at
-          <span class="mono">/mcp</span>.
+          <span class="mono">/mcp</span>. Behind a reverse proxy or ingress, send that path to the AccessFlow
+          backend. The first example reads the key from an environment variable.
         </p>
 
         <div class="code-block">
           <div class="code-block-head">
-            <span class="mono">claude_desktop_config.json</span>
+            <span class="mono">.mcp.json (Claude Code)</span>
             <button class="copy-btn" type="button" aria-label="Copy to clipboard">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h8"/></svg>
               <span data-copy-label>copy</span>
@@ -384,7 +387,7 @@
       <span class="sql-str">"type"</span>: <span class="sql-str">"http"</span>,
       <span class="sql-str">"url"</span>: <span class="sql-str">"https://accessflow.example.com/mcp"</span>,
       <span class="sql-str">"headers"</span>: {
-        <span class="sql-str">"X-API-Key"</span>: <span class="sql-str">"af_kQ7…"</span>
+        <span class="sql-str">"X-API-Key"</span>: <span class="sql-str">"${ACCESSFLOW_AGENT_KEY}"</span>
       }
     }
   }
@@ -393,20 +396,27 @@
 
         <div class="code-block">
           <div class="code-block-head">
-            <span class="mono">Claude Code</span>
+            <span class="mono">Claude Code, from the command line</span>
             <button class="copy-btn" type="button" aria-label="Copy to clipboard">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h8"/></svg>
               <span data-copy-label>copy</span>
             </button>
           </div>
-<pre>claude mcp add accessflow --transport http \
-  --url https://accessflow.example.com/mcp \
+<pre>claude mcp add --transport http accessflow \
+  https://accessflow.example.com/mcp \
   --header <span class="sql-str">"X-API-Key: af_kQ7…"</span></pre>
         </div>
 
         <p>
-          Any MCP-compatible client works the same way — Claude Desktop, Claude Code, or a custom
-          pipeline. Full tool reference and error codes are in the
+          Any client that can send a request header to an MCP server over HTTP works the same way,
+          including a custom pipeline. In Claude Desktop, add the server as a custom connector, with
+          <span class="mono">X-API-Key</span> as a request header. Claude reaches connectors from
+          Anthropic's network, so your AccessFlow address must be reachable from the internet.
+        </p>
+        <p>
+          For the whole setup in order, follow
+          <a class="prose-link" href="/docs/guides/ai-agents/">Let AI agents query a production database safely →</a>
+          Full tool reference and error codes are in the
           <a class="prose-link" href="https://github.com/bablsoft/accessflow/blob/main/docs/13-mcp.md">MCP documentation →</a>
         </p>
       </section>

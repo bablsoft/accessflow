@@ -3,8 +3,9 @@
 AccessFlow exposes a **Model Context Protocol (MCP)** server so AI agents — Claude Desktop,
 Claude Code, custom LangChain pipelines, and any other MCP-compatible client — can discover
 datasources, submit SQL queries against them, monitor the review workflow, and (for reviewers)
-record approval decisions. Every action goes through the same review pipeline as the web UI;
-agents cannot bypass AI analysis, multi-stage approvals, or column-level restrictions.
+record approval decisions. Every submitted query goes through the same review
+pipeline as the web UI, with the same AI analysis, approvals and column restrictions.
+`get_column_samples` is the exception: it returns masked sample rows without a review.
 
 This document covers:
 
@@ -83,6 +84,10 @@ X-API-Key: af_kQ7abcdeXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 
 (or, equivalently: `Authorization: ApiKey af_…`).
 
+`/mcp` is served by the **backend**. A reverse proxy or ingress in front of AccessFlow needs a rule that
+sends it there, next to `/api/` and `/ws`; the Helm chart's default paths do not include it, and the
+frontend answers `/mcp` with an error page. On the demo compose stack use `http://localhost:8080/mcp`.
+
 A service account's key may add a second header naming the human the agent is acting **for**
 (#874):
 
@@ -98,9 +103,14 @@ the human, and the human can then no longer approve what the agent submitted for
 un-consenting or foreign name is a loud `403 ON_BEHALF_OF_NOT_PERMITTED` — never silently ignored.
 Details under [Limits, errors, and audit](#4-limits-errors-and-audit).
 
-### Claude Desktop
+### Claude Code
 
-In your `claude_desktop_config.json`:
+```bash
+claude mcp add --transport http accessflow https://accessflow.example.com/mcp \
+  --header "X-API-Key: af_kQ7…"
+```
+
+That stores the key in plain text in your personal Claude Code settings. Or commit a project `.mcp.json` that reads the key from an environment variable:
 
 ```json
 {
@@ -109,22 +119,19 @@ In your `claude_desktop_config.json`:
       "type": "http",
       "url": "https://accessflow.example.com/mcp",
       "headers": {
-        "X-API-Key": "af_kQ7abcdeXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+        "X-API-Key": "${ACCESSFLOW_AGENT_KEY}"
       }
     }
   }
 }
 ```
 
-Restart Claude Desktop. The `accessflow` tools (listed below) appear under the MCP icon.
+### Claude Desktop
 
-### Claude Code
-
-```bash
-claude mcp add accessflow --transport http \
-  --url https://accessflow.example.com/mcp \
-  --header "X-API-Key: af_kQ7…"
-```
+Add the server under **Customize → Connectors → Add custom connector**, with the `/mcp` URL and
+`X-API-Key` as a request header
+([connector docs](https://claude.com/docs/connectors/custom/add-unlisted)). Claude calls a connector
+from Anthropic's network, so the AccessFlow URL must be reachable from the public internet on port 443.
 
 ### Smoke test with curl
 

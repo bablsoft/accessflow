@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Let AI agents query a production database — AccessFlow guide</title>
+  <meta name="description" content="Let AI agents query a production database without giving them the password: own account, table limits, masking, human approval and an audit trail." />
+
+  <link rel="canonical" href="https://accessflow.io/docs/guides/ai-agents/" />
+  <meta name="robots" content="index, follow" />
+  <meta name="author" content="bablsoft" />
+  <meta name="theme-color" content="#080A11" />
+  <meta name="color-scheme" content="dark light" />
+
+  <script>
+    // Prevent FOUC: apply persisted theme before first paint.
+    (function () {
+      try {
+        var t = localStorage.getItem('accessflow.theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) { /* private mode — ignore */ }
+    })();
+  </script>
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="AccessFlow" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Let AI agents query a production database — AccessFlow guide" />
+  <meta property="og:description" content="Let AI agents query a production database without giving them the password: own account, table limits, masking, human approval and an audit trail." />
+  <meta property="og:url" content="https://accessflow.io/docs/guides/ai-agents/" />
+  <meta property="og:image" content="https://accessflow.io/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Let AI agents query a production database — AccessFlow guide" />
+  <meta name="twitter:description" content="Let AI agents query a production database without giving them the password: own account, table limits, masking, human approval and an audit trail." />
+  <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
+  <meta name="twitter:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/app.js" defer></script>
+  <script src="/vendor/motion-15.0.2.min.js" defer></script>
+  <script src="/motion.js" defer></script>
+
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://accessflow.io/docs/guides/ai-agents/#article",
+      "breadcrumb": { "@id": "https://accessflow.io/docs/guides/ai-agents/#breadcrumb" },
+      "headline": "Let AI agents query a production database safely",
+      "name": "Let AI agents query a production database — AccessFlow guide",
+      "description": "Let AI agents query a production database without giving them the password: own account, table limits, masking, human approval and an audit trail.",
+      "inLanguage": "en",
+      "articleSection": "Guides",
+      "datePublished": "2026-12-31",
+      "dateModified": "2026-12-31",
+      "url": "https://accessflow.io/docs/guides/ai-agents/",
+      "mainEntityOfPage": "https://accessflow.io/docs/guides/ai-agents/",
+      "image": "https://accessflow.io/og-image.png",
+      "isPartOf": {
+        "@id": "https://accessflow.io/#website"
+      },
+      "about": {
+        "@id": "https://accessflow.io/#software"
+      },
+      "author": {
+        "@id": "https://accessflow.io/#org"
+      },
+      "publisher": {
+        "@id": "https://accessflow.io/#org"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://accessflow.io/docs/guides/ai-agents/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "AccessFlow",
+          "item": "https://accessflow.io/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Documentation",
+          "item": "https://accessflow.io/docs/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Guides",
+          "item": "https://accessflow.io/docs/guides/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 4,
+          "name": "Connect an AI agent",
+          "item": "https://accessflow.io/docs/guides/ai-agents/"
+        }
+      ]
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://accessflow.io/#org",
+      "name": "bablsoft",
+      "alternateName": "bablsoft (maker of AccessFlow)",
+      "url": "https://accessflow.io/",
+      "logo": "https://accessflow.io/logo.png",
+      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
+      "sameAs": [
+        "https://github.com/bablsoft"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://accessflow.io/#software",
+      "name": "AccessFlow",
+      "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
+      "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
+      "url": "https://accessflow.io/",
+      "applicationCategory": "DeveloperApplication",
+      "publisher": { "@id": "https://accessflow.io/#org" }
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://accessflow.io/#website",
+      "url": "https://accessflow.io/",
+      "name": "AccessFlow",
+      "publisher": { "@id": "https://accessflow.io/#org" },
+      "inLanguage": "en"
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+
+<header class="nav">
+    <div class="wrap nav-inner">
+      <a href="/#top" class="logo">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+            <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </span>
+        accessflow
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/features/">Features</a>
+        <a href="/connectors/">Connectors</a>
+        <a href="/use-cases/">Use cases</a>
+        <a href="/security/">Security</a>
+        <a href="/roadmap/">Roadmap</a>
+        <a href="/docs/" aria-current="page" class="nav-link-active">Docs</a>
+      </nav>
+      <details class="nav-mobile">
+        <summary aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20" height="20" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </summary>
+        <nav class="nav-mobile-panel" aria-label="Mobile primary">
+          <a href="/features/">Features</a>
+          <a href="/connectors/">Connectors</a>
+          <a href="/use-cases/">Use cases</a>
+          <a href="/security/">Security</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/docs/" aria-current="page" class="nav-link-active">Docs</a>
+          <div class="nav-mobile-divider" aria-hidden="true"></div>
+          <a href="/#install">Quick start</a>
+          <button class="theme-toggle nav-mobile-theme" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false">
+            <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+            <span class="nav-mobile-theme-label">Switch theme</span>
+          </button>
+        </nav>
+      </details>
+      <div class="nav-right">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false" title="Toggle theme">
+          <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="gh-stars" href="https://github.com/bablsoft/accessflow" aria-label="View on GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
+            <path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/>
+          </svg>
+          bablsoft/accessflow
+        </a>
+        <a href="/#install" class="btn btn-ghost">Quick start</a>
+        <a href="/#install" class="btn btn-primary">
+          Get AccessFlow
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="wrap docs-layout">
+
+      <aside class="docs-sidebar" aria-label="Documentation table of contents">
+        <details class="docs-sidebar-mobile">
+          <summary>On this page</summary>
+          <nav class="docs-toc">
+            <p class="docs-toc-label">Connect an AI agent</p>
+            <a href="#guide-ai-agents">What you are building</a>
+            <a href="#guide-ai-agents-datasource">1. Prepare the database connection</a>
+            <a href="#guide-ai-agents-account">2. Give the agent its own account</a>
+            <a href="#guide-ai-agents-grant">3. Grant only the tables it needs</a>
+            <a href="#guide-ai-agents-tools">4. Limit its tools and its pace</a>
+            <a href="#guide-ai-agents-connect">5. Connect the agent</a>
+            <a href="#guide-ai-agents-test">6. Check that the limits hold</a>
+            <a href="#guide-ai-agents-routine">7. Let routine reads through</a>
+            <a href="#guide-ai-agents-writes">8. If the agent has to change data</a>
+            <a href="#guide-ai-agents-watch">9. Watch it, and know how to stop it</a>
+            <a href="#guide-ai-agents-limits">What this does not cover</a>
+            <a href="#guide-ai-agents-next">Where to go next</a>
+            <p class="docs-toc-label">Documentation</p>
+            <a href="/docs/">Overview</a>
+            <a href="/docs/install/">Install & first run</a>
+            <p class="docs-toc-label">Guides</p>
+            <a href="/docs/guides/">All guides</a>
+            <a href="/docs/guides/first-query/">Run your first query</a>
+            <a href="/docs/guides/datasource/">Add a datasource</a>
+            <a href="/docs/guides/notifications/">Send notifications</a>
+            <a href="/docs/guides/team/">Invite your team</a>
+            <a href="/docs/guides/sso/">Connect SSO</a>
+            <a href="/docs/guides/ai-analysis/">Turn on AI analysis</a>
+            <a href="/docs/guides/ai-agents/" class="docs-toc-current" aria-current="page">Connect an AI agent</a>
+            <a href="/docs/guides/api-governance/">Govern an API call</a>
+            <a href="/docs/guides/deployment-approval/">Gate a CI/CD pipeline</a>
+            <a href="/docs/guides/terraform/">Automate with Terraform</a>
+            <a href="/docs/guides/help-assistant/">Ask the help assistant</a>
+            <p class="docs-toc-label">Reference</p>
+            <a href="/docs/configuration/users-roles/">Users & roles</a>
+            <a href="/docs/configuration/datasources/">Datasources</a>
+            <a href="/docs/configuration/connectors/">Connectors</a>
+            <a href="/docs/configuration/review-workflows/">Review workflows</a>
+            <a href="/docs/configuration/ai/">AI</a>
+            <a href="/docs/configuration/auth/">Auth & SSO</a>
+            <a href="/docs/configuration/notifications/">Notifications</a>
+            <a href="/docs/configuration/audit-compliance/">Audit & compliance</a>
+            <a href="/docs/workflows/">End-user workflows</a>
+            <a href="/docs/iac/">Infrastructure as Code</a>
+            <a href="/docs/integrations/">Integrations &amp; boundaries</a>
+          </nav>
+        </details>
+      </aside>
+
+      <article class="docs-content">
+        <header class="docs-hero">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li><a href="/">AccessFlow</a></li>
+              <li><a href="/docs/">Documentation</a></li>
+              <li><a href="/docs/guides/">Guides</a></li>
+              <li><span aria-current="page">Connect an AI agent</span></li>
+            </ol>
+          </nav>
+          <span class="eyebrow">Guides</span>
+          <h1>Let AI agents query a production database safely.</h1>
+          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+        </header>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents">What you are building</h2>
+          <p>
+            An AI agent that can answer questions from your production database without holding the
+            database password. It sees only the tables you name, a person approves its queries, and every query it submits or runs is on record.
+          </p>
+
+          <h3>How do you let an AI agent query a production database safely?</h3>
+          <p>
+            Do not give the agent a database login. Give it an account of its own on a gateway that
+            holds the login, limit that account to the tables it needs, mask the sensitive columns,
+            and make a person approve queries before they run. The limits then hold whatever the
+            agent is asked, or tricked, into doing, because they do not depend on its prompt.
+          </p>
+          <p>
+            Here the gateway is AccessFlow, and the agent talks to it over MCP (the Model Context
+            Protocol), which most agent tools support. Allow about half an hour. You need AccessFlow
+            running, admin access, and someone who can act as reviewer. If you have never sent a
+            query through AccessFlow, start with
+            <a href="/docs/guides/first-query/">Run your first governed query</a>.
+          </p>
+
+          <div class="docs-callout warn">
+            <strong>Remove the other way in first.</strong> None of this helps if the agent can also
+            read a connection string from an environment variable, a <code>.env</code> file or
+            another tool. Take the database credentials out of its environment before you start.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-datasource">1. Prepare the database connection</h2>
+          <p>
+            <a href="/docs/guides/datasource/">Add the database as a datasource</a>, or open one you
+            already have. Check four things before any agent gets near it:
+          </p>
+          <ol>
+            <li><strong>The database account.</strong> Connect AccessFlow with an account that can only
+              read. The database then refuses a write even if someone sets a permission wrong
+              here.</li>
+            <li><strong>Masking.</strong> On the <strong>Masking</strong> tab, add a policy for each
+              column an agent must not see in full, such as an email address, and leave the
+              three <strong>Reveal to</strong> lists empty. With the <strong>Email-preserving</strong> strategy, the
+              agent gets <code>c***@example.com</code>.</li>
+            <li><strong>The review plan.</strong> On the <strong>Configuration</strong> tab, attach a
+              plan with <strong>Require human approval</strong> on, <strong>Auto-approve reads</strong>
+              off and at least one approver, so that queries wait for a person.</li>
+            <li><strong>Existing routing policies.</strong> Look through <em>Identity &amp; access</em> →
+              <em>Access control</em> → <strong>Routing policies</strong>. An
+              <strong>Auto-approve</strong> policy is applied before the review plan, so one that covers
+              all datasources can let the agent's reads through with nobody looking. Some
+              <a href="/docs/configuration/review-workflows/#cfg-governance-presets">governance
+              presets</a> create one. Limit any such policy to other datasources. Step 7 shows how to
+              let routine reads through on purpose.</li>
+          </ol>
+          <div class="docs-callout info">
+            <strong>Results go to the model.</strong> Rows returned to an agent are sent to whichever
+            AI model it runs on, often at an outside provider. Mask or withhold anything you would not
+            send there.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-account">2. Give the agent its own account</h2>
+          <p>
+            Sidebar → <em>Identity &amp; access</em> → <em>Identity</em> → <strong>Service accounts</strong> →
+            <strong>Create service account</strong>. A service account is an identity for a program: it
+            has no password and nobody can sign in as it.
+          </p>
+          <ul>
+            <li><strong>Email</strong> is only an identifier, for example
+              <code>support-agent@example.com</code>. It never receives mail.</li>
+            <li><strong>Role</strong>: keep <strong>Read-only</strong>, which cannot approve anything. What the
+              agent can do in a database is decided by the grant in step 3.</li>
+            <li><strong>Owner</strong>: the person who answers for this agent.</li>
+          </ul>
+          <div class="docs-callout warn">
+            <strong>Never give an agent the Reviewer or Admin role.</strong> No account can approve its
+            own query, but an agent with the Reviewer role could approve what another agent sent. The
+            page warns you when you pick a role that can approve.
+          </div>
+          <p>
+            Create one account per agent. The audit log then shows which agent did what, and you can
+            switch one off without stopping the others.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-grant">3. Grant only the tables it needs</h2>
+          <p>
+            The new account cannot see any database yet. Open the datasource →
+            <strong>Permissions</strong> tab → <strong>Grant access</strong>, and pick the service
+            account as the user.
+          </p>
+          <ul>
+            <li>Leave <strong>Can read</strong> on. Leave <strong>Can write</strong>,
+              <strong>Can run DDL</strong> and <strong>Can break-glass</strong> off. This is what
+              keeps the agent to reading. Break-glass skips review altogether.</li>
+            <li><strong>Allowed tables</strong>: list each table in both forms the agent may write, for
+              example <code>orders</code>, <code>public.orders</code>, <code>customers</code> and
+              <code>public.customers</code>. An empty list means every table.</li>
+            <li><strong>Denied columns</strong>: columns the agent has no reason to use at all, such as
+              <code>customers.full_name</code>. A query that touches one is refused, including through
+              <code>SELECT *</code>. This works on relational databases only; elsewhere, use masking.</li>
+            <li><strong>Row limit override</strong>: the most rows one query may return, for example
+              100.</li>
+            <li><strong>Expires at</strong>: set a date if this is a trial.</li>
+          </ul>
+          <div class="docs-callout info">
+            <strong>Mask or deny?</strong> A masked column comes back hidden, but the agent can still
+            filter on it, so it can test a guess with <code>WHERE email = '…'</code>. A denied column
+            cannot be used anywhere in the query. Deny what the agent never needs, and mask what it needs
+            to recognize but not read.
+          </div>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-tools">4. Limit its tools and its pace</h2>
+          <p>
+            Open the service account. On the <strong>MCP tools</strong> tab, choose
+            <strong>Only the selected tools</strong>. To query and read results, an agent needs these:
+          </p>
+          <div class="docs-table-wrap">
+            <table class="docs-table compare-table" aria-label="MCP tools an agent needs, and what each one is for">
+              <thead>
+                <tr><th>Tool</th><th>What the agent uses it for</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>list_datasources</code></td><td>Find the databases it may use.</td></tr>
+                <tr><td><code>get_datasource_schema</code></td><td>Read the tables and columns it may use. Denied columns are left out.</td></tr>
+                <tr><td><code>validate_sql</code></td><td>Check a draft query without running it.</td></tr>
+                <tr><td><code>submit_query</code></td><td>Send a query for review.</td></tr>
+                <tr><td><code>get_query_status</code></td><td>See whether it has been approved.</td></tr>
+                <tr><td><code>execute_query</code></td><td>Run it once it is approved.</td></tr>
+                <tr><td><code>get_query_result</code></td><td>Read the rows.</td></tr>
+                <tr><td><code>cancel_query</code></td><td>Withdraw a query that is still waiting.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Two more are harmless and optional: <code>list_my_queries</code> and
+            <code>get_audit_log</code> show the agent its own history. Leave <code>review_query</code>
+            and <code>list_pending_reviews</code> unticked: they are for reviewers. Leave out <code>get_column_samples</code> too, because it returns sample rows straight away, without a review or an audit entry. Masking and row rules still apply to those rows, so tick it
+            only if that is enough for you.
+          </p>
+          <div class="docs-callout warn">
+            <strong>The tool list covers MCP only.</strong> The agent's key also works on AccessFlow's
+            regular web API, where the tool list does not apply. Sample rows, for example, can be read
+            there without a review and without an entry in the audit log. The table grant, denied columns, masking, row rules and request
+            limits do apply on both. If the agent can run commands or make its own web requests, put a
+            proxy between it and AccessFlow that passes on only the <code>/mcp</code> path. A firewall rule
+            is not enough, because both use the same host and port. Without such a proxy, treat every
+            table you grant as one the agent can sample unseen.
+          </div>
+          <p>
+            On the <strong>Limits</strong> tab, set <strong>Requests per minute</strong> and
+            <strong>Requests per day</strong>, so an agent stuck in a loop is stopped. If you leave them
+            blank, the limit is 120 requests a minute with no daily limit, unless your deployment sets
+            other defaults.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-connect">5. Connect the agent</h2>
+          <p>
+            On the <strong>API keys</strong> tab, choose <strong>Issue key</strong>. The key is shown
+            once, so copy it straight into the agent's secret store. For Claude Code, set an environment
+            variable named <code>ACCESSFLOW_AGENT_KEY</code> to the key, and save this file as
+            <code>.mcp.json</code> in the project. The file holds only the variable's name, so it is safe
+            to commit:
+          </p>
+          <div class="code-block">
+            <div class="code-block-head">
+              <span class="mono">.mcp.json</span>
+              <button class="copy-btn" type="button" aria-label="Copy to clipboard">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h8"/></svg>
+                <span data-copy-label>copy</span>
+              </button>
+            </div>
+<pre>{
+  "mcpServers": {
+    "accessflow": {
+      "type": "http",
+      "url": "https://accessflow.example.com/mcp",
+      "headers": {
+        "X-API-Key": "${ACCESSFLOW_AGENT_KEY}"
+      }
+    }
+  }
+}
+</pre>
+          </div>
+          <p>
+            Start Claude Code in that folder and approve the server when it asks. To set it up for
+            yourself only, use the command below instead. It saves the key itself, in plain text, in your
+            personal Claude Code settings:
+          </p>
+          <div class="code-block">
+            <div class="code-block-head">
+              <span class="mono">shell</span>
+              <button class="copy-btn" type="button" aria-label="Copy to clipboard">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h8"/></svg>
+                <span data-copy-label>copy</span>
+              </button>
+            </div>
+<pre>claude mcp add --transport http accessflow https://accessflow.example.com/mcp \
+  --header <span class="c-str">"X-API-Key: $ACCESSFLOW_AGENT_KEY"</span>
+</pre>
+          </div>
+          <p>
+            Other MCP clients need the same three things: the address ending in <code>/mcp</code>, the
+            HTTP transport, and the <code>X-API-Key</code> header.
+          </p>
+          <p>
+            To check the connection, run <code>claude mcp list</code>. The server should show as
+            connected.
+          </p>
+          <div class="docs-callout warn">
+            <strong>Not connecting?</strong> The <code>/mcp</code> address has to reach the AccessFlow
+            backend, not the web app. With the demo Docker Compose setup, use
+            <code>http://localhost:8080/mcp</code>. Behind a reverse proxy or a Kubernetes ingress, add a
+            rule that sends <code>/mcp</code> to the backend, as you already have for
+            <code>/api/</code>. The Helm chart's default routing does not include one.
+          </div>
+          <p>
+            Tell the agent how the flow works, because an approval can take a while. A line like this in
+            its instructions is enough: <em>"Give a reason with every query. After submitting, check the
+            status until it is approved, then execute it and read the result. If a query is refused,
+            report it and do not try a workaround."</em> This only helps the agent work smoothly. None of the limits depend on it.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-test">6. Check that the limits hold</h2>
+          <p>
+            Try it before you rely on it. Ask the agent for something it may read, such as
+            <em>"what are the email and country of customer 7?"</em>. The query appears in the
+            <strong>Review queue</strong> with its SQL and the agent's reason. If the agent tries to run
+            it now, it is told the query is not approved. Approve it as the reviewer, and the agent can
+            run it and read the row, with the email masked.
+          </p>
+          <p>Then ask for things it must not get. With the settings above, you should see this:</p>
+          <div class="docs-table-wrap">
+            <table class="docs-table compare-table" aria-label="What the agent tries, and what happens">
+              <thead>
+                <tr><th>What the agent tries</th><th>What happens</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>UPDATE orders SET …</code></td><td>Refused: no permission to update.</td></tr>
+                <tr><td><code>DROP TABLE orders</code></td><td>Refused: no permission to change the schema.</td></tr>
+                <tr><td><code>SELECT * FROM products</code></td><td>Refused: the table is not on its list.</td></tr>
+                <tr><td><code>SELECT * FROM customers</code></td><td>Refused: this would read a denied column.</td></tr>
+                <tr><td>Approving its own query</td><td>Refused: the tool is not on its list, and its role cannot approve.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Refused queries are not saved, so they do not appear in the review queue or the audit log. The
+            agent only gets the error.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-routine">7. Let routine reads through</h2>
+          <p>
+            Approving every small read soon becomes a chore, and a tired reviewer approves anything. When
+            you know what the agent normally asks, let that part through and keep people for the rest.
+          </p>
+          <ol>
+            <li>Create a group such as <em>AI agents</em> under <em>Identity &amp; access</em> →
+              <em>Identity</em> → <strong>Groups</strong>, and add the service account to it.</li>
+            <li>Open <em>Identity &amp; access</em> → <em>Access control</em> → <strong>Routing policies</strong> →
+              <strong>Add policy</strong>, give it a name, and set <strong>Datasource
+              scope</strong> to this datasource. The first policy that matches decides, lowest
+              <strong>Priority</strong> number first, so put it after any policy that should win.</li>
+            <li>Match <strong>all</strong> of these: <strong>Query type</strong> is
+              <code>SELECT</code>; <strong>Requester group</strong> is <em>AI agents</em>;
+              <strong>Referenced table</strong> is <code>orders</code> or <code>*.orders</code>; and
+              <strong>Referenced table</strong> is <em>not</em> <code>customers</code> or
+              <code>*.customers</code> (turn that condition's <strong>IS</strong> switch to
+              <strong>NOT</strong>).</li>
+            <li>Set the action to <strong>Auto-approve</strong>. Use <strong>Run simulation</strong> to see
+              which past queries it would have matched, then choose <strong>Create policy</strong>.</li>
+          </ol>
+          <div class="docs-callout warn">
+            <strong>Do not skip the "not" condition.</strong> A referenced-table condition matches when
+            <em>any</em> table in the query fits. Without the exclusion, a query that joins
+            <code>orders</code> to <code>customers</code> would be approved automatically as well. List
+            every other table the agent may read, and update the policy when you grant a new one.
+          </div>
+          <p>
+            Table access, masking and the row limit still apply to queries approved this way, and the
+            agent still calls <code>execute_query</code> to run them.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-writes">8. If the agent has to change data</h2>
+          <p>Keep reading and writing apart, so the reading agent stays unable to change anything:</p>
+          <ol>
+            <li>Add the same database as a second datasource, connected with a database account that can
+              write to the few tables involved. The first one stays read-only.</li>
+            <li>Give it a review plan of its own, with <strong>Require human approval</strong> on and an
+              approver. For important data, set <strong>Minimum approvals</strong> to 2.</li>
+            <li>Create a second service account for the writing agent, with the <strong>Analyst</strong>
+              role, and grant it <strong>Can write</strong> on those tables only.</li>
+            <li>Make sure no auto-approve policy covers this datasource, including policies that apply to
+              all datasources. A person then sees the exact statement before it runs.</li>
+          </ol>
+          <p>
+            If the agent works for a named person, it can say so on each request. That person is then
+            recorded with the query and cannot approve it. See
+            <a href="/docs/configuration/users-roles/#cfg-service-accounts">Service accounts</a>.
+          </p>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-watch">9. Watch it, and know how to stop it</h2>
+          <p>
+            The account's <strong>Activity</strong> tab lists what the agent did: each query it submitted and each one it ran. It does not show refused queries or sample rows it looked at. The same entries are in the <strong>Audit log</strong>, along with who
+            approved what.
+          </p>
+          <ul>
+            <li><strong>To stop an agent, deactivate its account.</strong> This stops every key the
+              account has, including any created since you issued the first one. Switching the
+              account back on brings its keys back too, so first revoke any key you do not recognize or
+              no longer trust.</li>
+            <li><strong>To replace a key, rotate it</strong> on the <strong>API keys</strong> tab. The old
+              one keeps working for 24 hours by default, so the agent is not interrupted.</li>
+            <li><strong>To drop one key, revoke it.</strong> The next request with that key is refused.
+              The account's other keys keep working, so check the list for others.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-limits">What this does not cover</h2>
+          <ul>
+            <li><strong>A harmful query that looks reasonable.</strong> A reviewer can still approve a
+              mistake. <a href="/docs/guides/ai-analysis/">AI analysis</a> adds a risk level and an
+              explanation to help them.</li>
+            <li><strong>What happens to the rows afterwards.</strong> Once the agent has a result,
+              AccessFlow does not control where it goes.</li>
+            <li><strong>The agent's other tools.</strong> A shell, a file system or another database connection is outside AccessFlow.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
+          <h2 id="guide-ai-agents-next">Where to go next</h2>
+          <ul>
+            <li><a href="/ai-agents/">AccessFlow for AI agents</a> — why a direct connection is risky, and
+              how each safeguard works.</li>
+            <li><a href="/docs/guides/notifications/">Send notifications</a> — so reviewers hear about a
+              waiting query in Slack, Teams or email.</li>
+            <li><a href="/docs/configuration/datasources/">Datasources</a> — row rules, row limits and data
+              budgets, if the agent should see only some rows or read only so much a day.</li>
+            <li><a href="/docs/configuration/review-workflows/#cfg-routing-policies">Routing policies</a> —
+              every condition you can use in step 7.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a href="/#top" class="logo">
+            <span class="logo-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+                <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+            </span>
+            accessflow
+          </a>
+          <p class="footer-tag">Open-source database &amp; API access governance. Self-hosted, AI-assisted, audit-ready.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="/features/">Features</a></li>
+            <li><a href="/features/database-access-governance/">Database governance</a></li>
+            <li><a href="/features/api-access-governance/">API governance</a></li>
+            <li><a href="/features/deployment-governance/">Deployment governance</a></li>
+            <li><a href="/connectors/">Connectors</a></li>
+            <li><a href="/use-cases/">Use cases</a></li>
+            <li><a href="/security/">Security</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/roadmap/">Roadmap</a></li>
+            <li><a href="/changelog/">Changelog</a></li>
+            <li><a href="/ai-agents/">AI agents</a></li>
+            <li><a href="/#install">Quick start</a></li>
+            <li><a href="/#questions">Questions</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Compare</h3>
+          <ul>
+            <li><a href="/compare/">All comparisons</a></li>
+            <li><a href="/compare/accessflow-vs-bytebase/">vs Bytebase</a></li>
+            <li><a href="/compare/accessflow-vs-hoop-dev/">vs hoop.dev</a></li>
+            <li><a href="/compare/open-source-strongdm-alternative/">StrongDM alternative</a></li>
+            <li><a href="/compare/open-source-teleport-database-access-alternative/">Teleport alternative</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Docs</h3>
+          <ul>
+            <li><a href="/docs/">User documentation</a></li>
+            <li><a href="/docs/install/">Install &amp; first run</a></li>
+            <li><a href="/docs/guides/">Guides</a></li>
+            <li><a href="/docs/configuration/auth/">Auth &amp; SSO</a></li>
+            <li><a href="/docs/workflows/">End-user workflows</a></li>
+            <li><a href="/docs/iac/">Infrastructure as Code</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/docs/04-api-spec.md">REST API (GitHub)</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Community</h3>
+          <ul>
+            <li><a href="https://github.com/bablsoft/accessflow">GitHub</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/discussions">Discussions</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues">Issues</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/CLAUDE.md">Agent rulebook</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Legal</h3>
+          <ul>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/LICENSE.md">Apache 2.0 license</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/security">Security policy</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues/new">Report an issue</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bar">
+        <span>© 2026 AccessFlow contributors · Apache 2.0</span>
+        <span class="footer-social">
+          <a href="https://x.com/AccessFlowIO" aria-label="AccessFlow on X" title="AccessFlow on X">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+          </a>
+        </span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.10 generally available</span>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>
