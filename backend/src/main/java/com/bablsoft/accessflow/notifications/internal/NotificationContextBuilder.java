@@ -522,12 +522,22 @@ class NotificationContextBuilder {
                 null, null, null, null, null, null,
                 null,
                 null, null, null,
-                apiRequestId));
+                apiRequestId,
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null,
+                null,
+                isApiBreakGlass(eventType, view)));
+    }
+
+    /** The one API event that alerts the admins instead of telling the submitter. */
+    private static boolean isApiBreakGlass(NotificationEventType eventType, ApiRequestNotificationView view) {
+        return eventType == NotificationEventType.API_REQUEST_EXECUTED
+                && view.submissionReason() == com.bablsoft.accessflow.core.api.SubmissionReason.EMERGENCY_ACCESS;
     }
 
     private List<RecipientView> apiRecipients(NotificationEventType eventType, ApiRequestNotificationView view) {
-        boolean breakGlassExecuted = eventType == NotificationEventType.API_REQUEST_EXECUTED
-                && view.submissionReason() == com.bablsoft.accessflow.core.api.SubmissionReason.EMERGENCY_ACCESS;
+        boolean breakGlassExecuted = isApiBreakGlass(eventType, view);
         // #622: a nudge reminds the same people API_REQUEST_SUBMITTED alerted; an escalation adds
         // admins, because the point is that those reviewers did not act.
         var escalation = eventType == NotificationEventType.REVIEW_ESCALATED;
@@ -917,7 +927,8 @@ class NotificationContextBuilder {
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null,
-                autoAccepted));
+                autoAccepted,
+                false));
     }
 
     private URI buildApiConnectorUrl(UUID connectorId, NotificationEventType eventType) {

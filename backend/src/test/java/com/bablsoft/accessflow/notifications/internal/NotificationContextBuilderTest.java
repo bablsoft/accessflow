@@ -41,6 +41,8 @@ import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.URI;
 import java.time.Instant;
@@ -705,6 +707,27 @@ class NotificationContextBuilderTest {
         assertThat(ctx.datasourceName()).isEqualTo("Payments API");
         assertThat(ctx.reviewUrl().toString())
                 .isEqualTo("https://app.example.test/api-requests/" + apiRequestId);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "API_REQUEST_EXECUTED, EMERGENCY_ACCESS, true",
+            "API_REQUEST_EXECUTED, USER_SUBMITTED, false",
+            "API_REQUEST_FAILED, EMERGENCY_ACCESS, false",
+            "API_REQUEST_SUBMITTED, USER_SUBMITTED, false"})
+    void emergencyAccessMarksOnlyTheApiBreakGlassAlert(
+            NotificationEventType eventType,
+            com.bablsoft.accessflow.core.api.SubmissionReason reason, boolean expected) {
+        var apiRequestId = UUID.randomUUID();
+        when(apiRequestLookup.find(apiRequestId)).thenReturn(Optional.of(
+                new com.bablsoft.accessflow.apigov.api.ApiRequestNotificationView(
+                        apiRequestId, orgId, UUID.randomUUID(), "Payments API", submitterId,
+                        null, "POST", "/v1/charges", reason, RiskLevel.LOW, 10, "ok")));
+
+        var ctx = builder.buildApiRequest(eventType, apiRequestId).orElseThrow();
+
+        assertThat(ctx.emergencyAccess()).isEqualTo(expected);
+        assertThat(ctx.apiRequestId()).isEqualTo(apiRequestId);
     }
 
     @Test

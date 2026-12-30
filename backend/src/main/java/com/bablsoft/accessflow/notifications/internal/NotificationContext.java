@@ -69,6 +69,10 @@ import java.util.UUID;
  *
  * <p>{@code apiSchemaAutoAccepted} is only populated for {@code API_CONNECTOR_DRIFT} (#1329): {@code true}
  * when the schema's auto-accept opt-in already made the drifted revision the governed catalog.
+ *
+ * <p>{@code emergencyAccess} is {@code true} only for the admin alert of a break-glass API call (#1482),
+ * an {@code API_REQUEST_EXECUTED} whose event type does not tell it from an ordinary one. The query and
+ * deployment break-glass alerts have event types of their own and leave it {@code false}.
  */
 public record NotificationContext(
         NotificationEventType eventType,
@@ -127,7 +131,8 @@ public record NotificationContext(
         Integer driftNewFindingCount,
         DataBudgetNotice dataBudget,
         DeploymentDetails deployment,
-        Boolean apiSchemaAutoAccepted) {
+        Boolean apiSchemaAutoAccepted,
+        boolean emergencyAccess) {
 
     /**
      * Deployment-only details (#991). {@code activeFreezeReason} is non-null exactly when a freeze
@@ -160,7 +165,10 @@ public record NotificationContext(
                 || eventType == NotificationEventType.DATA_BUDGET_EXHAUSTED;
     }
 
-    /** Compatibility constructor without the #1329 auto-accept flag — every path but {@code API_CONNECTOR_DRIFT}. */
+    /**
+     * Compatibility constructor without the #1329 auto-accept flag and the #1482 emergency-access flag —
+     * every path but {@code API_CONNECTOR_DRIFT} and {@code API_REQUEST_*}.
+     */
     public NotificationContext(
             NotificationEventType eventType,
             UUID organizationId,
@@ -228,7 +236,7 @@ public record NotificationContext(
                 grantRecommendation, exportFormat, exportClassifications, exportTrigger, deploymentRequestId,
                 environmentName, deploymentVersion, deploymentOutcome, deploymentDecisionReason,
                 schemaChangePromotionId, schemaChangeSetName, schemaChangeStatus, schemaChangeErrorMessage,
-                driftNewFindingCount, dataBudget, deployment, null);
+                driftNewFindingCount, dataBudget, deployment, null, false);
     }
 
     /** Compatibility constructor without the #991 deployment details — every other path. */

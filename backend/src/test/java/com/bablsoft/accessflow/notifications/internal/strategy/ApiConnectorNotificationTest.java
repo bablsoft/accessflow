@@ -91,7 +91,8 @@ class ApiConnectorNotificationTest {
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null,
-                true);
+                true,
+                false);
     }
 
     @ParameterizedTest

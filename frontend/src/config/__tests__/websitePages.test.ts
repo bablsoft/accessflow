@@ -142,6 +142,7 @@ const SITEMAP_PRIORITY = {
   '/docs/guides/team/': '0.7',
   '/docs/guides/sso/': '0.7',
   '/docs/guides/ai-analysis/': '0.7',
+  '/docs/guides/ai-agents/': '0.7',
   '/docs/guides/api-governance/': '0.7',
   '/docs/guides/deployment-approval/': '0.7',
   '/docs/guides/terraform/': '0.7',

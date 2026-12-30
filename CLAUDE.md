@@ -699,8 +699,8 @@ carries the same contract for the pre-flight cost estimate — `null`/empty subs
 - Webhook retry policy: 1 initial attempt + up to 3 scheduled retries at +30 s, +2 min, +10 min (4 total attempts). Retry delays are configurable via `accessflow.notifications.retry.{first,second,third}`. On exhaustion the dispatcher logs `ERROR`; audit-log integration is deferred until the audit module exists.
 - Sensitive channel config fields (`smtp_password`, `webhook_secret`) must be AES-256 encrypted before persistence; never returned in API responses.
 
-Adding a `NotificationEventType` or `NotificationChannelType` value touches seven switches, a
-Thymeleaf template, sixteen message files and the frontend union — and two of the switches have a
+Adding a `NotificationEventType` or `NotificationChannelType` value touches thirteen switches, a
+Thymeleaf template, sixteen message files and the frontend union — and five of the switches have a
 `default`, so the compiler will not find them all → `.claude/patterns/notification-fanout.md`
 
 ---
