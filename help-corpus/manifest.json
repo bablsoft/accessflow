@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "corpusVersion": "59c6b78944e2",
-  "generatedAt": "2026-12-30T18:05:10.604Z",
-  "sourceCommit": "280900d5299e63571e66d7e867362ebd02a1b8e1",
+  "generatedAt": "2026-12-30T18:09:36.173Z",
+  "sourceCommit": "2b71ac955cbdd995c302e2f8c165ba31c07930df",
   "chunkCount": 699,
   "sha256": "59c6b78944e2ca0e6f99cd2c30a450b81fb4001ec1d40f79ad2432914af3ed7c",
   "quickReferenceSha256": "3a8dc5fc4e877be569995fbc958d1d2cdaf41435f319a96d12705fd2ae3241f7",
@@ -413,7 +413,7 @@
       "url": "https://accessflow.io/use-cases/",
       "section": "Use cases",
       "chunks": 8,
-      "sha256": "5622ed797d580af643ce3cfd1b7b43c8f9630ed2beb105dd8982e09f914ca9d9"
+      "sha256": "bf477e0bfb9a1d3bb350e0fb22afc5310938cd006f52affbedafe98dd56f3b15"
     },
     {
       "path": "docs/09-deployment.md",
