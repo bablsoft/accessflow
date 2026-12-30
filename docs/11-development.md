@@ -301,6 +301,7 @@ class QueryProxyServiceTest {
 
 - All schema changes via Flyway: `V{n}__{Snake_case_description}.sql`
 - **Never** modify an existing migration file
+- A migration may reach `main` after one with a higher number, because a pull request claims its number when it opens. Flyway runs with `out-of-order: true`, so a database that is already past that number applies it at its next start. Such a migration must therefore work whether it runs before or after the higher-numbered ones: it may not depend on, or be depended on by, a migration from another open pull request
 - **Never** use `spring.jpa.hibernate.ddl-auto=create` or `update` in any environment except local tests with Testcontainers
 - All new columns must have a default value or be nullable (for zero-downtime deploys)
 

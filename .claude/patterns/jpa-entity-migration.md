@@ -149,6 +149,11 @@ table once per deleted parent.
   silently diverges the schema from the migration history.
 - **Two branches both claiming `V130`** → Flyway refuses to start on duplicate versions. Re-check
   the max at rebase time, not just at branch time.
+- **A migration that only works in number order** → a number is claimed when the pull request
+  opens, so `V229` can reach `main` after `V234`. Flyway runs with `out-of-order: true` and applies
+  it late on a database that is already past it (`FlywayLateMigrationIntegrationTest`), in the order
+  the migrations arrived, not the order of their numbers. A migration may not assume that a
+  lower-numbered one from another open pull request has run, or that a higher-numbered one has not.
 
 ## Extending
 

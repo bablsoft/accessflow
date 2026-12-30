@@ -37,6 +37,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # A pull request claims its migration number when it opens, and pull requests merge in any
+    # order, so a migration can reach a database that is already past its number. It is applied
+    # then, instead of stopping the application at startup.
+    out-of-order: true
     placeholders:
       # Postgres role names used by V38__audit_log_role_separation.sql. Override only
       # when the deployment uses a non-default role name (e.g. operator-managed

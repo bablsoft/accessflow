@@ -309,7 +309,8 @@ Flyway only, in `backend/src/main/resources/db/migration/`, named `V{n}__{snake_
 **Never modify a migration that already exists on `main`** — Flyway checksums applied migrations,
 so a change makes every existing deployment fail to start, with no rollback. Every added column is
 nullable or has a DEFAULT. `ALTER TYPE … ADD VALUE` needs a `.sql.conf` sidecar with
-`executeInTransaction=false`.
+`executeInTransaction=false`. A migration that reaches `main` after a higher-numbered one is applied
+late (`spring.flyway.out-of-order: true`), so it must not depend on running in number order.
 
 → `.claude/patterns/jpa-entity-migration.md`
 
