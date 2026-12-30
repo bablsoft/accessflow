@@ -343,6 +343,8 @@ jobs:
           git fetch origin gh-pages
           git worktree add /tmp/gh-pages origin/gh-pages
           cp .cr-release-packages/*.tgz /tmp/gh-pages/
+          # Artifact Hub reads this from the repository root, beside index.yaml.
+          cp charts/artifacthub-repo.yml /tmp/gh-pages/
           # Connector catalog artifacts (issue #334): versioned bundle + a
           # stable index.json overwritten on GA releases only. A pre-release
           # uploads its versioned bundle but leaves the stable index pointed at
