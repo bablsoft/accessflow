@@ -56,7 +56,7 @@ class UserAdminServiceImpl implements UserAdminService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType,
+    public PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType, String q,
                                             PageRequest pageRequest) {
         // Default to newest-first when the caller specifies no sort — without it the
         // page order is unspecified heap order and a freshly provisioned user can land
@@ -66,9 +66,7 @@ class UserAdminServiceImpl implements UserAdminService {
                         java.util.List.of(SortOrder.desc("createdAt"), SortOrder.asc("id")))
                 : pageRequest;
         var pageable = PageAdapter.toSpringPageable(effective);
-        var page = principalType == null
-                ? userRepository.findAllByOrganization_Id(organizationId, pageable)
-                : userRepository.findAllByOrganization_IdAndPrincipalType(organizationId, principalType, pageable);
+        var page = userRepository.findAll(UserSpecifications.forList(organizationId, principalType, q), pageable);
         return PageAdapter.toPageResponse(page.map(this::toView));
     }
 

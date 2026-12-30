@@ -48,6 +48,7 @@ import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.SecretResolutionException;
 import com.bablsoft.accessflow.core.api.SecretResolutionService;
+import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
@@ -105,15 +106,15 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ApiConnectorView> listForAdmin(UUID organizationId, PageRequest pageRequest) {
-        var page = connectorRepository.findByOrganizationId(organizationId,
+    public PageResponse<ApiConnectorView> listForAdmin(UUID organizationId, String q, PageRequest pageRequest) {
+        var page = connectorRepository.findPage(organizationId, TextSearch.likePattern(q),
                 ApiGovPageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES));
         return toPageResponse(page.map(this::toView));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ApiConnectorView> listForUser(UUID organizationId, UUID userId,
+    public PageResponse<ApiConnectorView> listForUser(UUID organizationId, UUID userId, String q,
                                                       PageRequest pageRequest) {
         // Union of the user's direct and group grants (AF-530).
         var granted = permissionResolver.connectorIdsFor(userId);
@@ -121,6 +122,7 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
                 .map(id -> connectorRepository.findByIdAndOrganizationId(id, organizationId))
                 .flatMap(Optional::stream)
                 .filter(ApiConnectorEntity::isActive)
+                .filter(connector -> TextSearch.matches(connector.getName(), q))
                 .map(this::toView)
                 .toList();
         return new PageResponse<>(views, 0, Math.max(views.size(), 1), views.size(), 1);

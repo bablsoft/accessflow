@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,7 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface UserRepository extends JpaRepository<UserEntity, UUID> {
+public interface UserRepository extends JpaRepository<UserEntity, UUID>, JpaSpecificationExecutor<UserEntity> {
 
     Optional<UserEntity> findByEmail(String email);
 
@@ -33,8 +34,6 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
             UUID organizationId, String scimExternalId);
 
     List<UserEntity> findAllByOrganization_Id(UUID organizationId);
-
-    Page<UserEntity> findAllByOrganization_Id(UUID organizationId, Pageable pageable);
 
     Page<UserEntity> findAllByOrganization_IdAndPrincipalType(
             UUID organizationId, PrincipalType principalType, Pageable pageable);

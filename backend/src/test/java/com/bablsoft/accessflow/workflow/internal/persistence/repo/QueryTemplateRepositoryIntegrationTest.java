@@ -2,11 +2,15 @@ package com.bablsoft.accessflow.workflow.internal.persistence.repo;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.OrganizationRepository;
 import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
+import com.bablsoft.accessflow.workflow.api.QueryTemplateFilter;
+import com.bablsoft.accessflow.workflow.api.QueryTemplateService;
+import com.bablsoft.accessflow.workflow.api.QueryTemplateView;
 import com.bablsoft.accessflow.workflow.api.QueryTemplateVisibility;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.QueryTemplateEntity;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +21,7 @@ import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +35,7 @@ class QueryTemplateRepositoryIntegrationTest {
     @Autowired QueryTemplateRepository queryTemplateRepository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired UserRepository userRepository;
+    @Autowired QueryTemplateService queryTemplateService;
 
     private OrganizationEntity organization;
     private UserEntity owner;
@@ -76,6 +82,27 @@ class QueryTemplateRepositoryIntegrationTest {
 
         assertThat(hit).isPresent();
         assertThat(hit.get().getName()).isEqualTo("Mixed Case");
+    }
+
+    @Test
+    void listSearchMatchesNameOrDescriptionLiterally() {
+        queryTemplateRepository.save(newTemplate("Discount 50%", QueryTemplateVisibility.PRIVATE));
+        var described = newTemplate("Discount 500", QueryTemplateVisibility.PRIVATE);
+        described.setDescription("Monthly REPORT_A");
+        queryTemplateRepository.save(described);
+
+        assertThat(namesFound(" DISCOUNT ")).containsExactlyInAnyOrder("Discount 50%", "Discount 500");
+        assertThat(namesFound("%")).containsExactly("Discount 50%");
+        assertThat(namesFound("_")).containsExactly("Discount 500");
+        assertThat(namesFound("report")).containsExactly("Discount 500");
+        assertThat(namesFound("\\")).isEmpty();
+        assertThat(namesFound("  ")).hasSize(2);
+    }
+
+    private List<String> namesFound(String search) {
+        return queryTemplateService.list(organization.getId(), owner.getId(),
+                        new QueryTemplateFilter(null, null, null, search), PageRequest.of(0, 20)).content().stream()
+                .map(QueryTemplateView::name).toList();
     }
 
     private QueryTemplateEntity newTemplate(String name, QueryTemplateVisibility visibility) {

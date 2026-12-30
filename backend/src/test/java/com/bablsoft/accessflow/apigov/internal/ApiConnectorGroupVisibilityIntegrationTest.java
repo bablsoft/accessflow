@@ -79,7 +79,7 @@ class ApiConnectorGroupVisibilityIntegrationTest {
         addToGroup(member, group);
         saveGroupPermission(connector, group, admin, null);
 
-        var page = service.listForUser(org.getId(), member.getId(), PageRequest.of(0, 20));
+        var page = service.listForUser(org.getId(), member.getId(), null, PageRequest.of(0, 20));
 
         assertThat(page.content()).extracting(v -> v.id()).contains(connector.getId());
     }
@@ -108,7 +108,7 @@ class ApiConnectorGroupVisibilityIntegrationTest {
         var group = saveGroup(org);
         saveGroupPermission(connector, group, admin, null);
 
-        assertThat(service.listForUser(org.getId(), outsider.getId(), PageRequest.of(0, 20)).content())
+        assertThat(service.listForUser(org.getId(), outsider.getId(), null, PageRequest.of(0, 20)).content())
                 .isEmpty();
         assertThatThrownBy(() -> service.getForUser(connector.getId(), org.getId(), outsider.getId()))
                 .isInstanceOf(ApiConnectorNotFoundException.class);
@@ -124,7 +124,7 @@ class ApiConnectorGroupVisibilityIntegrationTest {
         addToGroup(member, group);
         saveGroupPermission(connector, group, admin, Instant.now().minus(1, ChronoUnit.HOURS));
 
-        assertThat(service.listForUser(org.getId(), member.getId(), PageRequest.of(0, 20)).content())
+        assertThat(service.listForUser(org.getId(), member.getId(), null, PageRequest.of(0, 20)).content())
                 .isEmpty();
     }
 
@@ -135,9 +135,9 @@ class ApiConnectorGroupVisibilityIntegrationTest {
         var expected = shareCreationTime(jdbcTemplate, "api_connectors", "id",
                 connectors.stream().map(ApiConnectorEntity::getId).toList());
 
-        assertThat(readAllPages(page -> service.listForAdmin(org.getId(), page), ApiConnectorView::id))
+        assertThat(readAllPages(page -> service.listForAdmin(org.getId(), null, page), ApiConnectorView::id))
                 .containsExactlyElementsOf(expected);
-        assertThat(service.listForAdmin(org.getId(), PageRequest.of(0, 20, SortOrder.asc("name"))).content())
+        assertThat(service.listForAdmin(org.getId(), null, PageRequest.of(0, 20, SortOrder.asc("name"))).content())
                 .extracting(ApiConnectorView::name)
                 .containsExactlyElementsOf(connectors.stream().map(ApiConnectorEntity::getName).sorted().toList());
     }

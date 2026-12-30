@@ -42,11 +42,13 @@ import com.bablsoft.accessflow.security.internal.web.model.TestReplicaRequest;
 import com.bablsoft.accessflow.security.internal.web.model.SampleRowsResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UpdateDatasourceRequest;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
@@ -125,14 +127,20 @@ class DatasourceController {
     }
 
     @GetMapping
-    @Operation(summary = "List datasources accessible to the caller (paginated)")
+    @Operation(summary = "List datasources accessible to the caller (paginated), optionally filtered by name")
     @ApiResponse(responseCode = "200", description = "Page of datasources")
-    DatasourcePageResponse listDatasources(Authentication authentication, Pageable pageable) {
+    @ApiResponse(responseCode = "400", description = "q is longer than 100 characters")
+    DatasourcePageResponse listDatasources(
+            Authentication authentication,
+            @Parameter(description = "Keep only datasources whose name contains this text (case-insensitive)")
+            @RequestParam(required = false)
+            @Size(max = 100, message = "{validation.search_query_size}") String q,
+            Pageable pageable) {
         var caller = currentClaims(authentication);
         var pageRequest = SpringPageableAdapter.toPageRequest(pageable);
         var page = isAdmin(caller)
-                ? datasourceAdminService.listForAdmin(caller.organizationId(), null, pageRequest)
-                : datasourceAdminService.listForUser(caller.organizationId(), caller.userId(), null,
+                ? datasourceAdminService.listForAdmin(caller.organizationId(), null, q, pageRequest)
+                : datasourceAdminService.listForUser(caller.organizationId(), caller.userId(), null, q,
                         pageRequest);
         var includeUrls = canManageDatasources(caller);
         return DatasourcePageResponse.from(
