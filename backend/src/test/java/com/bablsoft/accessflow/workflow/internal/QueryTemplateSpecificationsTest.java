@@ -3,24 +3,29 @@ package com.bablsoft.accessflow.workflow.internal;
 import com.bablsoft.accessflow.workflow.api.QueryTemplateFilter;
 import com.bablsoft.accessflow.workflow.api.QueryTemplateVisibility;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.QueryTemplateEntity;
-import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
-import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.hibernate.query.criteria.JpaExpression;
+import org.hibernate.query.criteria.JpaFunction;
+import org.hibernate.query.criteria.JpaOrder;
+import org.hibernate.query.criteria.JpaPredicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyChar;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,12 +34,12 @@ class QueryTemplateSpecificationsTest {
 
     private Root<QueryTemplateEntity> root;
     private CriteriaQuery<?> cq;
-    private CriteriaBuilder cb;
-    private Predicate predicate;
-    private Order order;
-    private Order idOrder;
+    private HibernateCriteriaBuilder cb;
+    private JpaPredicate predicate;
+    private JpaOrder order;
+    private JpaOrder idOrder;
     private Path idPath;
-    private Expression expression;
+    private JpaFunction expression;
 
     private Path organizationIdPath;
     private Path ownerIdPath;
@@ -49,12 +54,12 @@ class QueryTemplateSpecificationsTest {
     void setUp() {
         root = mock(Root.class);
         cq = mock(CriteriaQuery.class);
-        cb = mock(CriteriaBuilder.class);
-        predicate = mock(Predicate.class);
-        order = mock(Order.class);
-        idOrder = mock(Order.class);
+        cb = mock(HibernateCriteriaBuilder.class);
+        predicate = mock(JpaPredicate.class);
+        order = mock(JpaOrder.class);
+        idOrder = mock(JpaOrder.class);
         idPath = mock(Path.class);
-        expression = mock(Expression.class);
+        expression = mock(JpaFunction.class);
 
         organizationIdPath = mock(Path.class);
         ownerIdPath = mock(Path.class);
@@ -80,11 +85,12 @@ class QueryTemplateSpecificationsTest {
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.or(any(Predicate.class), any(Predicate.class))).thenReturn(predicate);
         when(cb.and(any(Predicate[].class))).thenReturn(predicate);
-        when(cb.like(any(Expression.class), anyString())).thenReturn(predicate);
+        when(cb.like(any(Expression.class), any(Expression.class), anyChar())).thenReturn(predicate);
         when(cb.lower(any(Expression.class))).thenReturn(expression);
         when(cb.function(anyString(), any(Class.class), any(Expression[].class))).thenReturn(expression);
         when(cb.gt(any(Expression.class), any(Number.class))).thenReturn(predicate);
         when(cb.literal(any())).thenReturn(expression);
+        when(cb.value(any())).thenReturn(mock(JpaExpression.class));
     }
 
     @Test
@@ -99,7 +105,7 @@ class QueryTemplateSpecificationsTest {
         verify(cb).equal(ownerIdPath, caller);
         verify(cb).equal(visibilityPath, QueryTemplateVisibility.TEAM);
         verify(cb, never()).equal(eq(datasourceIdPath), any(Object.class));
-        verify(cb, never()).like(any(Expression.class), anyString());
+        verify(cb, never()).like(any(Expression.class), any(Expression.class), anyChar());
         verify(cb, never()).gt(any(Expression.class), any(Number.class));
     }
 
@@ -147,9 +153,22 @@ class QueryTemplateSpecificationsTest {
                 new QueryTemplateFilter(null, null, null, "TopUsers"))
                 .toPredicate(root, cq, cb);
 
-        // Both name and description go through cb.like("%topusers%", ...).
-        verify(cb, atLeastOnce()).like(any(Expression.class), eq("%topusers%"));
-        verify(cb, atLeastOnce()).lower(any(Expression.class));
+        verify(cb).value("%TopUsers%");
+        verify(cb).lower(namePath);
+        verify(cb).lower(descriptionPath);
+        // The name, the description and the pattern are all lowered by the database.
+        verify(cb, times(3)).lower(any(Expression.class));
+        verify(cb, times(2)).like(any(Expression.class), any(Expression.class), eq('\\'));
+    }
+
+    @Test
+    void searchFilterIsTrimmedAndEscaped() {
+        QueryTemplateSpecifications.forList(UUID.randomUUID(), UUID.randomUUID(),
+                new QueryTemplateFilter(null, null, null, " 100% "))
+                .toPredicate(root, cq, cb);
+
+        verify(cb).value("%100\\%%");
+        verify(cb, times(2)).like(any(Expression.class), any(Expression.class), eq('\\'));
     }
 
     @Test
@@ -158,7 +177,7 @@ class QueryTemplateSpecificationsTest {
                 new QueryTemplateFilter(null, null, null, "   "))
                 .toPredicate(root, cq, cb);
 
-        verify(cb, never()).like(any(Expression.class), anyString());
+        verify(cb, never()).like(any(Expression.class), any(Expression.class), anyChar());
     }
 
     @Test

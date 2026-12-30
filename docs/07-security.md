@@ -485,6 +485,7 @@ applies first.
 | Manage SQL review rulesets and custom rules + read the rule catalog (`SQL_REVIEW_MANAGE`, #861/#863/#1010) | — | — | — | ✓ | — |
 | Manage service accounts (`SERVICE_ACCOUNT_MANAGE`, #868) | — | — | — | ✓ | — |
 | Manage network zones and see the TCP peer on `/network-zone/me` (`NETWORK_ZONE_MANAGE`, #1423) | — | — | — | ✓ | — |
+| Configure a datasource's data change ledger (`RETENTION_POLICY_MANAGE`, #1656) | — | — | — | ✓ | — |
 | Manage schema change sets, promotions and drift findings (`SCHEMA_CHANGE_MANAGE`, seeded by #878; gates `/schema-change-sets`, `/schema-change-promotions` and `/schema-drift` — #879–#881) | — | — | — | ✓ | — |
 | Lint SQL against a visible datasource's ruleset (`POST /sql-review/evaluate`, #863) | ✓ | ✓ | ✓ | ✓ | — |
 | Manage notification channels | — | — | — | ✓ | — |
@@ -1788,6 +1789,51 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
 - **Connections.** `NetworkZoneConnectionService.callAs` runs work as a client captured at a
   WebSocket handshake. It *replaces* any zone of an HTTP request on the same thread rather than
   narrowing it, so it is only called where no request is in flight (`realtime` frame handling).
+
+### Data change ledger (#1656)
+
+A datasource can keep the row values an `UPDATE` or `DELETE` changed. That makes AccessFlow hold
+customer data it otherwise never sees, so it is off by default, set per datasource, and turning it on
+asks for confirmation. How it records is in
+[05-backend.md → Data change ledger](05-backend.md#data-change-ledger-1656).
+
+- **At rest.** Row values are encrypted (AES-256-GCM under `ENCRYPTION_KEY`) in chunks of at most 100
+  rows. In the clear are the table name, the operation, the row count and the column names. Records are
+  deleted when their retention ends (1–3650 days, fixed when recorded).
+- **Masking.** Values are masked before they are stored, with the masking policies and
+  `restricted_columns` that applied to the submitter. A column in `denied_columns` is left out of the
+  record: not even its name, a `NULL` in it or the fact that it changed is kept.
+  The real value of a masked column never reaches the ledger, so no reader, administrator or holder of
+  the key can recover it, and a later policy change does not alter a record. Whether a masked value
+  changed is recorded and shown.
+- **Who sees it.** Anyone who may read the query sees that rows changed. The values follow the query's
+  results: the submitter or a `QUERY_ADMIN` holder. The submitter also needs `can_read` on the
+  datasource when they look, otherwise `UPDATE … SET x = x` would let a write-only user read rows, and
+  gets no more than a query would give them: their row limit applies to each recorded statement and
+  every page spends their data budget, which also cuts a page it does not cover in full.
+- **Fail closed.** If the settings cannot be read, the statement does not run. If the record cannot be
+  stored, the change is rolled back. `reject_unrecordable` (on by default) refuses what cannot be
+  recorded, upserts, `REPLACE` and `MERGE` included, and so is every change of a table that cannot roll
+  back (MyISAM, for example): it is refused before it runs. When `reject_unrecordable` is off, such a
+  statement runs and leaves an entry with the reason instead of values. On a table that cannot roll
+  back, that entry is lost, and the change is not, if the record cannot be stored. What the ledger never
+  looks at (below) leaves no entry at all.
+- **Audit.** `CHANGE_LEDGER_SETTINGS_UPDATED` carries the old and new settings.
+  `DATA_CHANGE_VALUES_READ` is written for every page with values that someone other than the submitter
+  reads, and without that row the values are not returned. The submitter's own pages are not audited:
+  they count towards the data budget like the results of a query.
+  The values themselves never reach `audit_log`.
+
+**Not covered.**
+
+- Right-to-erasure and retention runs of the `lifecycle` module are never recorded. They do not remove
+  values the ledger already holds either: those stay until their own retention ends. Choose
+  `retention_days` with that in mind.
+- Plain `INSERT`, `CALL`, DDL including `TRUNCATE`, rows changed by triggers or cascades, and changes
+  made outside AccessFlow.
+- Request groups. With `reject_unrecordable` on, an `UPDATE` or `DELETE` in a group is refused.
+- Every engine other than PostgreSQL, MySQL and MariaDB.
+- The ledger is a record for people, not tamper-evident: rows are not chained like `audit_log`.
 
 ### External decision hook trust model (#945)
 

@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.ReviewPlanLookupService;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
+import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.deploygov.api.CreateDeploymentEnvironmentCommand;
 import com.bablsoft.accessflow.deploygov.api.CreateDeploymentPipelineCommand;
 import com.bablsoft.accessflow.deploygov.api.DeploymentEnvironmentNotFoundException;
@@ -63,7 +64,13 @@ public class DefaultDeploymentPipelineAdminService implements DeploymentPipeline
     @Override
     @Transactional(readOnly = true)
     public PageResponse<DeploymentPipelineView> list(UUID organizationId, PageRequest pageRequest) {
-        var page = pipelineRepository.findByOrganizationId(organizationId,
+        return list(organizationId, null, pageRequest);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<DeploymentPipelineView> list(UUID organizationId, String q, PageRequest pageRequest) {
+        var page = pipelineRepository.findPage(organizationId, TextSearch.likePattern(q),
                 DeploymentPageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES));
         return toPageResponse(page.map(DefaultDeploymentPipelineAdminService::toView));
     }

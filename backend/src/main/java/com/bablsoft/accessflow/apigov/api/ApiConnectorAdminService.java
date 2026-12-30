@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.apigov.api;
 
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
+import com.bablsoft.accessflow.core.api.TextSearch;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,12 +16,17 @@ public interface ApiConnectorAdminService {
 
     /**
      * The organization's connectors, newest first, then by id. Sortable by {@code name}
-     * and {@code createdAt}; any other requested property is ignored.
+     * and {@code createdAt}; any other requested property is ignored. {@code q} keeps only the
+     * connectors whose name contains it, under the {@link TextSearch} rule.
      */
-    PageResponse<ApiConnectorView> listForAdmin(UUID organizationId, PageRequest pageRequest);
+    PageResponse<ApiConnectorView> listForAdmin(UUID organizationId, String q, PageRequest pageRequest);
 
-    /** Connectors the user is granted access to (active permission, not expired). */
-    PageResponse<ApiConnectorView> listForUser(UUID organizationId, UUID userId, PageRequest pageRequest);
+    /**
+     * Connectors the user is granted access to (active permission, not expired), filtered by
+     * {@code q} like the admin list.
+     */
+    PageResponse<ApiConnectorView> listForUser(UUID organizationId, UUID userId, String q,
+                                               PageRequest pageRequest);
 
     ApiConnectorView getForAdmin(UUID id, UUID organizationId);
 

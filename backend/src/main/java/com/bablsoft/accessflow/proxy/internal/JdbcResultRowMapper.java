@@ -239,7 +239,7 @@ class JdbcResultRowMapper {
         return ts.toInstant().atOffset(ZoneOffset.UTC);
     }
 
-    private static String encodeBytes(byte[] bytes) {
+    static String encodeBytes(byte[] bytes) {
         return BASE64_PREFIX + Base64.getEncoder().encodeToString(bytes);
     }
 

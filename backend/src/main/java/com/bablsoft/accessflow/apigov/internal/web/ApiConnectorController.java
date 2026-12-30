@@ -11,9 +11,11 @@ import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.SecretResolutionService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -57,14 +59,21 @@ class ApiConnectorController {
     private final MessageSource messageSource;
 
     @GetMapping
-    @Operation(summary = "List API connectors (admins see all; others see granted connectors)")
+    @Operation(summary = "List API connectors (admins see all; others see granted connectors), "
+            + "optionally filtered by name")
     @ApiResponse(responseCode = "200", description = "Page of connectors")
-    ApiConnectorPageResponse list(Authentication authentication, Pageable pageable) {
+    @ApiResponse(responseCode = "400", description = "q is longer than 100 characters")
+    ApiConnectorPageResponse list(
+            Authentication authentication,
+            @Parameter(description = "Keep only connectors whose name contains this text (case-insensitive)")
+            @RequestParam(required = false)
+            @Size(max = 100, message = "{validation.search_query_size}") String q,
+            Pageable pageable) {
         var caller = claims(authentication);
         var pageRequest = SpringPageableAdapter.toPageRequest(pageable);
         var page = isAdmin(caller)
-                ? service.listForAdmin(caller.organizationId(), pageRequest)
-                : service.listForUser(caller.organizationId(), caller.userId(), pageRequest);
+                ? service.listForAdmin(caller.organizationId(), q, pageRequest)
+                : service.listForUser(caller.organizationId(), caller.userId(), q, pageRequest);
         return ApiConnectorPageResponse.from(page, caller.has(Permission.API_CONNECTOR_MANAGE));
     }
 

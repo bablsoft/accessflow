@@ -3,12 +3,15 @@ package com.bablsoft.accessflow.apigov.internal;
 import com.bablsoft.accessflow.apigov.api.ApiCallTemplateFilter;
 import com.bablsoft.accessflow.apigov.api.ApiCallTemplateVisibility;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiCallTemplateEntity;
-import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.hibernate.query.criteria.JpaExpression;
+import org.hibernate.query.criteria.JpaFunction;
+import org.hibernate.query.criteria.JpaPredicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -36,21 +39,22 @@ class ApiCallTemplateSpecificationsTest {
     private final Map<String, Path> paths = new HashMap<>();
 
     private Root<ApiCallTemplateEntity> root;
-    private CriteriaBuilder cb;
-    private Expression<Integer> position;
+    private HibernateCriteriaBuilder cb;
+    private JpaFunction<Integer> position;
 
     @BeforeEach
     void setUp() {
         root = mock(Root.class);
-        cb = mock(CriteriaBuilder.class);
-        position = mock(Expression.class);
-        var predicate = mock(Predicate.class);
+        cb = mock(HibernateCriteriaBuilder.class);
+        position = mock(JpaFunction.class);
+        var predicate = mock(JpaPredicate.class);
         when(root.get(anyString())).thenAnswer(i -> path(i.getArgument(0)));
         when(cb.equal(any(Expression.class), any(Object.class))).thenReturn(predicate);
         when(cb.or(any(Predicate.class), any(Predicate.class))).thenReturn(predicate);
         when(cb.and(any(Predicate[].class))).thenReturn(predicate);
-        when(cb.lower(any())).thenReturn(mock(Expression.class));
-        when(cb.literal(any())).thenReturn(mock(Expression.class));
+        when(cb.lower(any())).thenReturn(mock(JpaFunction.class));
+        when(cb.literal(any())).thenReturn(mock(JpaExpression.class));
+        when(cb.value(any())).thenReturn(mock(JpaExpression.class));
         when(cb.function(anyString(), eq(Integer.class), any(Expression[].class))).thenReturn(position);
     }
 
@@ -104,8 +108,10 @@ class ApiCallTemplateSpecificationsTest {
     }
 
     @Test
-    void searchIsLowerCasedAndItsWildcardsAreEscaped() {
+    void searchIsLowerCasedByTheDatabaseAndItsWildcardsAreEscaped() {
         assertThat(predicatesFor(new ApiCallTemplateFilter(null, null, null, " 50%_OFF\\ "))).isEqualTo(3);
-        verify(cb, times(2)).like(any(), eq("%50\\%\\_off\\\\%"), eq('\\'));
+        verify(cb).value("%50\\%\\_OFF\\\\%");
+        verify(cb, times(3)).lower(any());
+        verify(cb, times(2)).like(any(Expression.class), any(Expression.class), eq('\\'));
     }
 }

@@ -1,10 +1,12 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.workflow.api.QueryTemplateFilter;
 import com.bablsoft.accessflow.workflow.api.QueryTemplateVisibility;
 import com.bablsoft.accessflow.workflow.internal.persistence.entity.QueryTemplateEntity;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
@@ -47,11 +49,12 @@ final class QueryTemplateSpecifications {
                             root.get("tags"), cb.literal(filter.tag()));
                     predicates.add(cb.gt(position, 0));
                 }
-                if (filter.search() != null && !filter.search().isBlank()) {
-                    String like = "%" + filter.search().toLowerCase() + "%";
+                var pattern = TextSearch.likePattern(filter.search());
+                if (pattern != null) {
+                    var lowered = cb.lower(((HibernateCriteriaBuilder) cb).value(pattern));
                     predicates.add(cb.or(
-                            cb.like(cb.lower(root.get("name")), like),
-                            cb.like(cb.lower(root.get("description")), like)));
+                            cb.like(cb.lower(root.get("name")), lowered, TextSearch.LIKE_ESCAPE),
+                            cb.like(cb.lower(root.get("description")), lowered, TextSearch.LIKE_ESCAPE)));
                 }
             }
             return cb.and(predicates.toArray(new Predicate[0]));

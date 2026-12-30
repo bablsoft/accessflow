@@ -73,6 +73,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -175,13 +176,38 @@ class DefaultApiConnectorAdminServiceTest {
     @Test
     void listForAdminMapsPage() {
         var entity = persistedConnector();
-        when(connectorRepository.findByOrganizationId(eq(orgId), any()))
+        when(connectorRepository.findPage(eq(orgId), isNull(), any()))
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(entity)));
 
-        var page = service.listForAdmin(orgId, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+        var page = service.listForAdmin(orgId, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("Stripe");
+    }
+
+    @Test
+    void listForAdminPassesTheEscapedSearchPatternAndNoneForBlankText() {
+        when(connectorRepository.findPage(eq(orgId), any(), any())).thenReturn(Page.empty(Pageable.ofSize(1)));
+
+        service.listForAdmin(orgId, " Str_ipe ", PageRequest.of(0, 20));
+        verify(connectorRepository).findPage(eq(orgId), eq("%Str\\_ipe%"), any());
+
+        service.listForAdmin(orgId, "  ", PageRequest.of(0, 20));
+        verify(connectorRepository).findPage(eq(orgId), isNull(), any());
+    }
+
+    @Test
+    void listForUserFiltersTheGrantedConnectorsByName() {
+        var entity = persistedConnector();
+        when(permissionResolver.connectorIdsFor(userId))
+                .thenReturn(new java.util.LinkedHashSet<>(List.of(entity.getId())));
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+
+        assertThat(service.listForUser(orgId, userId, "STRI", PageRequest.of(0, 20)).content()).hasSize(1);
+        assertThat(service.listForUser(orgId, userId, " ", PageRequest.of(0, 20)).content()).hasSize(1);
+        var none = service.listForUser(orgId, userId, "%", PageRequest.of(0, 20));
+        assertThat(none.content()).isEmpty();
+        assertThat(none.totalElements()).isZero();
     }
 
     @Test
@@ -203,8 +229,8 @@ class DefaultApiConnectorAdminServiceTest {
 
     private Sort sortUsedByListForAdmin(PageRequest pageRequest) {
         var pageable = ArgumentCaptor.forClass(Pageable.class);
-        when(connectorRepository.findByOrganizationId(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
-        service.listForAdmin(orgId, pageRequest);
+        when(connectorRepository.findPage(eq(orgId), isNull(), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listForAdmin(orgId, null, pageRequest);
         return pageable.getValue().getSort();
     }
 
@@ -216,7 +242,7 @@ class DefaultApiConnectorAdminServiceTest {
                 .thenReturn(new java.util.LinkedHashSet<>(List.of(entity.getId())));
         when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
 
-        var page = service.listForUser(orgId, userId, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+        var page = service.listForUser(orgId, userId, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).id()).isEqualTo(entity.getId());

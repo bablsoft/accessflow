@@ -107,6 +107,27 @@ class QueryTemplateRepositoryIntegrationTest {
         assertThat(hit.get().getName()).isEqualTo("Mixed Case");
     }
 
+    @Test
+    void listSearchMatchesNameOrDescriptionLiterally() {
+        queryTemplateRepository.save(newTemplate("Discount 50%", QueryTemplateVisibility.PRIVATE));
+        var described = newTemplate("Discount 500", QueryTemplateVisibility.PRIVATE);
+        described.setDescription("Monthly REPORT_A");
+        queryTemplateRepository.save(described);
+
+        assertThat(namesFound(" DISCOUNT ")).containsExactlyInAnyOrder("Discount 50%", "Discount 500");
+        assertThat(namesFound("%")).containsExactly("Discount 50%");
+        assertThat(namesFound("_")).containsExactly("Discount 500");
+        assertThat(namesFound("report")).containsExactly("Discount 500");
+        assertThat(namesFound("\\")).isEmpty();
+        assertThat(namesFound("  ")).hasSize(2);
+    }
+
+    private List<String> namesFound(String search) {
+        return queryTemplateService.list(organization.getId(), owner.getId(),
+                        new QueryTemplateFilter(null, null, null, search), PageRequest.of(0, 20)).content().stream()
+                .map(QueryTemplateView::name).toList();
+    }
+
     private QueryTemplateEntity newTemplate(String name, QueryTemplateVisibility visibility) {
         var entity = new QueryTemplateEntity();
         entity.setId(UUID.randomUUID());

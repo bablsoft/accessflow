@@ -80,6 +80,7 @@ import {
   listRowSecurityPolicies,
   rowSecurityPolicyKeys,
 } from '@/api/rowSecurityPolicies';
+import { ChangeLedgerTab } from '@/components/datasources/ChangeLedgerTab';
 import { ClassificationTab } from '@/components/datasources/ClassificationTab';
 import { DiscoveryTab } from '@/components/datasources/DiscoveryTab';
 import { discoveryKeys, fetchDiscoveryFindings } from '@/api/discovery';
@@ -104,6 +105,7 @@ const SETTINGS_TABS = [
   'export-policy',
   'classification',
   'discovery',
+  'change-ledger',
   'er-diagram',
   'activity',
 ] as const;
@@ -118,6 +120,7 @@ export function DatasourceSettingsPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useUrlTab(SETTINGS_TABS, 'config');
   const canManageAccess = usePermission('DATASOURCE_PERMISSION_MANAGE');
+  const canManageChangeLedger = usePermission('RETENTION_POLICY_MANAGE');
 
   const dsQuery = useQuery({
     queryKey: id ? datasourceKeys.detail(id) : ['datasources', 'detail', 'idle'],
@@ -368,6 +371,14 @@ export function DatasourceSettingsPage() {
                   key: 'discovery',
                   label: t('datasources.settings.tab_discovery', { count: discoveryPendingCount }),
                 },
+                ...(canManageChangeLedger
+                  ? [
+                      {
+                        key: 'change-ledger',
+                        label: t('datasources.settings.tab_change_ledger'),
+                      },
+                    ]
+                  : []),
               ],
             },
             {
@@ -425,6 +436,7 @@ export function DatasourceSettingsPage() {
         {tab === 'export-policy' && <ExportPolicyTab dsId={ds.id} />}
         {tab === 'classification' && <ClassificationTab dsId={ds.id} />}
         {tab === 'discovery' && <DiscoveryTab dsId={ds.id} />}
+        {tab === 'change-ledger' && canManageChangeLedger && <ChangeLedgerTab dsId={ds.id} />}
         {tab === 'er-diagram' && <ErDiagramTab dsId={ds.id} />}
         {tab === 'effective-access' && canManageAccess && (
           <div className="u-p-gutter">

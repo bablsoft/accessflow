@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -66,15 +67,27 @@ class DefaultUserGroupServiceTest {
     void listGroupsReturnsPageWithCounts() {
         var group = group("Engineers");
         Page<UserGroupEntity> page = new PageImpl<>(List.of(group));
-        when(userGroupRepository.findAllByOrganization_Id(eq(orgId), any(Pageable.class)))
+        when(userGroupRepository.findPage(eq(orgId), isNull(), any(Pageable.class)))
                 .thenReturn(page);
         when(membershipRepository.countByGroup_Id(group.getId())).thenReturn(3L);
 
-        var result = service.listGroups(orgId, new PageRequest(0, 20, null));
+        var result = service.listGroups(orgId, null, new PageRequest(0, 20, null));
 
         assertThat(result.content()).hasSize(1);
         assertThat(result.content().get(0).name()).isEqualTo("Engineers");
         assertThat(result.content().get(0).memberCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void listGroupsPassesTheEscapedSearchPatternAndNoneForBlankText() {
+        when(userGroupRepository.findPage(eq(orgId), any(), any(Pageable.class)))
+                .thenReturn(Page.empty(Pageable.ofSize(1)));
+
+        service.listGroups(orgId, " Ops_1 ", PageRequest.of(0, 20));
+        verify(userGroupRepository).findPage(eq(orgId), eq("%Ops\\_1%"), any(Pageable.class));
+
+        service.listGroups(orgId, "  ", PageRequest.of(0, 20));
+        verify(userGroupRepository).findPage(eq(orgId), isNull(), any(Pageable.class));
     }
 
     @Test
@@ -90,8 +103,8 @@ class DefaultUserGroupServiceTest {
 
     private Sort sortUsedByListGroups(PageRequest pageRequest) {
         var pageable = ArgumentCaptor.forClass(Pageable.class);
-        when(userGroupRepository.findAllByOrganization_Id(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
-        service.listGroups(orgId, pageRequest);
+        when(userGroupRepository.findPage(eq(orgId), isNull(), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        service.listGroups(orgId, null, pageRequest);
         return pageable.getValue().getSort();
     }
 

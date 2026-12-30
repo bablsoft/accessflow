@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -94,23 +95,33 @@ class ApiConnectorControllerTest {
 
     @Test
     void listForAdminUsesAdminListing() {
-        when(service.listForAdmin(eq(orgId), any())).thenReturn(new PageResponse<>(List.of(view()), 0, 20, 1, 1));
+        when(service.listForAdmin(eq(orgId), isNull(), any())).thenReturn(new PageResponse<>(List.of(view()), 0, 20, 1, 1));
 
-        var page = controller.list(auth(UserRoleType.ADMIN), Pageable.ofSize(20));
+        var page = controller.list(auth(UserRoleType.ADMIN), null, Pageable.ofSize(20));
 
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("Stripe");
     }
 
     @Test
-    void listForNonAdminUsesUserListing() {
-        when(service.listForUser(eq(orgId), eq(userId), any()))
+    void listPassesTheSearchTextToEitherListing() {
+        when(service.listForAdmin(eq(orgId), eq("str"), any())).thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+        when(service.listForUser(eq(orgId), eq(userId), eq("str"), any()))
                 .thenReturn(new PageResponse<>(List.of(view()), 0, 20, 1, 1));
 
-        var page = controller.list(auth(UserRoleType.ANALYST), Pageable.ofSize(20));
+        assertThat(controller.list(auth(UserRoleType.ADMIN), "str", Pageable.ofSize(20)).content()).isEmpty();
+        assertThat(controller.list(auth(UserRoleType.ANALYST), "str", Pageable.ofSize(20)).content()).hasSize(1);
+    }
+
+    @Test
+    void listForNonAdminUsesUserListing() {
+        when(service.listForUser(eq(orgId), eq(userId), isNull(), any()))
+                .thenReturn(new PageResponse<>(List.of(view()), 0, 20, 1, 1));
+
+        var page = controller.list(auth(UserRoleType.ANALYST), null, Pageable.ofSize(20));
 
         assertThat(page.content()).hasSize(1);
-        verify(service).listForUser(eq(orgId), eq(userId), any());
+        verify(service).listForUser(eq(orgId), eq(userId), isNull(), any());
     }
 
     private ApiConnectorView viewWithHeaders(Map<String, String> headers) {
@@ -132,11 +143,11 @@ class ApiConnectorControllerTest {
     void aGranteeSeesDefaultHeadersButNotACredentialStoredAmongThem() {
         var stored = viewWithHeaders(Map.of("Accept", "application/json", "Authorization", "Bearer abc"));
         when(service.getForUser(connectorId, orgId, userId)).thenReturn(stored);
-        when(service.listForUser(eq(orgId), eq(userId), any()))
+        when(service.listForUser(eq(orgId), eq(userId), isNull(), any()))
                 .thenReturn(new PageResponse<>(List.of(stored), 0, 20, 1, 1));
 
         var one = controller.get(connectorId, auth(UserRoleType.ANALYST));
-        var listed = controller.list(auth(UserRoleType.ANALYST), Pageable.ofSize(20)).content().getFirst();
+        var listed = controller.list(auth(UserRoleType.ANALYST), null, Pageable.ofSize(20)).content().getFirst();
 
         assertThat(one.defaultHeaders()).containsEntry("Accept", "application/json")
                 .containsEntry("Authorization", "***");
@@ -147,11 +158,11 @@ class ApiConnectorControllerTest {
     void aConnectorManagerSeesTheStoredDefaultHeadersSoTheyCanBeFixed() {
         var stored = viewWithHeaders(Map.of("Authorization", "Bearer abc"));
         when(service.getForAdmin(connectorId, orgId)).thenReturn(stored);
-        when(service.listForAdmin(eq(orgId), any())).thenReturn(new PageResponse<>(List.of(stored), 0, 20, 1, 1));
+        when(service.listForAdmin(eq(orgId), isNull(), any())).thenReturn(new PageResponse<>(List.of(stored), 0, 20, 1, 1));
 
         assertThat(controller.get(connectorId, auth(UserRoleType.ADMIN)).defaultHeaders())
                 .containsEntry("Authorization", "Bearer abc");
-        assertThat(controller.list(auth(UserRoleType.ADMIN), Pageable.ofSize(20)).content().getFirst()
+        assertThat(controller.list(auth(UserRoleType.ADMIN), null, Pageable.ofSize(20)).content().getFirst()
                 .defaultHeaders()).containsEntry("Authorization", "Bearer abc");
     }
 

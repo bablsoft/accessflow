@@ -41,6 +41,7 @@ import com.bablsoft.accessflow.core.api.ResolvedDriver;
 import com.bablsoft.accessflow.core.api.ReviewPlanNotFoundException;
 import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.TestReplicaCommand;
+import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.core.api.UpdateDatasourceCommand;
 import com.bablsoft.accessflow.core.internal.persistence.repo.CustomJdbcDriverRepository;
 import com.bablsoft.accessflow.core.internal.persistence.entity.CustomJdbcDriverEntity;
@@ -138,32 +139,44 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     @Transactional(readOnly = true)
     public PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds,
                                                      PageRequest pageRequest) {
+        return listForAdmin(organizationId, datasourceIds, null, pageRequest);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds, String q,
+                                                     PageRequest pageRequest) {
         var pageable = PageAdapter.toSpringPageable(withDefaultSort(pageRequest));
-        if (datasourceIds == null) {
-            return PageAdapter.toPageResponse(
-                    datasourceRepository.findAllByOrganization_Id(organizationId, pageable).map(this::toView));
-        }
-        if (datasourceIds.isEmpty()) {
+        if (datasourceIds != null && datasourceIds.isEmpty()) {
             return PageAdapter.toPageResponse(Page.<DatasourceEntity>empty(pageable).map(this::toView));
         }
         return PageAdapter.toPageResponse(datasourceRepository
-                .findAllByOrganization_IdAndIdIn(organizationId, datasourceIds, pageable).map(this::toView));
+                .findAll(DatasourceSpecifications.forAdminList(organizationId, datasourceIds, q), pageable)
+                .map(this::toView));
     }
 
     @Override
     @Transactional(readOnly = true)
     public PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
                                                     PageRequest pageRequest) {
+        return listForUser(organizationId, userId, datasourceIds, null, pageRequest);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
+                                                    String q, PageRequest pageRequest) {
         var pageable = PageAdapter.toSpringPageable(withDefaultSort(pageRequest));
+        var pattern = TextSearch.likePattern(q);
         if (datasourceIds == null) {
             return PageAdapter.toPageResponse(datasourceRepository
-                    .findAllVisibleToUser(organizationId, userId, Instant.now(), pageable).map(this::toView));
+                    .findAllVisibleToUser(organizationId, userId, pattern, Instant.now(), pageable).map(this::toView));
         }
         if (datasourceIds.isEmpty()) {
             return PageAdapter.toPageResponse(Page.<DatasourceEntity>empty(pageable).map(this::toView));
         }
         return PageAdapter.toPageResponse(datasourceRepository
-                .findAllVisibleToUserAmong(organizationId, userId, datasourceIds, Instant.now(), pageable)
+                .findAllVisibleToUserAmong(organizationId, userId, datasourceIds, pattern, Instant.now(), pageable)
                 .map(this::toView));
     }
 
