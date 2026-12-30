@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { App as AntdApp } from 'antd';
+import { SessionConfirmCloser } from '@/components/auth/SessionConfirmCloser';
+import { SessionQueryProvider } from '@/components/auth/SessionQueryProvider';
 import { AuthGuard } from '@/components/common/AuthGuard';
 import { MessageBridgeBinder } from '@/components/common/MessageBridgeBinder';
 import { NavigationBridgeBinder } from '@/components/common/NavigationBridgeBinder';
@@ -33,6 +35,12 @@ import {
 import { REVIEW_HUB_PERMISSIONS } from '@/utils/reviewHubTabs';
 const PushDecidePage = lazy(() => import('@/pages/reviews/PushDecidePage'));
 import { RequestAccessPage } from '@/pages/access-requests/RequestAccessPage';
+const MyRequestsPage = lazy(() =>
+  import('@/pages/requests/MyRequestsPage').then((m) => ({ default: m.MyRequestsPage })),
+);
+const MyAccessPage = lazy(() =>
+  import('@/pages/access-requests/MyAccessPage').then((m) => ({ default: m.MyAccessPage })),
+);
 import { AccessRequestsQueuePage } from '@/pages/access-requests/AccessRequestsQueuePage';
 import { DatasourceListPage } from '@/pages/datasources/DatasourceListPage';
 import { DatasourceSettingsPage } from '@/pages/datasources/DatasourceSettingsPage';
@@ -47,6 +55,10 @@ const AiConfigCreateWizardPage = lazy(
   () => import('@/pages/admin/ai-configs/AiConfigCreateWizardPage'),
 );
 const AiConfigEditPage = lazy(() => import('@/pages/admin/ai-configs/AiConfigEditPage'));
+const SettingsHubPage = lazy(() => import('@/pages/admin/hub/SettingsHubPage'));
+const ConfigurationCheckupPage = lazy(
+  () => import('@/pages/admin/checkup/ConfigurationCheckupPage'),
+);
 const AiAnalysesPage = lazy(() => import('@/pages/admin/AiAnalysesPage'));
 const AnomaliesPage = lazy(() => import('@/pages/admin/AnomaliesPage'));
 const AuditSinksPage = lazy(() => import('@/pages/admin/AuditSinksPage'));
@@ -165,6 +177,7 @@ export function App() {
     <AntdApp>
       <MessageBridgeBinder />
       <NavigationBridgeBinder />
+      <SessionConfirmCloser />
       <Routes>
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/login" element={<LoginPage />} />
@@ -211,7 +224,9 @@ export function App() {
         <Route
           element={
             <AuthGuard>
-              <AppLayout />
+              <SessionQueryProvider>
+                <AppLayout />
+              </SessionQueryProvider>
             </AuthGuard>
           }
         >
@@ -222,6 +237,15 @@ export function App() {
             element={
               <Suspense fallback={<RouteFallback />}>
                 <DashboardPage />
+              </Suspense>
+            }
+          />
+          {/* No permission guard: the hub lists only what the user's own menu offers. */}
+          <Route
+            path="/admin"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <SettingsHubPage />
               </Suspense>
             }
           />
@@ -441,7 +465,23 @@ export function App() {
               </AuthGuard>
             }
           />
+          <Route
+            path="/my-access"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <MyAccessPage />
+              </Suspense>
+            }
+          />
           <Route path="/access-requests" element={<RequestAccessPage />} />
+          <Route
+            path="/my-requests"
+            element={
+              <Suspense fallback={<RouteFallback />}>
+                <MyRequestsPage />
+              </Suspense>
+            }
+          />
           <Route path="/queries" element={<QueryListPage />} />
           <Route path="/queries/:id" element={<QueryDetailPage />} />
           <Route
@@ -801,6 +841,16 @@ export function App() {
             element={
               <AuthGuard requirePermission={'LOCALIZATION_CONFIGURE'}>
                 <LanguagesConfigPage />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/admin/checkup"
+            element={
+              <AuthGuard requirePermission={'SETUP_PROGRESS_VIEW'}>
+                <Suspense fallback={<RouteFallback />}>
+                  <ConfigurationCheckupPage />
+                </Suspense>
               </AuthGuard>
             }
           />

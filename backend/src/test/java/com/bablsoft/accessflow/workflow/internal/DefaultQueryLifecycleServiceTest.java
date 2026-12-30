@@ -1,5 +1,11 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import java.util.Set;
+import com.bablsoft.accessflow.workflow.api.QueryLifecycleService.NudgeQueryCommand;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -67,6 +73,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -156,7 +163,8 @@ class DefaultQueryLifecycleServiceTest {
                 distributedLockService,
                 workflowProperties,
                 breakGlassEventRepository,
-                new DefaultRecurrenceRuleService());
+                new DefaultRecurrenceRuleService(),
+                new DefaultQueryReadAccessService(queryRequestLookupService));
         // The claim is free by default: run the critical section on the calling thread.
         when(distributedLockService.runLocked(anyString(), any(), any())).thenAnswer(inv -> {
             inv.<Runnable>getArgument(2).run();
@@ -405,6 +413,61 @@ class DefaultQueryLifecycleServiceTest {
         assertThatThrownBy(() -> service.cancel(
                 new CancelQueryCommand(queryId, submitterId, UUID.randomUUID())))
                 .isInstanceOf(QueryRequestNotFoundException.class);
+    }
+
+    // ── nudge (#1455) ─────────────────────────────────────────────────────────
+
+    @Test
+    void nudgeAsksTheStateServiceAtTheCurrentInstant() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+        when(queryRequestStateService.markNudgedBySubmitter(queryId, now))
+                .thenReturn(ManualNudgeResult.nudged());
+
+        service.nudge(new NudgeQueryCommand(queryId, submitterId, organizationId, Set.of()));
+
+        verify(queryRequestStateService).markNudgedBySubmitter(queryId, now);
+    }
+
+    @Test
+    void nudgePassesOnWhatTheStateServiceRefused() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+        when(queryRequestStateService.markNudgedBySubmitter(queryId, now))
+                .thenReturn(ManualNudgeResult.tooSoon(now.plusSeconds(60), now))
+                .thenReturn(ManualNudgeResult.notPending());
+        var command = new NudgeQueryCommand(queryId, submitterId, organizationId, Set.of());
+
+        assertThatThrownBy(() -> service.nudge(command)).isInstanceOf(ReviewNudgeTooSoonException.class);
+        assertThatThrownBy(() -> service.nudge(command)).isInstanceOf(ReviewNudgeNotPendingException.class);
+    }
+
+    @Test
+    void nudgeHidesAQueryTheCallerCannotRead() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+
+        assertThatThrownBy(() -> service.nudge(new NudgeQueryCommand(queryId, otherUserId,
+                organizationId, Set.of(Permission.QUERY_SUBMIT_SELECT))))
+                .isInstanceOf(QueryRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.nudge(new NudgeQueryCommand(queryId, submitterId,
+                UUID.randomUUID(), Set.of())))
+                .isInstanceOf(QueryRequestNotFoundException.class);
+        verify(queryRequestStateService, never()).markNudgedBySubmitter(any(), any());
+    }
+
+    @Test
+    void nudgeIsDeniedToAReviewerWhoDidNotSubmitTheQuery() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.PENDING_REVIEW, QueryType.SELECT)));
+        when(messageSource.getMessage(eq("error.query_not_owned_by_caller"), any(), any(Locale.class)))
+                .thenReturn("not yours");
+
+        assertThatThrownBy(() -> service.nudge(new NudgeQueryCommand(queryId, otherUserId,
+                organizationId, Set.of(Permission.QUERY_REVIEW, Permission.QUERY_VIEW_ALL))))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("not yours");
+        verify(queryRequestStateService, never()).markNudgedBySubmitter(any(), any());
     }
 
     // ── execute (success) ─────────────────────────────────────────────────────
@@ -1364,6 +1427,50 @@ class DefaultQueryLifecycleServiceTest {
                 .containsEntry("error", "relation \"does_not_exist\" does not exist")
                 .containsEntry("sql_state", "42P01")
                 .containsEntry("vendor_code", 0);
+    }
+
+    @Test
+    void executeSaysTheOutcomeIsUnknownWhenTheTargetConnectionWasLost() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenThrow(QueryExecutionFailedException.outcomeUnknown(
+                "whether it ran is unknown", "An I/O error occurred", "08006", 0,
+                new RuntimeException("cause")));
+
+        var outcome = service.execute(new ExecuteQueryCommand(queryId, submitterId,
+                organizationId, false));
+
+        assertThat(outcome.status()).isEqualTo(QueryStatus.FAILED);
+        var execCaptor = ArgumentCaptor.forClass(RecordExecutionCommand.class);
+        verify(queryRequestStateService).recordExecutionOutcome(execCaptor.capture());
+        assertThat(execCaptor.getValue().errorMessage()).isEqualTo("whether it ran is unknown");
+
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, atLeastOnce()).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata())
+                .containsEntry("error", "whether it ran is unknown")
+                .containsEntry("outcome_unknown", true)
+                .containsEntry("driver_error", "An I/O error occurred")
+                .containsEntry("sql_state", "08006");
+    }
+
+    @Test
+    void executeAuditsAnUnknownOutcomeWhoseDriverErrorHasNoMessage() {
+        when(queryRequestLookupService.findById(queryId))
+                .thenReturn(Optional.of(snapshot(QueryStatus.APPROVED, QueryType.UPDATE)));
+        when(queryExecutor.execute(any())).thenThrow(QueryExecutionFailedException.outcomeUnknown(
+                "whether it ran is unknown", null, "08S01", 0, new RuntimeException("cause")));
+
+        service.execute(new ExecuteQueryCommand(queryId, submitterId, organizationId, false));
+
+        var auditCaptor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, atLeastOnce()).record(auditCaptor.capture());
+        assertThat(auditCaptor.getValue().action()).isEqualTo(AuditAction.QUERY_FAILED);
+        assertThat(auditCaptor.getValue().metadata())
+                .containsEntry("outcome_unknown", true)
+                .containsEntry("sql_state", "08S01")
+                .doesNotContainKey("driver_error");
     }
 
     @Test

@@ -9,6 +9,7 @@ import type {
   GeneratedApiCall,
   PendingApiReviewPage,
   QueryStatus,
+  StoredApiRequestComposition,
   SubmitApiRequestInput,
 } from '@/types/api';
 
@@ -39,10 +40,14 @@ export const apiRequestKeys = {
   all: ['api-requests'] as const,
   lists: () => ['api-requests', 'list'] as const,
   list: (filters: ApiRequestListFilters) => ['api-requests', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: ApiRequestListFilters) =>
+    ['api-requests', 'list', 'infinite', filters] as const,
   details: () => ['api-requests', 'detail'] as const,
   detail: (id: string) => ['api-requests', 'detail', id] as const,
   // Nested under the detail key so invalidating a request's detail also refreshes its diff.
   diff: (id: string, against: string) => ['api-requests', 'detail', id, 'diff', against] as const,
+  composition: (id: string) => ['api-requests', 'detail', id, 'composition'] as const,
   /** Without a page, the prefix of every occurrences query of the series. */
   occurrences: (id: string, page?: number) =>
     page === undefined
@@ -88,6 +93,15 @@ export async function getApiRequest(id: string): Promise<ApiRequest> {
   return data;
 }
 
+/**
+ * Submitter only (#1456): anyone else, admins included, gets a 404. Values may hold credentials, so
+ * a query on this must set `gcTime: 0` rather than keep them cached after the editor closes.
+ */
+export async function getApiRequestComposition(id: string): Promise<StoredApiRequestComposition> {
+  const { data } = await apiClient.get<StoredApiRequestComposition>(`${BASE}/${id}/composition`);
+  return data;
+}
+
 /** The runs of a recurring series (#979), newest first. */
 export async function listApiRequestOccurrences(
   id: string,
@@ -107,6 +121,11 @@ export async function submitApiRequest(input: SubmitApiRequestInput): Promise<Ap
 
 export async function cancelApiRequest(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/cancel`);
+}
+
+/** Reminds the people a review waits on (#1455); submitter only, at most once per cooldown. */
+export async function nudgeApiRequest(id: string): Promise<void> {
+  await apiClient.post(`${BASE}/${id}/nudge`);
 }
 
 export async function executeApiRequest(id: string): Promise<ApiRequest> {

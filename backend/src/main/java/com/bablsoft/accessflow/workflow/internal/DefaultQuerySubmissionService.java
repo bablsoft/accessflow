@@ -2,11 +2,14 @@ package com.bablsoft.accessflow.workflow.internal;
 
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceView;
+import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
 import com.bablsoft.accessflow.core.api.QueryRequestPersistenceService;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QuotaService;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RecurrenceRuleService;
+import com.bablsoft.accessflow.core.api.ResubmissionPolicy;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.SubmitQueryCommand;
 import com.bablsoft.accessflow.core.events.QuerySubmittedEvent;
@@ -36,6 +39,7 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourcePermissionVerifier permissionVerifier;
     private final QueryRequestPersistenceService queryRequestPersistenceService;
+    private final QueryRequestLookupService queryRequestLookupService;
     private final QuotaService quotaService;
     private final SqlReviewService sqlReviewService;
     private final SqlReviewFindingService sqlReviewFindingService;
@@ -70,6 +74,7 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
         }
         quotaService.checkQueryQuota(input.organizationId());
         var initialNextRunAt = validateRecurrence(input);
+        validateResubmission(input);
         var parsed = queryParser.parse(input.sql(), datasource.dbType());
         if (parsed.type() == QueryType.OTHER) {
             throw new InvalidSqlException(msg("error.query_type_not_supported"));
@@ -97,7 +102,8 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
                 input.recurrenceUntil(),
                 initialNextRunAt,
                 input.onBehalfOfUserId(),
-                input.application()));
+                input.application(),
+                input.resubmissionOf()));
         // Deterministic SQL review runs here, synchronously and before the AI is even asked (#864),
         // so the findings exist for the review decision even when AI analysis is skipped or fails.
         // Same transaction as the row itself; a not-applicable engine records nothing.
@@ -105,6 +111,22 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
                 sqlReviewService.evaluate(input.organizationId(), datasource.id(), input.sql()));
         eventPublisher.publishEvent(new QuerySubmittedEvent(id));
         return new QuerySubmissionResult(id, QueryStatus.PENDING_AI);
+    }
+
+    /**
+     * The original must be the submitter's own (#1456). Anyone else's, and one the caller's network
+     * zone hides, answers exactly like a missing one.
+     */
+    private void validateResubmission(SubmissionInput input) {
+        var sourceId = input.resubmissionOf();
+        if (sourceId == null) {
+            return;
+        }
+        var source = queryRequestLookupService.findById(sourceId)
+                .filter(q -> q.organizationId().equals(input.organizationId())
+                        && q.submittedByUserId().equals(input.submitterUserId()))
+                .orElseThrow(() -> new ResubmissionSourceNotFoundException(sourceId));
+        ResubmissionPolicy.requireResubmittable(source.status(), source.recurringParentId());
     }
 
     /**

@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -183,4 +184,21 @@ public interface ApiRequestRepository extends JpaRepository<ApiRequestEntity, UU
               AND created_at < :cutoff
             """, nativeQuery = true)
     List<UUID> findStrandedAnalysisIds(@Param("cutoff") Instant cutoff);
+
+    // #1456: what a detail read shows of the request this one replaces.
+    @Query("""
+            select new com.bablsoft.accessflow.core.api.ResubmissionSource(r.id, r.status)
+              from ApiRequestEntity r
+             where r.id = :id
+            """)
+    Optional<ResubmissionSource> findResubmissionSource(@Param("id") UUID id);
+
+    // #1456: the newest request that replaces this one, served by idx_api_requests_resubmission_of.
+    @Query(value = """
+            SELECT id FROM api_requests
+            WHERE resubmission_of_id = :id
+            ORDER BY created_at DESC, id
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<UUID> findNewestResubmissionId(@Param("id") UUID id);
 }

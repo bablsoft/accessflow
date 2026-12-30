@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.deploygov.internal;
 
+import java.time.Duration;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult.Outcome;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -31,13 +33,13 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -58,7 +60,8 @@ class DeploymentRequestStateServiceTest {
         eventPublisher = mock(ApplicationEventPublisher.class);
         versionTracker = mock(DeploymentVersionTrackerService.class);
         service = new DeploymentRequestStateService(repository, auditWriter, eventPublisher,
-                versionTracker, Clock.fixed(NOW, ZoneOffset.UTC));
+                versionTracker, Clock.fixed(NOW, ZoneOffset.UTC), (createdAt, lastNudgedAt) ->
+                (lastNudgedAt != null ? lastNudgedAt : createdAt).plus(Duration.ofHours(4)));
     }
 
     @Test
@@ -329,7 +332,7 @@ class DeploymentRequestStateServiceTest {
                 eq(entity.getOrganizationId()), isNull(),
                 eq(Map.of("trigger", "escalation", "pipeline_id",
                         entity.getPipelineId().toString())),
-                isNull());
+                isNull(), isNull());
         verify(eventPublisher).publishEvent(new DeploymentReviewEscalatedEvent(entity.getId()));
 
         // A second pass (another replica, the next tick) finds the stamp and does nothing.
@@ -377,9 +380,22 @@ class DeploymentRequestStateServiceTest {
                 eq(AuditAction.DEPLOYMENT_REVIEW_NUDGED), eq(AuditResourceType.DEPLOYMENT_REQUEST),
                 eq(entity.getId()), eq(entity.getOrganizationId()), isNull(),
                 eq(Map.of("trigger", "nudge", "pipeline_id", entity.getPipelineId().toString())),
-                isNull());
+                isNull(), isNull());
         verify(eventPublisher, times(2))
                 .publishEvent(new DeploymentReviewNudgedEvent(entity.getId()));
+    }
+
+    @Test
+    void markNudgedSkipsARequestTheSubmitterNudgedAfterTheScanStarted() {
+        var manual = NOW.plusSeconds(1);
+        var entity = request(QueryStatus.PENDING_REVIEW);
+        entity.setLastNudgedAt(manual);
+        when(repository.findByIdForUpdate(entity.getId())).thenReturn(Optional.of(entity));
+
+        assertThat(service.markNudged(entity.getId(), NOW)).isFalse();
+
+        assertThat(entity.getLastNudgedAt()).isEqualTo(manual);
+        verifyNoInteractions(auditWriter, eventPublisher);
     }
 
     @Test
@@ -391,8 +407,7 @@ class DeploymentRequestStateServiceTest {
 
         assertThat(entity.getLastNudgedAt()).isNull();
         verify(repository, never()).save(any());
-        verify(auditWriter, never()).record(any(), any(), any(), any(), any(), anyMap(), any());
-        verifyNoInteractions(eventPublisher);
+        verifyNoInteractions(auditWriter, eventPublisher);
     }
 
     @Test
@@ -541,5 +556,65 @@ class DeploymentRequestStateServiceTest {
         entity.setVersion("2.4.1");
         entity.setStatus(status);
         return entity;
+    }
+
+    @Test
+    void aManualNudgeStampsPublishesAndNamesTheSubmitterInTheAuditRow() {
+        var entity = request(QueryStatus.PENDING_REVIEW);
+        entity.setCreatedAt(NOW.minus(Duration.ofHours(4)));
+        when(repository.findByIdForUpdate(entity.getId())).thenReturn(Optional.of(entity));
+
+        assertThat(service.markNudgedBySubmitter(entity.getId(), NOW, "10.0.0.9", "cli/1.0").outcome())
+                .isEqualTo(Outcome.NUDGED);
+        assertThat(service.markNudgedBySubmitter(entity.getId(), NOW.plusSeconds(1), "10.0.0.9", "cli/1.0")
+                .outcome()).isEqualTo(Outcome.TOO_SOON);
+
+        assertThat(entity.getLastNudgedAt()).isEqualTo(NOW);
+        verify(auditWriter).record(AuditAction.DEPLOYMENT_REVIEW_NUDGED,
+                AuditResourceType.DEPLOYMENT_REQUEST, entity.getId(), entity.getOrganizationId(),
+                entity.getSubmittedBy(),
+                Map.of("trigger", "manual", "pipeline_id", entity.getPipelineId().toString()),
+                "10.0.0.9", "cli/1.0");
+        verifyNoMoreInteractions(auditWriter);
+        verify(eventPublisher).publishEvent(new DeploymentReviewNudgedEvent(entity.getId()));
+    }
+
+    @Test
+    void aScheduledReminderInsideTheCooldownBlocksAManualNudge() {
+        var entity = request(QueryStatus.PENDING_REVIEW);
+        var reminded = NOW.minus(Duration.ofHours(1));
+        entity.setCreatedAt(NOW.minus(Duration.ofDays(3)));
+        entity.setLastNudgedAt(reminded);
+        when(repository.findByIdForUpdate(entity.getId())).thenReturn(Optional.of(entity));
+
+        var result = service.markNudgedBySubmitter(entity.getId(), NOW, null, null);
+
+        assertThat(result.outcome()).isEqualTo(Outcome.TOO_SOON);
+        assertThat(result.availableAt()).isEqualTo(reminded.plus(Duration.ofHours(4)));
+        assertThat(entity.getLastNudgedAt()).isEqualTo(reminded);
+        verify(repository, never()).save(any());
+        verifyNoInteractions(auditWriter, eventPublisher);
+    }
+
+    @Test
+    void aManualNudgeOutsideReviewDoesNothing() {
+        var entity = request(QueryStatus.APPROVED);
+        entity.setCreatedAt(NOW.minus(Duration.ofDays(3)));
+        when(repository.findByIdForUpdate(entity.getId())).thenReturn(Optional.of(entity));
+
+        assertThat(service.markNudgedBySubmitter(entity.getId(), NOW, null, null).outcome())
+                .isEqualTo(Outcome.NOT_PENDING);
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(auditWriter, eventPublisher);
+    }
+
+    @Test
+    void aManualNudgeOfAMissingRequestIsNotFound() {
+        var id = UUID.randomUUID();
+        when(repository.findByIdForUpdate(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.markNudgedBySubmitter(id, NOW, null, null))
+                .isInstanceOf(com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException.class);
     }
 }

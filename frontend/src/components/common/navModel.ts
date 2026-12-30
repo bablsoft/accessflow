@@ -83,6 +83,25 @@ export function flattenNav(groups: VisibleNavGroup[]): NavEntry[] {
   ]);
 }
 
+/** The settings hub (#1465): every configuration page the user may open, as cards. */
+export const SETTINGS_HUB_PATH = '/admin';
+
+/** The configuration checkup (#1466): what is broken or risky, and where to fix it. */
+export const CHECKUP_PATH = '/admin/checkup';
+
+/** What a user works in rather than configures. By exclusion, so a new group joins the hub by itself. */
+const HUB_EXCLUDED_GROUPS: readonly string[] = ['general', 'workflow'];
+
+/** The part of the visible nav tree the settings hub covers. */
+export function hubGroups(groups: VisibleNavGroup[]): VisibleNavGroup[] {
+  return groups.filter((g) => !HUB_EXCLUDED_GROUPS.includes(g.id));
+}
+
+/** Whether `pathname` is the hub itself — never one of the `/admin/…` pages below it. */
+export function isSettingsHub(pathname: string): boolean {
+  return pathname === SETTINGS_HUB_PATH || pathname === `${SETTINGS_HUB_PATH}/`;
+}
+
 /**
  * The most specific destination matching `pathname`. Nav paths nest — `/reviews` under
  * `/reviews/attestations` — and a plain prefix test would match the parent alongside the page

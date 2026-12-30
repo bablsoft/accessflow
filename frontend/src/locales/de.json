@@ -15,6 +15,11 @@
     "approve": "Genehmigen",
     "reject": "Ablehnen",
     "duplicate": "Duplizieren",
+    "nudge_reviewers": "Prüfer erinnern",
+    "nudge_reviewers_aria": "Prüfer erinnern: {{name}}",
+    "nudge_reviewers_available_in": "Verfügbar in {{duration}}",
+    "nudge_reviewers_success": "Die Prüfer wurden erinnert",
+    "nudge_reviewers_error": "Die Prüfer konnten nicht erinnert werden",
     "add": "Hinzufügen",
     "invite": "Benutzer einladen",
     "sign_out": "Abmelden",
@@ -97,6 +102,7 @@
     "groups": "Groups",
     "datasource_health": "Datenquellen-Zustand",
     "slack": "Slack",
+    "my_access": "Mein Zugriff",
     "request_access": "Zugriff anfragen",
     "access_requests": "Zugriffsanfragen",
     "routing_policies": "Routing-Richtlinien",
@@ -108,6 +114,7 @@
     "anomalies": "Anomalien",
     "break_glass": "Break-Glass-Protokoll",
     "dashboard": "Dashboard",
+    "myRequests": "Meine Anfragen",
     "attestation": "Attestierung",
     "attestation_reviews": "Attestierungs-Reviews",
     "apiConnectors": "API Connectors",
@@ -136,7 +143,9 @@
     "decision_hooks": "Entscheidungs-Hooks",
     "pin": "{{page}} anheften",
     "unpin": "{{page}} lösen",
-    "apiCallTemplates": "Aufrufvorlagen"
+    "apiCallTemplates": "Aufrufvorlagen",
+    "settings": "Einstellungen",
+    "configuration_checkup": "Konfigurationsprüfung"
   },
   "auth": {
     "session_expired": "Sitzung abgelaufen",
@@ -679,6 +688,10 @@
     "submit_blocking_findings_tooltip_one": "{{count}} blockierender Regelbefund — diese Abfrage benötigt eine menschliche Freigabe.",
     "submit_blocking_findings_tooltip_other": "{{count}} blockierende Regelbefunde — diese Abfrage benötigt eine menschliche Freigabe.",
     "no_datasource_title": "Keine Datenquelle zum Abfragen",
+    "no_datasource_description": "Du hast noch keinen Zugriff auf eine Datenquelle. Frage Zugriff an, um Abfragen zu starten.",
+    "request_access": "Zugriff anfragen",
+    "access_denied_ask_admin": "Eine Zugriffsanfrage kann das nicht beheben. Bitte einen Administrator, deine Berechtigung zu ändern.",
+    "schema_request_access": "Fehlt eine Tabelle? Zugriff anfragen",
     "draft_restored": "Entwurf von Ihrem letzten Besuch wiederhergestellt.",
     "draft_discard": "Entwurf verwerfen"
   },
@@ -957,6 +970,47 @@
       "decision_hook_body": "Grund: {{reason}}",
       "decision_hook_failed_body": "Der Hook ist fehlgeschlagen ({{failure}}), daher ging diese Abfrage in die manuelle Prüfung.",
       "handling_title": "So wurde diese Anfrage behandelt",
+      "outcome": {
+        "title": "Warum dieses Ergebnis",
+        "policy_reason": "Begründung der Richtlinie: {{reason}}",
+        "link_sql_review": "Befunde anzeigen",
+        "link_my_access": "Meinen Zugriff ansehen",
+        "headline": {
+          "policy_approved_named": "Die Routing-Richtlinie „{{policy}}“ hat diese Abfrage automatisch genehmigt.",
+          "policy_rejected_named": "Die Routing-Richtlinie „{{policy}}“ hat diese Abfrage automatisch abgelehnt.",
+          "policy_required_review_named": "Die Routing-Richtlinie „{{policy}}“ verlangt für diese Abfrage einen Prüfer.",
+          "policy_held_back": "Eine Routing-Richtlinie hätte diese Abfrage automatisch genehmigt, doch das wurde verhindert.",
+          "policy_held_back_named": "Die Routing-Richtlinie „{{policy}}“ hätte diese Abfrage automatisch genehmigt, doch das wurde verhindert.",
+          "plan_requires_review_named": "Der Prüfplan „{{plan}}“ verlangt für diese Abfrage die Genehmigung eines Prüfers.",
+          "reviewer_rejected": "Ein Prüfer hat diese Abfrage abgelehnt.",
+          "reviewer_approved": "Diese Abfrage wurde nach einer Prüfung genehmigt.",
+          "rejected_automatically": "Diese Abfrage wurde automatisch abgelehnt.",
+          "timed_out": "Die Prüfung wurde nicht innerhalb des Genehmigungsfensters abgeschlossen.",
+          "timed_out_hours": "Die Prüfung wurde nicht innerhalb des Genehmigungsfensters von {{hours}} h abgeschlossen."
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "Eine Routing-Richtlinie hat diese Abfrage automatisch genehmigt.",
+          "ROUTING_POLICY_REJECTED": "Eine Routing-Richtlinie hat diese Abfrage automatisch abgelehnt.",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "Eine Routing-Richtlinie verlangt für diese Abfrage einen Prüfer.",
+          "DECISION_HOOK_REJECTED": "Eine externe Richtlinienprüfung hat diese Abfrage abgelehnt.",
+          "DECISION_HOOK_REQUIRED_REVIEW": "Eine externe Richtlinienprüfung hat einen Prüfer angefordert.",
+          "GRANT_PRE_APPROVED": "Der vorab genehmigte Zugriff des Einreichers deckte diese Abfrage ab, daher war kein Prüfer nötig.",
+          "REVIEW_PLAN_APPROVED": "Der Prüfplan hat diese Abfrage ohne Prüfer genehmigt.",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "Diese Abfrage braucht die Genehmigung eines Prüfers.",
+          "AI_ANALYSIS_FAILED": "Die KI-Analyse ist beim Einreichen dieser Abfrage fehlgeschlagen, daher muss ein Prüfer entscheiden.",
+          "BYTES_SCANNED_CAP_REJECTED": "Diese Abfrage wurde wegen des Limits für die Datenmenge abgelehnt, die eine Abfrage scannen darf.",
+          "DATA_BUDGET_REJECTED": "Das Datenbudget des Einreichers war aufgebraucht, daher wurde diese Abfrage abgelehnt."
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "Ein blockierender Befund der SQL-Prüfung hat die automatische Genehmigung verhindert.",
+          "BYTES_ESTIMATE_MISSING": "Die Datenmenge, die diese Abfrage scannen würde, ließ sich nicht schätzen; daher war keine automatische Genehmigung möglich.",
+          "DATA_BUDGET_EXHAUSTED": "Das Datenbudget des Einreichers war aufgebraucht; daher war keine automatische Genehmigung möglich.",
+          "DECISION_HOOK_FAILED": "Eine externe Richtlinienprüfung lieferte keine verwertbare Antwort; daher war keine automatische Genehmigung möglich.",
+          "PRE_APPROVAL_WITHHELD": "Der vorab genehmigte Zugriff des Einreichers wurde auf diese Abfrage nicht angewendet, daher braucht sie einen Prüfer.",
+          "PRE_APPROVAL_NOT_COVERING": "Der vorab genehmigte Zugriff des Einreichers deckt die Tabellen oder die Anweisungsart dieser Abfrage nicht ab.",
+          "NO_REVIEW_PLAN": "Diese Datenquelle hatte beim Einreichen der Abfrage keinen Prüfplan, daher ging sie zur Prüfung an einen Administrator."
+        }
+      },
       "ships_in_title_one": "Wird in {{count}} Deployment ausgeliefert",
       "ships_in_title_other": "Wird in {{count}} Deployments ausgeliefert",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
@@ -1774,6 +1828,193 @@
     }
   },
   "admin": {
+    "hub": {
+      "title": "Einstellungen",
+      "subtitle": "Alle Konfigurationsseiten, die Sie öffnen können, an einem Ort.",
+      "search_placeholder": "Einstellungen durchsuchen",
+      "shown_count": "{{shown}} von {{total}}",
+      "empty": "Keine Einstellungen entsprechen Ihrer Suche",
+      "no_access_title": "Nichts zu konfigurieren",
+      "no_access_description": "Ihre Rolle umfasst keine Konfigurationsseiten.",
+      "status_configured": "Konfiguriert",
+      "status_not_configured": "Nicht konfiguriert",
+      "status_attention": "Handlungsbedarf",
+      "status_load_error": "Der Status der Einstellungen konnte nicht geprüft werden",
+      "descriptions": {
+        "datasources": "Datenbanken registrieren und festlegen, wer sie wie nutzen darf.",
+        "connectors": "Unterstützte Engines ansehen und ihre Treiber installieren.",
+        "drivers": "JDBC-Treiber für Datenbanken außerhalb des Katalogs hochladen.",
+        "api_connectors": "Externe APIs anbinden, deren Aufrufe geprüft werden.",
+        "deployment_pipelines": "CI/CD-Deployments je Umgebung von einer Freigabe abhängig machen.",
+        "users": "Benutzer anlegen, einladen und deaktivieren sowie Rollen zuweisen.",
+        "groups": "Benutzer gruppieren, um Zugriffe und Prüfungen gemeinsam zuzuweisen.",
+        "roles": "Festlegen, was jede Rolle darf.",
+        "service_accounts": "Pipelines, KI-Agenten und Integrationen eigene API-Schlüssel geben.",
+        "saml": "Anmeldung über Ihren SAML-Identitätsanbieter ermöglichen.",
+        "oauth2": "Anmeldung mit Google, GitHub, Microsoft und anderen Anbietern ermöglichen.",
+        "scim": "Ihren Identitätsanbieter Benutzer anlegen, ändern und deaktivieren lassen.",
+        "access_requests": "Über Anfragen nach zeitlich begrenztem Zugriff entscheiden.",
+        "review_plans": "Festlegen, wer Anfragen in welchen Stufen und in welcher Frist freigibt.",
+        "routing_policies": "Abfragen nach Regeln automatisch freigeben, ablehnen oder eskalieren.",
+        "decision_hooks": "Ihren eigenen Richtliniendienst zu Abfragen befragen, auf die keine Routing-Richtlinie zutrifft.",
+        "sql_review": "Je Umgebung festlegen, welche SQL-Muster warnen oder blockieren.",
+        "network_zones": "Datenquellen nach dem Netzwerk einschränken, aus dem sich Benutzer verbinden.",
+        "over_provisioned_access": "Zugriffe finden, die niemand nutzt und die entzogen werden können.",
+        "privileged_access": "Sehen, wer die üblichen Zugriffsprüfungen umgehen kann und wie oft das geschieht.",
+        "access_simulation": "Prüfen, was mit einer Abfrage passieren würde, bevor sie jemand ausführt.",
+        "break_glass": "Jede Nutzung des Notfallzugriffs prüfen.",
+        "data_classifications": "Alle Klassifizierungs-Tags Ihrer Datenquellen ansehen.",
+        "lifecycle": "Festlegen, wie lange Daten aufbewahrt und wie sie gelöscht werden.",
+        "attestation": "Kampagnen durchführen, in denen Prüfer Zugriffe bestätigen oder entziehen.",
+        "audit": "Das Protokoll aller Aktionen im System durchsuchen.",
+        "audit_sinks": "Audit-Ereignisse an Ihr SIEM oder einen Langzeitspeicher senden.",
+        "auditor": "Compliance-Berichte und signierte Exporte erstellen.",
+        "datasource_health": "Verbindungen, Latenz und Fehler je Datenquelle beobachten.",
+        "anomalies": "Ungewöhnliche Benutzeraktivitäten prüfen.",
+        "channels": "Festlegen, wohin Warnungen und Prüfanfragen gesendet werden.",
+        "slack": "Eine Slack-App verbinden, damit Prüfer in Slack entscheiden können.",
+        "languages": "Oberflächensprachen und Standardsprache wählen.",
+        "governance_domains": "Wählen, ob API-Aufrufe und Deployments der Governance unterliegen.",
+        "governance_presets": "Prüfplan, Routing-Richtlinien und SQL-Regeln in einem Schritt einrichten.",
+        "ai": "KI-Anbieter verbinden, die Abfragen analysieren.",
+        "ai_analyses": "Risikotrends und Token-Verbrauch der KI-Analysen ansehen.",
+        "langfuse": "KI-Traces an Langfuse senden und Prompts dort verwalten.",
+        "help_agent": "Den Assistenten einrichten, der anhand der Dokumentation antwortet.",
+        "organizations": "Organisationen und ihre Kontingente verwalten.",
+        "jobs": "Prüfen, ob die Hintergrundjobs laufen.",
+        "configuration_checkup": "Sehen, was in Ihrer Konfiguration fehlerhaft oder riskant ist und wo Sie es beheben."
+      },
+      "open_checkup": "Konfigurationsprüfung öffnen"
+    },
+    "checkup": {
+      "title": "Konfigurationsprüfung",
+      "subtitle": "Was in Ihrer Konfiguration fehlerhaft oder riskant ist und wo Sie es beheben.",
+      "run_again": "Erneut prüfen",
+      "load_error": "Die Konfiguration konnte nicht geprüft werden",
+      "evaluated_at": "Geprüft am {{time}}",
+      "count": "{{label}}: {{value}}",
+      "failed_heading": "Gefundene Probleme",
+      "not_evaluated": "Konnte nicht geprüft werden",
+      "not_evaluated_description": "AccessFlow konnte nach diesen Problemen nicht suchen. Es ist also unklar, ob sie bestehen. Der Grund steht im Serverprotokoll.",
+      "passed_heading": "Bestandene Prüfungen ({{value}})",
+      "passed_description": "AccessFlow hat nach diesen Problemen gesucht und sie nicht gefunden.",
+      "all_clear": "Keine Probleme gefunden",
+      "all_clear_description": "Alle Prüfungen wurden ausgeführt, und keine hat etwas gefunden, das behoben werden muss.",
+      "more_findings": "Hier nicht aufgeführt: {{value}} weitere",
+      "open_page": "{{page}} öffnen",
+      "open_datasource": "Einstellungen der Datenquelle öffnen",
+      "open_datasource_aria": "Einstellungen der Datenquelle öffnen: {{name}}",
+      "release_notes": "Versionshinweise",
+      "release_notes_aria": "Versionshinweise (öffnet in neuem Tab)",
+      "details": {
+        "stage": "Stufe {{stage}}: {{eligible}} berechtigt, {{required}} erforderlich",
+        "stage_datasource": "Stufe {{stage}}, nur die der Datenquelle {{datasource_name}} zugewiesenen Prüfer gezählt: {{eligible}} berechtigt, {{required}} erforderlich",
+        "connector": "Connector: {{connector}}",
+        "failed_requests": "Fehlgeschlagene Abfragen: {{errors}} von {{queries}}",
+        "replica": "Replikat: {{replica}}",
+        "failed_deliveries": "Fehlgeschlagene Zustellungen: {{failures}}",
+        "failed_in_a_row": "Fehlgeschlagene Zustellungen in Folge: {{consecutive_failures}}",
+        "certificate_unreadable": "Das Zertifikat kann nicht gelesen werden.",
+        "expired": "Abgelaufen am {{date}}",
+        "expires": "Läuft ab am {{date}}",
+        "failed_analyses": "Fehlgeschlagene Analysen: {{failures}} von {{analyses}}",
+        "versions": "Installiert: {{current_version}}. Neueste: {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Demo-Verschlüsselungsschlüssel in Verwendung",
+          "explanation": "Gespeicherte Passwörter und Geheimnisse sind mit dem von AccessFlow veröffentlichten Demo-Schlüssel verschlüsselt. Wer an die Datenbank gelangt, kann sie lesen. Legen Sie in der Serverumgebung einen eigenen ENCRYPTION_KEY fest. Mit dem alten Schlüssel gespeicherte Geheimnisse müssen neu eingegeben werden. Lassen Sie vor der Änderung alle, die die Zwei-Faktor-Anmeldung nutzen, diese deaktivieren. Sonst können sie sich nicht mehr anmelden. Wenn AUDIT_HMAC_KEY nicht gesetzt ist, schlägt danach auch die Integritätsprüfung des Audit-Protokolls fehl, obwohl kein Eintrag geändert wurde."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Demo-Anmeldeschlüssel in Verwendung",
+          "explanation": "Anmeldesitzungen sind mit dem von AccessFlow veröffentlichten Demo-Schlüssel signiert. Jeder kann damit eine gültige Sitzung für jeden Benutzer erzeugen. Legen Sie in der Serverumgebung einen eigenen JWT_PRIVATE_KEY fest."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "Datenquelle verwendet den Prüfplan einer anderen Organisation",
+          "explanation": "Für diese Datenquellen wird kein Prüfer akzeptiert. Eine Abfrage, die eine Freigabe braucht, wartet daher bis zum Zeitablauf. Wählen Sie in den Einstellungen der Datenquelle einen eigenen Prüfplan."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Prüfplan ohne Genehmiger",
+          "explanation": "Diese Prüfpläne verlangen eine Freigabe, nennen aber niemanden, der sie erteilen kann. Ihre Abfragen können daher nicht freigegeben werden. Fügen Sie dem Plan einen Genehmiger hinzu."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Zu wenige Genehmiger in einer Prüfstufe",
+          "explanation": "Diese Stufen brauchen mehr Freigaben, als es Personen gibt, die freigeben können. Ihre Abfragen können daher nie freigegeben werden. Fügen Sie Genehmiger hinzu oder verlangen Sie weniger Freigaben. Wird eine Datenquelle genannt, muss der Genehmiger auch zu ihren zugewiesenen Prüfern gehören."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Datenbanktreiber oder Engine nicht verfügbar",
+          "explanation": "Der Treiber oder die Engine für diese Datenquellen ist nicht installiert und kann nicht heruntergeladen werden. Ihre Abfragen schlagen daher fehl. Prüfen Sie den Offline-Modus und den Treiber-Cache auf dem Server und installieren Sie dann den Connector."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML-Anmeldung ohne Zertifikat",
+          "explanation": "SAML ist eingeschaltet, aber das Signaturzertifikat des Identitätsanbieters fehlt. Niemand kann sich mit SAML anmelden. Fügen Sie das Zertifikat hinzu."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Zertifikat des Identitätsanbieters abgelaufen",
+          "explanation": "Das Zertifikat, das SAML-Anmeldungen Ihres Identitätsanbieters bestätigt, ist abgelaufen oder nicht lesbar. Die SAML-Anmeldung kann daher fehlschlagen. Fügen Sie das aktuelle Zertifikat des Anbieters hinzu."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "Zertifikat für SAML-Anfragen abgelaufen",
+          "explanation": "Das Zertifikat, mit dem AccessFlow seine SAML-Anfragen signiert, ist abgelaufen oder nicht lesbar. Ihr Identitätsanbieter lehnt Anmeldungen daher möglicherweise ab. Legen Sie in der Serverumgebung einen neuen Schlüssel und ein neues Zertifikat fest (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM und ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM) und hinterlegen Sie das neue Zertifikat bei Ihrem Identitätsanbieter."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Datenquelle ohne Prüfplan",
+          "explanation": "Diese Datenquellen haben keinen Prüfplan. Nur wer Prüfentscheidungen überschreiben darf, kann ihre Abfragen freigeben. Eine Abfrage, die niemand freigibt, läuft ab."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Genehmiger können keine eigenen Anfragen freigegeben bekommen",
+          "explanation": "Diese Stufen haben genau so viele Genehmiger wie nötig. Niemand kann die eigene Anfrage freigeben, daher erhält die Anfrage eines Genehmigers nie genug Freigaben. Fügen Sie einen weiteren Genehmiger hinzu. Wird eine Datenquelle genannt, muss der Genehmiger auch zu ihren zugewiesenen Prüfern gehören."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Nur Service-Accounts können freigeben",
+          "explanation": "Alle Genehmiger in diesen Stufen sind Service-Accounts. Keine Person kann eine Anfrage freigeben. Fügen Sie eine Person als Genehmiger hinzu. Wird eine Datenquelle genannt, muss der Genehmiger auch zu ihren zugewiesenen Prüfern gehören."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Viele fehlgeschlagene Abfragen auf einer Datenquelle",
+          "explanation": "Mindestens die Hälfte der Abfragen auf diesen Datenquellen ist in den letzten 24 Stunden fehlgeschlagen. Prüfen Sie die Verbindungsdaten und ob die Datenbank erreichbar ist. Nach der Behebung kann der Eintrag noch bis zu 24 Stunden stehen bleiben."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "Lesereplikat antwortet nicht",
+          "explanation": "AccessFlow verwendet diese Lesereplikate nicht mehr, weil sie nicht antworten. Lesezugriffe gehen an ein anderes Replikat oder an die primäre Datenbank. Prüfen Sie das Replikat und seine Verbindungsdaten."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "Benachrichtigungen können nicht gesendet werden",
+          "explanation": "Es ist kein Benachrichtigungskanal aktiv und kein E-Mail-Server eingerichtet. Niemand erfährt per E-Mail oder Chat von Anfragen. Benachrichtigungen in AccessFlow und im Browser funktionieren weiterhin. Fügen Sie einen Kanal hinzu."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Webhook-, PagerDuty- oder Ticket-Benachrichtigungen werden nicht zugestellt",
+          "explanation": "Diese Kanäle haben in den letzten 24 Stunden mindestens eine Benachrichtigung aufgegeben, die jemandem fehlen kann. Prüfen Sie Adresse und Zugangsdaten des Kanals und senden Sie dann einen Test. Nach der Behebung kann der Eintrag noch bis zu 24 Stunden stehen bleiben."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "Export des Audit-Protokolls schlägt fehl",
+          "explanation": "Die letzten Zustellungen an diese Audit-Sinks sind alle fehlgeschlagen. In Ihrem externen Protokollsystem fehlen daher aktuelle Ereignisse. Prüfen Sie Adresse und Zugangsdaten des Audit-Sinks."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "Zertifikat des Identitätsanbieters läuft bald ab",
+          "explanation": "Wenn dieses Zertifikat abläuft, funktioniert die SAML-Anmeldung möglicherweise nicht mehr. Holen Sie das neue Zertifikat von Ihrem Identitätsanbieter und fügen Sie es vor diesem Datum hinzu."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "Zertifikat für SAML-Anfragen läuft bald ab",
+          "explanation": "Wenn das Zertifikat abläuft, mit dem AccessFlow seine SAML-Anfragen signiert, lehnt Ihr Identitätsanbieter Anmeldungen möglicherweise ab. Legen Sie vor diesem Datum in der Serverumgebung einen neuen Schlüssel und ein neues Zertifikat fest (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM und ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM) und hinterlegen Sie das neue Zertifikat bei Ihrem Identitätsanbieter."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM hat kein aktives Token",
+          "explanation": "Die Benutzerbereitstellung über SCIM ist eingeschaltet, aber es gibt kein aktives Token. Ihr Identitätsanbieter kann daher keine Benutzer anlegen oder ändern. Erstellen Sie ein Token und hinterlegen Sie es bei Ihrem Identitätsanbieter."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "KI-Konfiguration kann nicht verwendet werden",
+          "explanation": "Diese KI-Konfigurationen können keine Abfragen analysieren, meist weil der API-Schlüssel fehlt. Anfragen, die darauf angewiesen sind, gehen ohne KI-Risikobewertung an einen Prüfer. Vervollständigen Sie die Konfiguration."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Viele fehlgeschlagene KI-Analysen",
+          "explanation": "Mindestens die Hälfte der KI-Abfrageanalysen ist in den letzten 24 Stunden fehlgeschlagen. Prüfer entscheiden daher oft ohne Risikobewertung. Prüfen Sie den API-Schlüssel, den Modellnamen und das Token-Budget. Nach der Behebung kann der Eintrag noch bis zu 24 Stunden stehen bleiben."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "Neue AccessFlow-Version verfügbar",
+          "explanation": "Eine neuere Version wurde veröffentlicht. Lesen Sie vor dem Update die Versionshinweise."
+        }
+      }
+    },
     "organizations": {
       "title": "Organisationen",
       "subtitle": "Verwalten Sie Mandanten-Organisationen und ihre organisationsspezifischen Kontingente.",
@@ -1834,7 +2075,8 @@
       "step_status_skipped": "Übersprungen",
       "progress_aria": "Einrichtungsfortschritt",
       "expand": "Einrichtungs-Checkliste anzeigen",
-      "collapse": "Einrichtungs-Checkliste ausblenden"
+      "collapse": "Einrichtungs-Checkliste ausblenden",
+      "check_configuration": "Konfiguration prüfen"
     },
     "users": {
       "title": "Benutzer",
@@ -4072,7 +4314,7 @@
       "NETWORK_ZONE_MANAGE": "Netzwerkzonen verwalten",
       "SMTP_CONFIGURE": "SMTP konfigurieren",
       "LOCALIZATION_CONFIGURE": "Lokalisierung konfigurieren",
-      "SETUP_PROGRESS_VIEW": "Setup-Fortschritt und Governance-Bereiche ansehen & ändern",
+      "SETUP_PROGRESS_VIEW": "Setup-Fortschritt und Governance-Bereiche ansehen & ändern; Konfigurationsprüfung ansehen",
       "EXPORT_POLICY_MANAGE": "Exportrichtlinien verwalten",
       "ROW_LIMIT_POLICY_MANAGE": "Zeilenlimit-Richtlinien verwalten",
       "DEPLOYMENT_PIPELINE_MANAGE": "Deployment-Pipelines verwalten",
@@ -4451,12 +4693,144 @@
       "PERMISSION_LOST": "Der Einreicher hat keinen Zugriff mehr auf diesen Aufruf",
       "BUDGET_EXHAUSTED": "Das Monatsbudget des Konnektors ist aufgebraucht",
       "RULE_INVALID": "Die Wiederholungsregel kann nicht mehr gelesen werden"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Kritisch",
+      "WARNING": "Warnung",
+      "INFO": "Hinweis"
+    },
+    "configuration_check_status": {
+      "PASSED": "Bestanden",
+      "FAILED": "Problem gefunden",
+      "ERROR": "Konnte nicht geprüft werden"
     }
+  },
+  "resubmission": {
+    "edit_and_resubmit": "Bearbeiten und erneut einreichen",
+    "edit_and_resubmit_aria": "Bearbeiten und erneut einreichen: {{name}}",
+    "cancel_and_edit": "Abbrechen und bearbeiten",
+    "cancel_and_edit_confirm_title": "Diese Abfrage abbrechen und bearbeiten?",
+    "cancel_and_edit_confirm_body": "Die Abfrage verlässt die Prüfwarteschlange. Danach öffnet sich der Editor mit einer Kopie, die Sie ändern und erneut einreichen können.",
+    "loading": "Frühere Anfrage wird geladen…",
+    "banner_title": "Sie reichen eine frühere Anfrage erneut ein",
+    "banner_hint": "Die neue Anfrage wird mit ihr verknüpft. Schließen Sie diesen Hinweis, um ohne Verknüpfung einzureichen.",
+    "view_original": "Original anzeigen",
+    "view_original_aria": "Original anzeigen (wird in einem neuen Tab geöffnet)",
+    "dismiss": "Verknüpfung zum Original entfernen",
+    "datasource_unavailable": "Die ursprüngliche Datenquelle {{name}} steht Ihnen nicht mehr zur Verfügung. Prüfen Sie vor dem Einreichen, welche ausgewählt ist.",
+    "connector_unavailable": "Der ursprüngliche Connector {{name}} steht Ihnen nicht mehr zur Verfügung, daher wurde nichts ausgefüllt.",
+    "unavailable_title": "Diese Anfrage wurde nicht zum erneuten Einreichen geladen",
+    "unavailable_body": "Nur wer eine Anfrage eingereicht hat, kann sie erneut einreichen, und nur nachdem sie abgelehnt oder abgebrochen wurde, abgelaufen oder fehlgeschlagen ist.",
+    "load_failed": "Die frühere Anfrage konnte nicht geladen werden.",
+    "link_of": "Erneute Einreichung von",
+    "link_as": "Erneut eingereicht als"
+  },
+  "myRequests": {
+    "title": "Meine Anfragen",
+    "subtitle": "Deine Abfragen, API-Anfragen, Deployments, Anfragegruppen und Zugriffsanfragen, das Neueste zuerst",
+    "col_kind": "Art",
+    "col_request": "Anfrage",
+    "col_status": "Status",
+    "col_waiting_on": "Wartet auf",
+    "col_created": "Erstellt",
+    "col_actions": "Aktionen",
+    "resubmitted": "Erneut eingereicht",
+    "kind": {
+      "query": "Abfrage",
+      "api": "API-Anfrage",
+      "deployment": "Deployment",
+      "group": "Anfragegruppe",
+      "access": "Zugriffsanfrage"
+    },
+    "filter_kind": "Nach Art filtern",
+    "filter_kind_all": "Alle Arten",
+    "filter_status": "Nach Status filtern",
+    "filter_status_all": "Alle Status",
+    "status_group": {
+      "in_review": "In Prüfung",
+      "approved": "Genehmigt",
+      "done": "Erledigt",
+      "declined": "Abgelehnt oder fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "draft": "Entwurf"
+    },
+    "count_one": "{{count}} Anfrage",
+    "count_other": "{{count}} Anfragen",
+    "count_so_far": "Bisher gefunden: {{count}}",
+    "load_older": "Ältere Anfragen laden",
+    "empty_title": "Du hast noch nichts eingereicht",
+    "empty_description": "Hier erscheinen deine Abfragen, API-Aufrufe, Deployments, Anfragegruppen und Zugriffsanfragen.",
+    "empty_action": "SQL-Editor öffnen",
+    "empty_loaded_title": "Keine Treffer unter den bisher geladenen Anfragen",
+    "empty_loaded_description": "Es gibt ältere Anfragen. Lade sie, um weiterzusuchen.",
+    "empty_filtered_title": "Keine Anfragen entsprechen diesen Filtern",
+    "empty_partial_title": "Keine Anfragen zum Anzeigen",
+    "waiting_on_failed": "Konnte nicht geladen werden",
+    "changes_requested": "Änderungen angefordert",
+    "load_failed": {
+      "query": "Deine Abfragen konnten nicht geladen werden.",
+      "api": "Deine API-Anfragen konnten nicht geladen werden.",
+      "deployment": "Deine Deployments konnten nicht geladen werden.",
+      "group": "Deine Anfragegruppen konnten nicht geladen werden.",
+      "access": "Deine Zugriffsanfragen konnten nicht geladen werden."
+    },
+    "full_lists": "Vollständige Listen:",
+    "all_of": {
+      "query": "Alle Abfragen",
+      "api": "Alle API-Anfragen",
+      "deployment": "Alle Deployments",
+      "group": "Alle Anfragegruppen",
+      "access": "Alle Zugriffsanfragen"
+    }
+  },
+  "myAccess": {
+    "title": "Mein Zugriff",
+    "subtitle": "Was du auf jeder Datenquelle tun kannst, woher der Zugriff kommt und wann er endet",
+    "held_heading": "Dein Zugriff",
+    "available_heading": "Zum Anfragen verfügbar",
+    "available_hint": "Weitere Datenquellen deiner Organisation. Solange du keinen Zugriff hast, wird nur der Name angezeigt.",
+    "col_engine": "Engine",
+    "col_sources": "Quelle",
+    "source_direct": "Direkt",
+    "source_temporary": "Befristet",
+    "source_group": "Gruppe: {{name}}",
+    "no_expiry": "Kein Ablauf",
+    "ends_sooner": "Ein Teil des Zugriffs endet früher",
+    "details": "Details",
+    "row_action": "{{label}}: {{name}}",
+    "request_more": "Mehr anfragen",
+    "request_pending": "Anfrage ausstehend",
+    "query_admin": "Deine Rolle kann jede Datenquelle abfragen, auch hier nicht aufgeführte. Was die Freigaben unten erlauben oder sperren, schränkt deine eingereichten Abfragen nicht ein.",
+    "empty_title": "Du hast noch keinen Zugriff auf Datenquellen",
+    "empty_description": "Zugriff, den dir ein Administrator direkt oder über eine Gruppe gibt, erscheint hier.",
+    "empty_admin_title": "Du hast keine eigenen Freigaben",
+    "empty_admin_description": "Du kannst auch ohne Freigabe abfragen. Eine Freigabe, die du direkt oder über eine Gruppe erhältst, erscheint hier.",
+    "see_available": "Anzeigen, was du anfragen kannst",
+    "load_failed": "Dein Zugriff konnte nicht geladen werden.",
+    "available_load_failed": "Die anfragbaren Datenquellen konnten nicht geladen werden.",
+    "pending_unknown": "Deine ausstehenden Anfragen konnten nicht geprüft werden. Eine bereits angefragte Datenquelle ist daher möglicherweise nicht markiert.",
+    "filter_label": "Nach Name filtern",
+    "available_empty": "Es gibt keine weitere Datenquelle zum Anfragen",
+    "available_no_match": "Keine Datenquelle passt zu diesem Namen",
+    "drawer_title": "Dein Zugriff – {{name}}",
+    "detail_load_failed": "Die Details konnten nicht geladen werden.",
+    "section_sources": "Woher dein Zugriff kommt",
+    "view_requests": "Meine Anfragen ansehen",
+    "section_scope": "Tabellen, die du nutzen kannst",
+    "every_table": "Jede Tabelle",
+    "every_table_except_denied": "Jede Tabelle außer den unten gesperrten",
+    "scope_hint": "Eine Tabelle ist erlaubt, wenn ein Eintrag in einer der beiden Listen sie abdeckt.",
+    "restricted_hint": "Du kannst diese Spalten abfragen, ihre Werte erscheinen aber als ***.",
+    "masked_hint": "Werte in diesen Spalten werden in deinen Ergebnissen verborgen oder verändert.",
+    "section_row_filter": "Zeilengefilterte Tabellen",
+    "row_filter_hint": "In diesen Tabellen siehst du nur einen Teil der Zeilen.",
+    "bytes_hint": "Das durch deine Freigaben gesetzte Limit. Die Datenquelle kann ein niedrigeres haben."
   },
   "access": {
     "request": {
       "title": "Zugriff anfragen",
       "subtitle": "Fordern Sie temporären, eingeschränkten Zugriff auf eine Datenquelle oder API-Verbindung an",
+      "see_my_access": "Meinen Zugriff ansehen",
       "datasource": "Datenquelle",
       "datasource_placeholder": "Datenquelle auswählen",
       "capabilities": "Berechtigungen",
@@ -4472,7 +4846,7 @@
       "justification_placeholder": "Warum benötigen Sie diesen Zugriff?",
       "submit": "Anfrage senden",
       "submit_success": "Zugriffsanfrage gesendet",
-      "my_requests": "Meine Anfragen",
+      "my_requests": "Meine Zugriffsanfragen",
       "new_heading": "Neue Zugriffsanfrage",
       "active_title": "Ihre aktuelle Anfrage",
       "awaiting_approval": "Wartet auf Genehmigung",
@@ -4499,6 +4873,14 @@
       "pre_approve_label": "Abfragen unter dieser Gewährung vorab genehmigen",
       "pre_approve_hint": "Von dieser Gewährung abgedeckte Abfragen (Berechtigung und Tabellenbereich) überspringen die menschliche Prüfung, solange die Gewährung aktiv ist. Abfragen mit hohem Risiko und Routing-Richtlinien gelten weiterhin.",
       "pre_approve_tag": "Genehmigt Abfragen vorab",
+      "replaces_current": "Du hast bereits befristeten Zugriff auf diese Datenquelle. Eine genehmigte Anfrage ersetzt ihn, daher ist dein aktueller Zugriff unten bereits enthalten. Entferne einen Eintrag nur, wenn du ihn nicht mehr brauchst. Der neue Zugriff gilt für die hier gewählte Dauer, auch wenn dein aktueller Zugriff länger gelaufen wäre.",
+      "replaces_current_all_tables": "Dein Zugriff auf diese Datenquelle umfasst bereits alle Tabellen. Eine genehmigte Anfrage ersetzt deine befristete Berechtigung. Lass Schemas und Tabellen also leer, um das sicher zu behalten. Der neue Zugriff gilt für die hier gewählte Dauer, auch wenn dein aktueller Zugriff länger gelaufen wäre.",
+      "resources_load_failed": "Die Liste konnte nicht geladen werden, daher gibt es noch nichts zur Auswahl.",
+      "standing_grant": "Du hast eine dauerhafte Berechtigung für diese Datenquelle, daher kann eine Zugriffsanfrage dafür nicht genehmigt werden. Bitte stattdessen einen Administrator, deine Berechtigung zu ändern.",
+      "current_access_unknown": "Dein aktueller Zugriff auf diese Datenquelle konnte nicht geprüft werden. Falls du bereits befristeten Zugriff hast, ersetzt eine genehmigte Anfrage ihn. Nimm also auf, was du weiterhin brauchst.",
+      "stub_denied": "Eine von mir eingereichte Abfrage wurde abgelehnt. Fehlende Berechtigung: {{capabilities}}.",
+      "stub_denied_tables": "Eine von mir eingereichte Abfrage wurde abgelehnt. Fehlende Berechtigung: {{capabilities}}. Tabellen: {{tables}}.",
+      "stub_browse": "Ich brauche Zugriff auf Tabellen dieser Datenquelle, die meine aktuelle Berechtigung nicht abdeckt.",
       "resource": "Ressource",
       "resource_type": "Ressourcentyp",
       "connector": "API-Verbindung",
@@ -4841,6 +5223,7 @@
       "pending_deployment_approvals": "Offene Deployment-Freigaben"
     },
     "widgets": {
+      "needsAttention": "Braucht deine Aufmerksamkeit",
       "pendingApprovals": "Ausstehende Genehmigungen",
       "recentQueries": "Meine letzten Abfragen",
       "trends": "Abfragetrends",
@@ -4856,7 +5239,18 @@
       "activityHeatmap": "Aktivitäts-Heatmap",
       "pendingDeploymentApprovals": "Offene Deployment-Freigaben",
       "myDeployments": "Meine letzten Deployments",
-      "deploymentVersions": "Umgebungsversionen"
+      "deploymentVersions": "Umgebungsversionen",
+      "configurationHealth": "Zustand der Konfiguration"
+    },
+    "needs_attention": {
+      "declined": "Abgelehnt oder fehlgeschlagen",
+      "readyToRun": "Bereit zur Ausführung",
+      "waitingLong": "Wartet seit mehr als einem Tag",
+      "empty": "Im Moment gibt es für dich nichts zu tun",
+      "empty_description": "Ausgehend von deinen letzten Anfragen.",
+      "footer": "Aus deinen letzten Anfragen:",
+      "view_declined": "Alle abgelehnten oder fehlgeschlagenen",
+      "view_all": "Meine Anfragen"
     },
     "pending": {
       "empty": "Nichts wartet auf Ihre Prüfung",

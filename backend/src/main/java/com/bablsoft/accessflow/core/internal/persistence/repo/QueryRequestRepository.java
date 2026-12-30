@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.internal.persistence.repo;
 
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.internal.persistence.entity.QueryRequestEntity;
 import jakarta.persistence.LockModeType;
@@ -419,4 +420,21 @@ public interface QueryRequestRepository
     @Modifying(flushAutomatically = true)
     @Query("update QueryRequestEntity q set q.queryEstimateId = :estimateId where q.id = :id")
     int linkQueryEstimate(@Param("id") UUID queryRequestId, @Param("estimateId") UUID estimateId);
+
+    // #1456: what a detail read shows of the request this one replaces.
+    @Query("""
+            select new com.bablsoft.accessflow.core.api.ResubmissionSource(r.id, r.status)
+              from QueryRequestEntity r
+             where r.id = :id
+            """)
+    Optional<ResubmissionSource> findResubmissionSource(@Param("id") UUID id);
+
+    // #1456: the newest request that replaces this one, served by idx_query_requests_resubmission_of.
+    @Query(value = """
+            SELECT id FROM query_requests
+            WHERE resubmission_of_id = :id
+            ORDER BY created_at DESC, id
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<UUID> findNewestResubmissionId(@Param("id") UUID id);
 }

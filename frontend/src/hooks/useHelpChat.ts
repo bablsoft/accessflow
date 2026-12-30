@@ -7,6 +7,7 @@ import {
   fetchHelpChatSession,
   helpChatKeys,
 } from '@/api/helpChat';
+import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import type { HelpChatConversation, HelpChatMessage, HelpChatTurn } from '@/types/api';
 
@@ -99,13 +100,16 @@ export function useHelpChat() {
 
   /**
    * Asks a question, opening a conversation first when there is not one yet. Rejects with the
-   * Axios error so the caller can surface the server's own `detail`.
+   * Axios error so the caller can surface the server's own `detail`. Resolves to nothing when the
+   * signed-in user changed while the conversation was being opened: it belongs to the previous one.
    */
   const askQuestion = useCallback(
-    async (question: string, routeName?: string): Promise<HelpChatTurn> => {
+    async (question: string, routeName?: string): Promise<HelpChatTurn | undefined> => {
       let id = sessionId;
       if (id === null) {
+        const userId = useAuthStore.getState().user?.id;
         const created = await createHelpChatSession();
+        if (useAuthStore.getState().user?.id !== userId) return undefined;
         id = created.id;
         setSessionId(id);
         queryClient.setQueryData<HelpChatConversation>(helpChatKeys.session(id), {

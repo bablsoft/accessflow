@@ -760,6 +760,8 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
       // the /help-chat/availability stub below (AF-906).
       helpChatOpen: false,
       activeHelpSessionId: null,
+      // Marked as changed here, or the server's values would replace them on the reload (#1504).
+      syncDirty: ['ui.theme', 'onboarding.setup'],
     };
     localStorage.setItem(k, JSON.stringify(stored));
   }, theme);

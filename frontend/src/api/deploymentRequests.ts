@@ -13,6 +13,9 @@ export const deploymentKeys = {
   all: ['deployments'] as const,
   lists: () => ['deployments', 'list'] as const,
   list: (filters: DeploymentRequestListFilters) => ['deployments', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: DeploymentRequestListFilters) =>
+    ['deployments', 'list', 'infinite', filters] as const,
   details: () => ['deployments', 'detail'] as const,
   detail: (id: string) => ['deployments', 'detail', id] as const,
   gate: (id: string) => ['deployments', 'detail', id, 'gate'] as const,
@@ -46,6 +49,11 @@ export async function getDeploymentRequest(id: string): Promise<DeploymentReques
 
 export async function cancelDeploymentRequest(id: string): Promise<void> {
   await apiClient.post(`${BASE}/${id}/cancel`);
+}
+
+/** Reminds the people a review waits on (#1455); submitter only, at most once per cooldown. */
+export async function nudgeDeploymentRequest(id: string): Promise<void> {
+  await apiClient.post(`${BASE}/${id}/nudge`);
 }
 
 export async function getDeploymentGate(requestId: string): Promise<DeploymentGateStatus> {

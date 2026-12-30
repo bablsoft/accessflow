@@ -13,6 +13,8 @@ ENV VITE_APP_VERSION=$APP_VERSION
 COPY package.json package-lock.json ./
 RUN npm install --no-audit --no-fund
 COPY . .
+# `tsc -b` peaks at about 2.5 GB, above Node's default heap limit on an 8 GB Docker VM (about 2 GB).
+ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN npm run build
 
 FROM nginx:alpine

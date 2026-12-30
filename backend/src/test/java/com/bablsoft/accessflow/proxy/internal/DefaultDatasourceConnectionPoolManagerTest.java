@@ -11,6 +11,8 @@ import com.zaxxer.hikari.HikariPoolMXBean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -363,7 +365,20 @@ class DefaultDatasourceConnectionPoolManagerTest {
         assertThat(DefaultDatasourceConnectionPoolManager.label(
                 "jdbc:oracle:thin:scott/tiger@db:1521:ORCL"))
                 .doesNotContain("tiger")
-                .isEqualTo("jdbc:oracle:thin:scott/<redacted>@db:1521");
+                .isEqualTo("db:1521");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "jdbc:oracle:thin:@replica:1521:ORCL | replica:1521",
+            "jdbc:oracle:thin:@replica:1521/service | replica:1521",
+            "jdbc:oracle:thin:@[fd00::1]:1521:ORCL | [fd00::1]:1521",
+            "jdbc:oracle:thin:@//replica:1521/service | replica:1521",
+            "jdbc:oracle:thin:@REPLICA_ALIAS | REPLICA_ALIAS",
+            "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=tcp)(host = r1)(PORT=1521))(ADDRESS=(HOST=r2))) | r1",
+            "jdbc:h2:mem:replica | jdbc:h2:mem"})
+    void labelNamesTheHostOfAnUrlWithoutAnAuthority(String url, String label) {
+        assertThat(DefaultDatasourceConnectionPoolManager.label(url)).isEqualTo(label);
     }
 
     @Test

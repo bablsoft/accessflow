@@ -30,6 +30,13 @@ public interface AiAnalysisStatsLookupService {
     long sumTokensSince(UUID organizationId, Instant since);
 
     /**
+     * Counts the organization's query analyses created on or after {@code since}, and how many of
+     * them failed — for the configuration checkup (#1464). Scoped like {@link #sumTokensSince}, so
+     * analyses of API requests, request groups and deployments are not counted.
+     */
+    AiAnalysisFailureCounts failureCountsSince(UUID organizationId, Instant since);
+
+    /**
      * Sums the prompt + completion tokens the organization's in-app help chat spent on or after
      * {@code since} (AF-903, epic AF-899 decision 10).
      *

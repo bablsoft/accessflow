@@ -29,7 +29,7 @@ class DefaultApiRequestNotificationLookupService implements ApiRequestNotificati
             var summary = r.getAiAnalysisId() != null
                     ? aiAnalysisLookupService.findById(r.getAiAnalysisId()).orElse(null) : null;
             return new ApiRequestNotificationView(r.getId(), r.getOrganizationId(), r.getConnectorId(),
-                    connectorName, r.getSubmittedBy(), r.getVerb(), r.getRequestPath(),
+                    connectorName, r.getSubmittedBy(), r.getOnBehalfOfUserId(), r.getVerb(), r.getRequestPath(),
                     r.getSubmissionReason(),
                     summary != null ? summary.riskLevel() : null,
                     summary != null ? summary.riskScore() : null,

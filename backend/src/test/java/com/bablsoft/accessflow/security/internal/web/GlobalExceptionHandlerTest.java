@@ -1,5 +1,9 @@
 package com.bablsoft.accessflow.security.internal.web;
 
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
 import com.bablsoft.accessflow.core.api.ConnectionFailureReason;
 import com.bablsoft.accessflow.core.api.DatasourceConnectionTestException;
 import com.bablsoft.accessflow.core.api.DatasourceNameAlreadyExistsException;
@@ -17,6 +21,7 @@ import com.bablsoft.accessflow.core.api.IllegalUserOperationException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
@@ -39,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -916,6 +922,34 @@ class GlobalExceptionHandlerTest {
         assertThat(pd.getProperties()).doesNotContainKey("language");
     }
 
+    @ParameterizedTest
+    @EnumSource(UserPreferenceInvalidException.Reason.class)
+    void userPreferenceInvalidReturns400WithReasonAndKey(UserPreferenceInvalidException.Reason reason) {
+        var pd = handler.handleUserPreferenceInvalid(new UserPreferenceInvalidException(reason, "ui.theme"));
+
+        assertThat(pd.getStatus()).isEqualTo(400);
+        assertThat(pd.getProperties()).containsEntry("error", "USER_PREFERENCE_INVALID")
+                .containsEntry("reason", reason.name().toLowerCase(Locale.ROOT))
+                .containsEntry("key", "ui.theme")
+                .containsKey("timestamp");
+    }
+
+    @Test
+    void userPreferenceInvalidWithoutAKeyOmitsTheKeyProperty() {
+        var pd = handler.handleUserPreferenceInvalid(new UserPreferenceInvalidException(
+                UserPreferenceInvalidException.Reason.DOCUMENT_TOO_LARGE, null));
+
+        assertThat(pd.getProperties()).doesNotContainKey("key");
+    }
+
+    @Test
+    void userPreferenceInvalidCutsALongKeyAndReplacesAnUnpairedSurrogate() {
+        var pd = handler.handleUserPreferenceInvalid(new UserPreferenceInvalidException(
+                UserPreferenceInvalidException.Reason.KEY_INVALID, "a".repeat(99) + "\uD83D\uDE00" + "b".repeat(500)));
+
+        assertThat(pd.getProperties()).containsEntry("key", "a".repeat(99) + "?");
+    }
+
     @Test
     void illegalLocalizationConfigReturns400() {
         var pd = handler.handleIllegalLocalizationConfig(
@@ -1130,5 +1164,51 @@ class GlobalExceptionHandlerTest {
     private static final class StubController {
         void stub(String body) {
         }
+    }
+
+    @Test
+    void reviewNudgeNotPendingReturns409() {
+        var pd = handler.handleReviewNudgeNotPending(new ReviewNudgeNotPendingException());
+
+        assertThat(pd.getStatus()).isEqualTo(409);
+        assertThat(pd.getDetail()).isEqualTo("error.review_nudge_not_pending");
+        assertThat(pd.getProperties()).containsEntry("error", "REVIEW_NUDGE_NOT_PENDING");
+    }
+
+    @Test
+    void reviewNudgeTooSoonReturns429WithRetryAfterAndTheInstant() {
+        var availableAt = Instant.parse("2026-12-01T12:00:00Z");
+
+        var response = handler.handleReviewNudgeTooSoon(new ReviewNudgeTooSoonException(availableAt, 91));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("91");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getDetail()).isEqualTo("error.review_nudge_too_soon");
+        assertThat(response.getBody().getProperties()).containsEntry("error", "REVIEW_NUDGE_TOO_SOON")
+                .containsEntry("nudge_available_at", "2026-12-01T12:00:00Z");
+    }
+
+    @Test
+    void resubmissionSourceNotFoundReturns404WithoutTheId() {
+        var id = java.util.UUID.randomUUID();
+
+        var pd = handler.handleResubmissionSourceNotFound(new ResubmissionSourceNotFoundException(id));
+
+        assertThat(pd.getStatus()).isEqualTo(404);
+        assertThat(pd.getDetail()).isEqualTo("error.resubmission_source_not_found");
+        assertThat(pd.getProperties()).containsEntry("error", "RESUBMISSION_SOURCE_NOT_FOUND")
+                .containsOnlyKeys("error", "timestamp");
+    }
+
+    @Test
+    void resubmissionSourceInvalidReturns422WithTheReason() {
+        var pd = handler.handleResubmissionSourceInvalid(
+                new ResubmissionSourceInvalidException("PENDING_REVIEW"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getDetail()).isEqualTo("error.resubmission_source_invalid");
+        assertThat(pd.getProperties()).containsEntry("error", "RESUBMISSION_SOURCE_INVALID")
+                .containsEntry("reason", "PENDING_REVIEW");
     }
 }

@@ -1,3 +1,5 @@
+import { SETTINGS_HUB_PATH } from '@/components/common/navModel';
+
 /**
  * Maps the current route to a human **label** for the help chat request (epic #899 decision 3).
  *
@@ -38,6 +40,7 @@ const ROUTE_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['/admin/audit-sinks', 'nav.audit_sinks'],
   ['/admin/ai-configs', 'nav.ai_configs'],
   ['/admin/connectors', 'nav.connectors'],
+  ['/admin/checkup', 'nav.configuration_checkup'],
   ['/admin/audit-log', 'nav.audit'],
   ['/admin/languages', 'nav.languages'],
   ['/admin/anomalies', 'nav.anomalies'],
@@ -59,6 +62,8 @@ const ROUTE_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['/api-call-templates', 'nav.apiCallTemplates'],
   ['/api-connectors', 'nav.apiConnectors'],
   ['/access-requests', 'nav.request_access'],
+  ['/my-requests', 'nav.myRequests'],
+  ['/my-access', 'nav.my_access'],
   ['/reviews/attestations', 'nav.attestation_reviews'],
   ['/api-requests', 'nav.apiRequests'],
   ['/deployments', 'nav.deployments'],
@@ -74,6 +79,8 @@ const ROUTE_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
 /** The i18n key for a pathname, or `null` when the route is not one we name. */
 export function routeLabelKey(pathname: string): string | null {
   const path = normalize(pathname);
+  // Exact, not a prefix row: that would call every admin page missing from the table "Settings".
+  if (path === SETTINGS_HUB_PATH) return 'nav.settings';
   for (const [prefix, key] of ROUTE_LABEL_KEYS) {
     if (path === prefix || path.startsWith(`${prefix}/`)) {
       return key;

@@ -39,6 +39,15 @@ vi.mock('@/api/deploymentReviews', async () => {
   };
 });
 
+vi.mock('@/api/preferences', async () => {
+  const actual = await vi.importActual<typeof import('@/api/preferences')>('@/api/preferences');
+  return {
+    ...actual,
+    getMyPreferences: () => Promise.resolve({ preferences: { 'dashboard.trends_range': '90d' } }),
+    patchMyPreferences: () => Promise.resolve({ preferences: {} }),
+  };
+});
+
 vi.mock('@/realtime/RealtimeBridge', () => ({
   RealtimeBridge: () => <div data-testid="realtime-bridge-sentinel" />,
 }));
@@ -258,6 +267,15 @@ describe('AppLayout — shell behaviour', () => {
     expect(usePreferencesStore.getState().navRecent).toEqual(['queries']);
     expect(screen.getByRole('main')).toContainElement(screen.getByTestId('page'));
     expect(screen.getByText('Skip to content')).toHaveAttribute('href', '#main-content');
+  });
+
+  it('applies the preferences the server keeps for the user (#1504)', async () => {
+    const { usePreferencesStore } = await import('@/store/preferencesStore');
+    usePreferencesStore.setState({ dashboardTrendsRange: '30d', syncDirty: [] });
+    render(wrap(<AppLayout />));
+    await waitFor(() => {
+      expect(usePreferencesStore.getState().dashboardTrendsRange).toBe('90d');
+    });
   });
 
   it('collapses the sidebar to a rail on a narrow desktop', () => {

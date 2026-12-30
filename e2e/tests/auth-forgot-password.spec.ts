@@ -1,12 +1,8 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { mailcrabBase, purgeMailcrab } from '../helpers/datasources';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
-
-// Mailcrab HTTP/JSON API is published to the host by docker-compose.e2e.yml so
-// Playwright can poll it directly. SMTP (1025) stays internal to the compose
-// network and is only reached by the backend.
-const MAILCRAB_BASE = 'http://localhost:1080';
 
 const RESET_URL_REGEX = /\/reset-password\/([A-Za-z0-9_-]+)/;
 
@@ -20,17 +16,6 @@ interface MailcrabSummary {
 interface MailcrabMessage extends MailcrabSummary {
   text?: string;
   html?: string;
-}
-
-// Purge any captured emails so the next `waitForResetToken` probe is
-// unambiguous about which message belongs to the test that just ran.
-// Mailcrab clears the inbox via POST /api/delete-all (DELETE /api/messages
-// returns 405).
-async function purgeMailcrab(request: APIRequestContext): Promise<void> {
-  const res = await request.post(`${MAILCRAB_BASE}/api/delete-all`);
-  if (!res.ok() && res.status() !== 404) {
-    throw new Error(`Mailcrab purge failed: ${res.status()} ${await res.text()}`);
-  }
 }
 
 function recipientMatches(summary: MailcrabSummary, recipient: string): boolean {
@@ -54,14 +39,14 @@ async function waitForResetToken(
   const deadline = Date.now() + timeoutMs;
   let lastError = '';
   while (Date.now() < deadline) {
-    const listRes = await request.get(`${MAILCRAB_BASE}/api/messages`);
+    const listRes = await request.get(`${mailcrabBase()}/api/messages`);
     if (listRes.ok()) {
       const summaries = (await listRes.json()) as MailcrabSummary[];
       const match = [...summaries]
         .reverse()
         .find((m) => recipientMatches(m, recipient));
       if (match) {
-        const detailRes = await request.get(`${MAILCRAB_BASE}/api/message/${match.id}`);
+        const detailRes = await request.get(`${mailcrabBase()}/api/message/${match.id}`);
         if (detailRes.ok()) {
           const detail = (await detailRes.json()) as MailcrabMessage;
           const body = `${detail.text ?? ''}\n${detail.html ?? ''}`;

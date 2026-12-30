@@ -127,6 +127,11 @@ public class QueryRequestEntity {
     @Column(name = "recurring_parent_id")
     private UUID recurringParentId;
 
+    // The submitter's own declined request this one replaces (#1456). Bare UUID: the DB carries the
+    // self-FK. Display data — no decision path may read it.
+    @Column(name = "resubmission_of_id")
+    private UUID resubmissionOfId;
+
     @Column(name = "previous_run_id")
     private UUID previousRunId;
 

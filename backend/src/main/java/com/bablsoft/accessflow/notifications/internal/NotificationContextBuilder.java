@@ -196,8 +196,12 @@ class NotificationContextBuilder {
             // them again would be a nudge, not an escalation.
             case REVIEW_ESCALATED -> escalationRecipients(plan, snapshot);
             // A nudge reminds exactly the people currently on the hook — the stage the request is
-            // blocked on, not the plan's first stage — and deliberately does not copy admins.
-            case REVIEW_NUDGE -> reviewersForCurrentStage(plan, snapshot);
+            // blocked on, not the plan's first stage — and deliberately does not copy admins. A
+            // submitter can also nudge a request with no plan (#1455), which waits on the
+            // REVIEW_OVERRIDE holders QUERY_SUBMITTED told.
+            case REVIEW_NUDGE -> plan == null
+                    ? reviewOverrideHolders(snapshot)
+                    : reviewersForCurrentStage(plan, snapshot);
             // #1365: a stage just completed — the stage above it is now the one being waited on.
             case REVIEW_STAGE_ADVANCED -> reviewersForNextStage(plan, snapshot, completedStage);
             // AI_HIGH_RISK and BREAK_GLASS_EXECUTED both fan out to every active org admin (AF-385).
@@ -537,6 +541,8 @@ class NotificationContextBuilder {
                     .flatMap(r -> userQueryService.findByOrganizationAndRole(view.organizationId(), r).stream())
                     .filter(UserView::active)
                     .filter(u -> !u.id().equals(view.submittedByUserId()))
+                    // The human a service account submitted for may not decide either (#1455).
+                    .filter(u -> !nudge || !u.id().equals(view.onBehalfOfUserId()))
                     .distinct()
                     .map(NotificationContextBuilder::toRecipient)
                     .toList();
@@ -625,7 +631,10 @@ class NotificationContextBuilder {
             // #985: a nudge reminds the eligible reviewers who have not decided yet; an escalation
             // adds every active org admin, because the point is that those reviewers did not act.
             // Notify-only — neither widens who may decide, and the submitter is never included.
-            case REVIEW_NUDGE -> toActiveRecipients(undecidedDeploymentReviewers(view));
+            // The human a service account submitted for may not decide either (#1455).
+            case REVIEW_NUDGE -> toActiveRecipients(undecidedDeploymentReviewers(view).stream()
+                    .filter(id -> !id.equals(view.onBehalfOfUserId()))
+                    .toList());
             case REVIEW_ESCALATED -> {
                 var ids = new LinkedHashSet<>(undecidedDeploymentReviewers(view));
                 userQueryService.findByOrganizationAndRole(view.organizationId(), UserRoleType.ADMIN)
@@ -1019,7 +1028,8 @@ class NotificationContextBuilder {
      * hours or days after submission, by which time a multi-stage request may have moved on — so
      * unlike the submission-time events these must not assume the lowest stage. Getting this wrong
      * is not a near miss: it reminds the reviewers who already decided and leaves the ones who have
-     * to act uninformed, which is the exact failure the feature exists to prevent.
+     * to act uninformed, which is the exact failure the feature exists to prevent. The human a
+     * service account submitted for may not decide either, so they are left out like the submitter.
      */
     private List<RecipientView> reviewersForCurrentStage(ReviewPlanSnapshot plan,
                                                          QueryRequestSnapshot snapshot) {
@@ -1028,7 +1038,9 @@ class NotificationContextBuilder {
         }
         var decisions = queryRequestStateService.listDecisions(snapshot.id());
         return reviewersAtStage(plan, snapshot,
-                ReviewStages.current(plan, decisions, plan.minApprovalsRequired()));
+                ReviewStages.current(plan, decisions, plan.minApprovalsRequired())).stream()
+                .filter(recipient -> !recipient.userId().equals(snapshot.onBehalfOfUserId()))
+                .toList();
     }
 
     /**

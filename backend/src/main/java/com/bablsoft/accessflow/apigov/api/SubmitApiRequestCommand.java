@@ -42,7 +42,28 @@ public record SubmitApiRequestCommand(
         /** Cadence of a recurring series (#979), cron or ISO-8601 duration; null for a single call. */
         String recurrenceRule,
         /** Hard stop of the series; required with {@code recurrenceRule}. */
-        Instant recurrenceUntil) {
+        Instant recurrenceUntil,
+        /** The submitter's own declined request this one replaces (#1456), or null. */
+        UUID resubmissionOf) {
+
+    /** Backward-compatible constructor without the #1456 resubmission link. */
+    public SubmitApiRequestCommand(UUID connectorId, UUID organizationId, UUID submitterUserId,
+                                   boolean admin, String operationId, String verb,
+                                   String requestPath, Map<String, String> requestHeaders,
+                                   Map<String, String> queryParams, ApiBodyType bodyType,
+                                   String requestContentType, String requestBody,
+                                   List<ApiFormField> formFields, String binaryFilename,
+                                   Map<String, String> variableOverrides, String justification,
+                                   Instant scheduledFor, SubmissionReason submissionReason,
+                                   String submittedIp, String submittedUserAgent,
+                                   UUID onBehalfOfUserId, ApiRequestReplayProvenance replayOf,
+                                   String recurrenceRule, Instant recurrenceUntil) {
+        this(connectorId, organizationId, submitterUserId, admin, operationId, verb, requestPath,
+                requestHeaders, queryParams, bodyType, requestContentType, requestBody, formFields,
+                binaryFilename, variableOverrides, justification, scheduledFor, submissionReason,
+                submittedIp, submittedUserAgent, onBehalfOfUserId, replayOf, recurrenceRule,
+                recurrenceUntil, null);
+    }
 
     /** Backward-compatible constructor without the #979 recurrence. */
     public SubmitApiRequestCommand(UUID connectorId, UUID organizationId, UUID submitterUserId,

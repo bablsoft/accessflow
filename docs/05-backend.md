@@ -337,7 +337,7 @@ When a datasource has endpoints in `datasource_read_replicas`, `RoutingDataSourc
 `SelectResultCache` (`proxy/internal/`) is an opt-in, Redis-backed cache for relational SELECT results — repeated identical reads skip the customer database entirely. It is gated twice: the deployment-wide kill-switch `accessflow.proxy.cache.enabled` (default `true`) AND the per-datasource `result_cache_enabled` opt-in (default `false`). Engine-managed datasources (MongoDB & co.) are not cached.
 
 - **Security-safe keying.** Row-level security is spliced into the SQL *before* execution and masking is applied *post-fetch*, so the cache stores the **final post-mask** result keyed by a SHA-256 over: the RLS-rewritten SQL, its bind values, the sorted restricted-column list, the sorted mask directives, the effective row cap, and a masking version constant (`SelectResultCache.MASKING_VERSION` — bump it with any change to how a statement's columns are masked, so an entry masked the old way is never served). Two principals with different security scopes can never share an entry — different RLS means different SQL/binds, different masks mean a different key. Value keys are `accessflow:proxy:resultcache:{datasourceId}:{sha256}`.
-- **Write invalidation.** Every cached key is indexed in one Redis SET per referenced table (`accessflow:proxy:resultcache:idx:{datasourceId}:{table}`, tables normalized exactly as `SqlParserServiceImpl` produces them) plus a per-datasource `__all__` set — deterministic, cluster-safe invalidation with no `SCAN`. A table is indexed, and invalidated, under its name as written **and** under its bare last segment, so an entry cached for `public.customers` is dropped by a write that names `customers` and the other way round; the cost is that a write to `a.customers` also drops entries for `b.customers`. Any successful write through the proxy (single DML/DDL or a committed `BEGIN…COMMIT` batch) drops every entry indexed under its referenced tables; a write whose tables are unknown (empty `referencedTables`) fails safe by purging the whole datasource cache. A GDPR erasure (the `lifecycle` module) passes an empty set on purpose, so it purges the datasource's whole cache — an entry read through a view is indexed under the view, not the erased table. A retention-policy delete passes its target table through the table-keyed path. `ResultCacheEvictionListener` additionally purges the datasource on `DatasourceConfigChangedEvent`, `DatasourceDeactivatedEvent`, and `DatasourceCacheConfigChangedEvent`.
+- **Write invalidation.** Every cached key is indexed in one Redis SET per referenced table (`accessflow:proxy:resultcache:idx:{datasourceId}:{table}`, tables normalized exactly as `SqlParserServiceImpl` produces them) plus a per-datasource `__all__` set — deterministic, cluster-safe invalidation with no `SCAN`. A table is indexed, and invalidated, under its name as written **and** under its bare last segment, so an entry cached for `public.customers` is dropped by a write that names `customers` and the other way round; the cost is that a write to `a.customers` also drops entries for `b.customers`. Any successful write through the proxy (single DML/DDL or a committed `BEGIN…COMMIT` batch) drops every entry indexed under its referenced tables, and so does a write whose outcome is unknown because the connection was lost; a write whose tables are unknown (empty `referencedTables`) fails safe by purging the whole datasource cache. A GDPR erasure (the `lifecycle` module) passes an empty set on purpose, so it purges the datasource's whole cache — an entry read through a view is indexed under the view, not the erased table. A retention-policy delete passes its target table through the table-keyed path. `ResultCacheEvictionListener` additionally purges the datasource on `DatasourceConfigChangedEvent`, `DatasourceDeactivatedEvent`, and `DatasourceCacheConfigChangedEvent`.
 - **Guards.** SELECTs whose referenced tables are unknown (e.g. `sampleTable` previews) are never cached — no invalidation coverage, no entry. Entries whose serialized form exceeds `accessflow.proxy.cache.max-entry-bytes` (default 1 MB) are skipped. Every Redis failure is swallowed with a WARN — cache degradation never fails a query. Dry-runs never touch the cache.
 - **TTL.** Per-datasource `result_cache_ttl_seconds` (1–86400), falling back to `accessflow.proxy.cache.default-ttl` (default `PT60S`). Index sets outlive their members by 60s so invalidation never misses a live entry.
 - **Semantics.** Cached rows round-trip through JSON, so a hit carries JSON-natural value types — identical to what API clients receive anyway, since results are only ever serialized to JSON downstream. `duration` reflects the (near-zero) cache-hit time, and the `accessflow.query.execute` observation is tagged `cache=hit|miss|off`.
@@ -384,7 +384,7 @@ Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `max-rows` | `10000` | Global ceiling for SELECT result rows. Per-datasource `maxRowsPerQuery` is clamped to this. |
-| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution. |
+| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution. A connection that stays silent for 30 s longer than this while a statement runs is given up (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
 | `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. |
 | `max-result-bytes` | `52428800` (50 MiB) | Per-result byte cap enforced during row materialization (#49). |
 | `max-concurrent` | `32` | Global in-flight execution budget across all datasources (#49). |
@@ -3214,9 +3214,9 @@ The job is idempotent: a row already in `TIMED_OUT` (or any non-`PENDING_REVIEW`
 - **When it ends.** `QueryTimeoutJob` times it out after `accessflow.workflow.default-approval-timeout`, and `QueryTimedOutEvent.approvalTimeoutHours` reports that default. Requests already stuck before the upgrade time out on the first tick once they are older than the default.
 - **Request groups.** `GroupReviewPlanResolver` treats a `QUERY` member on a plan-less datasource as requiring review (one approval), matching the single-query path. Before #1517 such a member was skipped, so a group made only of them was auto-approved. The plan-less member adds no approvers of its own: group eligibility stays the union of the member plans' approvers plus `REVIEW_OVERRIDE`, so in a group that mixes it with a planned member, that member's approvers can approve the whole bundle — the same union rule that already applies between planned members. An `API_CALL` member on a plan-less connector follows apigov's own rule, read through `apigov.api.ApiCallAccessPolicy.reviewNeed`: it requires review (one approval, no approver of its own) when the connector's `require_review_reads` / `require_review_writes` flag for that kind of call is on. Before that lookup existed the resolver read only the plan, so a group of API calls on a plan-less connector was auto-approved whatever the flags said. `REVIEW_OVERRIDE` holders can already decide any group, and `GroupTimeoutJob`'s global timeout ends it otherwise.
 
-Plan-less requests are not escalated or nudged — `ReviewEscalationJob` reads the plan's escalation settings.
+Plan-less requests are never escalated, and never nudged on a schedule — `ReviewEscalationJob` reads the plan's settings. The submitter can still [nudge by hand](#review-escalation-and-nudges-622) (#1455); that reminder goes to the same people as `QUERY_SUBMITTED`, over the same channels.
 
-**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. Code that reads a datasource's plan must therefore not assume the two organizations match.
+**A datasource accepts only a review plan of its own organization.** `DatasourceAdminServiceImpl` refuses any other `review_plan_id` on create and update with `404 REVIEW_PLAN_NOT_FOUND` — an id that does not exist and a plan of another organization alike, the answer API connectors and deployment pipelines give for theirs — and it asks even when the id is the one already bound. A plan names the approvers and settles whether a human is asked at all, so one of another organization would leave that organization's administrators in charge of this datasource's review policy, with their own users as its named approvers. The check runs when a datasource is saved and corrects no stored row: the foreign key on the column compares the plan id alone, so a datasource that an earlier release bound to another organization's plan keeps it — `ReviewPlanLookupService.findForDatasource` still returns that plan, and its settings still decide whether a query needs a reviewer — until an administrator replaces it. The configuration checkup reports such a datasource as `DATASOURCE_FOREIGN_REVIEW_PLAN` ([Review coverage](#review-coverage-1463)). Code that reads a datasource's plan must therefore not assume the two organizations match.
 
 The `GET /queries/{id}` response surfaces the active plan via `review_plan_name` and `approval_timeout_hours` so clients can render the timeout reason on the detail page (and, for queries still in `PENDING_REVIEW`, an "auto-rejects in N hours" hint).
 
@@ -3260,6 +3260,8 @@ Returns `null` for null / blank / comment-only input — those rows skip the loo
 3. Both values are passed through `RecordExecutionCommand` so `recordExecutionOutcome` writes them (and derives `canonical_sql_hash`) in the **same transaction** that flips the status to `EXECUTED`. The status change and the link are therefore atomic — readers never see one without the other.
 
 **Outcome after the statement has run (#1382).** Linking is best-effort: if `canonicalize` or `findPreviousRunId` throws, the run is recorded with no link (WARN). If the `EXECUTED` write fails while carrying a link, it is retried once without it. Once `queryExecutor.execute` has returned (and a SELECT's result is stored), the change may already be committed on the target. If the `EXECUTED` write still cannot be recorded, the query is recorded `FAILED` as a last resort, so it is terminal and no scheduled or recurring run executes it again. Its `error_message` says the statement executed on the target (`error.query_outcome_not_recorded`), and the `QUERY_FAILED` audit row carries `executed_on_target: true`. If even that write fails, its error is re-raised; no further, unmarked `FAILED` is attempted. A failure before that point, including storing a SELECT result, records `FAILED` as before. The fallback wraps only the `EXECUTED` write: a failure after it is saved (in practice a `QueryExecutedEvent` listener; the audit write and the data-budget charge swallow their own errors) is not reported as an unrecorded outcome, and the plain `FAILED` write that follows is refused by the state machine with `IllegalQueryStatusTransitionException`. The retry and the last-resort `FAILED` cover every execution path — normal, scheduled, recurring, linked and break-glass — because none of them runs inside a caller's transaction, so each `recordExecutionOutcome` commits on its own. Break-glass commits its request and retro-review row before executing (#1397), so both survive a failed outcome write.
+
+**Connection lost before the target answered.** A write whose connection breaks after it was sent may or may not have been applied, and no answer will come. `DefaultQueryExecutor` therefore tells a failure the server reported from a lost connection (SQLState class `08`, `SQLRecoverableException` or `SQLNonTransientConnectionException`). For a single write, a connection lost from the moment the statement is sent is an unknown outcome. For a `BEGIN; … COMMIT;` batch only one lost during the commit is, because the server rolls back a transaction that loses its connection earlier. A connection that could not be acquired, and a lost `SELECT`, stay ordinary failures. An unknown outcome is a `QueryExecutionFailedException` with `outcomeUnknown()` true: the query is recorded `FAILED` with `error.query_execution_outcome_unknown`, like a stranded execution, and its `QUERY_FAILED` row carries `outcome_unknown: true` and `driver_error`. A request-group member shows the same message, and its audit row carries `outcome_unknown: true`. Engine plugins translate their own errors and do not set the flag.
 
 Failure-path executions (`recordExecutionOutcome` with `outcome = FAILED`) carry `canonicalSql = null` and `previousRunId = null`. Failed runs never become future "previous run" candidates because the partial index requires `status = 'EXECUTED'`.
 
@@ -3445,6 +3447,27 @@ out to **all active org channels** (a pipeline has no plan-channel binding, and 
 pipeline id would find nothing), so PagerDuty's `REVIEW_STALLED` pages for a stalled deployment
 too. And like API requests they **do not email**: the two templates are query-shaped, so
 `EmailNotificationStrategy` skips them on a deployment context.
+
+**Manual nudges (#1455).** A submitter can send the reminder themselves:
+`POST /queries/{id}/nudge`, `/api-requests/{id}/nudge` and `/deployment-requests/{id}/nudge`. There is
+no new notification and no new column. `core.api.ManualNudgePolicy` holds the one rule (the later of
+the submission and the last reminder, plus `ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN`), and each state
+service applies it in `markNudgedBySubmitter` **under the row lock**, then stamps `last_nudged_at` and
+publishes the event the job publishes. What to keep in mind:
+
+- No `nudge` service method is `@Transactional`, and none may be called inside a transaction. In one
+  persistence context, the locked re-read conflicts with the entity read before the wait, so the
+  second of two simultaneous clicks would fail with a version conflict (500) instead of a 429.
+- A caller who may not read the request gets 404. A reader who did not submit it gets the refusal
+  `cancel` gives, without `cancel`'s exception for reviewers of a recurring series.
+- The scheduled jobs skip a request that was nudged by hand after their scan started, so reviewers do
+  not get two reminders in a row.
+- A plan whose `nudge_interval_hours` is not longer than the cooldown leaves the submitter little or no
+  chance to nudge, because every scheduled reminder starts the cooldown again.
+- A nudge confers nothing. No eligibility, self-approval or decision path may read `last_nudged_at`.
+- A nudge never goes to the human a service account submitted for (`on_behalf_of_user_id`), who may
+  not decide either. For queries, the reviewer half of an escalation leaves them out as well. A query
+  whose datasource has no review plan is waiting on the `REVIEW_OVERRIDE` holders, so they get the nudge.
 
 All four jobs inject `java.time.Clock` rather than calling `Instant.now()`, per
 `.claude/patterns/scheduled-job.md`. `QueryTimeoutJob` and `ScheduledQueryRunJob` predate that rule
@@ -4033,6 +4056,28 @@ Executed queries are otherwise immutable, but there was no first-class way to ta
 It then re-submits through the existing `QuerySubmissionService.submit(...)` with the **caller** as submitter, the target datasource, the snapshot's SQL, `scheduledFor=null` (a stale schedule never re-arms), and `SubmissionReason.USER_SUBMITTED`. The new query enters the normal `PENDING_AI → review` pipeline — **approval is never bypassed**, and because the submitter is the replaying caller, `DefaultReviewService`'s self-approval guard still prevents them from approving their own replay. The controller records a `QUERY_SUBMITTED` audit row on the **new** query id with metadata `{ trigger: "replay", original_query_id, source_datasource_id, target_datasource_id, source_schema_hash, target_schema_hash }` — mirroring the `trigger=scheduled` convention so an auditor can both distinguish a replay and see whether the schema drifted. No new `AuditAction` or `SubmissionReason` enum value is introduced.
 
 > **The fingerprint changed in #881.** Both hashes used to come from `workflow/internal/SchemaHasher`, which canonicalized only column name and type — so a nullability flip, a primary-key change or any foreign-key edit hashed identically. It was replaced by `core.api.SchemaFingerprintService`, which covers all four column fields plus foreign keys and escapes its delimiters (without escaping, a column named `a:b` of type `c` collided with a column `a` of type `b:c`). Nothing compares the two hashes programmatically — they are written side by side into the replay audit row for a human to read — so the only consequence is that a `query_snapshots.schema_hash` written before #881 will not match a freshly computed target hash even on an identical schema. There is no backfill, and none is needed.
+
+## Resubmission link (#1456)
+
+A submitter whose query was declined can submit an edited one and name the original in
+`resubmission_of`. `DefaultQuerySubmissionService` stores the id in
+`query_requests.resubmission_of_id` and otherwise treats the submission like any other: it starts in
+`PENDING_AI` and goes through AI analysis, routing and review again.
+
+- **Which originals count.** The submitter's own, in `REJECTED`, `TIMED_OUT`, `FAILED` or
+  `CANCELLED`, and not an occurrence of a recurring series. `core.api.ResubmissionPolicy` holds the
+  rule for queries and API requests. A missing original and somebody else's give the same
+  `404 RESUBMISSION_SOURCE_NOT_FOUND`. The lookup is a guarded one, so an original outside the
+  caller's [network zone](07-security.md#network-zones-1423) gives that answer too.
+- **The link is display data.** No decision, routing, prediction or execution path may read it. In
+  particular, never carry an approval, AI result or routing decision over from the original.
+- **What does not set it.** Replay, break-glass, the MCP `submit_query` tool and recurring
+  occurrences leave it null.
+- **Reading it.** Lists carry the stored id only. The detail read adds the original's status and
+  `resubmitted_as_id`, the newest query that names this one.
+
+API requests follow the same rule; see
+[docs/17 → Resubmission](17-api-governance.md#resubmission-and-composition-read-1456).
 
 ---
 
@@ -5620,6 +5665,7 @@ Lives in `audit/`. Owns the `audit_log` table (entity + repository) and exposes 
    | `QuerySubmissionController` | `QUERY_SUBMITTED` |
    | `ReviewController` | `QUERY_APPROVED`, `QUERY_REJECTED` |
    | `QueryReadController.cancel` | `QUERY_CANCELLED` |
+   | `QueryReadController.nudge` | `QUERY_REVIEW_NUDGED` |
 
 2. **Asynchronous, from `AuditEventListener`** — for system-driven state transitions where there is no live request thread. Uses Spring Modulith's `@ApplicationModuleListener` (which is `@Async + @Transactional(REQUIRES_NEW) + @TransactionalEventListener(AFTER_COMMIT)`) wherever the publisher holds a transaction — that kind is silently never called for an event published without one. Three handlers have such a publisher and are declared differently: the two secret-reference handlers are plain `@EventListener`s (pool-init-time resolves), and `onNotificationDeliveryExhausted` is `@Async @TransactionalEventListener(AFTER_COMMIT, fallbackExecution = true)`, because a delivery is given up on after its last retry, on the retry scheduler thread, with no transaction (`NotificationListenerIntegrationTest` drives a failing webhook through its retries and fails without the `NOTIFICATION_DELIVERY_EXHAUSTED` row). IP/UA are intentionally null on these rows. Each handler swallows runtime failures to keep the publishing transaction unaffected.
 
@@ -5791,6 +5837,88 @@ Placing the controller in `api/` (which imports `core.api`, `ai.api`, `apigov.ap
 The domain answer itself is collected by the first-run wizard and travels on `POST /auth/setup` (`security/internal/web/model/SetupRequest` → `core.api.SetupCommand` → `BootstrapServiceImpl#performSetup`). The two request fields are boxed `Boolean` with defaulted accessors: an **absent** primitive boolean fails Jackson 3's `FAIL_ON_NULL_FOR_PRIMITIVES`, and both flags are optional. Changing the answer later is an **org admin's** job since #926: `api/internal/web/AdminGovernanceDomainsController` serves `GET`/`PUT /api/v1/admin/governance-domains`, scoped to `caller.organizationId()` from the JWT (no id in the path, so it can never reach another tenant) and gated on the same `SETUP_PROGRESS_VIEW` that already exposes both flags — no new `Permission` value. `api/internal/DefaultGovernanceDomainsService` reads through `OrganizationSetupLookupService` and writes through `core.api.OrganizationAdminService#update` with every name/quota field null, so the org-scoped path can only ever move the two flags; the cross-org `PUT /platform/organizations/{id}` stays available to a platform admin. The write is audited `ORGANIZATION_UPDATED` in the controller, exactly as `PlatformOrganizationController` audits the same column write — two surfaces onto one row must leave one kind of trail. A bootstrapped install (`ACCESSFLOW_BOOTSTRAP_ENABLED=true`) never runs the wizard, so both flags default to `false` unless `accessflow.bootstrap.organization.governs-apis` / `.governs-deployments` are set — the `OrganizationReconciler` applies them on creation and, for an organization that already exists, only when the declared spec's fingerprint changed — the same short-circuit every other reconciler uses. That matters here because the flags now have a second writer: without it, every pod restart would re-assert the declared value, silently reverting a change an admin had just made through `PUT /admin/governance-domains` and bumping `organizations.updated_at` for nothing. A null flag leaves the stored value alone.
 
 Since #926 the two flags are also a **visibility** signal in the SPA: they decide which sidebar sub-sections, review-hub tabs and dashboard widgets are offered. They still gate no route, permission or endpoint authorization — see [`docs/06-frontend.md`](06-frontend.md) for the discovery model.
+
+---
+
+## Configuration checkup
+
+Also in `api/` (#1462, epic #1461). `GET /api/v1/admin/configuration-checkup` lists what is broken or risky in an organization's configuration: see [`docs/04-api-spec.md`](04-api-spec.md#get-adminconfiguration-checkup). It runs on demand and stores nothing; there is no table, job, notification or audit row.
+
+Setup progress imports one lookup interface per module, which does not scale to every module. The checkup turns that around: each module reports on the configuration it owns, and `api` only collects.
+
+- `core/api/ConfigurationHealthContributor` — the extension point, discovered as Spring beans by type. A contributor declares its `checks()`, returns `findings(orgId)`, and may report which `areas(orgId)` are set up at all. `api` therefore gains no dependency when a module starts to contribute.
+- `core/api/ConfigurationCheck` — the closed catalog of checks, each with an area and a severity. Exactly one contributor owns each value: two owners stop the application at startup, and `ConfigurationCheckupIntegrationTest` fails for a value nobody owns.
+- `api/internal/DefaultConfigurationCheckupService` — orders the checks, caps the findings at 25 per check while keeping the true count, and drops findings for a check the contributor did not declare.
+
+**Rules for a contributor.** Read-only and cheap, because nothing caches the result. Never connect to a governed database, and never make or wait for an outbound call. (`UpdateHealthContributor` only reads a cached status; reading it may start that cache's own background refresh, as every other reader does.) No secrets in the finding arguments: every `SETUP_PROGRESS_VIEW` holder reads them.
+
+**One failure stays contained.** A contributor that throws has its own checks reported as `ERROR` and its areas left out, and the rest still report. That is why the service is **not** `@Transactional`, and must not become so: a contributor that joined its transaction and threw would mark it rollback-only, and the commit would then answer 500 although the exception was caught. A contributor that needs a transaction opens its own.
+
+| Check | Contributor | How it decides |
+|---|---|---|
+| `ENCRYPTION_KEY_DEMO` | `core/internal/EncryptionKeyHealthContributor` | SHA-256 of the decoded key against the digest of the demo key in the root `docker-compose.yml` |
+| `JWT_KEY_DEMO` | `security/internal/JwtKeyHealthContributor` | SHA-256 of the encoded public key against the digest of the demo key there |
+| `UPDATE_AVAILABLE` | `api/internal/UpdateHealthContributor` | The cached status behind `GET /system/update-status` |
+| `DATASOURCE_NO_REVIEW_PLAN` | `core/internal/ReviewCoverageHealthContributor` | An active datasource with `review_plan_id` null |
+| `DATASOURCE_FOREIGN_REVIEW_PLAN` | same | An active datasource whose plan is not one of the organization's own |
+| `REVIEW_PLAN_NO_APPROVER_RULES` | same | A plan in use (see [Review coverage](#review-coverage-1463)) without a `review_plan_approvers` row |
+| `REVIEW_STAGE_APPROVER_SHORTFALL` | same | Eligible approvers of a stage `<` `min_approvals_required` |
+| `REVIEW_STAGE_SELF_APPROVAL_GAP` | same | Eligible approvers of a stage `==` `min_approvals_required` |
+| `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | same | A stage with enough eligible approvers, none of them a person |
+| `DATASOURCE_HIGH_ERROR_RATE` | `proxy/internal/ProxyHealthContributor` | `DatasourceHealthService.snapshot`: at least 10 query requests in 24 h, `errors * 2 >= queries` |
+| `DATASOURCE_REPLICA_DOWN` | same | `ReplicaEndpointHealth.healthy` is false in the same snapshot |
+| `DATASOURCE_ENGINE_UNAVAILABLE` | same | `DriverCatalogService.listConnectors` reports the datasource's connector as `UNAVAILABLE`, or no longer lists it |
+| `NOTIFICATION_NO_ACTIVE_CHANNEL` | `notifications/internal/NotificationHealthContributor` | No active `notification_channels` row and no `system_smtp_config` row |
+| `NOTIFICATION_DELIVERY_FAILING` | same | At least one `NOTIFICATION_DELIVERY_EXHAUSTED` audit row for an active channel in 24 h |
+| `AUDIT_SINK_FAILING` | `audit/internal/AuditSinkHealthContributor` | An enabled sink with `consecutive_failures >= 3` |
+| `SAML_ACTIVE_WITHOUT_CERTIFICATE` | `security/internal/saml/SamlHealthContributor` | `saml_config.active` with a blank `signing_cert_pem` |
+| `SAML_IDP_CERTIFICATE_EXPIRED` / `_EXPIRING` | same | The decrypted `signing_cert_pem` of an active configuration: past its end date or unreadable / 30 days or less left |
+| `SAML_SP_CERTIFICATE_EXPIRED` / `_EXPIRING` | same | The same for the SP certificate in use |
+| `SCIM_ENABLED_WITHOUT_TOKEN` | `scim/internal/ScimHealthContributor` | SCIM is enabled and no `scim_tokens` row has `revoked_at` null |
+| `AI_CONFIG_UNUSABLE` | `ai/internal/AiHealthContributor` | An `ai_config` row that fails `AiConfigUsability.isUsable` |
+| `AI_ANALYSIS_FAILING` | same | `AiAnalysisStatsLookupService.failureCountsSince`: at least 5 analyses in 24 h, `failed * 2 >= total` |
+
+The demo keys are committed deliberately. Only their digests are in Java, and each contributor's test reads the real compose file, so rotating a demo key without updating its digest fails the build.
+
+### Review coverage (#1463)
+
+`ReviewCoverageHealthContributor` finds review setups in which a database query cannot be approved, or only under conditions an administrator may not expect. It only reports; it changes nothing about who may review. The counting is in the pure `ReviewCoverageCalculator`.
+
+**Who counts as an eligible approver** mirrors `DefaultReviewService`. A user counts, once per stage, when they:
+
+1. are active and belong to the organization;
+2. hold `QUERY_REVIEW`;
+3. match a rule of the stage, by user id or by effective role name (ignoring case);
+4. are among the datasource's assigned reviewers, when it has any. A datasource whose only assignment is an empty group therefore has nobody.
+
+`min_approvals_required` applies to each stage on its own. A stored value below 1, which only the bootstrap configuration accepts, counts as one approval at the last stage, because that is what the review service then waits for. Change `DefaultReviewService` or `DefaultReviewerEligibilityService` and this check must follow.
+
+**What is evaluated.** Every plan *in use*, meaning that it requires human approval and at least one active datasource is bound to it: once as a whole, then once for each of those datasources that has assigned reviewers. A problem already reported for the plan is not repeated for a datasource.
+
+**What is ignored:** out-of-office delegations (temporary), a routing policy or decision hook that changes the approval count for one query (a `REQUIRE_APPROVALS` policy sets an absolute number, so it can also let a query pass a stage reported here), a ticket resolution that decides a query without a reviewer, the ban on the person a service account submits for (#874), plans with `requires_human_approval=false` (a guard such as a SQL review `BLOCK` can still send a query of such a plan to review), and request groups, access requests, API connectors and deployment pipelines.
+
+**Severity.** `DATASOURCE_NO_REVIEW_PLAN` is a warning because such a query can still be decided and does time out ([#1517](#requests-on-a-datasource-with-no-review-plan-1517)). `DATASOURCE_FOREIGN_REVIEW_PLAN` is critical because the review service refuses every reviewer there. Its finding never names the plan or the other organization.
+
+**Cost.** At most seven queries for the findings, whatever the number of datasources, plans or roles; `ConfigurationCheckupIntegrationTest` asserts that the number of statements does not grow with them.
+
+### Module checks (#1464)
+
+Six modules report on the configuration they own, each from data it already has. The thresholds in the table above are constants in the contributor, not configuration. What each check deliberately does, and what it cannot see:
+
+- **Datasources.** Only active ones are checked.
+  - *Network zones.* These three checks read the datasource listing that [network zones](07-security.md#network-zones-1423) narrow, so a caller bound by a zone is not told about a datasource outside it. The review-coverage checks do name it.
+  - *Error rate.* It counts `query_requests` rows created in the last 24 hours in any status, as the [datasource health dashboard](#datasource-health-dashboard-af-365) does. Requests that are waiting, rejected or cancelled count as queries that did not fail, so a datasource where every run fails can still pass.
+  - *Replicas.* The state is the circuit breaker of the node that answers, so another node may disagree. A node that has a connection pool for the replica probes it on a timer and clears the state once the replica answers. A node that never managed to open the pool clears it on its next successful read, so on a quiet datasource the finding can outlast the outage.
+  - *Cache.* The error rate and the replica state come from the health cache, up to 30 seconds old by default (`ACCESSFLOW_PROXY_HEALTH_CACHE_TTL`).
+  - *Engines.* The state is the driver cache directory of the node that answers. A driver or plugin that would be downloaded on first use is fine; only one that cannot be obtained is reported. A datasource on an uploaded driver is skipped, except on an engine-managed type, where the plugin runs the queries whatever driver is attached.
+- **Notifications.** System SMTP silences `NOTIFICATION_NO_ACTIVE_CHANNEL` because the dispatcher sends email through it when there is no email channel. Only the webhook, PagerDuty and ticketing strategies record an exhausted delivery, so a failing Slack or email channel is not reported. The count is one audit-log query per active channel. A finding stays for 24 hours after the last failure, or until the channel is switched off.
+- **Audit sinks.** The finding leaves out `last_error`, which can quote the endpoint. The audit sinks page shows it.
+- **SAML.** Only an active configuration. The contributor reads what is stored and must never call `SamlSpKeyProvider.resolve`, which generates and saves a key pair when there is none. It checks the certificate that provider would use: the one from the environment when both PEMs are set there, otherwise the stored one, and none while either stored half is missing. A certificate that cannot be decrypted or parsed counts as expired. An SP private key that cannot be decrypted is not reported.
+- **SCIM.** SCIM tokens do not expire, so a token that is not revoked is enough. That the IdP still holds it cannot be seen.
+- **OAuth.** A client secret can expire at the provider. AccessFlow does not store when, so no check covers it.
+- **AI.** `failureCountsSince` counts analyses of database queries only, not those of API requests, request groups or deployments. A run stopped by the token budget or the rate limit is a failed analysis and counts. The finding names no configuration, because `ai_analyses` stores the provider and model only.
+
+`areas(orgId)` reports `configured` once a row exists, active or not. `CONNECTORS` has no rows: it is configured when a connector that is not bundled is `READY` on the node that answers.
 
 ---
 

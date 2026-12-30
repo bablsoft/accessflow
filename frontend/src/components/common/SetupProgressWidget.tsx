@@ -11,6 +11,7 @@ import {
   RocketOutlined,
 } from '@ant-design/icons';
 import { getSetupProgress, setupProgressKeys } from '@/api/admin';
+import { CHECKUP_PATH } from './navModel';
 import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore, type SetupStepId } from '@/store/preferencesStore';
 import type { AuthUser } from '@/api/auth';
@@ -136,6 +137,9 @@ export function SetupProgressWidget() {
           </div>
         </div>
         <div className="af-setup-progress-meta">
+          <Link to={CHECKUP_PATH} className="af-setup-progress-checkup">
+            {t('admin.setup_progress.check_configuration')}
+          </Link>
           <Progress
             type="line"
             size="small"

@@ -340,6 +340,13 @@ export interface MeLocalization {
   current_language: string;
 }
 
+/** The caller's document of UI preferences (#1503): a flat map from key to an opaque JSON value. */
+export interface MePreferences {
+  preferences: Record<string, unknown>;
+  /** Absent until the first write. */
+  updated_at?: string;
+}
+
 export interface PublicLocalizationConfig {
   available_languages: string[];
   default_language: string;
@@ -396,6 +403,74 @@ export interface SetupProgress {
   completed_steps: number;
   total_steps: number;
   complete: boolean;
+}
+
+// ── Configuration checkup (#1462) ───────────────────────────────────────────
+
+export type ConfigurationSeverity = 'CRITICAL' | 'WARNING' | 'INFO';
+
+export type ConfigurationArea =
+  | 'SYSTEM'
+  | 'DATASOURCES'
+  | 'CONNECTORS'
+  | 'REVIEW_PLANS'
+  | 'AI_CONFIGS'
+  | 'NOTIFICATION_CHANNELS'
+  | 'AUDIT_SINKS'
+  | 'SAML'
+  | 'SCIM';
+
+export type ConfigurationCheckCode =
+  | 'ENCRYPTION_KEY_DEMO'
+  | 'JWT_KEY_DEMO'
+  | 'DATASOURCE_FOREIGN_REVIEW_PLAN'
+  | 'REVIEW_PLAN_NO_APPROVER_RULES'
+  | 'REVIEW_STAGE_APPROVER_SHORTFALL'
+  | 'DATASOURCE_ENGINE_UNAVAILABLE'
+  | 'SAML_ACTIVE_WITHOUT_CERTIFICATE'
+  | 'SAML_IDP_CERTIFICATE_EXPIRED'
+  | 'SAML_SP_CERTIFICATE_EXPIRED'
+  | 'DATASOURCE_NO_REVIEW_PLAN'
+  | 'REVIEW_STAGE_SELF_APPROVAL_GAP'
+  | 'REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY'
+  | 'DATASOURCE_HIGH_ERROR_RATE'
+  | 'DATASOURCE_REPLICA_DOWN'
+  | 'NOTIFICATION_NO_ACTIVE_CHANNEL'
+  | 'NOTIFICATION_DELIVERY_FAILING'
+  | 'AUDIT_SINK_FAILING'
+  | 'SAML_IDP_CERTIFICATE_EXPIRING'
+  | 'SAML_SP_CERTIFICATE_EXPIRING'
+  | 'SCIM_ENABLED_WITHOUT_TOKEN'
+  | 'AI_CONFIG_UNUSABLE'
+  | 'AI_ANALYSIS_FAILING'
+  | 'UPDATE_AVAILABLE';
+
+/** `ERROR`: the check itself could not be evaluated, so nothing is known about its subject. */
+export type ConfigurationCheckStatus = 'PASSED' | 'FAILED' | 'ERROR';
+
+export interface ConfigurationFinding {
+  /** Absent when the finding is about the whole installation rather than one object. */
+  subject_id?: string;
+  subject_name?: string;
+  args: Record<string, string>;
+}
+
+export interface ConfigurationCheckResult {
+  code: ConfigurationCheckCode;
+  area: ConfigurationArea;
+  severity: ConfigurationSeverity;
+  status: ConfigurationCheckStatus;
+  /** The true total; `findings` may be a capped prefix of it. */
+  finding_count: number;
+  findings: ConfigurationFinding[];
+}
+
+export interface ConfigurationCheckup {
+  evaluated_at: string;
+  summary: { critical: number; warning: number; info: number };
+  /** An area is absent when no contributor could report on it. */
+  areas: { area: ConfigurationArea; configured: boolean }[];
+  checks: ConfigurationCheckResult[];
 }
 
 // ── Governance presets (#1433) ────────────────────────────────────────────────
@@ -1320,6 +1395,93 @@ export interface RequestableDatasourceSchema {
   schemas: RequestableSchemaNamespace[];
 }
 
+// --- The caller's own access (#1448). Fields without a value are omitted, never null. ---
+
+export type MyAccessSourceKind = 'DIRECT' | 'GROUP';
+
+export interface MyAccessSource {
+  kind: MyAccessSourceKind;
+  group_name?: string;
+  can_read: boolean;
+  can_write: boolean;
+  can_ddl: boolean;
+  can_break_glass: boolean;
+  expires_at?: string;
+  access_request_id?: string;
+}
+
+/** A value and the positions in `sources` of the grants it comes from. */
+export interface MyAccessEntry {
+  value: string;
+  source_indexes: number[];
+}
+
+/** One allow-list; `unrestricted` means only that this list is empty. */
+export interface MyAccessScope {
+  unrestricted: boolean;
+  entries: MyAccessEntry[];
+}
+
+export interface MyDatasourceAccess {
+  datasource_id: string;
+  name: string;
+  db_type: DbType;
+  can_read: boolean;
+  can_write: boolean;
+  can_ddl: boolean;
+  can_break_glass: boolean;
+  expires_at?: string;
+  /** False when a direct grant without expiry would make approving an access request fail. */
+  jit_requestable: boolean;
+  sources: MyAccessSource[];
+}
+
+export interface MyAccessOverview {
+  /** The caller's role skips the per-datasource grant check, so the grants listed are not consulted. */
+  query_admin: boolean;
+  datasources: MyDatasourceAccess[];
+}
+
+export interface MyDatasourceAccessDetail extends MyDatasourceAccess {
+  allowed_schemas: MyAccessScope;
+  allowed_tables: MyAccessScope;
+  denied_schemas: MyAccessEntry[];
+  denied_tables: MyAccessEntry[];
+  denied_columns: MyAccessEntry[];
+  restricted_columns: MyAccessEntry[];
+  denied_shapes: MyAccessEntry[];
+  row_cap?: { value: number; source_indexes: number[] };
+  bytes_scanned_limit?: { value: number; source_indexes: number[] };
+  table_row_limits: { schema?: string; table: string; max_rows: number }[];
+  masked_columns: string[];
+  row_filtered_tables: string[];
+}
+
+// --- Permission refusal on query submission: 403 DATASOURCE_ACCESS_DENIED (#1447) ---
+
+export type DatasourceAccessDenialReason =
+  | 'NO_ACTIVE_GRANT'
+  | 'GRANT_EXPIRED'
+  | 'MISSING_CAPABILITY'
+  | 'TABLE_NOT_ALLOWED'
+  | 'TABLE_DENIED'
+  | 'COLUMN_DENIED'
+  | 'SHAPE_DENIED';
+
+export type DatasourceAccessCapability = 'READ' | 'WRITE' | 'DDL';
+
+export interface DatasourceAccessDenial {
+  error: 'DATASOURCE_ACCESS_DENIED';
+  detail?: string;
+  /** Absent when the server sent none, or one this client does not know. */
+  reason?: DatasourceAccessDenialReason;
+  datasource_id: string;
+  capability: DatasourceAccessCapability;
+  objects: string[];
+  /** True only when an approved access request could cure the refusal — decided by the server. */
+  requestable: boolean;
+}
+
 export interface PendingAccessRequestItem {
   id: string;
   resource_kind: AccessResourceKind;
@@ -1492,6 +1654,12 @@ export interface DatasourceRef {
   name: string;
 }
 
+/** The declined query or API request that a resubmission replaces (#1456). */
+export interface ResubmissionSource {
+  id: string;
+  status: QueryStatus;
+}
+
 export interface QueryListItem {
   id: string;
   datasource: DatasourceRef;
@@ -1507,6 +1675,8 @@ export interface QueryListItem {
   created_at: string;
   application_name?: string | null;
   application_name_source?: ApplicationNameSource | null;
+  /** The declined query this one replaces (#1456); absent when none. */
+  resubmission_of_id?: string | null;
 }
 
 /**
@@ -1620,6 +1790,35 @@ export interface ReviewDecisionDetail {
   on_behalf_of?: UserRef | null;
 }
 
+/** The one rule that decided a query leaving `PENDING_AI` (#1449) — `QueryDecisionCause.java`. */
+export type QueryDecisionCause =
+  | 'ROUTING_POLICY_APPROVED'
+  | 'ROUTING_POLICY_REJECTED'
+  | 'ROUTING_POLICY_REQUIRED_REVIEW'
+  | 'DECISION_HOOK_REJECTED'
+  | 'DECISION_HOOK_REQUIRED_REVIEW'
+  | 'GRANT_PRE_APPROVED'
+  | 'REVIEW_PLAN_APPROVED'
+  | 'REVIEW_PLAN_REQUIRES_REVIEW'
+  | 'AI_ANALYSIS_FAILED'
+  | 'BYTES_SCANNED_CAP_REJECTED'
+  | 'DATA_BUDGET_REJECTED';
+
+/** What else contributed to a query needing a reviewer (#1449) — `QueryDecisionFactor.java`. */
+export type QueryDecisionFactor =
+  | 'SQL_REVIEW_BLOCK'
+  | 'BYTES_ESTIMATE_MISSING'
+  | 'DATA_BUDGET_EXHAUSTED'
+  | 'DECISION_HOOK_FAILED'
+  | 'PRE_APPROVAL_WITHHELD'
+  | 'PRE_APPROVAL_NOT_COVERING'
+  | 'NO_REVIEW_PLAN';
+
+export interface QueryDecisionExplanation {
+  cause: QueryDecisionCause;
+  factors: QueryDecisionFactor[];
+}
+
 export interface QueryDetail {
   id: string;
   datasource: DatasourceRef;
@@ -1661,6 +1860,11 @@ export interface QueryDetail {
   approved_by_grant: ApprovedByGrant | null;
   review_decisions: ReviewDecisionDetail[];
   review_progress?: ReviewProgress | null;
+  /** When the submitter may next nudge the reviewers (#1455); sent only to them, only in review. */
+  nudge_available_at?: string | null;
+  /** The declined query this one replaces, and the newest one that replaces it (#1456). */
+  resubmission_of?: ResubmissionSource | null;
+  resubmitted_as_id?: string | null;
   linked_tickets: LinkedTicketRef[];
   scheduled_for: string | null;
   recurrence_rule: string | null;
@@ -1674,6 +1878,12 @@ export interface QueryDetail {
   bytes_scanned_cap?: BytesScannedCapDetail | null;
   /** What the external decision hook answered (#945); absent when none was consulted. */
   decision_hook?: QueryDecisionHookResult | null;
+  /**
+   * Why the query was approved, rejected or sent to review automatically (#1449). Recorded once and
+   * never updated, so it does not reflect what reviewers did afterwards; absent when nothing decided
+   * the query that way (break-glass, a recurring occurrence, an older query).
+   */
+  decision_explanation?: QueryDecisionExplanation | null;
 }
 
 /** One executed (or failed) occurrence of a recurring query series (#627). */
@@ -4641,6 +4851,8 @@ export interface ApiRequest {
   cost_micros?: number | null;
   /** Approval progress (#1360); present only on the detail of a request in review. */
   review_progress?: ReviewProgress | null;
+  /** Detail endpoint only: when the submitter may next nudge (#1455); sent only to them, only in review. */
+  nudge_available_at?: string | null;
   /** Recurring series (#979): the first four are on the series, the last on each occurrence. */
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
@@ -4650,6 +4862,11 @@ export interface ApiRequest {
   /** Paginated fetch (#980); both absent for a single call. */
   pages_fetched?: number | null;
   pagination_stop_reason?: ApiPaginationStopReason | null;
+  /** The declined request this one replaces (#1456); absent when none. */
+  resubmission_of_id?: string | null;
+  /** Detail endpoint only: the same with its status, and the newest request that replaces this one. */
+  resubmission_of?: ResubmissionSource | null;
+  resubmitted_as_id?: string | null;
   created_at: string;
   decisions: ApiReviewDecision[];
 }
@@ -4715,6 +4932,29 @@ export interface SubmitApiRequestInput {
   /** #979: a 6-field UTC cron expression or an ISO-8601 duration; excludes scheduled_for. */
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
+  /** The caller's own declined request that this one replaces (#1456). */
+  resubmission_of?: string;
+}
+
+/**
+ * GET /api-requests/{id}/composition (#1456): what the submitter sent, exactly as typed, so it may
+ * hold a credential. Submitter only. A field that was not sent is absent, or empty for the maps and
+ * `form_fields`.
+ */
+export interface StoredApiRequestComposition {
+  connector_id: string;
+  operation_id?: string | null;
+  verb: string;
+  request_path: string;
+  request_headers: Record<string, string>;
+  query_params: Record<string, string>;
+  body_type: ApiBodyType;
+  request_content_type?: string | null;
+  request_body?: string | null;
+  form_fields: ApiFormField[];
+  binary_filename?: string | null;
+  variable_overrides: Record<string, string>;
+  justification?: string | null;
 }
 
 export interface ApiAiPreview {
@@ -6168,6 +6408,8 @@ export interface DeploymentRequest {
    * only while `PENDING_REVIEW` — omitted otherwise.
    */
   review_progress?: ReviewProgress | null;
+  /** Detail endpoint only: when the submitter may next nudge (#1455); sent only to them, only in review. */
+  nudge_available_at?: string | null;
   /**
    * Whether *this* viewer may record a decision right now — the same predicate the approve/reject
    * endpoints enforce (not the submitter, still `PENDING_REVIEW`, holds `DEPLOYMENT_REVIEW`, and

@@ -73,6 +73,10 @@
   background: var(--border);
   margin: 8px 6px;
 }
+/* The settings link stands alone, without a heading to set it off from the group above. */
+.af-sidebar-settings {
+  margin-top: 10px;
+}
 .af-sidebar-subgroup {
   display: flex;
   flex-direction: column;

@@ -171,6 +171,22 @@ class QueryRequestSpecificationsTest {
         verify(cb, org.mockito.Mockito.times(1)).equal(eq(applicationNamePath), any(Object.class));
     }
 
+    @Test
+    void occurrencesAreLeftOutOnlyWhenAsked() {
+        var recurringParentIdPath = mock(Path.class);
+        when(root.get("recurringParentId")).thenReturn(recurringParentIdPath);
+        when(cb.isNull(recurringParentIdPath)).thenReturn(predicate);
+        var orgId = UUID.randomUUID();
+
+        QueryRequestSpecifications.forFilter(filter(orgId, null, null, null, null, null, null))
+                .toPredicate(root, cq, cb);
+        verify(cb, never()).isNull(any(Expression.class));
+
+        QueryRequestSpecifications.forFilter(new QueryListFilter(orgId, null, null, null, null, null, null,
+                null, null, true)).toPredicate(root, cq, cb);
+        verify(cb).isNull(recurringParentIdPath);
+    }
+
     private static QueryListFilter filter(UUID orgId, UUID userId, UUID dsId,
                                            QueryStatus status, QueryType queryType,
                                            Instant from, Instant to) {
@@ -183,7 +199,7 @@ class QueryRequestSpecificationsTest {
         var in = mock(Predicate.class);
         when(datasourceIdPath.in(java.util.Set.of(allowed))).thenReturn(in);
         var filter = new QueryListFilter(UUID.randomUUID(), null, null, null, null, null, null, null,
-                java.util.Set.of(allowed));
+                java.util.Set.of(allowed), false);
 
         QueryRequestSpecifications.forFilter(filter).toPredicate(root, cq, cb);
 
@@ -194,7 +210,7 @@ class QueryRequestSpecificationsTest {
     void anEmptyDatasourceRestrictionMatchesNothing() {
         when(cb.disjunction()).thenReturn(predicate);
         var filter = new QueryListFilter(UUID.randomUUID(), null, null, null, null, null, null, null,
-                java.util.Set.of());
+                java.util.Set.of(), false);
 
         QueryRequestSpecifications.forFilter(filter).toPredicate(root, cq, cb);
 

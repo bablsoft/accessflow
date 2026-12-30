@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import java.time.Duration;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult.Outcome;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.events.ApiRequestStatusChangedEvent;
 import com.bablsoft.accessflow.apigov.events.ApiReviewEscalatedEvent;
@@ -12,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -40,13 +41,15 @@ class ApiRequestStateServiceTest {
 
     @Mock ApiRequestRepository repository;
     @Mock ApplicationEventPublisher eventPublisher;
-    @InjectMocks ApiRequestStateService service;
+    private ApiRequestStateService service;
 
     private final UUID requestId = UUID.randomUUID();
     private ApiRequestEntity request;
 
     @BeforeEach
     void setUp() {
+        service = new ApiRequestStateService(repository, eventPublisher, (createdAt, lastNudgedAt) ->
+                (lastNudgedAt != null ? lastNudgedAt : createdAt).plus(Duration.ofHours(4)));
         request = new ApiRequestEntity();
         request.setId(requestId);
         request.setStatus(QueryStatus.PENDING_REVIEW);
@@ -121,6 +124,18 @@ class ApiRequestStateServiceTest {
         var captor = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue()).isInstanceOf(ApiReviewNudgedEvent.class);
+    }
+
+    @Test
+    void markNudgedSkipsARequestTheSubmitterNudgedAfterTheScanStarted() {
+        var manual = AT.plusSeconds(1);
+        request.setLastNudgedAt(manual);
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+        assertThat(service.markNudged(requestId, AT)).isFalse();
+
+        assertThat(request.getLastNudgedAt()).isEqualTo(manual);
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -271,5 +286,48 @@ class ApiRequestStateServiceTest {
 
         assertThat(parent.getRecurrenceNextRunAt()).isEqualTo(next);
         verify(repository).save(parent);
+    }
+
+    @Test
+    void aManualNudgeAfterTheCooldownStampsAndPublishesOnce() {
+        request.setCreatedAt(AT.minus(Duration.ofHours(4)));
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+        assertThat(service.markNudgedBySubmitter(requestId, AT).outcome()).isEqualTo(Outcome.NUDGED);
+        assertThat(service.markNudgedBySubmitter(requestId, AT.plusSeconds(1)).outcome())
+                .isEqualTo(Outcome.TOO_SOON);
+
+        assertThat(request.getLastNudgedAt()).isEqualTo(AT);
+        verify(repository).save(request);
+        verify(eventPublisher).publishEvent(new ApiReviewNudgedEvent(requestId));
+    }
+
+    @Test
+    void aScheduledReminderInsideTheCooldownBlocksAManualNudge() {
+        var reminded = AT.minus(Duration.ofHours(1));
+        request.setCreatedAt(AT.minus(Duration.ofDays(3)));
+        request.setLastNudgedAt(reminded);
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+        var result = service.markNudgedBySubmitter(requestId, AT);
+
+        assertThat(result.outcome()).isEqualTo(Outcome.TOO_SOON);
+        assertThat(result.availableAt()).isEqualTo(reminded.plus(Duration.ofHours(4)));
+        assertThat(request.getLastNudgedAt()).isEqualTo(reminded);
+        verify(repository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void aManualNudgeOutsideReviewDoesNothing() {
+        request.setCreatedAt(AT.minus(Duration.ofDays(3)));
+        request.setStatus(QueryStatus.APPROVED);
+        when(repository.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+        assertThat(service.markNudgedBySubmitter(requestId, AT).outcome()).isEqualTo(Outcome.NOT_PENDING);
+
+        assertThat(request.getLastNudgedAt()).isNull();
+        verify(repository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 }

@@ -1,5 +1,12 @@
 package com.bablsoft.accessflow.deploygov;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import com.bablsoft.accessflow.deploygov.api.DeploymentRequestService;
+import com.bablsoft.accessflow.ConcurrentNudge;
+import com.bablsoft.accessflow.NudgeEndpointContract;
+import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.security.internal.jwt.JwtService;
+import org.springframework.web.context.WebApplicationContext;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
@@ -59,6 +66,11 @@ class DeploymentReviewEscalationIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired OrganizationRepository organizationRepository;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired DeploymentRequestService requestService;
+    @Autowired PlatformTransactionManager transactionManager;
+    @Autowired WebApplicationContext context;
+    @Autowired JwtService jwtService;
+    @Autowired UserQueryService userQueryService;
 
     @Test
     void escalatesAndNudgesAnIdleReviewOnceWithoutChangingEligibility() {
@@ -112,6 +124,57 @@ class DeploymentReviewEscalationIntegrationTest {
         reviewService.approve(idle.getId(), reviewerContext, "after escalation");
         assertThat(requestRepository.findById(idle.getId()).orElseThrow().getStatus())
                 .isEqualTo(QueryStatus.APPROVED);
+    }
+
+    /** #1455: a manual nudge moves the cursor the scan reads, and two at once move it only once. */
+    @Test
+    void ofTwoSimultaneousManualNudgesOneIsSentAndTheScanThenSkipsTheRequest() {
+        var org = saveOrg();
+        var submitter = saveUser(org, UserRoleType.ANALYST);
+        var pipeline = pipelineService.create(new CreateDeploymentPipelineCommand(org.getId(),
+                "nudged-" + UUID.randomUUID(), PipelineProvider.GITHUB_ACTIONS, null, null,
+                savePlan(org).getId(), false, null));
+        var environment = pipelineService.createEnvironment(pipeline.id(), org.getId(),
+                new CreateDeploymentEnvironmentCommand("production", 1, true, 1, null, false,
+                        null, null, null, null));
+        var idle = savePendingReview(pipeline.id(), environment.id(), org, submitter);
+        backdate(idle, Instant.now().minus(5, ChronoUnit.HOURS));
+        assertThat(requestRepository.findNudgeDueIds(Instant.now())).contains(idle.getId());
+
+        var outcomes = ConcurrentNudge.race(jdbcTemplate, transactionManager, "deployment_requests",
+                idle.getId(), () -> requestService.nudge(new DeploymentRequestService.NudgeCommand(
+                        idle.getId(), org.getId(), submitter.getId(), Set.of(), "10.0.0.9", "cli/1.0")));
+
+        assertThat(outcomes).containsExactlyInAnyOrder("sent", "too_soon");
+        assertThat(requestRepository.findNudgeDueIds(Instant.now())).doesNotContain(idle.getId());
+        assertThat(auditTriggers(idle, AuditAction.DEPLOYMENT_REVIEW_NUDGED)).containsExactly("manual");
+        assertThat(auditActors(idle)).containsExactly(submitter.getId().toString());
+    }
+
+    /** #1455 over HTTP: the route, the shared 409 / 429 mapping and who is told the next instant. */
+    @Test
+    void theNudgeEndpointAnswers204Then429AndThen409OnceDecided() {
+        var org = saveOrg();
+        var submitter = saveUser(org, UserRoleType.ANALYST);
+        var reviewer = saveUser(org, UserRoleType.REVIEWER);
+        var pipeline = pipelineService.create(new CreateDeploymentPipelineCommand(org.getId(),
+                "http-" + UUID.randomUUID(), PipelineProvider.GITHUB_ACTIONS, null, null,
+                savePlan(org).getId(), false, null));
+        var environment = pipelineService.createEnvironment(pipeline.id(), org.getId(),
+                new CreateDeploymentEnvironmentCommand("production", 1, true, 1, null, false,
+                        null, null, null, null));
+        var idle = savePendingReview(pipeline.id(), environment.id(), org, submitter);
+        backdate(idle, Instant.now().minus(5, ChronoUnit.HOURS));
+
+        NudgeEndpointContract.verify(context, "/api/v1/deployment-requests/" + idle.getId(),
+                token(submitter), token(reviewer), () -> jdbcTemplate.update(
+                        "UPDATE deployment_requests SET status = 'APPROVED'::query_status WHERE id = ?",
+                        idle.getId()));
+        assertThat(auditTriggers(idle, AuditAction.DEPLOYMENT_REVIEW_NUDGED)).containsExactly("manual");
+    }
+
+    private String token(UserEntity user) {
+        return jwtService.generateAccessToken(userQueryService.findById(user.getId()).orElseThrow());
     }
 
     @Test
