@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,7 +74,7 @@ class ApiConnectorCredentialRotationIntegrationTest {
     void cleanup() {
         jdbcTemplate.update("delete from user_notifications where organization_id = ?", organization.getId());
         jdbcTemplate.update("delete from audit_log where organization_id = ?", organization.getId());
-        connectorRepository.findByOrganizationId(organization.getId(), Pageable.unpaged())
+        connectorRepository.findAllByOrganizationId(organization.getId())
                 .forEach(connector -> connectorRepository.deleteById(connector.getId()));
         userRepository.deleteAllById(List.of(admin.getId(), analyst.getId()));
         organizationRepository.deleteById(organization.getId());
@@ -90,8 +89,7 @@ class ApiConnectorCredentialRotationIntegrationTest {
                         {"name":"Billing","protocol":"REST","base_url":"https://billing.test",
                          "auth_method":"BEARER_TOKEN","credentials":{"token":"tok-1"}}""");
         assertThat(created).hasStatus(201).bodyJson().extractingPath("$.credentials_stale").isEqualTo(false);
-        var id = connectorRepository.findByOrganizationId(organization.getId(), Pageable.unpaged())
-                .getContent().getFirst().getId();
+        var id = connectorRepository.findAllByOrganizationId(organization.getId()).getFirst().getId();
         assertThat(rotatedAt(id)).isNotNull();
 
         var aged = Instant.now().minus(Duration.ofDays(200)).truncatedTo(ChronoUnit.MILLIS);
@@ -144,8 +142,7 @@ class ApiConnectorCredentialRotationIntegrationTest {
                         {"name":"Ledger","protocol":"REST","base_url":"https://ledger.test",
                          "auth_method":"BEARER_TOKEN","credentials":{"token":"tok-1"}}""")
                 .exchange();
-        var id = connectorRepository.findByOrganizationId(organization.getId(), Pageable.unpaged())
-                .getContent().getFirst().getId();
+        var id = connectorRepository.findAllByOrganizationId(organization.getId()).getFirst().getId();
 
         assertThat(mvc.post().uri("/api/v1/api-connectors/" + id + "/rotate-credentials")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(analyst))

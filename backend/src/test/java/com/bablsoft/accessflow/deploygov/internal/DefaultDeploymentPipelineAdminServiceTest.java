@@ -58,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -112,7 +113,7 @@ class DefaultDeploymentPipelineAdminServiceTest {
 
     @Test
     void listMapsPage() {
-        when(pipelineRepository.findByOrganizationId(any(UUID.class), any(Pageable.class)))
+        when(pipelineRepository.findPage(any(UUID.class), isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(pipeline())));
 
         var page = service.list(orgId, PageRequest.of(0, 20));
@@ -120,6 +121,18 @@ class DefaultDeploymentPipelineAdminServiceTest {
         assertThat(page.content()).hasSize(1);
         assertThat(page.content().get(0).name()).isEqualTo("payments-api");
         assertThat(page.totalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void listPassesTheEscapedSearchPatternAndNoneForBlankText() {
+        when(pipelineRepository.findPage(eq(orgId), any(), any(Pageable.class)))
+                .thenReturn(Page.empty(Pageable.ofSize(1)));
+
+        service.list(orgId, " Pay_ ", PageRequest.of(0, 20));
+        verify(pipelineRepository).findPage(eq(orgId), eq("%Pay\\_%"), any(Pageable.class));
+
+        service.list(orgId, "  ", PageRequest.of(0, 20));
+        verify(pipelineRepository).findPage(eq(orgId), isNull(), any(Pageable.class));
     }
 
     @Test
@@ -141,7 +154,7 @@ class DefaultDeploymentPipelineAdminServiceTest {
 
     private Sort sortUsedByList(PageRequest pageRequest) {
         var pageable = ArgumentCaptor.forClass(Pageable.class);
-        when(pipelineRepository.findByOrganizationId(eq(orgId), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
+        when(pipelineRepository.findPage(eq(orgId), isNull(), pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
         service.list(orgId, pageRequest);
         return pageable.getValue().getSort();
     }

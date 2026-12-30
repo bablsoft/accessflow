@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.CreateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.PrincipalType;
+import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.core.api.UpdateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
@@ -50,8 +51,8 @@ class DefaultUserGroupService implements UserGroupService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<UserGroupView> listGroups(UUID organizationId, PageRequest pageRequest) {
-        var page = userGroupRepository.findAllByOrganization_Id(organizationId,
+    public PageResponse<UserGroupView> listGroups(UUID organizationId, String q, PageRequest pageRequest) {
+        var page = userGroupRepository.findPage(organizationId, TextSearch.likePattern(q),
                 PageAdapter.toSpringPageable(pageRequest, PageAdapter.NEWEST_FIRST));
         var counts = countMembersByGroupIds(
                 page.getContent().stream().map(UserGroupEntity::getId).toList());

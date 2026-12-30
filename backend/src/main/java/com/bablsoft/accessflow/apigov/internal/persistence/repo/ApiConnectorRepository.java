@@ -31,7 +31,14 @@ public interface ApiConnectorRepository extends JpaRepository<ApiConnectorEntity
      */
     List<ApiConnectorEntity> findAllByOrganizationId(UUID organizationId);
 
-    Page<ApiConnectorEntity> findByOrganizationId(UUID organizationId, Pageable pageable);
+    /** {@code pattern} is a {@code TextSearch.likePattern}, or {@code null} for no text filter. */
+    @Query("""
+            select c from ApiConnectorEntity c
+             where c.organizationId = :organizationId
+               and (:pattern is null or lower(c.name) like lower(cast(:pattern as string)) escape '\\')
+            """)
+    Page<ApiConnectorEntity> findPage(@Param("organizationId") UUID organizationId,
+                                      @Param("pattern") String pattern, Pageable pageable);
 
     boolean existsByOrganizationIdAndName(UUID organizationId, String name);
 

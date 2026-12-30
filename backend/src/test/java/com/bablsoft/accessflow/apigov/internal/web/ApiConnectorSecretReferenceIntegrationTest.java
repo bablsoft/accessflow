@@ -21,7 +21,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -106,7 +105,7 @@ class ApiConnectorSecretReferenceIntegrationTest {
     void cleanup() {
         upstream.stop(0);
         jdbcTemplate.update("delete from audit_log where organization_id = ?", organization.getId());
-        connectorRepository.findByOrganizationId(organization.getId(), Pageable.unpaged())
+        connectorRepository.findAllByOrganizationId(organization.getId())
                 .forEach(connector -> connectorRepository.deleteById(connector.getId()));
         userRepository.deleteAllById(List.of(admin.getId(), analyst.getId()));
         organizationRepository.deleteById(organization.getId());
@@ -122,8 +121,7 @@ class ApiConnectorSecretReferenceIntegrationTest {
                          "auth_method":"BEARER_TOKEN","credentials":{"token":"%s"}}"""
                         .formatted(upstream.getAddress().getPort(), REFERENCE));
         assertThat(created).hasStatus(201);
-        var connector = connectorRepository.findByOrganizationId(organization.getId(),
-                Pageable.unpaged()).getContent().getFirst();
+        var connector = connectorRepository.findAllByOrganizationId(organization.getId()).getFirst();
         assertThat(connector.getAuthCredentialsEncrypted()).doesNotContain("vault:");
 
         for (int i = 0; i < 2; i++) {
