@@ -1908,9 +1908,9 @@
       "release_notes_aria": "Notas de la versión (se abre en una pestaña nueva)",
       "details": {
         "stage": "Etapa {{stage}}: {{eligible}} aptos, {{required}} necesarios",
-        "stage_datasource": "Etapa {{stage}} para la fuente de datos {{datasource_name}}: {{eligible}} aptos, {{required}} necesarios",
+        "stage_datasource": "Etapa {{stage}}, contando solo los revisores asignados a la fuente de datos {{datasource_name}}: {{eligible}} aptos, {{required}} necesarios",
         "connector": "Conector: {{connector}}",
-        "failed_requests": "Solicitudes fallidas: {{errors}} de {{queries}}",
+        "failed_requests": "Consultas fallidas: {{errors}} de {{queries}}",
         "replica": "Réplica: {{replica}}",
         "failed_deliveries": "Entregas fallidas: {{failures}}",
         "failed_in_a_row": "Entregas fallidas seguidas: {{consecutive_failures}}",
@@ -1923,7 +1923,7 @@
       "checks": {
         "ENCRYPTION_KEY_DEMO": {
           "title": "Se usa la clave de cifrado de demostración",
-          "explanation": "Las contraseñas y los secretos guardados están cifrados con la clave de demostración que publica AccessFlow, así que quien consiga la base de datos puede leerlos. Define tu propia ENCRYPTION_KEY en el entorno del servidor. Los secretos guardados con la clave anterior deben introducirse de nuevo."
+          "explanation": "Las contraseñas y los secretos guardados están cifrados con la clave de demostración que publica AccessFlow, así que quien consiga la base de datos puede leerlos. Define tu propia ENCRYPTION_KEY en el entorno del servidor. Los secretos guardados con la clave anterior deben introducirse de nuevo. Antes de cambiarla, pide a quienes usan el inicio de sesión en dos pasos que lo desactiven; si no, no podrán volver a iniciar sesión. Si AUDIT_HMAC_KEY no está definida, también fallará la comprobación de integridad del registro de auditoría, aunque no se haya cambiado ninguna entrada."
         },
         "JWT_KEY_DEMO": {
           "title": "Se usa la clave de inicio de sesión de demostración",
@@ -1939,7 +1939,7 @@
         },
         "REVIEW_STAGE_APPROVER_SHORTFALL": {
           "title": "Faltan aprobadores en una etapa de revisión",
-          "explanation": "Estas etapas necesitan más aprobaciones que personas que puedan aprobar, así que sus consultas nunca se podrán aprobar. Añade aprobadores o exige menos aprobaciones."
+          "explanation": "Estas etapas necesitan más aprobaciones que personas que puedan aprobar, así que sus consultas nunca se podrán aprobar. Añade aprobadores o exige menos aprobaciones. Si se nombra una fuente de datos, el aprobador también debe ser uno de sus revisores asignados."
         },
         "DATASOURCE_ENGINE_UNAVAILABLE": {
           "title": "Controlador o motor de base de datos no disponible",
@@ -1955,35 +1955,35 @@
         },
         "SAML_SP_CERTIFICATE_EXPIRED": {
           "title": "Certificado de solicitudes SAML caducado",
-          "explanation": "El certificado con el que AccessFlow firma sus solicitudes SAML ha caducado o no se puede leer, así que tu proveedor de identidad puede rechazar los inicios de sesión. Sustituye el certificado y registra el nuevo en tu proveedor de identidad."
+          "explanation": "El certificado con el que AccessFlow firma sus solicitudes SAML ha caducado o no se puede leer, así que tu proveedor de identidad puede rechazar los inicios de sesión. Define una clave y un certificado nuevos en el entorno del servidor (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM y ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM) y registra el certificado nuevo en tu proveedor de identidad."
         },
         "DATASOURCE_NO_REVIEW_PLAN": {
           "title": "Fuente de datos sin plan de revisión",
-          "explanation": "Estas fuentes de datos no tienen plan de revisión, así que solo quien tenga el permiso para anular revisiones puede aprobar sus consultas. Una consulta que nadie aprueba caduca."
+          "explanation": "Estas fuentes de datos no tienen plan de revisión, así que solo quien puede anular decisiones de revisión puede aprobar sus consultas. Una consulta que nadie aprueba caduca."
         },
         "REVIEW_STAGE_SELF_APPROVAL_GAP": {
           "title": "Los aprobadores no pueden obtener la aprobación de sus propias solicitudes",
-          "explanation": "Estas etapas tienen exactamente los aprobadores que necesitan. Nadie puede aprobar su propia solicitud, así que la de un aprobador nunca reunirá suficientes aprobaciones. Añade un aprobador más."
+          "explanation": "Estas etapas tienen exactamente los aprobadores que necesitan. Nadie puede aprobar su propia solicitud, así que la de un aprobador nunca reunirá suficientes aprobaciones. Añade un aprobador más. Si se nombra una fuente de datos, el aprobador también debe ser uno de sus revisores asignados."
         },
         "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
           "title": "Solo pueden aprobar cuentas de servicio",
-          "explanation": "Todos los aprobadores de estas etapas son cuentas de servicio, así que ninguna persona puede aprobar una solicitud. Añade a una persona como aprobador."
+          "explanation": "Todos los aprobadores de estas etapas son cuentas de servicio, así que ninguna persona puede aprobar una solicitud. Añade a una persona como aprobador. Si se nombra una fuente de datos, el aprobador también debe ser uno de sus revisores asignados."
         },
         "DATASOURCE_HIGH_ERROR_RATE": {
           "title": "Muchas consultas fallidas en una fuente de datos",
-          "explanation": "Al menos la mitad de las consultas de estas fuentes de datos falló en las últimas 24 horas. Comprueba los datos de conexión y si se puede acceder a la base de datos."
+          "explanation": "Al menos la mitad de las consultas de estas fuentes de datos falló en las últimas 24 horas. Comprueba los datos de conexión y si se puede acceder a la base de datos. Después de corregirlo, puede seguir en la lista hasta 24 horas."
         },
         "DATASOURCE_REPLICA_DOWN": {
           "title": "La réplica de lectura no responde",
-          "explanation": "AccessFlow ha dejado de usar estas réplicas de lectura porque no responden, así que las lecturas van a la base de datos principal. Comprueba la réplica y sus datos de conexión."
+          "explanation": "AccessFlow ha dejado de usar estas réplicas de lectura porque no responden. Las lecturas van a otra réplica o a la base de datos principal. Comprueba la réplica y sus datos de conexión."
         },
         "NOTIFICATION_NO_ACTIVE_CHANNEL": {
           "title": "No hay forma de enviar notificaciones",
           "explanation": "No hay ningún canal de notificación activo ni servidor de correo configurado, así que nadie recibe avisos de solicitudes por correo o chat. Las notificaciones dentro de AccessFlow y en el navegador siguen funcionando. Añade un canal."
         },
         "NOTIFICATION_DELIVERY_FAILING": {
-          "title": "Las notificaciones no se entregan",
-          "explanation": "Estos canales desistieron de enviar al menos una notificación en las últimas 24 horas, así que alguien puede no haberla recibido. Comprueba la dirección y las credenciales del canal y después envía una prueba."
+          "title": "Las notificaciones por webhook, PagerDuty o tickets no se entregan",
+          "explanation": "Estos canales desistieron de enviar al menos una notificación en las últimas 24 horas, así que alguien puede no haberla recibido. Comprueba la dirección y las credenciales del canal y después envía una prueba. Después de corregirlo, puede seguir en la lista hasta 24 horas."
         },
         "AUDIT_SINK_FAILING": {
           "title": "La exportación del registro de auditoría falla",
@@ -1995,7 +1995,7 @@
         },
         "SAML_SP_CERTIFICATE_EXPIRING": {
           "title": "El certificado de solicitudes SAML caduca pronto",
-          "explanation": "Cuando caduque el certificado con el que AccessFlow firma sus solicitudes SAML, tu proveedor de identidad puede rechazar los inicios de sesión. Sustitúyelo antes de esa fecha y registra el nuevo en tu proveedor de identidad."
+          "explanation": "Cuando caduque el certificado con el que AccessFlow firma sus solicitudes SAML, tu proveedor de identidad puede rechazar los inicios de sesión. Antes de esa fecha, define una clave y un certificado nuevos en el entorno del servidor (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM y ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM) y registra el certificado nuevo en tu proveedor de identidad."
         },
         "SCIM_ENABLED_WITHOUT_TOKEN": {
           "title": "SCIM no tiene ningún token activo",
@@ -2007,7 +2007,7 @@
         },
         "AI_ANALYSIS_FAILING": {
           "title": "Muchos análisis de IA fallidos",
-          "explanation": "Al menos la mitad de los análisis de consultas con IA falló en las últimas 24 horas, así que los revisores deciden a menudo sin valoración de riesgo. Comprueba la clave de API, el nombre del modelo y el presupuesto de tokens."
+          "explanation": "Al menos la mitad de los análisis de consultas con IA falló en las últimas 24 horas, así que los revisores deciden a menudo sin valoración de riesgo. Comprueba la clave de API, el nombre del modelo y el presupuesto de tokens. Después de corregirlo, puede seguir en la lista hasta 24 horas."
         },
         "UPDATE_AVAILABLE": {
           "title": "Nueva versión de AccessFlow disponible",

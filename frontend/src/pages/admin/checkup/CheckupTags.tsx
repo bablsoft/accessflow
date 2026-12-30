@@ -14,7 +14,7 @@ const SEVERITY_TONES: Record<ConfigurationSeverity, StatusTone> = {
 export function SeverityTag({ severity }: { severity: ConfigurationSeverity }) {
   const { t } = useTranslation();
   return (
-    <StatusTag tone={SEVERITY_TONES[severity]} size="sm" withDot>
+    <StatusTag tone={SEVERITY_TONES[severity] ?? 'neutral'} size="sm" withDot>
       {configurationSeverityLabel(t, severity)}
     </StatusTag>
   );

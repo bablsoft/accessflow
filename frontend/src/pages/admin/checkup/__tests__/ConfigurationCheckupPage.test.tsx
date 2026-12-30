@@ -213,6 +213,35 @@ describe('ConfigurationCheckupPage (#1466)', () => {
     expect(getConfigurationCheckup).toHaveBeenCalledTimes(2);
   });
 
+  it('announces a clean result, and a result that did not change', async () => {
+    const { container } = renderPage();
+    const region = container.querySelector('[role="status"]');
+    expect(region).toBeEmptyDOMElement();
+    await card('ENCRYPTION_KEY_DEMO');
+
+    const before = region?.firstElementChild;
+    fireEvent.click(screen.getByText('Run again'));
+    await waitFor(() => expect(region?.firstElementChild).not.toBe(before));
+    expect(region).toHaveTextContent('Critical: 1');
+
+    getConfigurationCheckup.mockResolvedValue(clear);
+    fireEvent.click(screen.getByText('Run again'));
+    await waitFor(() => expect(region).toHaveTextContent('No problems found'));
+  });
+
+  it('shows a problem whose severity it does not know instead of an all-clear', async () => {
+    const severity = 'BLOCKER' as ConfigurationCheckResult['severity'];
+    getConfigurationCheckup.mockResolvedValue({
+      ...clear,
+      checks: [
+        failed({ code: 'AI_CONFIG_UNUSABLE', area: 'AI_CONFIGS', severity, findings: [{ args: {} }] }),
+      ],
+    });
+    renderPage();
+    expect(await card('AI_CONFIG_UNUSABLE')).toHaveTextContent('BLOCKER');
+    expect(screen.queryByText('No problems found')).toBeNull();
+  });
+
   it('keeps the last result under the error of a failed run, and retries', async () => {
     renderPage();
     await card('ENCRYPTION_KEY_DEMO');

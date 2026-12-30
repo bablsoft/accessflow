@@ -113,7 +113,7 @@ export type FixTarget =
   | { kind: 'page'; to: string }
   | { kind: 'external'; href: string };
 
-/** `null` for the demo keys: they are environment variables, which no page can change. */
+/** `null` for the demo keys and AccessFlow's own SAML certificate: only the server environment sets them. */
 const FIX: Readonly<
   Record<ConfigurationCheckCode, 'datasource-settings' | 'changelog' | `/admin/${string}` | null>
 > = {
@@ -125,7 +125,7 @@ const FIX: Readonly<
   DATASOURCE_ENGINE_UNAVAILABLE: '/admin/connectors',
   SAML_ACTIVE_WITHOUT_CERTIFICATE: '/admin/saml',
   SAML_IDP_CERTIFICATE_EXPIRED: '/admin/saml',
-  SAML_SP_CERTIFICATE_EXPIRED: '/admin/saml',
+  SAML_SP_CERTIFICATE_EXPIRED: null,
   DATASOURCE_NO_REVIEW_PLAN: 'datasource-settings',
   REVIEW_STAGE_SELF_APPROVAL_GAP: '/admin/review-plans',
   REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY: '/admin/review-plans',
@@ -135,7 +135,7 @@ const FIX: Readonly<
   NOTIFICATION_DELIVERY_FAILING: '/admin/notifications',
   AUDIT_SINK_FAILING: '/admin/audit-sinks',
   SAML_IDP_CERTIFICATE_EXPIRING: '/admin/saml',
-  SAML_SP_CERTIFICATE_EXPIRING: '/admin/saml',
+  SAML_SP_CERTIFICATE_EXPIRING: null,
   SCIM_ENABLED_WITHOUT_TOKEN: '/admin/scim',
   AI_CONFIG_UNUSABLE: '/admin/ai-configs',
   AI_ANALYSIS_FAILING: '/admin/ai-configs',
@@ -162,11 +162,23 @@ export function fixTarget(
 
 const SEVERITY_ORDER: readonly ConfigurationSeverity[] = ['CRITICAL', 'WARNING', 'INFO'];
 
+// A cached app can meet a newer server. A severity or status it does not know must not read as
+// "no problem": such a failed check comes last, and such a result counts as not checked.
+const severityRank = (severity: ConfigurationSeverity): number => {
+  const rank = SEVERITY_ORDER.indexOf(severity);
+  return rank === -1 ? SEVERITY_ORDER.length : rank;
+};
+
 /** The failed checks, most severe first, in the server's order within one severity. */
-export function failedChecks(checkup: ConfigurationCheckup): ConfigurationCheckResult[] {
-  return SEVERITY_ORDER.flatMap((severity) =>
-    checkup.checks.filter((c) => c.status === 'FAILED' && c.severity === severity),
-  );
+export function failedChecks({ checks }: ConfigurationCheckup): ConfigurationCheckResult[] {
+  return checks
+    .filter((c) => c.status === 'FAILED')
+    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
+}
+
+/** The checks without a usable result. */
+export function uncheckedChecks({ checks }: ConfigurationCheckup): ConfigurationCheckResult[] {
+  return checks.filter((c) => c.status !== 'FAILED' && c.status !== 'PASSED');
 }
 
 export interface CheckupSummary {
@@ -178,7 +190,8 @@ export interface CheckupSummary {
   clear: boolean;
 }
 
-export function summarise({ summary, checks }: ConfigurationCheckup): CheckupSummary {
+export function summarise(checkup: ConfigurationCheckup): CheckupSummary {
+  const { summary, checks } = checkup;
   const counts: Record<ConfigurationSeverity, number> = {
     CRITICAL: summary.critical,
     WARNING: summary.warning,
@@ -187,6 +200,9 @@ export function summarise({ summary, checks }: ConfigurationCheckup): CheckupSum
   const findings = SEVERITY_ORDER.map((severity) => ({ severity, count: counts[severity] })).filter(
     (f) => f.count > 0,
   );
-  const errors = checks.filter((c) => c.status === 'ERROR').length;
-  return { findings, errors, clear: findings.length === 0 && errors === 0 };
+  return {
+    findings,
+    errors: uncheckedChecks(checkup).length,
+    clear: checks.every((c) => c.status === 'PASSED'),
+  };
 }

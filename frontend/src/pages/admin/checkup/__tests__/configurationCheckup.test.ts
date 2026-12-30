@@ -7,6 +7,7 @@ import type {
   ConfigurationCheckResult,
   ConfigurationCheckup,
   ConfigurationFinding,
+  ConfigurationSeverity,
 } from '@/types/api';
 import { fmtDate } from '@/utils/dateFormat';
 import {
@@ -22,6 +23,7 @@ import {
 const t = i18n.t.bind(i18n) as TFunction;
 const codes = Object.keys(CHECK_TEXT) as ConfigurationCheckCode[];
 const unknown = 'A_NEWER_CHECK' as ConfigurationCheckCode;
+const newer = 'BLOCKER' as ConfigurationSeverity;
 
 const finding = (
   args: Record<string, string> = {},
@@ -71,11 +73,11 @@ describe('findingDetail', () => {
     [
       'REVIEW_STAGE_SELF_APPROVAL_GAP',
       { ...stage, datasource_name: 'Orders' },
-      'Stage 2 for datasource Orders: 1 eligible, 2 required',
+      'Stage 2, counting only the reviewers assigned to datasource Orders: 1 eligible, 2 required',
     ],
     ['REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY', stage, 'Stage 2: 1 eligible, 2 required'],
     ['DATASOURCE_ENGINE_UNAVAILABLE', { connector: 'mongodb' }, 'Connector: mongodb'],
-    ['DATASOURCE_HIGH_ERROR_RATE', { queries: '20', errors: '15' }, 'Failed requests: 15 of 20'],
+    ['DATASOURCE_HIGH_ERROR_RATE', { queries: '20', errors: '15' }, 'Failed queries: 15 of 20'],
     ['DATASOURCE_REPLICA_DOWN', { replica: 'eu-1' }, 'Replica: eu-1'],
     ['NOTIFICATION_DELIVERY_FAILING', { failures: '4' }, 'Failed deliveries: 4'],
     ['AUDIT_SINK_FAILING', { consecutive_failures: '3' }, 'Failed deliveries in a row: 3'],
@@ -107,9 +109,7 @@ describe('fixTarget', () => {
     ['AUDIT_SINK_FAILING', '/admin/audit-sinks'],
     ['SAML_ACTIVE_WITHOUT_CERTIFICATE', '/admin/saml'],
     ['SAML_IDP_CERTIFICATE_EXPIRED', '/admin/saml'],
-    ['SAML_SP_CERTIFICATE_EXPIRED', '/admin/saml'],
     ['SAML_IDP_CERTIFICATE_EXPIRING', '/admin/saml'],
-    ['SAML_SP_CERTIFICATE_EXPIRING', '/admin/saml'],
     ['SCIM_ENABLED_WITHOUT_TOKEN', '/admin/scim'],
     ['AI_CONFIG_UNUSABLE', '/admin/ai-configs'],
     ['AI_ANALYSIS_FAILING', '/admin/ai-configs'],
@@ -130,9 +130,14 @@ describe('fixTarget', () => {
     expect(fixTarget(code, finding())).toBeNull();
   });
 
-  it('has no page for the demo keys', () => {
-    expect(fixTarget('ENCRYPTION_KEY_DEMO', finding())).toBeNull();
-    expect(fixTarget('JWT_KEY_DEMO', finding())).toBeNull();
+  it.each<[ConfigurationCheckCode, string]>([
+    ['ENCRYPTION_KEY_DEMO', 'ENCRYPTION_KEY'],
+    ['JWT_KEY_DEMO', 'JWT_PRIVATE_KEY'],
+    ['SAML_SP_CERTIFICATE_EXPIRED', 'ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM'],
+    ['SAML_SP_CERTIFICATE_EXPIRING', 'ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM'],
+  ])('has no page for %s and names the variable to set', (code, variable) => {
+    expect(fixTarget(code, finding())).toBeNull();
+    expect(checkExplanation(t, code)).toContain(variable);
   });
 
   it('opens the release notes the server names, else the changelog', () => {
@@ -165,6 +170,17 @@ describe('failedChecks', () => {
       'UPDATE_AVAILABLE',
     ]);
   });
+
+  it('keeps a failed check whose severity it does not know, after the others', () => {
+    const report = checkup([
+      check({ code: 'AI_CONFIG_UNUSABLE', status: 'FAILED', severity: newer }),
+      check({ code: 'UPDATE_AVAILABLE', severity: 'INFO', status: 'FAILED' }),
+    ]);
+    expect(failedChecks(report).map((c) => c.code)).toEqual([
+      'UPDATE_AVAILABLE',
+      'AI_CONFIG_UNUSABLE',
+    ]);
+  });
 });
 
 describe('summarise', () => {
@@ -187,6 +203,16 @@ describe('summarise', () => {
   it('is clear only when every check ran', () => {
     expect(summarise(checkup([check({})]))).toEqual({ findings: [], errors: 0, clear: true });
     expect(summarise(checkup([check({}), check({ status: 'ERROR' })]))).toEqual({
+      findings: [],
+      errors: 1,
+      clear: false,
+    });
+  });
+
+  it('is not clear when a severity or a status is newer than this app', () => {
+    expect(summarise(checkup([check({ status: 'FAILED', severity: newer })])).clear).toBe(false);
+    const status = 'SKIPPED' as ConfigurationCheckResult['status'];
+    expect(summarise(checkup([check({ status })]))).toEqual({
       findings: [],
       errors: 1,
       clear: false,

@@ -1894,7 +1894,7 @@
       "evaluated_at": "Geprüft am {{time}}",
       "count": "{{label}}: {{value}}",
       "failed_heading": "Gefundene Probleme",
-      "not_evaluated": "Nicht prüfbar",
+      "not_evaluated": "Konnte nicht geprüft werden",
       "not_evaluated_description": "AccessFlow konnte nach diesen Problemen nicht suchen. Es ist also unklar, ob sie bestehen. Der Grund steht im Serverprotokoll.",
       "passed_heading": "Bestandene Prüfungen ({{value}})",
       "passed_description": "AccessFlow hat nach diesen Problemen gesucht und sie nicht gefunden.",
@@ -1908,9 +1908,9 @@
       "release_notes_aria": "Versionshinweise (öffnet in neuem Tab)",
       "details": {
         "stage": "Stufe {{stage}}: {{eligible}} berechtigt, {{required}} erforderlich",
-        "stage_datasource": "Stufe {{stage}} für Datenquelle {{datasource_name}}: {{eligible}} berechtigt, {{required}} erforderlich",
+        "stage_datasource": "Stufe {{stage}}, nur die der Datenquelle {{datasource_name}} zugewiesenen Prüfer gezählt: {{eligible}} berechtigt, {{required}} erforderlich",
         "connector": "Connector: {{connector}}",
-        "failed_requests": "Fehlgeschlagene Anfragen: {{errors}} von {{queries}}",
+        "failed_requests": "Fehlgeschlagene Abfragen: {{errors}} von {{queries}}",
         "replica": "Replikat: {{replica}}",
         "failed_deliveries": "Fehlgeschlagene Zustellungen: {{failures}}",
         "failed_in_a_row": "Fehlgeschlagene Zustellungen in Folge: {{consecutive_failures}}",
@@ -1923,7 +1923,7 @@
       "checks": {
         "ENCRYPTION_KEY_DEMO": {
           "title": "Demo-Verschlüsselungsschlüssel in Verwendung",
-          "explanation": "Gespeicherte Passwörter und Geheimnisse sind mit dem von AccessFlow veröffentlichten Demo-Schlüssel verschlüsselt. Wer an die Datenbank gelangt, kann sie lesen. Legen Sie in der Serverumgebung einen eigenen ENCRYPTION_KEY fest. Mit dem alten Schlüssel gespeicherte Geheimnisse müssen neu eingegeben werden."
+          "explanation": "Gespeicherte Passwörter und Geheimnisse sind mit dem von AccessFlow veröffentlichten Demo-Schlüssel verschlüsselt. Wer an die Datenbank gelangt, kann sie lesen. Legen Sie in der Serverumgebung einen eigenen ENCRYPTION_KEY fest. Mit dem alten Schlüssel gespeicherte Geheimnisse müssen neu eingegeben werden. Lassen Sie vor der Änderung alle, die die Zwei-Faktor-Anmeldung nutzen, diese deaktivieren. Sonst können sie sich nicht mehr anmelden. Wenn AUDIT_HMAC_KEY nicht gesetzt ist, schlägt danach auch die Integritätsprüfung des Audit-Protokolls fehl, obwohl kein Eintrag geändert wurde."
         },
         "JWT_KEY_DEMO": {
           "title": "Demo-Anmeldeschlüssel in Verwendung",
@@ -1939,7 +1939,7 @@
         },
         "REVIEW_STAGE_APPROVER_SHORTFALL": {
           "title": "Zu wenige Genehmiger in einer Prüfstufe",
-          "explanation": "Diese Stufen brauchen mehr Freigaben, als es Personen gibt, die freigeben können. Ihre Abfragen können daher nie freigegeben werden. Fügen Sie Genehmiger hinzu oder verlangen Sie weniger Freigaben."
+          "explanation": "Diese Stufen brauchen mehr Freigaben, als es Personen gibt, die freigeben können. Ihre Abfragen können daher nie freigegeben werden. Fügen Sie Genehmiger hinzu oder verlangen Sie weniger Freigaben. Wird eine Datenquelle genannt, muss der Genehmiger auch zu ihren zugewiesenen Prüfern gehören."
         },
         "DATASOURCE_ENGINE_UNAVAILABLE": {
           "title": "Datenbanktreiber oder Engine nicht verfügbar",
@@ -1955,35 +1955,35 @@
         },
         "SAML_SP_CERTIFICATE_EXPIRED": {
           "title": "Zertifikat für SAML-Anfragen abgelaufen",
-          "explanation": "Das Zertifikat, mit dem AccessFlow seine SAML-Anfragen signiert, ist abgelaufen oder nicht lesbar. Ihr Identitätsanbieter lehnt Anmeldungen daher möglicherweise ab. Ersetzen Sie das Zertifikat und hinterlegen Sie das neue bei Ihrem Identitätsanbieter."
+          "explanation": "Das Zertifikat, mit dem AccessFlow seine SAML-Anfragen signiert, ist abgelaufen oder nicht lesbar. Ihr Identitätsanbieter lehnt Anmeldungen daher möglicherweise ab. Legen Sie in der Serverumgebung einen neuen Schlüssel und ein neues Zertifikat fest (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM und ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM) und hinterlegen Sie das neue Zertifikat bei Ihrem Identitätsanbieter."
         },
         "DATASOURCE_NO_REVIEW_PLAN": {
           "title": "Datenquelle ohne Prüfplan",
-          "explanation": "Diese Datenquellen haben keinen Prüfplan. Nur wer die Berechtigung zum Übersteuern von Prüfungen hat, kann ihre Abfragen freigeben. Eine Abfrage, die niemand freigibt, läuft ab."
+          "explanation": "Diese Datenquellen haben keinen Prüfplan. Nur wer Prüfentscheidungen überschreiben darf, kann ihre Abfragen freigeben. Eine Abfrage, die niemand freigibt, läuft ab."
         },
         "REVIEW_STAGE_SELF_APPROVAL_GAP": {
           "title": "Genehmiger können keine eigenen Anfragen freigegeben bekommen",
-          "explanation": "Diese Stufen haben genau so viele Genehmiger wie nötig. Niemand kann die eigene Anfrage freigeben, daher erhält die Anfrage eines Genehmigers nie genug Freigaben. Fügen Sie einen weiteren Genehmiger hinzu."
+          "explanation": "Diese Stufen haben genau so viele Genehmiger wie nötig. Niemand kann die eigene Anfrage freigeben, daher erhält die Anfrage eines Genehmigers nie genug Freigaben. Fügen Sie einen weiteren Genehmiger hinzu. Wird eine Datenquelle genannt, muss der Genehmiger auch zu ihren zugewiesenen Prüfern gehören."
         },
         "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
-          "title": "Nur Dienstkonten können freigeben",
-          "explanation": "Alle Genehmiger in diesen Stufen sind Dienstkonten. Keine Person kann eine Anfrage freigeben. Fügen Sie eine Person als Genehmiger hinzu."
+          "title": "Nur Service-Accounts können freigeben",
+          "explanation": "Alle Genehmiger in diesen Stufen sind Service-Accounts. Keine Person kann eine Anfrage freigeben. Fügen Sie eine Person als Genehmiger hinzu. Wird eine Datenquelle genannt, muss der Genehmiger auch zu ihren zugewiesenen Prüfern gehören."
         },
         "DATASOURCE_HIGH_ERROR_RATE": {
           "title": "Viele fehlgeschlagene Abfragen auf einer Datenquelle",
-          "explanation": "Mindestens die Hälfte der Abfragen auf diesen Datenquellen ist in den letzten 24 Stunden fehlgeschlagen. Prüfen Sie die Verbindungsdaten und ob die Datenbank erreichbar ist."
+          "explanation": "Mindestens die Hälfte der Abfragen auf diesen Datenquellen ist in den letzten 24 Stunden fehlgeschlagen. Prüfen Sie die Verbindungsdaten und ob die Datenbank erreichbar ist. Nach der Behebung kann der Eintrag noch bis zu 24 Stunden stehen bleiben."
         },
         "DATASOURCE_REPLICA_DOWN": {
           "title": "Lesereplikat antwortet nicht",
-          "explanation": "AccessFlow verwendet diese Lesereplikate nicht mehr, weil sie nicht antworten. Lesezugriffe gehen daher an die primäre Datenbank. Prüfen Sie das Replikat und seine Verbindungsdaten."
+          "explanation": "AccessFlow verwendet diese Lesereplikate nicht mehr, weil sie nicht antworten. Lesezugriffe gehen an ein anderes Replikat oder an die primäre Datenbank. Prüfen Sie das Replikat und seine Verbindungsdaten."
         },
         "NOTIFICATION_NO_ACTIVE_CHANNEL": {
           "title": "Benachrichtigungen können nicht gesendet werden",
           "explanation": "Es ist kein Benachrichtigungskanal aktiv und kein E-Mail-Server eingerichtet. Niemand erfährt per E-Mail oder Chat von Anfragen. Benachrichtigungen in AccessFlow und im Browser funktionieren weiterhin. Fügen Sie einen Kanal hinzu."
         },
         "NOTIFICATION_DELIVERY_FAILING": {
-          "title": "Benachrichtigungen werden nicht zugestellt",
-          "explanation": "Diese Kanäle haben in den letzten 24 Stunden mindestens eine Benachrichtigung aufgegeben, die jemandem fehlen kann. Prüfen Sie Adresse und Zugangsdaten des Kanals und senden Sie dann einen Test."
+          "title": "Webhook-, PagerDuty- oder Ticket-Benachrichtigungen werden nicht zugestellt",
+          "explanation": "Diese Kanäle haben in den letzten 24 Stunden mindestens eine Benachrichtigung aufgegeben, die jemandem fehlen kann. Prüfen Sie Adresse und Zugangsdaten des Kanals und senden Sie dann einen Test. Nach der Behebung kann der Eintrag noch bis zu 24 Stunden stehen bleiben."
         },
         "AUDIT_SINK_FAILING": {
           "title": "Export des Audit-Protokolls schlägt fehl",
@@ -1995,7 +1995,7 @@
         },
         "SAML_SP_CERTIFICATE_EXPIRING": {
           "title": "Zertifikat für SAML-Anfragen läuft bald ab",
-          "explanation": "Wenn das Zertifikat abläuft, mit dem AccessFlow seine SAML-Anfragen signiert, lehnt Ihr Identitätsanbieter Anmeldungen möglicherweise ab. Ersetzen Sie es vor diesem Datum und hinterlegen Sie das neue bei Ihrem Identitätsanbieter."
+          "explanation": "Wenn das Zertifikat abläuft, mit dem AccessFlow seine SAML-Anfragen signiert, lehnt Ihr Identitätsanbieter Anmeldungen möglicherweise ab. Legen Sie vor diesem Datum in der Serverumgebung einen neuen Schlüssel und ein neues Zertifikat fest (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM und ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM) und hinterlegen Sie das neue Zertifikat bei Ihrem Identitätsanbieter."
         },
         "SCIM_ENABLED_WITHOUT_TOKEN": {
           "title": "SCIM hat kein aktives Token",
@@ -2007,7 +2007,7 @@
         },
         "AI_ANALYSIS_FAILING": {
           "title": "Viele fehlgeschlagene KI-Analysen",
-          "explanation": "Mindestens die Hälfte der KI-Abfrageanalysen ist in den letzten 24 Stunden fehlgeschlagen. Prüfer entscheiden daher oft ohne Risikobewertung. Prüfen Sie den API-Schlüssel, den Modellnamen und das Token-Budget."
+          "explanation": "Mindestens die Hälfte der KI-Abfrageanalysen ist in den letzten 24 Stunden fehlgeschlagen. Prüfer entscheiden daher oft ohne Risikobewertung. Prüfen Sie den API-Schlüssel, den Modellnamen und das Token-Budget. Nach der Behebung kann der Eintrag noch bis zu 24 Stunden stehen bleiben."
         },
         "UPDATE_AVAILABLE": {
           "title": "Neue AccessFlow-Version verfügbar",
@@ -4702,7 +4702,7 @@
     "configuration_check_status": {
       "PASSED": "Bestanden",
       "FAILED": "Problem gefunden",
-      "ERROR": "Nicht prüfbar"
+      "ERROR": "Konnte nicht geprüft werden"
     }
   },
   "resubmission": {

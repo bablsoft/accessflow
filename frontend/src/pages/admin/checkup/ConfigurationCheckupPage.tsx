@@ -29,6 +29,7 @@ import {
   findingDetail,
   fixTarget,
   summarise,
+  uncheckedChecks,
 } from './configurationCheckup';
 import './configuration-checkup.css';
 
@@ -68,29 +69,22 @@ export default function ConfigurationCheckupPage() {
           </div>
         )}
         {checkup.isLoading && <Skeleton active paragraph={{ rows: 6 }} />}
+        {/* The key replaces the content after every run, so an unchanged result is announced too. */}
+        <div role="status">
+          {checkup.data && <CheckupResult key={checkup.dataUpdatedAt} checkup={checkup.data} />}
+        </div>
         {checkup.data && <CheckupReport checkup={checkup.data} />}
       </PageBody>
     </Page>
   );
 }
 
-function CheckupReport({ checkup }: { checkup: ConfigurationCheckup }) {
+function CheckupResult({ checkup }: { checkup: ConfigurationCheckup }) {
   const { t } = useTranslation();
-  const user = useAuthStore((s) => s.user);
-  // A fix is linked only when the user's own menu offers it: the checkup covers areas its reader
-  // may not be allowed to configure.
-  const navEntries = useMemo(
-    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user)) : []),
-    [t, user],
-  );
   const summary = summarise(checkup);
-  const failed = failedChecks(checkup);
-  const errored = checkup.checks.filter((c) => c.status === 'ERROR');
-  const passed = checkup.checks.filter((c) => c.status === 'PASSED');
-
   return (
     <>
-      <div role="status" className="af-checkup-summary">
+      <div className="af-checkup-summary">
         {!summary.clear && <CheckupCounts summary={summary} />}
         <span className="u-fg-muted u-text-xs">
           {t('admin.checkup.evaluated_at', { time: fmtDate(checkup.evaluated_at) })}
@@ -103,6 +97,25 @@ function CheckupReport({ checkup }: { checkup: ConfigurationCheckup }) {
           description={t('admin.checkup.all_clear_description')}
         />
       )}
+    </>
+  );
+}
+
+function CheckupReport({ checkup }: { checkup: ConfigurationCheckup }) {
+  const { t } = useTranslation();
+  const user = useAuthStore((s) => s.user);
+  // A fix is linked only when the user's own menu offers it: the checkup covers areas its reader
+  // may not be allowed to configure.
+  const navEntries = useMemo(
+    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user)) : []),
+    [t, user],
+  );
+  const failed = failedChecks(checkup);
+  const errored = uncheckedChecks(checkup);
+  const passed = checkup.checks.filter((c) => c.status === 'PASSED');
+
+  return (
+    <>
       {failed.length > 0 && (
         <section className="af-checkup-section" aria-labelledby="af-checkup-failed">
           <h2 id="af-checkup-failed" className="af-checkup-heading">
@@ -151,7 +164,7 @@ function CheckTitles({ checks }: { checks: ConfigurationCheckResult[] }) {
         <li key={check.code} className="af-checkup-finding">
           <span className="af-checkup-finding-text">{checkTitle(t, check.code)}</span>
           <StatusTag tone={check.status === 'PASSED' ? 'success' : 'neutral'} size="sm">
-            {configurationCheckStatusLabel(t, check.status)}
+            {configurationCheckStatusLabel(t, check.status === 'PASSED' ? 'PASSED' : 'ERROR')}
           </StatusTag>
         </li>
       ))}

@@ -1908,9 +1908,9 @@
       "release_notes_aria": "Release notes (opens in a new tab)",
       "details": {
         "stage": "Stage {{stage}}: {{eligible}} eligible, {{required}} required",
-        "stage_datasource": "Stage {{stage}} for datasource {{datasource_name}}: {{eligible}} eligible, {{required}} required",
+        "stage_datasource": "Stage {{stage}}, counting only the reviewers assigned to datasource {{datasource_name}}: {{eligible}} eligible, {{required}} required",
         "connector": "Connector: {{connector}}",
-        "failed_requests": "Failed requests: {{errors}} of {{queries}}",
+        "failed_requests": "Failed queries: {{errors}} of {{queries}}",
         "replica": "Replica: {{replica}}",
         "failed_deliveries": "Failed deliveries: {{failures}}",
         "failed_in_a_row": "Failed deliveries in a row: {{consecutive_failures}}",
@@ -1923,7 +1923,7 @@
       "checks": {
         "ENCRYPTION_KEY_DEMO": {
           "title": "Demo encryption key in use",
-          "explanation": "Stored passwords and secrets are encrypted with the demo key that AccessFlow publishes, so anyone who gets hold of the database can read them. Set your own ENCRYPTION_KEY in the server environment. Secrets saved with the old key have to be entered again."
+          "explanation": "Stored passwords and secrets are encrypted with the demo key that AccessFlow publishes, so anyone who gets hold of the database can read them. Set your own ENCRYPTION_KEY in the server environment. Secrets saved with the old key have to be entered again. Before you change it, have everyone who uses two-factor sign-in turn it off, or they can no longer sign in. If AUDIT_HMAC_KEY is not set, the integrity check of the audit log then fails too, although no entry was changed."
         },
         "JWT_KEY_DEMO": {
           "title": "Demo sign-in key in use",
@@ -1939,7 +1939,7 @@
         },
         "REVIEW_STAGE_APPROVER_SHORTFALL": {
           "title": "Too few approvers in a review stage",
-          "explanation": "These stages need more approvals than there are people who can approve, so their queries can never be approved. Add approvers or require fewer approvals."
+          "explanation": "These stages need more approvals than there are people who can approve, so their queries can never be approved. Add approvers or require fewer approvals. If a datasource is named, the approver must also be one of its assigned reviewers."
         },
         "DATASOURCE_ENGINE_UNAVAILABLE": {
           "title": "Database driver or engine not available",
@@ -1955,35 +1955,35 @@
         },
         "SAML_SP_CERTIFICATE_EXPIRED": {
           "title": "SAML request certificate expired",
-          "explanation": "The certificate AccessFlow signs its SAML requests with has expired or cannot be read, so your identity provider may refuse sign-ins. Replace the certificate and register the new one with your identity provider."
+          "explanation": "The certificate AccessFlow signs its SAML requests with has expired or cannot be read, so your identity provider may refuse sign-ins. Set a new key and certificate in the server environment (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM and ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), then register the new certificate with your identity provider."
         },
         "DATASOURCE_NO_REVIEW_PLAN": {
           "title": "Datasource without a review plan",
-          "explanation": "These datasources have no review plan, so only someone with the review override permission can approve their queries. A query nobody approves times out."
+          "explanation": "These datasources have no review plan, so only someone who may override review decisions can approve their queries. A query nobody approves times out."
         },
         "REVIEW_STAGE_SELF_APPROVAL_GAP": {
           "title": "Approvers cannot get their own requests approved",
-          "explanation": "These stages have exactly as many approvers as they need. Nobody can approve their own request, so a request from one of the approvers can never collect enough approvals. Add one more approver."
+          "explanation": "These stages have exactly as many approvers as they need. Nobody can approve their own request, so a request from one of the approvers can never collect enough approvals. Add one more approver. If a datasource is named, the approver must also be one of its assigned reviewers."
         },
         "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
           "title": "Only service accounts can approve",
-          "explanation": "Every approver in these stages is a service account, so no person can approve a request. Add a person as an approver."
+          "explanation": "Every approver in these stages is a service account, so no person can approve a request. Add a person as an approver. If a datasource is named, the approver must also be one of its assigned reviewers."
         },
         "DATASOURCE_HIGH_ERROR_RATE": {
           "title": "Many failing queries on a datasource",
-          "explanation": "At least half of the queries on these datasources failed in the last 24 hours. Check the connection details and whether the database is reachable."
+          "explanation": "At least half of the queries on these datasources failed in the last 24 hours. Check the connection details and whether the database is reachable. After you fix it, this can stay on the list for up to 24 hours."
         },
         "DATASOURCE_REPLICA_DOWN": {
           "title": "Read replica not responding",
-          "explanation": "AccessFlow has stopped using these read replicas because they do not respond, so reads go to the primary database. Check the replica and its connection details."
+          "explanation": "AccessFlow has stopped using these read replicas because they do not respond. Reads go to another replica or to the primary database. Check the replica and its connection details."
         },
         "NOTIFICATION_NO_ACTIVE_CHANNEL": {
           "title": "No way to send notifications",
           "explanation": "No notification channel is active and no email server is set up, so nobody is told about requests by email or chat. Notifications inside AccessFlow and in the browser still work. Add a channel."
         },
         "NOTIFICATION_DELIVERY_FAILING": {
-          "title": "Notifications are not delivered",
-          "explanation": "These channels gave up on at least one notification in the last 24 hours, so somebody may have missed it. Check the channel's address and credentials, then send a test."
+          "title": "Webhook, PagerDuty or ticket notifications are not delivered",
+          "explanation": "These channels gave up on at least one notification in the last 24 hours, so somebody may have missed it. Check the channel's address and credentials, then send a test. After you fix it, this can stay on the list for up to 24 hours."
         },
         "AUDIT_SINK_FAILING": {
           "title": "Audit log export is failing",
@@ -1995,7 +1995,7 @@
         },
         "SAML_SP_CERTIFICATE_EXPIRING": {
           "title": "SAML request certificate expires soon",
-          "explanation": "When the certificate AccessFlow signs its SAML requests with expires, your identity provider may refuse sign-ins. Replace it before that date and register the new one with your identity provider."
+          "explanation": "When the certificate AccessFlow signs its SAML requests with expires, your identity provider may refuse sign-ins. Before that date, set a new key and certificate in the server environment (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM and ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), then register the new certificate with your identity provider."
         },
         "SCIM_ENABLED_WITHOUT_TOKEN": {
           "title": "SCIM has no active token",
@@ -2007,7 +2007,7 @@
         },
         "AI_ANALYSIS_FAILING": {
           "title": "Many failing AI analyses",
-          "explanation": "At least half of the AI query analyses failed in the last 24 hours, so reviewers often decide without a risk rating. Check the API key, the model name and the token budget."
+          "explanation": "At least half of the AI query analyses failed in the last 24 hours, so reviewers often decide without a risk rating. Check the API key, the model name and the token budget. After you fix it, this can stay on the list for up to 24 hours."
         },
         "UPDATE_AVAILABLE": {
           "title": "New AccessFlow version available",

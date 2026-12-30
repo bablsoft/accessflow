@@ -1441,8 +1441,9 @@ export const governancePresetSkipReasonLabel = (
   v: GovernancePresetSkipReason,
 ): string => t(`admin.governance_presets.skip_reason.${v}` as const);
 
+/** A cached app can meet a newer server, so an unknown severity shows as is. */
 export const configurationSeverityLabel = (t: TFunction, v: ConfigurationSeverity): string =>
-  t(`enums.configuration_severity.${v}` as const);
+  t(`enums.configuration_severity.${v}` as const, { defaultValue: v });
 
 export const configurationCheckStatusLabel = (
   t: TFunction,

@@ -31,6 +31,10 @@ describe('routeLabel', () => {
     expect(routeLabelKey('/admin/lifecycle/policies')).toBe('nav.lifecycle');
   });
 
+  it('maps the configuration checkup to its sidebar label (#1466)', () => {
+    expect(routeLabelKey('/admin/checkup')).toBe('nav.configuration_checkup');
+  });
+
   it('maps the privileged-access report to its sidebar label (#968)', () => {
     expect(routeLabelKey('/admin/privileged-access')).toBe('nav.privileged_access');
   });

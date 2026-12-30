@@ -838,7 +838,7 @@ kept exactly as it was). The **Customize**
 dropdown stays open across toggles (whole row is the hit target; the checkbox is presentational) and
 carries a **Reset layout** action. The header **Refresh** invalidates every dashboard-related query key
 (dashboard, anomalies-mine, attestation worklist, access requests, the query, API request, deployment
-and request group lists, deployment versions), and the page
+and request group lists, deployment versions, configuration checkup), and the page
 subscribes to `anomaly.detected` / `query.status_changed` / `review.new_request` WebSocket events as
 invalidation hints. A header `Switch` toggles the opt-in weekly email digest (server-persisted via
 `GET`/`PUT /dashboard/digest-subscription`; its tooltip surfaces `last_sent_at`), and an **Export this

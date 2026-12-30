@@ -42,16 +42,17 @@ test.describe('configuration checkup (#1466)', () => {
     const name = `000-checkup-${randomUUID()}`;
     await login(page);
     await page.goto('/admin/checkup');
-    await expect(problem(page, 'ENCRYPTION_KEY_DEMO')).toBeVisible();
+    await expect(problem(page, 'ENCRYPTION_KEY_DEMO')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(name)).toHaveCount(0);
 
     const datasource = await createPostgresDatasource(request, token, { name });
     try {
       await page.getByRole('button', { name: 'Run again' }).click();
       const noPlan = problem(page, 'DATASOURCE_NO_REVIEW_PLAN');
-      await expect(noPlan).toContainText(name);
+      await expect(noPlan).toContainText(name, { timeout: 15_000 });
       await noPlan.getByRole('link', { name: `Open datasource settings: ${name}` }).click();
       await page.waitForURL(`**/datasources/${datasource.id}/settings`, { timeout: 15_000 });
+      await expect(page.getByRole('heading', { name })).toBeVisible();
     } finally {
       await deleteDatasource(request, token, datasource.id);
     }
@@ -62,5 +63,6 @@ test.describe('configuration checkup (#1466)', () => {
     await page.goto('/admin');
     await page.getByRole('link', { name: 'Open the configuration checkup' }).click();
     await page.waitForURL('**/admin/checkup', { timeout: 15_000 });
+    await expect(problem(page, 'ENCRYPTION_KEY_DEMO')).toBeVisible({ timeout: 15_000 });
   });
 });
