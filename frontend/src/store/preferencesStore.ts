@@ -32,7 +32,8 @@ export type DashboardWidgetId =
   | 'pendingApiApprovals'
   | 'pendingDeploymentApprovals'
   | 'myDeployments'
-  | 'deploymentVersions';
+  | 'deploymentVersions'
+  | 'configurationHealth';
 
 /**
  * The widget registry, in the default layout order (pairs that share a grid row sit next to each
@@ -45,6 +46,7 @@ export const DASHBOARD_WIDGET_IDS: DashboardWidgetId[] = [
   'needsAttention',
   'pendingApprovals',
   'recentQueries',
+  'configurationHealth',
   'trends',
   'riskMix',
   'suggestions',
@@ -106,6 +108,7 @@ export const DEFAULT_WIDGET_SIZE: Record<DashboardWidgetId, DashboardWidgetSize>
   myDeployments: 'half',
   apiRequestTrends: 'wide',
   deploymentVersions: 'third',
+  configurationHealth: 'half',
 };
 
 export type DashboardTrendsRange = '7d' | '30d' | '90d';

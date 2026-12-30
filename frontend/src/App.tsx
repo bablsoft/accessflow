@@ -56,6 +56,9 @@ const AiConfigCreateWizardPage = lazy(
 );
 const AiConfigEditPage = lazy(() => import('@/pages/admin/ai-configs/AiConfigEditPage'));
 const SettingsHubPage = lazy(() => import('@/pages/admin/hub/SettingsHubPage'));
+const ConfigurationCheckupPage = lazy(
+  () => import('@/pages/admin/checkup/ConfigurationCheckupPage'),
+);
 const AiAnalysesPage = lazy(() => import('@/pages/admin/AiAnalysesPage'));
 const AnomaliesPage = lazy(() => import('@/pages/admin/AnomaliesPage'));
 const AuditSinksPage = lazy(() => import('@/pages/admin/AuditSinksPage'));
@@ -838,6 +841,16 @@ export function App() {
             element={
               <AuthGuard requirePermission={'LOCALIZATION_CONFIGURE'}>
                 <LanguagesConfigPage />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/admin/checkup"
+            element={
+              <AuthGuard requirePermission={'SETUP_PROGRESS_VIEW'}>
+                <Suspense fallback={<RouteFallback />}>
+                  <ConfigurationCheckupPage />
+                </Suspense>
               </AuthGuard>
             }
           />

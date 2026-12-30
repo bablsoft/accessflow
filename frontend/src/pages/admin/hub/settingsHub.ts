@@ -35,6 +35,7 @@ export const HUB_DESCRIPTION_KEYS: Readonly<Record<string, string>> = {
   audit: 'admin.hub.descriptions.audit',
   'audit-sinks': 'admin.hub.descriptions.audit_sinks',
   auditor: 'admin.hub.descriptions.auditor',
+  'configuration-checkup': 'admin.hub.descriptions.configuration_checkup',
   'datasource-health': 'admin.hub.descriptions.datasource_health',
   anomalies: 'admin.hub.descriptions.anomalies',
   channels: 'admin.hub.descriptions.channels',

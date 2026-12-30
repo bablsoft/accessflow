@@ -144,7 +144,8 @@
     "pin": "固定{{page}}",
     "unpin": "取消固定{{page}}",
     "apiCallTemplates": "调用模板",
-    "settings": "设置"
+    "settings": "设置",
+    "configuration_checkup": "配置检查"
   },
   "auth": {
     "session_expired": "会话已过期",
@@ -1880,7 +1881,138 @@
         "langfuse": "将 AI 追踪发送到 Langfuse，并在那里管理提示词。",
         "help_agent": "设置根据文档回答问题的应用内助手。",
         "organizations": "管理组织及其配额。",
-        "jobs": "检查后台任务是否正常运行。"
+        "jobs": "检查后台任务是否正常运行。",
+        "configuration_checkup": "查看配置中有哪些故障或风险，以及在哪里修复。"
+      },
+      "open_checkup": "打开配置检查"
+    },
+    "checkup": {
+      "title": "配置检查",
+      "subtitle": "配置中有哪些故障或风险，以及在哪里修复。",
+      "run_again": "重新检查",
+      "load_error": "无法检查配置",
+      "evaluated_at": "检查时间：{{time}}",
+      "count": "{{label}}：{{value}}",
+      "failed_heading": "发现的问题",
+      "not_evaluated": "无法检查",
+      "not_evaluated_description": "AccessFlow 无法检查以下问题，因此不确定它们是否存在。原因见服务器日志。",
+      "passed_heading": "已通过的检查（{{value}}）",
+      "passed_description": "AccessFlow 检查了以下问题，均未发现。",
+      "all_clear": "未发现问题",
+      "all_clear_description": "所有检查均已运行，没有发现需要修复的内容。",
+      "more_findings": "此处未列出：另有 {{value}} 项",
+      "open_page": "打开{{page}}",
+      "open_datasource": "打开数据源设置",
+      "open_datasource_aria": "打开数据源设置：{{name}}",
+      "release_notes": "版本说明",
+      "release_notes_aria": "版本说明（在新标签页中打开）",
+      "details": {
+        "stage": "第 {{stage}} 阶段：可审批 {{eligible}} 人，需要 {{required}} 人",
+        "stage_datasource": "第 {{stage}} 阶段，仅计算分配给数据源 {{datasource_name}} 的审核人：可审批 {{eligible}} 人，需要 {{required}} 人",
+        "connector": "连接器：{{connector}}",
+        "failed_requests": "失败的查询：{{queries}} 个中有 {{errors}} 个",
+        "replica": "副本：{{replica}}",
+        "failed_deliveries": "失败的投递：{{failures}}",
+        "failed_in_a_row": "连续失败的投递：{{consecutive_failures}}",
+        "certificate_unreadable": "无法读取该证书。",
+        "expired": "已于 {{date}} 过期",
+        "expires": "将于 {{date}} 过期",
+        "failed_analyses": "失败的分析：{{analyses}} 次中有 {{failures}} 次",
+        "versions": "已安装：{{current_version}}。最新：{{latest_version}}。"
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "正在使用演示加密密钥",
+          "explanation": "已保存的密码和机密使用 AccessFlow 公开的演示密钥加密，任何拿到数据库的人都能读取它们。请在服务器环境中设置您自己的 ENCRYPTION_KEY。用旧密钥保存的机密需要重新输入。更改密钥之前，请让所有使用双因素登录的用户先将其关闭，否则他们将无法再登录。如果未设置 AUDIT_HMAC_KEY，即使没有任何记录被更改，审计日志的完整性检查随后也会失败。"
+        },
+        "JWT_KEY_DEMO": {
+          "title": "正在使用演示登录密钥",
+          "explanation": "登录会话使用 AccessFlow 公开的演示密钥签名，任何人都可以为任意用户创建有效会话。请在服务器环境中设置您自己的 JWT_PRIVATE_KEY。"
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "数据源使用了其他组织的审核计划",
+          "explanation": "这些数据源不接受任何审核人，因此需要审批的查询会一直等到超时。请在数据源设置中选择您自己的审核计划。"
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "审核计划没有审批人",
+          "explanation": "这些审核计划要求审批，但没有指定任何可以审批的人，因此其查询无法获批。请为计划添加审批人。"
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "审核阶段的审批人不足",
+          "explanation": "这些阶段所需的审批数多于可以审批的人数，因此其查询永远无法获批。请添加审批人或减少所需的审批数。如果列出了数据源，审批人还必须是分配给该数据源的审核人之一。"
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "数据库驱动或引擎不可用",
+          "explanation": "这些数据源所需的驱动或引擎未安装，也无法下载，因此其查询会失败。请检查服务器上的离线模式和驱动缓存，然后安装连接器。"
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML 登录没有证书",
+          "explanation": "SAML 已开启，但缺少身份提供商的签名证书，因此没有人能通过 SAML 登录。请添加证书。"
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "身份提供商证书已过期",
+          "explanation": "用于证明 SAML 登录来自您的身份提供商的证书已过期或无法读取，因此 SAML 登录可能失败。请添加提供商当前的证书。"
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "SAML 请求证书已过期",
+          "explanation": "AccessFlow 用来签名 SAML 请求的证书已过期或无法读取，因此您的身份提供商可能拒绝登录。请在服务器环境中设置新的密钥和证书（ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM 和 ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM），然后在身份提供商处登记新证书。"
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "数据源没有审核计划",
+          "explanation": "这些数据源没有审核计划，因此只有可以覆盖审核决定的人才能审批其查询。无人审批的查询会超时。"
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "审批人自己的请求无法获批",
+          "explanation": "这些阶段的审批人数恰好等于所需人数。任何人都不能审批自己的请求，因此审批人提交的请求永远得不到足够的审批。请再添加一名审批人。如果列出了数据源，审批人还必须是分配给该数据源的审核人之一。"
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "只有服务账号可以审批",
+          "explanation": "这些阶段的审批人全部是服务账号，因此没有真人可以审批请求。请添加一名真人作为审批人。如果列出了数据源，审批人还必须是分配给该数据源的审核人之一。"
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "数据源上有大量失败的查询",
+          "explanation": "过去 24 小时内，这些数据源上至少一半的查询失败。请检查连接信息以及数据库是否可以访问。修复后，该问题最多可能在列表中保留 24 小时。"
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "只读副本没有响应",
+          "explanation": "由于没有响应，AccessFlow 已停止使用这些只读副本。读取会转到其他副本或主数据库。请检查副本及其连接信息。"
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "无法发送通知",
+          "explanation": "没有启用的通知渠道，也没有设置邮件服务器，因此没有人会通过邮件或聊天收到请求提醒。AccessFlow 内和浏览器中的通知仍然有效。请添加渠道。"
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Webhook、PagerDuty 或工单通知未送达",
+          "explanation": "过去 24 小时内，这些渠道至少放弃了一条通知，可能有人因此错过。请检查渠道的地址和凭据，然后发送测试。修复后，该问题最多可能在列表中保留 24 小时。"
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "审计日志导出失败",
+          "explanation": "最近向这些审计接收器的投递全部失败，因此您的外部日志系统缺少最近的事件。请检查接收器的地址和凭据。"
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "身份提供商证书即将过期",
+          "explanation": "该证书过期后，SAML 登录可能停止工作。请从您的身份提供商获取新证书，并在该日期之前添加。"
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "SAML 请求证书即将过期",
+          "explanation": "AccessFlow 用来签名 SAML 请求的证书过期后，您的身份提供商可能拒绝登录。请在该日期之前在服务器环境中设置新的密钥和证书（ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM 和 ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM），然后在身份提供商处登记新证书。"
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM 没有有效令牌",
+          "explanation": "已开启通过 SCIM 预配用户，但没有有效令牌，因此您的身份提供商无法创建或更新用户。请创建令牌，并在身份提供商处填写。"
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "AI 配置无法使用",
+          "explanation": "这些 AI 配置无法分析查询，通常是因为缺少 API 密钥。依赖它们的请求会在没有 AI 风险评级的情况下交给审核人。请完善配置。"
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "大量 AI 分析失败",
+          "explanation": "过去 24 小时内至少一半的 AI 查询分析失败，因此审核人经常在没有风险评级的情况下做决定。请检查 API 密钥、模型名称和令牌预算。修复后，该问题最多可能在列表中保留 24 小时。"
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "有新的 AccessFlow 版本",
+          "explanation": "已发布更新的版本。更新前请阅读版本说明。"
+        }
       }
     },
     "organizations": {
@@ -1943,7 +2075,8 @@
       "step_status_skipped": "已跳过",
       "progress_aria": "设置进度",
       "expand": "显示设置清单",
-      "collapse": "隐藏设置清单"
+      "collapse": "隐藏设置清单",
+      "check_configuration": "检查配置"
     },
     "users": {
       "title": "用户",
@@ -4560,6 +4693,16 @@
       "PERMISSION_LOST": "提交者已无权进行此调用",
       "BUDGET_EXHAUSTED": "连接器的月度预算已用完",
       "RULE_INVALID": "无法再读取周期规则"
+    },
+    "configuration_severity": {
+      "CRITICAL": "严重",
+      "WARNING": "警告",
+      "INFO": "信息"
+    },
+    "configuration_check_status": {
+      "PASSED": "通过",
+      "FAILED": "发现问题",
+      "ERROR": "无法检查"
     }
   },
   "resubmission": {
@@ -5096,7 +5239,8 @@
       "activityHeatmap": "活动热图",
       "pendingDeploymentApprovals": "待审批的部署",
       "myDeployments": "我最近的部署",
-      "deploymentVersions": "环境版本"
+      "deploymentVersions": "环境版本",
+      "configurationHealth": "配置状况"
     },
     "needs_attention": {
       "declined": "已拒绝或失败",

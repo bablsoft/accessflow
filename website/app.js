@@ -396,6 +396,7 @@
       'cfg-service-accounts': '/docs/configuration/users-roles/',
       'cfg-network-zones': '/docs/configuration/users-roles/',
       'cfg-settings-hub': '/docs/configuration/users-roles/',
+      'cfg-configuration-checkup': '/docs/configuration/users-roles/',
       'cfg-users': '/docs/configuration/users-roles/',
       'iac': '/docs/iac/',
       'iac-ci': '/docs/iac/',

@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
+  ConfigurationCheckStatus,
+  ConfigurationSeverity,
   GovernancePresetItemKind,
   GovernancePresetItemStatus,
   GovernancePresetKey,
@@ -1438,6 +1440,15 @@ export const governancePresetSkipReasonLabel = (
   t: TFunction,
   v: GovernancePresetSkipReason,
 ): string => t(`admin.governance_presets.skip_reason.${v}` as const);
+
+/** A cached app can meet a newer server, so an unknown severity shows as is. */
+export const configurationSeverityLabel = (t: TFunction, v: ConfigurationSeverity): string =>
+  t(`enums.configuration_severity.${v}` as const, { defaultValue: v });
+
+export const configurationCheckStatusLabel = (
+  t: TFunction,
+  v: ConfigurationCheckStatus,
+): string => t(`enums.configuration_check_status.${v}` as const);
 
 /** Functional permission names have no exhaustive union on the wire, so an unknown one shows as is. */
 export const permissionLabel = (t: TFunction, name: string): string =>

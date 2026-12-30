@@ -40,6 +40,7 @@ const ROUTE_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['/admin/audit-sinks', 'nav.audit_sinks'],
   ['/admin/ai-configs', 'nav.ai_configs'],
   ['/admin/connectors', 'nav.connectors'],
+  ['/admin/checkup', 'nav.configuration_checkup'],
   ['/admin/audit-log', 'nav.audit'],
   ['/admin/languages', 'nav.languages'],
   ['/admin/anomalies', 'nav.anomalies'],

@@ -144,7 +144,8 @@
     "pin": "Épingler {{page}}",
     "unpin": "Désépingler {{page}}",
     "apiCallTemplates": "Modèles d’appel",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "configuration_checkup": "Vérification de la configuration"
   },
   "auth": {
     "session_expired": "Session expirée",
@@ -1880,7 +1881,138 @@
         "langfuse": "Envoyez les traces d’IA à Langfuse et gérez-y les prompts.",
         "help_agent": "Configurez l’assistant qui répond à partir de la documentation.",
         "organizations": "Gérez les organisations et leurs quotas.",
-        "jobs": "Vérifiez que les tâches d’arrière-plan s’exécutent."
+        "jobs": "Vérifiez que les tâches d’arrière-plan s’exécutent.",
+        "configuration_checkup": "Voyez ce qui est défaillant ou risqué dans votre configuration, et où le corriger."
+      },
+      "open_checkup": "Ouvrir la vérification de la configuration"
+    },
+    "checkup": {
+      "title": "Vérification de la configuration",
+      "subtitle": "Ce qui est défaillant ou risqué dans votre configuration, et où le corriger.",
+      "run_again": "Relancer",
+      "load_error": "La configuration n'a pas pu être vérifiée",
+      "evaluated_at": "Vérifié le {{time}}",
+      "count": "{{label}} : {{value}}",
+      "failed_heading": "Problèmes détectés",
+      "not_evaluated": "N'a pas pu être vérifié",
+      "not_evaluated_description": "AccessFlow n'a pas pu rechercher ces problèmes : on ignore donc s'ils existent. La raison figure dans le journal du serveur.",
+      "passed_heading": "Vérifications réussies ({{value}})",
+      "passed_description": "AccessFlow a recherché ces problèmes et ne les a pas trouvés.",
+      "all_clear": "Aucun problème détecté",
+      "all_clear_description": "Toutes les vérifications ont été effectuées et aucune n'a trouvé d'élément à corriger.",
+      "more_findings": "Non affichés ici : {{value}} de plus",
+      "open_page": "Ouvrir {{page}}",
+      "open_datasource": "Ouvrir les paramètres de la source de données",
+      "open_datasource_aria": "Ouvrir les paramètres de la source de données : {{name}}",
+      "release_notes": "Notes de version",
+      "release_notes_aria": "Notes de version (s'ouvre dans un nouvel onglet)",
+      "details": {
+        "stage": "Étape {{stage}} : {{eligible}} éligibles, {{required}} requis",
+        "stage_datasource": "Étape {{stage}}, en ne comptant que les réviseurs affectés à la source de données {{datasource_name}} : {{eligible}} éligibles, {{required}} requis",
+        "connector": "Connecteur : {{connector}}",
+        "failed_requests": "Requêtes échouées : {{errors}} sur {{queries}}",
+        "replica": "Réplica : {{replica}}",
+        "failed_deliveries": "Envois échoués : {{failures}}",
+        "failed_in_a_row": "Envois échoués d'affilée : {{consecutive_failures}}",
+        "certificate_unreadable": "Le certificat est illisible.",
+        "expired": "Expiré le {{date}}",
+        "expires": "Expire le {{date}}",
+        "failed_analyses": "Analyses échouées : {{failures}} sur {{analyses}}",
+        "versions": "Installée : {{current_version}}. Dernière : {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Clé de chiffrement de démonstration utilisée",
+          "explanation": "Les mots de passe et secrets enregistrés sont chiffrés avec la clé de démonstration publiée par AccessFlow : quiconque obtient la base de données peut les lire. Définissez votre propre ENCRYPTION_KEY dans l'environnement du serveur. Les secrets enregistrés avec l'ancienne clé devront être saisis à nouveau. Avant de la changer, demandez à tous ceux qui utilisent la connexion à deux facteurs de la désactiver, sinon ils ne pourront plus se connecter. Si AUDIT_HMAC_KEY n'est pas définie, le contrôle d'intégrité du journal d'audit échouera aussi, bien qu'aucune entrée n'ait été modifiée."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Clé de connexion de démonstration utilisée",
+          "explanation": "Les sessions sont signées avec la clé de démonstration publiée par AccessFlow : n'importe qui peut créer une session valide pour n'importe quel utilisateur. Définissez votre propre JWT_PRIVATE_KEY dans l'environnement du serveur."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "Source de données utilisant le plan de revue d'une autre organisation",
+          "explanation": "Aucun réviseur n'est accepté pour ces sources de données : une requête à approuver attend jusqu'à son expiration. Choisissez l'un de vos plans de revue dans les paramètres de la source de données."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Plan de revue sans approbateur",
+          "explanation": "Ces plans de revue exigent une approbation mais ne désignent personne pour la donner : leurs requêtes ne peuvent pas être approuvées. Ajoutez un approbateur au plan."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Trop peu d'approbateurs dans une étape de revue",
+          "explanation": "Ces étapes exigent plus d'approbations qu'il n'y a de personnes pouvant approuver : leurs requêtes ne pourront jamais être approuvées. Ajoutez des approbateurs ou exigez moins d'approbations. Si une source de données est indiquée, l'approbateur doit aussi faire partie de ses réviseurs affectés."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Pilote ou moteur de base de données indisponible",
+          "explanation": "Le pilote ou le moteur nécessaire à ces sources de données n'est pas installé et ne peut pas être téléchargé : leurs requêtes échouent. Vérifiez le mode hors ligne et le cache des pilotes sur le serveur, puis installez le connecteur."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "Connexion SAML sans certificat",
+          "explanation": "SAML est activé, mais le certificat de signature du fournisseur d'identité est absent : personne ne peut se connecter avec SAML. Ajoutez le certificat."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Certificat du fournisseur d'identité expiré",
+          "explanation": "Le certificat qui prouve que les connexions SAML viennent de votre fournisseur d'identité a expiré ou est illisible : la connexion SAML peut échouer. Ajoutez le certificat actuel du fournisseur."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "Certificat des requêtes SAML expiré",
+          "explanation": "Le certificat avec lequel AccessFlow signe ses requêtes SAML a expiré ou est illisible : votre fournisseur d'identité peut refuser les connexions. Définissez une nouvelle clé et un nouveau certificat dans l'environnement du serveur (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM et ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), puis enregistrez le nouveau certificat auprès de votre fournisseur d'identité."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Source de données sans plan de revue",
+          "explanation": "Ces sources de données n'ont pas de plan de revue : seule une personne pouvant outrepasser les décisions de revue peut approuver leurs requêtes. Une requête que personne n'approuve expire."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Les approbateurs ne peuvent pas faire approuver leurs propres demandes",
+          "explanation": "Ces étapes ont exactement le nombre d'approbateurs requis. Personne ne peut approuver sa propre demande : celle d'un approbateur n'obtiendra donc jamais assez d'approbations. Ajoutez un approbateur. Si une source de données est indiquée, l'approbateur doit aussi faire partie de ses réviseurs affectés."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Seuls des comptes de service peuvent approuver",
+          "explanation": "Tous les approbateurs de ces étapes sont des comptes de service : aucune personne ne peut approuver une demande. Ajoutez une personne comme approbateur. Si une source de données est indiquée, l'approbateur doit aussi faire partie de ses réviseurs affectés."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Nombreuses requêtes échouées sur une source de données",
+          "explanation": "Au moins la moitié des requêtes sur ces sources de données ont échoué au cours des dernières 24 heures. Vérifiez les informations de connexion et l'accessibilité de la base de données. Une fois corrigé, ce problème peut rester dans la liste jusqu'à 24 heures."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "Réplica de lecture sans réponse",
+          "explanation": "AccessFlow n'utilise plus ces réplicas de lecture car ils ne répondent pas. Les lectures vont vers un autre réplica ou vers la base de données principale. Vérifiez le réplica et ses informations de connexion."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "Aucun moyen d'envoyer des notifications",
+          "explanation": "Aucun canal de notification n'est actif et aucun serveur de messagerie n'est configuré : personne n'est averti des demandes par e-mail ou messagerie instantanée. Les notifications dans AccessFlow et dans le navigateur fonctionnent toujours. Ajoutez un canal."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Notifications par webhook, PagerDuty ou ticket non distribuées",
+          "explanation": "Ces canaux ont abandonné l'envoi d'au moins une notification au cours des dernières 24 heures : quelqu'un a pu la manquer. Vérifiez l'adresse et les identifiants du canal, puis envoyez un test. Une fois corrigé, ce problème peut rester dans la liste jusqu'à 24 heures."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "L'export du journal d'audit échoue",
+          "explanation": "Les derniers envois vers ces puits d'audit ont tous échoué : il manque des événements récents dans votre système de journalisation externe. Vérifiez l'adresse et les identifiants du puits d'audit."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "Certificat du fournisseur d'identité bientôt expiré",
+          "explanation": "À l'expiration de ce certificat, la connexion SAML pourrait cesser de fonctionner. Obtenez le nouveau certificat auprès de votre fournisseur d'identité et ajoutez-le avant cette date."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "Certificat des requêtes SAML bientôt expiré",
+          "explanation": "À l'expiration du certificat avec lequel AccessFlow signe ses requêtes SAML, votre fournisseur d'identité pourrait refuser les connexions. Avant cette date, définissez une nouvelle clé et un nouveau certificat dans l'environnement du serveur (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM et ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), puis enregistrez le nouveau certificat auprès de votre fournisseur d'identité."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM sans jeton actif",
+          "explanation": "Le provisionnement des utilisateurs par SCIM est activé, mais il n'y a aucun jeton actif : votre fournisseur d'identité ne peut ni créer ni modifier des utilisateurs. Créez un jeton et saisissez-le chez votre fournisseur d'identité."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "Configuration d'IA inutilisable",
+          "explanation": "Ces configurations d'IA ne peuvent pas analyser les requêtes, le plus souvent parce que la clé d'API est absente. Les demandes qui en dépendent arrivent chez un réviseur sans évaluation du risque par l'IA. Complétez la configuration."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Nombreuses analyses d'IA échouées",
+          "explanation": "Au moins la moitié des analyses de requêtes par l'IA ont échoué au cours des dernières 24 heures : les réviseurs décident souvent sans évaluation du risque. Vérifiez la clé d'API, le nom du modèle et le budget de jetons. Une fois corrigé, ce problème peut rester dans la liste jusqu'à 24 heures."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "Nouvelle version d'AccessFlow disponible",
+          "explanation": "Une version plus récente a été publiée. Lisez les notes de version avant de mettre à jour."
+        }
       }
     },
     "organizations": {
@@ -1943,7 +2075,8 @@
       "step_status_skipped": "Ignoré",
       "progress_aria": "Progression de la configuration",
       "expand": "Afficher la liste de configuration",
-      "collapse": "Masquer la liste de configuration"
+      "collapse": "Masquer la liste de configuration",
+      "check_configuration": "Vérifier la configuration"
     },
     "users": {
       "title": "Utilisateurs",
@@ -4560,6 +4693,16 @@
       "PERMISSION_LOST": "Le demandeur n’a plus accès à cet appel",
       "BUDGET_EXHAUSTED": "Le budget mensuel du connecteur est épuisé",
       "RULE_INVALID": "La règle de récurrence n’est plus lisible"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Critique",
+      "WARNING": "Avertissement",
+      "INFO": "Information"
+    },
+    "configuration_check_status": {
+      "PASSED": "Réussie",
+      "FAILED": "Problème détecté",
+      "ERROR": "N'a pas pu être vérifié"
     }
   },
   "resubmission": {
@@ -5096,7 +5239,8 @@
       "activityHeatmap": "Carte d'activité",
       "pendingDeploymentApprovals": "Approbations de déploiement en attente",
       "myDeployments": "Mes déploiements récents",
-      "deploymentVersions": "Versions par environnement"
+      "deploymentVersions": "Versions par environnement",
+      "configurationHealth": "État de la configuration"
     },
     "needs_attention": {
       "declined": "Refusées ou échouées",

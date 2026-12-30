@@ -55,6 +55,7 @@ test.describe.serial('/dashboard personalized home', () => {
     await expect(page.getByTestId('dashboard-widget-needsAttention')).toBeVisible();
     await expect(page.getByTestId('dashboard-widget-pendingApprovals')).toBeVisible();
     await expect(page.getByTestId('dashboard-widget-recentQueries')).toBeVisible();
+    await expect(page.getByTestId('dashboard-widget-configurationHealth')).toBeVisible();
     await expect(page.getByTestId('dashboard-widget-trends')).toBeVisible();
     await expect(page.getByTestId('dashboard-widget-suggestions')).toBeVisible();
     await expect(page.getByTestId('dashboard-widget-anomalies')).toBeVisible();

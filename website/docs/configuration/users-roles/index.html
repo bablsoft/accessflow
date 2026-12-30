@@ -228,6 +228,7 @@
           <nav class="docs-toc">
             <p class="docs-toc-label">Users & roles</p>
             <a href="#cfg-settings-hub">Settings page</a>
+            <a href="#cfg-configuration-checkup">Configuration checkup</a>
             <a href="#cfg-organizations">Organizations & quotas</a>
             <a href="#cfg-job-monitoring">Scheduled jobs</a>
             <a href="#cfg-languages">Languages & localization</a>
@@ -313,6 +314,48 @@
             <strong>Good to know.</strong> The page gives nobody extra access. It shows the same
             configuration pages as your sidebar, so two people with different roles see different
             cards. If your role includes no configuration pages, the Settings link is not shown.
+          </p>
+        </section>
+
+<section class="docs-section">
+<h2 id="cfg-configuration-checkup">Configuration checkup</h2>
+          <p>
+            <strong>What it is.</strong> One page that tells you what is broken or risky in your
+            configuration, why it matters, and where to fix it. For example, it finds a datasource
+            without a review plan, a review stage that nobody can complete, a sign-in certificate that
+            is about to expire, or a webhook that no longer receives notifications.
+          </p>
+          <p>
+            <strong>Use it.</strong> Open <strong>Configuration checkup</strong> under
+            <strong>System</strong> in the sidebar, or go to <code>/admin/checkup</code>. The worst
+            problems come first. Follow the link on a problem to the page that fixes it, then come back
+            and click <strong>Run again</strong>. Problems that are counted over the last 24 hours, such
+            as failed queries, can stay on the list for up to a day after you fix them.
+          </p>
+          <ul>
+            <li><em>Critical</em>: fix this first. Secrets are not safe, or people may be unable to sign
+              in or get queries approved.</li>
+            <li><em>Warning</em>: fix this soon. A feature does not work as it should, or will soon stop
+              working.</li>
+            <li><em>Info</em>: good to know, such as a new AccessFlow version.</li>
+            <li><em>Could not be checked</em>: AccessFlow could not run the check, so it does not know
+              whether there is a problem. The server log has the reason.</li>
+          </ul>
+          <p>
+            <strong>See it sooner.</strong> The <strong>Configuration health</strong> widget on the
+            dashboard shows how many problems there are and the three most important ones. The
+            <a href="#cfg-settings-hub">Settings page</a> shows the same counts.
+          </p>
+          <p>
+            <strong>Good to know.</strong> The checkup only reads; it changes nothing. You need a
+            role that can see setup progress, as the Admin role can. A problem has no link when it is
+            fixed in the server environment, such as a demo key, or when your role cannot open the page
+            that fixes it.
+          </p>
+          <p>
+            <strong>What it cannot see.</strong> Failed deliveries are recorded for webhook, PagerDuty,
+            ServiceNow and Jira channels only. To check an email or chat channel, send a test
+            notification from the channel's page.
           </p>
         </section>
 

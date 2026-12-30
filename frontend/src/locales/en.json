@@ -144,7 +144,8 @@
     "pin": "Pin {{page}}",
     "unpin": "Unpin {{page}}",
     "apiCallTemplates": "Call templates",
-    "settings": "Settings"
+    "settings": "Settings",
+    "configuration_checkup": "Configuration checkup"
   },
   "auth": {
     "session_expired": "Session expired",
@@ -1880,7 +1881,138 @@
         "langfuse": "Send AI traces to Langfuse and manage prompts there.",
         "help_agent": "Set up the in-app assistant that answers from the documentation.",
         "organizations": "Manage organizations and their quotas.",
-        "jobs": "Check that background jobs are running."
+        "jobs": "Check that background jobs are running.",
+        "configuration_checkup": "See what is broken or risky in your configuration, and where to fix it."
+      },
+      "open_checkup": "Open the configuration checkup"
+    },
+    "checkup": {
+      "title": "Configuration checkup",
+      "subtitle": "What is broken or risky in your configuration, and where to fix it.",
+      "run_again": "Run again",
+      "load_error": "The configuration could not be checked",
+      "evaluated_at": "Checked on {{time}}",
+      "count": "{{label}}: {{value}}",
+      "failed_heading": "Problems found",
+      "not_evaluated": "Could not be checked",
+      "not_evaluated_description": "AccessFlow could not look for these problems, so it does not know whether there are any. The server log has the reason.",
+      "passed_heading": "Passed checks ({{value}})",
+      "passed_description": "AccessFlow looked for these problems and did not find them.",
+      "all_clear": "No problems found",
+      "all_clear_description": "Every check ran, and none of them found anything to fix.",
+      "more_findings": "Not listed here: {{value}} more",
+      "open_page": "Open {{page}}",
+      "open_datasource": "Open datasource settings",
+      "open_datasource_aria": "Open datasource settings: {{name}}",
+      "release_notes": "Release notes",
+      "release_notes_aria": "Release notes (opens in a new tab)",
+      "details": {
+        "stage": "Stage {{stage}}: {{eligible}} eligible, {{required}} required",
+        "stage_datasource": "Stage {{stage}}, counting only the reviewers assigned to datasource {{datasource_name}}: {{eligible}} eligible, {{required}} required",
+        "connector": "Connector: {{connector}}",
+        "failed_requests": "Failed queries: {{errors}} of {{queries}}",
+        "replica": "Replica: {{replica}}",
+        "failed_deliveries": "Failed deliveries: {{failures}}",
+        "failed_in_a_row": "Failed deliveries in a row: {{consecutive_failures}}",
+        "certificate_unreadable": "The certificate cannot be read.",
+        "expired": "Expired on {{date}}",
+        "expires": "Expires on {{date}}",
+        "failed_analyses": "Failed analyses: {{failures}} of {{analyses}}",
+        "versions": "Installed: {{current_version}}. Latest: {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Demo encryption key in use",
+          "explanation": "Stored passwords and secrets are encrypted with the demo key that AccessFlow publishes, so anyone who gets hold of the database can read them. Set your own ENCRYPTION_KEY in the server environment. Secrets saved with the old key have to be entered again. Before you change it, have everyone who uses two-factor sign-in turn it off, or they can no longer sign in. If AUDIT_HMAC_KEY is not set, the integrity check of the audit log then fails too, although no entry was changed."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Demo sign-in key in use",
+          "explanation": "Sign-in sessions are signed with the demo key that AccessFlow publishes, so anyone can create a valid session for any user. Set your own JWT_PRIVATE_KEY in the server environment."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "Datasource uses another organization's review plan",
+          "explanation": "No reviewer is accepted for these datasources, so a query that needs approval waits until it times out. Choose one of your own review plans in the datasource settings."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Review plan without approvers",
+          "explanation": "These review plans ask for approval but name nobody who can give it, so their queries cannot be approved. Add an approver to the plan."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Too few approvers in a review stage",
+          "explanation": "These stages need more approvals than there are people who can approve, so their queries can never be approved. Add approvers or require fewer approvals. If a datasource is named, the approver must also be one of its assigned reviewers."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Database driver or engine not available",
+          "explanation": "The driver or engine these datasources need is not installed and cannot be downloaded, so their queries fail. Check offline mode and the driver cache on the server, then install the connector."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML sign-in has no certificate",
+          "explanation": "SAML is switched on but the identity provider's signing certificate is missing, so nobody can sign in with SAML. Add the certificate."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Identity provider certificate expired",
+          "explanation": "The certificate that proves SAML sign-ins come from your identity provider has expired or cannot be read, so SAML sign-in may fail. Add the provider's current certificate."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "SAML request certificate expired",
+          "explanation": "The certificate AccessFlow signs its SAML requests with has expired or cannot be read, so your identity provider may refuse sign-ins. Set a new key and certificate in the server environment (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM and ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), then register the new certificate with your identity provider."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Datasource without a review plan",
+          "explanation": "These datasources have no review plan, so only someone who may override review decisions can approve their queries. A query nobody approves times out."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Approvers cannot get their own requests approved",
+          "explanation": "These stages have exactly as many approvers as they need. Nobody can approve their own request, so a request from one of the approvers can never collect enough approvals. Add one more approver. If a datasource is named, the approver must also be one of its assigned reviewers."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Only service accounts can approve",
+          "explanation": "Every approver in these stages is a service account, so no person can approve a request. Add a person as an approver. If a datasource is named, the approver must also be one of its assigned reviewers."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Many failing queries on a datasource",
+          "explanation": "At least half of the queries on these datasources failed in the last 24 hours. Check the connection details and whether the database is reachable. After you fix it, this can stay on the list for up to 24 hours."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "Read replica not responding",
+          "explanation": "AccessFlow has stopped using these read replicas because they do not respond. Reads go to another replica or to the primary database. Check the replica and its connection details."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "No way to send notifications",
+          "explanation": "No notification channel is active and no email server is set up, so nobody is told about requests by email or chat. Notifications inside AccessFlow and in the browser still work. Add a channel."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Webhook, PagerDuty or ticket notifications are not delivered",
+          "explanation": "These channels gave up on at least one notification in the last 24 hours, so somebody may have missed it. Check the channel's address and credentials, then send a test. After you fix it, this can stay on the list for up to 24 hours."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "Audit log export is failing",
+          "explanation": "The last deliveries to these audit sinks all failed, so your external log system is missing recent events. Check the sink's address and credentials."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "Identity provider certificate expires soon",
+          "explanation": "When this certificate expires, SAML sign-in may stop working. Get the new certificate from your identity provider and add it before that date."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "SAML request certificate expires soon",
+          "explanation": "When the certificate AccessFlow signs its SAML requests with expires, your identity provider may refuse sign-ins. Before that date, set a new key and certificate in the server environment (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM and ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), then register the new certificate with your identity provider."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM has no active token",
+          "explanation": "User provisioning over SCIM is switched on, but there is no active token, so your identity provider cannot create or update users. Create a token and enter it at your identity provider."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "AI configuration cannot be used",
+          "explanation": "These AI configurations cannot analyze queries, usually because the API key is missing. Requests that rely on them go to a reviewer without an AI risk rating. Complete the configuration."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Many failing AI analyses",
+          "explanation": "At least half of the AI query analyses failed in the last 24 hours, so reviewers often decide without a risk rating. Check the API key, the model name and the token budget. After you fix it, this can stay on the list for up to 24 hours."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "New AccessFlow version available",
+          "explanation": "A newer version has been released. Read the release notes before you update."
+        }
       }
     },
     "organizations": {
@@ -1943,7 +2075,8 @@
       "step_status_skipped": "Skipped",
       "progress_aria": "Setup progress",
       "expand": "Show setup checklist",
-      "collapse": "Hide setup checklist"
+      "collapse": "Hide setup checklist",
+      "check_configuration": "Check configuration"
     },
     "groups": {
       "title": "User groups",
@@ -4598,6 +4731,16 @@
       "PERMISSION_LOST": "The submitter no longer has access to this call",
       "BUDGET_EXHAUSTED": "The connector’s monthly budget is used up",
       "RULE_INVALID": "The recurrence rule can no longer be read"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Critical",
+      "WARNING": "Warning",
+      "INFO": "Info"
+    },
+    "configuration_check_status": {
+      "PASSED": "Passed",
+      "FAILED": "Problem found",
+      "ERROR": "Could not be checked"
     }
   },
   "resubmission": {
@@ -5096,7 +5239,8 @@
       "activityHeatmap": "Activity heatmap",
       "pendingDeploymentApprovals": "Pending deployment approvals",
       "myDeployments": "My recent deployments",
-      "deploymentVersions": "Environment versions"
+      "deploymentVersions": "Environment versions",
+      "configurationHealth": "Configuration health"
     },
     "needs_attention": {
       "declined": "Declined or failed",

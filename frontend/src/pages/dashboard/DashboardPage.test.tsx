@@ -34,6 +34,7 @@ const {
   listQueries,
   listApis,
   listDeployments,
+  getCheckup,
 } = vi.hoisted(() => ({
   fetchSummary: vi.fn(),
   fetchTrends: vi.fn(),
@@ -51,6 +52,7 @@ const {
   listQueries: vi.fn(),
   listApis: vi.fn(),
   listDeployments: vi.fn(),
+  getCheckup: vi.fn(),
 }));
 
 vi.mock('@/api/dashboard', () => ({
@@ -114,6 +116,11 @@ vi.mock('@/api/deploymentVersions', async () => {
     await vi.importActual<typeof import('@/api/deploymentVersions')>('@/api/deploymentVersions');
   return { ...actual, listDeploymentEnvironmentVersions: listVersions };
 });
+
+vi.mock('@/api/admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/admin')>()),
+  getConfigurationCheckup: getCheckup,
+}));
 
 vi.mock('@/components/charts', async () => {
   const { bklitChartMocks } = await import('@/components/dashboard/chartsTestMocks');
@@ -322,6 +329,12 @@ describe('DashboardPage', () => {
     for (const list of [listQueries, listApis, listDeployments]) {
       list.mockReset().mockResolvedValue(pageOf([]));
     }
+    getCheckup.mockReset().mockResolvedValue({
+      evaluated_at: '2026-06-20T10:00:00Z',
+      summary: { critical: 0, warning: 0, info: 0 },
+      areas: [],
+      checks: [],
+    });
     exportSummary.mockResolvedValue({ blob: new Blob(['x']), filename: 'dashboard-summary.pdf' });
     // jsdom lacks object-URL helpers used by the export download.
     URL.createObjectURL = vi.fn(() => 'blob:x');
@@ -420,6 +433,25 @@ describe('DashboardPage', () => {
       for (const list of [listQueries, listApis, listDeployments]) {
         await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
       }
+    });
+  });
+
+  describe('configuration health (#1466)', () => {
+    it('shows the checkup, and Refresh runs it again', async () => {
+      renderPage();
+      const widget = await screen.findByTestId('dashboard-widget-configurationHealth');
+      expect(await within(widget).findByText('No problems found')).toBeInTheDocument();
+      expect(getCheckup).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+      await waitFor(() => expect(getCheckup).toHaveBeenCalledTimes(2));
+    });
+
+    it('is not offered without SETUP_PROGRESS_VIEW, and sends no request', async () => {
+      setRole('ANALYST');
+      renderPage();
+      await screen.findByTestId('dashboard-widget-recentQueries');
+      expect(screen.queryByTestId('dashboard-widget-configurationHealth')).not.toBeInTheDocument();
+      expect(getCheckup).not.toHaveBeenCalled();
     });
   });
 

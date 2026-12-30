@@ -36,6 +36,7 @@ export const DOCS_ANCHOR_PAGES = {
   'cfg-service-accounts': 'configuration/users-roles/',
   'cfg-network-zones': 'configuration/users-roles/',
   'cfg-settings-hub': 'configuration/users-roles/',
+  'cfg-configuration-checkup': 'configuration/users-roles/',
   'cfg-access-requests': 'configuration/users-roles/',
   'cfg-break-glass': 'configuration/users-roles/',
   'cfg-groups': 'configuration/users-roles/',

@@ -144,7 +144,8 @@
     "pin": "{{page}} 고정",
     "unpin": "{{page}} 고정 해제",
     "apiCallTemplates": "호출 템플릿",
-    "settings": "설정"
+    "settings": "설정",
+    "configuration_checkup": "구성 점검"
   },
   "auth": {
     "session_expired": "세션이 만료되었습니다",
@@ -1880,7 +1881,138 @@
         "langfuse": "AI 추적을 Langfuse로 보내고 그곳에서 프롬프트를 관리합니다.",
         "help_agent": "문서를 바탕으로 답하는 앱 내 도우미를 설정합니다.",
         "organizations": "조직과 할당량을 관리합니다.",
-        "jobs": "백그라운드 작업이 실행 중인지 확인합니다."
+        "jobs": "백그라운드 작업이 실행 중인지 확인합니다.",
+        "configuration_checkup": "구성에서 고장 났거나 위험한 부분과 해결할 위치를 확인합니다."
+      },
+      "open_checkup": "구성 점검 열기"
+    },
+    "checkup": {
+      "title": "구성 점검",
+      "subtitle": "구성에서 고장 났거나 위험한 부분과 해결할 위치입니다.",
+      "run_again": "다시 점검",
+      "load_error": "구성을 점검하지 못했습니다",
+      "evaluated_at": "점검 시각: {{time}}",
+      "count": "{{label}}: {{value}}",
+      "failed_heading": "발견된 문제",
+      "not_evaluated": "점검하지 못함",
+      "not_evaluated_description": "AccessFlow가 다음 문제를 확인하지 못해 실제로 있는지 알 수 없습니다. 원인은 서버 로그에 있습니다.",
+      "passed_heading": "통과한 점검({{value}})",
+      "passed_description": "AccessFlow가 다음 문제를 확인했으며 발견되지 않았습니다.",
+      "all_clear": "발견된 문제 없음",
+      "all_clear_description": "모든 점검을 실행했으며 해결할 문제가 없습니다.",
+      "more_findings": "여기에 표시되지 않은 항목: {{value}}개",
+      "open_page": "{{page}} 열기",
+      "open_datasource": "데이터소스 설정 열기",
+      "open_datasource_aria": "데이터소스 설정 열기: {{name}}",
+      "release_notes": "릴리스 노트",
+      "release_notes_aria": "릴리스 노트(새 탭에서 열림)",
+      "details": {
+        "stage": "{{stage}}단계: 승인 가능 {{eligible}}명, 필요 {{required}}명",
+        "stage_datasource": "{{stage}}단계, 데이터소스 {{datasource_name}}에 지정된 검토자만 계산: 승인 가능 {{eligible}}명, 필요 {{required}}명",
+        "connector": "커넥터: {{connector}}",
+        "failed_requests": "실패한 쿼리: {{queries}}건 중 {{errors}}건",
+        "replica": "복제본: {{replica}}",
+        "failed_deliveries": "실패한 전송: {{failures}}",
+        "failed_in_a_row": "연속으로 실패한 전송: {{consecutive_failures}}",
+        "certificate_unreadable": "인증서를 읽을 수 없습니다.",
+        "expired": "만료됨: {{date}}",
+        "expires": "만료 예정: {{date}}",
+        "failed_analyses": "실패한 분석: {{analyses}}건 중 {{failures}}건",
+        "versions": "설치됨: {{current_version}}. 최신: {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "데모 암호화 키 사용 중",
+          "explanation": "저장된 비밀번호와 비밀 값이 AccessFlow가 공개한 데모 키로 암호화되어 있어 데이터베이스를 손에 넣은 사람은 누구나 읽을 수 있습니다. 서버 환경에 직접 만든 ENCRYPTION_KEY를 설정하세요. 이전 키로 저장한 비밀 값은 다시 입력해야 합니다. 키를 바꾸기 전에 2단계 인증을 사용하는 모든 사용자에게 이를 해제하도록 하세요. 그러지 않으면 더 이상 로그인할 수 없습니다. AUDIT_HMAC_KEY가 설정되어 있지 않으면 변경된 항목이 없어도 이후 감사 로그의 무결성 검사도 실패합니다."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "데모 로그인 키 사용 중",
+          "explanation": "로그인 세션이 AccessFlow가 공개한 데모 키로 서명되어 있어 누구나 모든 사용자의 유효한 세션을 만들 수 있습니다. 서버 환경에 직접 만든 JWT_PRIVATE_KEY를 설정하세요."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "데이터소스가 다른 조직의 검토 계획을 사용함",
+          "explanation": "이 데이터소스에는 어떤 검토자도 인정되지 않아 승인이 필요한 쿼리는 시간이 초과될 때까지 대기합니다. 데이터소스 설정에서 자신의 조직에 있는 검토 계획을 선택하세요."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "승인자가 없는 검토 계획",
+          "explanation": "이 검토 계획은 승인을 요구하지만 승인할 사람이 지정되어 있지 않아 쿼리를 승인할 수 없습니다. 계획에 승인자를 추가하세요."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "검토 단계의 승인자가 부족함",
+          "explanation": "이 단계는 승인할 수 있는 사람보다 더 많은 승인을 요구하므로 쿼리가 절대 승인될 수 없습니다. 승인자를 추가하거나 필요한 승인 수를 줄이세요. 데이터소스가 표시되어 있으면 승인자가 그 데이터소스에 지정된 검토자이기도 해야 합니다."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "데이터베이스 드라이버 또는 엔진을 사용할 수 없음",
+          "explanation": "이 데이터소스에 필요한 드라이버나 엔진이 설치되어 있지 않고 다운로드할 수도 없어 쿼리가 실패합니다. 서버의 오프라인 모드와 드라이버 캐시를 확인한 다음 커넥터를 설치하세요."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML 로그인에 인증서가 없음",
+          "explanation": "SAML이 켜져 있지만 ID 공급자의 서명 인증서가 없어 아무도 SAML로 로그인할 수 없습니다. 인증서를 추가하세요."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "ID 공급자 인증서 만료됨",
+          "explanation": "SAML 로그인이 ID 공급자에서 온 것임을 증명하는 인증서가 만료되었거나 읽을 수 없어 SAML 로그인이 실패할 수 있습니다. 공급자의 현재 인증서를 추가하세요."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "SAML 요청 인증서 만료됨",
+          "explanation": "AccessFlow가 SAML 요청에 서명하는 인증서가 만료되었거나 읽을 수 없어 ID 공급자가 로그인을 거부할 수 있습니다. 서버 환경에 새 키와 인증서(ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM, ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM)를 설정한 다음 새 인증서를 ID 공급자에 등록하세요."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "검토 계획이 없는 데이터소스",
+          "explanation": "이 데이터소스에는 검토 계획이 없어 검토 결정을 재정의할 수 있는 사람만 쿼리를 승인할 수 있습니다. 아무도 승인하지 않은 쿼리는 시간이 초과됩니다."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "승인자가 자신의 요청을 승인받을 수 없음",
+          "explanation": "이 단계의 승인자 수는 필요한 수와 정확히 같습니다. 자신의 요청은 승인할 수 없으므로 승인자가 낸 요청은 충분한 승인을 받을 수 없습니다. 승인자를 한 명 더 추가하세요. 데이터소스가 표시되어 있으면 승인자가 그 데이터소스에 지정된 검토자이기도 해야 합니다."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "서비스 계정만 승인할 수 있음",
+          "explanation": "이 단계의 승인자가 모두 서비스 계정이어서 사람이 요청을 승인할 수 없습니다. 사람을 승인자로 추가하세요. 데이터소스가 표시되어 있으면 승인자가 그 데이터소스에 지정된 검토자이기도 해야 합니다."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "데이터소스에서 실패하는 쿼리가 많음",
+          "explanation": "지난 24시간 동안 이 데이터소스의 쿼리 중 절반 이상이 실패했습니다. 연결 정보와 데이터베이스에 접근할 수 있는지 확인하세요. 해결한 뒤에도 최대 24시간 동안 목록에 남아 있을 수 있습니다."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "읽기 복제본이 응답하지 않음",
+          "explanation": "응답이 없어 AccessFlow가 이 읽기 복제본의 사용을 중단했습니다. 읽기는 다른 복제본이나 기본 데이터베이스로 전달됩니다. 복제본과 연결 정보를 확인하세요."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "알림을 보낼 방법이 없음",
+          "explanation": "활성 알림 채널이 없고 이메일 서버도 설정되지 않아 아무도 이메일이나 채팅으로 요청을 알 수 없습니다. AccessFlow 안과 브라우저의 알림은 계속 작동합니다. 채널을 추가하세요."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "웹훅, PagerDuty 또는 티켓 알림이 전달되지 않음",
+          "explanation": "지난 24시간 동안 이 채널이 하나 이상의 알림 전송을 포기해 누군가 알림을 놓쳤을 수 있습니다. 채널의 주소와 자격 증명을 확인한 다음 테스트를 보내세요. 해결한 뒤에도 최대 24시간 동안 목록에 남아 있을 수 있습니다."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "감사 로그 내보내기 실패",
+          "explanation": "이 감사 싱크로 보낸 최근 전송이 모두 실패해 외부 로그 시스템에 최근 이벤트가 없습니다. 싱크의 주소와 자격 증명을 확인하세요."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "ID 공급자 인증서 곧 만료",
+          "explanation": "이 인증서가 만료되면 SAML 로그인이 작동하지 않을 수 있습니다. ID 공급자에서 새 인증서를 받아 그 날짜 전에 추가하세요."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "SAML 요청 인증서 곧 만료",
+          "explanation": "AccessFlow가 SAML 요청에 서명하는 인증서가 만료되면 ID 공급자가 로그인을 거부할 수 있습니다. 그 날짜 전에 서버 환경에 새 키와 인증서(ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM, ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM)를 설정한 다음 새 인증서를 ID 공급자에 등록하세요."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM에 활성 토큰이 없음",
+          "explanation": "SCIM 사용자 프로비저닝이 켜져 있지만 활성 토큰이 없어 ID 공급자가 사용자를 만들거나 변경할 수 없습니다. 토큰을 만들어 ID 공급자에 입력하세요."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "AI 구성을 사용할 수 없음",
+          "explanation": "이 AI 구성은 대개 API 키가 없어 쿼리를 분석할 수 없습니다. 이 구성을 사용하는 요청은 AI 위험 평가 없이 검토자에게 전달됩니다. 구성을 완료하세요."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "실패하는 AI 분석이 많음",
+          "explanation": "지난 24시간 동안 AI 쿼리 분석의 절반 이상이 실패해 검토자가 위험 평가 없이 결정하는 경우가 많습니다. API 키, 모델 이름, 토큰 예산을 확인하세요. 해결한 뒤에도 최대 24시간 동안 목록에 남아 있을 수 있습니다."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "새 AccessFlow 버전 사용 가능",
+          "explanation": "더 새로운 버전이 출시되었습니다. 업데이트하기 전에 릴리스 노트를 읽어 보세요."
+        }
       }
     },
     "organizations": {
@@ -1943,7 +2075,8 @@
       "step_status_skipped": "건너뜀",
       "progress_aria": "설정 진행률",
       "expand": "설정 체크리스트 표시",
-      "collapse": "설정 체크리스트 숨기기"
+      "collapse": "설정 체크리스트 숨기기",
+      "check_configuration": "구성 점검하기"
     },
     "groups": {
       "title": "사용자 그룹",
@@ -4598,6 +4731,16 @@
       "PERMISSION_LOST": "제출자에게 이 호출에 대한 액세스 권한이 더 이상 없습니다",
       "BUDGET_EXHAUSTED": "커넥터의 월 예산이 모두 소진되었습니다",
       "RULE_INVALID": "반복 규칙을 더 이상 읽을 수 없습니다"
+    },
+    "configuration_severity": {
+      "CRITICAL": "심각",
+      "WARNING": "경고",
+      "INFO": "정보"
+    },
+    "configuration_check_status": {
+      "PASSED": "통과",
+      "FAILED": "문제 발견",
+      "ERROR": "점검하지 못함"
     }
   },
   "resubmission": {
@@ -5096,7 +5239,8 @@
       "activityHeatmap": "활동 히트맵",
       "pendingDeploymentApprovals": "대기 중인 배포 승인",
       "myDeployments": "내 최근 배포",
-      "deploymentVersions": "환경별 버전"
+      "deploymentVersions": "환경별 버전",
+      "configurationHealth": "구성 상태"
     },
     "needs_attention": {
       "declined": "거부 또는 실패",
