@@ -7853,5 +7853,20 @@
     "open": "실시간 업데이트 연결됨",
     "reconnecting": "실시간 업데이트에 다시 연결하는 중…",
     "connecting": "실시간 업데이트에 연결하는 중…"
+  },
+  "lists": {
+    "columns": {
+      "button": "열",
+      "aria": "표시할 열",
+      "reset": "기본값으로 재설정",
+      "locked_hint": "항상 표시"
+    },
+    "sort": {
+      "newest": "최신순으로 보기",
+      "oldest": "오래된순으로 보기"
+    },
+    "filters": {
+      "invalid_id": "유효한 ID가 아니어서 이 필터가 적용되지 않습니다"
+    }
   }
 }

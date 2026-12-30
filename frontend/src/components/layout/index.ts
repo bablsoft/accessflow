@@ -1,5 +1,7 @@
 export { Page, PageBody } from './Page';
 export { FilterBar } from './FilterBar';
+export { FilterInput } from './FilterInput';
+export { ColumnChooser } from './ColumnChooser';
 export { ResizeHandle } from './ResizeHandle';
 export { DataTable, type DataTableProps } from './DataTable';
 export { SurfaceCard, Section } from './SurfaceCard';

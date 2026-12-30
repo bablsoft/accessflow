@@ -53,6 +53,31 @@
   font-variant-numeric: tabular-nums;
 }
 
+.af-column-chooser {
+  position: relative;
+  display: inline-flex;
+}
+.af-column-chooser-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  max-height: 60vh;
+  /* Scrolling clips the focus ring of the checkboxes; the padding makes room for it. */
+  margin: calc(-1 * var(--sp-1));
+  padding: var(--sp-1);
+  overflow-y: auto;
+  white-space: nowrap;
+}
+.af-column-chooser-hint {
+  margin-left: var(--sp-2);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.af-column-chooser-reset {
+  padding-inline: 0;
+}
+
 .af-data-table-loading {
   padding: var(--sp-4);
 }
@@ -401,4 +426,16 @@
     padding-top: var(--sp-3);
     padding-bottom: var(--sp-3);
   }
+}
+
+/* Text for assistive technology only. */
+.af-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

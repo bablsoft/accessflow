@@ -13,6 +13,10 @@ export interface TriageKeyHandlers {
 }
 
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="combobox"]';
+/** Its popup is worked with the keyboard, where a stray `A` must not approve the row behind it. */
+const COLUMN_CHOOSER = '.af-column-chooser';
+/** Sorts on Enter (#1506). */
+const SORTABLE_HEADER = '.ant-table-column-has-sorters';
 
 /**
  * Keyboard triage for a review queue: `J`/`K` (or the arrow keys) move, `Enter` opens, `A`
@@ -31,7 +35,7 @@ export function useTriageKeys(handlers: TriageKeyHandlers): void {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.(TYPING) || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) {
+      if (target?.closest?.(`${TYPING}, ${COLUMN_CHOOSER}`) || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) {
         return;
       }
       const { ids, activeId, onActiveChange, onOpen, onApprove, onReject, onHelp } = ref.current;
@@ -53,7 +57,7 @@ export function useTriageKeys(handlers: TriageKeyHandlers): void {
           move(-1);
           break;
         case 'Enter':
-          if (index < 0 || !onOpen) return;
+          if (index < 0 || !onOpen || target?.closest?.(SORTABLE_HEADER)) return;
           onOpen(activeId as string);
           break;
         case 'a':

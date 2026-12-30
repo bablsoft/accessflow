@@ -48,6 +48,25 @@ describe('useTriageKeys', () => {
     expect(last.onActiveChange).toHaveBeenLastCalledWith('c');
   });
 
+  it('leaves Enter to a sortable header and every key to the column chooser (#1506)', () => {
+    const h = setup('a');
+    const { container } = render(
+      <>
+        <div className="ant-table-column-has-sorters" />
+        <div className="af-column-chooser"><button type="button">Columns</button></div>
+      </>,
+    );
+    press('Enter', {}, container.querySelector('.ant-table-column-has-sorters')!);
+    ['Enter', 'a', 'r', 'j', 'ArrowDown'].forEach((key) =>
+      press(key, {}, screen.getByText('Columns')),
+    );
+    for (const handler of [h.onOpen, h.onApprove, h.onReject, h.onActiveChange]) {
+      expect(handler).not.toHaveBeenCalled();
+    }
+    press('Enter', {}, container);
+    expect(h.onOpen).toHaveBeenCalledWith('a');
+  });
+
   it('selects the first row when nothing is selected, and nothing in an empty list', () => {
     const h = setup(null);
     press('K');

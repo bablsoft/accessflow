@@ -6,6 +6,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { muteRealtime } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -246,13 +247,12 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     expect(datasourceA).not.toBeNull();
     const dsAName = datasourceA!.name;
     const datasourceSelect = page.getByRole('combobox').nth(3);
+    // The list holds every datasource, more than Ant Design keeps in the DOM: search for ours.
     await datasourceSelect.click();
-    await waitForListReady(page, () =>
-      page
-        .locator('.ant-select-item-option')
-        .filter({ hasText: dsAName })
-        .click(),
-    );
+    await datasourceSelect.fill(dsAName);
+    const option = page.locator('.ant-select-item-option').filter({ hasText: dsAName });
+    await expect(option).toHaveCount(1);
+    await waitForListReady(page, () => option.click());
 
     await expect(
       page.getByText(queryAId.slice(0, 8), { exact: true }),
@@ -317,6 +317,43 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
       timeout: 10_000,
     });
     await expect(page.getByTestId('query-application-untrusted')).toBeVisible();
+  });
+
+  // #1506 — filters live in the URL and hidden columns in the preferences. `login` keeps the shared
+  // admin's preferences in this context; preferences-sync.spec.ts covers the second browser.
+  test('filters and hidden columns survive a reload, and a bad link still opens the list', async ({
+    page,
+  }) => {
+    if (!datasourceA) throw new Error('beforeAll did not create datasources');
+    await login(page);
+    await page.goto(`/queries?datasource_id=${datasourceA.id}&status=NOPE&page=-1`);
+    await waitForListReady(page);
+    const rowA = page.locator('tr.ant-table-row').filter({ hasText: queryAId.slice(0, 8) });
+    const cancelled = page
+      .locator('tr.ant-table-row')
+      .filter({ hasText: queryCancelledId.slice(0, 8) });
+    await expect(cancelled).toBeVisible();
+
+    await page.getByRole('combobox', { name: 'Status' }).click();
+    await page
+      .locator('.ant-select-item-option')
+      .filter({ hasText: /^Pending review$/ })
+      .click();
+    await expect(page).toHaveURL(/[?&]status=PENDING_REVIEW(&|$)/);
+    await expect(cancelled).toHaveCount(0);
+
+    const submitter = page.getByRole('columnheader', { name: 'Submitter' });
+    await expect(submitter).toBeVisible();
+    await page.getByRole('button', { name: /Columns/ }).click();
+    await page.getByRole('checkbox', { name: 'Submitter' }).uncheck();
+    await expect(submitter).toHaveCount(0);
+
+    await page.reload();
+    await expect(rowA).toBeVisible({ timeout: 15_000 });
+    await expect(cancelled).toHaveCount(0);
+    await expect(page.locator('.ant-select').nth(0)).toContainText('Pending review');
+    await expect(page.locator('.ant-select').nth(3)).toContainText(datasourceA.name);
+    await expect(submitter).toHaveCount(0);
   });
 
   test('clicking a row navigates to /queries/<uuid>', async ({ page }) => {
@@ -457,6 +494,8 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     // (see plan — useQuery is destructured for data + isLoading only). This
     // test prevents a regression where the 500 takes the SPA down or breaks
     // the table render. Adding a real error UI is out of scope for #265.
+    // Another spec's query would push an event that refetches the failing list, skeleton and all.
+    await muteRealtime(page);
     await page.route('**/api/v1/queries**', async (route) => {
       const req = route.request();
       const url = req.url();

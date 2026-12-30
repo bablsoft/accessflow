@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import i18n, { isSupportedLanguage, type Language } from '@/i18n';
+import type { ListKey } from '@/types/api';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -177,6 +178,11 @@ export interface PreferencesState {
   language: Language;
   dashboardWidgets: DashboardWidgetPreferences;
   dashboardTrendsRange: DashboardTrendsRange;
+  /**
+   * Keys of the columns hidden in each list (#1506). A deny-list, so a column added in a later
+   * release shows up without a migration. `useColumnVisibility` applies it.
+   */
+  listColumns: Partial<Record<ListKey, string[]>>;
   /** Widths in px of the query editor's draggable side panels. Clamped to `EDITOR_PANEL_LIMITS`. */
   editorPanelWidths: Record<EditorPanelId, number>;
   /**
@@ -209,6 +215,7 @@ export interface PreferencesState {
   setWidgetSize: (id: DashboardWidgetId, size: DashboardWidgetSize) => void;
   resetDashboardWidgets: () => void;
   setDashboardTrendsRange: (range: DashboardTrendsRange) => void;
+  setHiddenColumns: (list: ListKey, keys: string[]) => void;
   setEditorPanelWidth: (panel: EditorPanelId, width: number) => void;
 }
 
@@ -320,6 +327,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       language: 'en',
       dashboardWidgets: defaultDashboardWidgets(),
       dashboardTrendsRange: '30d',
+      listColumns: {},
       editorPanelWidths: {
         schema: EDITOR_PANEL_LIMITS.schema.initial,
         rail: EDITOR_PANEL_LIMITS.rail.initial,
@@ -399,6 +407,8 @@ export const usePreferencesStore = create<PreferencesState>()(
         })),
       resetDashboardWidgets: () => set({ dashboardWidgets: defaultDashboardWidgets() }),
       setDashboardTrendsRange: (range) => set({ dashboardTrendsRange: range }),
+      setHiddenColumns: (list, keys) =>
+        set((s) => ({ listColumns: { ...s.listColumns, [list]: keys } })),
       setEditorPanelWidth: (panel, width) =>
         set((s) => ({
           editorPanelWidths: {

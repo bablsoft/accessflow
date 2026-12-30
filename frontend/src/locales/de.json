@@ -7853,5 +7853,20 @@
     "open": "Live-Aktualisierungen verbunden",
     "reconnecting": "Verbindung zu Live-Aktualisierungen wird wiederhergestellt…",
     "connecting": "Verbindung zu Live-Aktualisierungen wird hergestellt…"
+  },
+  "lists": {
+    "columns": {
+      "button": "Spalten",
+      "aria": "Anzuzeigende Spalten",
+      "reset": "Auf Standard zurücksetzen",
+      "locked_hint": "Immer sichtbar"
+    },
+    "sort": {
+      "newest": "Neueste zuerst anzeigen",
+      "oldest": "Älteste zuerst anzeigen"
+    },
+    "filters": {
+      "invalid_id": "Keine gültige ID, der Filter wird nicht angewendet"
+    }
   }
 }

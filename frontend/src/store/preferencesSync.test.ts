@@ -16,6 +16,9 @@ const ALL_KEYS = [
   'dashboard.layout',
   'dashboard.trends_range',
   'onboarding.setup',
+  'lists.queries',
+  'lists.audit_log',
+  'lists.reviews_queries',
 ];
 
 /** A setup that differs from the defaults in every synced field. */
@@ -33,6 +36,7 @@ const customised: SyncState = {
   dashboardTrendsRange: '90d',
   setupProgressCollapsed: true,
   setupProgressSkipped: ['ai_provider'],
+  listColumns: { queries: ['risk'], audit_log: ['ip_address'], reviews_queries: ['fromTheFuture'] },
   syncOwner: 'u-1',
   syncAdopted: true,
   syncDirty: [],
@@ -49,6 +53,9 @@ const customisedDocument = {
   },
   'dashboard.trends_range': '90d',
   'onboarding.setup': { collapsed: true, skipped: ['ai_provider'] },
+  'lists.queries': { hidden_columns: ['risk'] },
+  'lists.audit_log': { hidden_columns: ['ip_address'] },
+  'lists.reviews_queries': { hidden_columns: ['fromTheFuture'] },
 };
 
 const defaults = (overrides: Partial<SyncState> = {}): SyncState => ({
@@ -69,14 +76,14 @@ const codec = (key: string) => {
 const syncedFields = ({ syncOwner: _owner, syncDirty: _dirty, ...fields }: SyncState) => fields;
 
 describe('SYNCED_KEYS', () => {
-  it('covers exactly the five keys of the contract', () => {
+  it('covers exactly the eight keys of the contract', () => {
     expect(SYNCED_KEYS.map(({ key }) => key)).toEqual(ALL_KEYS);
   });
 
   it.each(Object.entries(customisedDocument))('%s survives a round trip', (key, wire) => {
     const { select, parse, fields } = codec(key);
     expect(select(customised)).toEqual(wire);
-    const parsed = parse(JSON.parse(JSON.stringify(wire)));
+    const parsed = parse(JSON.parse(JSON.stringify(wire)), defaults());
     expect(Object.keys(parsed ?? {}).sort()).toEqual([...fields].sort());
     expect(select({ ...defaults(), ...parsed })).toEqual(wire);
   });
@@ -100,8 +107,12 @@ describe('SYNCED_KEYS', () => {
     ['onboarding.setup', []],
     ['onboarding.setup', { collapsed: 1, skipped: [] }],
     ['onboarding.setup', { collapsed: true, skipped: 'all' }],
+    ['lists.queries', ['risk']],
+    ['lists.queries', {}],
+    ['lists.audit_log', { hidden_columns: 'ip_address' }],
+    ['lists.reviews_queries', { hidden_columns: [1] }],
   ])('%s ignores the malformed value %j', (key, value) => {
-    expect(codec(key).parse(value)).toBeNull();
+    expect(codec(key).parse(value, defaults())).toBeNull();
   });
 
   it('drops the ids and entries this version does not know, and repeated ids', () => {
@@ -111,7 +122,7 @@ describe('SYNCED_KEYS', () => {
         order: ['trends', 'fromTheFuture', 'riskMix', 'trends'],
         collapsed: { trends: true, riskMix: 'yes', fromTheFuture: true },
         size: { trends: 'full', riskMix: 'gigantic', fromTheFuture: 'half' },
-      }),
+      }, defaults()),
     ).toEqual({
       dashboardWidgets: {
         hidden: ['trends'],
@@ -121,7 +132,10 @@ describe('SYNCED_KEYS', () => {
       },
     });
     expect(
-      codec('onboarding.setup').parse({ collapsed: false, skipped: ['datasources', 'gone'] }),
+      codec('onboarding.setup').parse(
+        { collapsed: false, skipped: ['datasources', 'gone'] },
+        defaults(),
+      ),
     ).toEqual({ setupProgressCollapsed: false, setupProgressSkipped: ['datasources'] });
   });
 });
@@ -133,6 +147,15 @@ describe('changedKeys, dirtyValues and settleKeys', () => {
     expect(
       changedKeys({ ...before, sidebarCollapsed: true, navPinned: ['audit'], theme: 'dark' }, before),
     ).toEqual(['ui.theme', 'nav.sidebar']);
+  });
+
+  it('names only the list whose columns changed', () => {
+    const before = defaults({ listColumns: { queries: ['risk'] } });
+    const after = { ...before, listColumns: { ...before.listColumns, audit_log: ['ip_address'] } };
+    expect(changedKeys(after, before)).toEqual(['lists.audit_log']);
+    expect(dirtyValues({ ...after, syncDirty: ['lists.audit_log'] })).toEqual({
+      'lists.audit_log': { hidden_columns: ['ip_address'] },
+    });
   });
 
   it('sends the dirty keys only, and none it does not know', () => {
@@ -168,6 +191,7 @@ describe('claimOwner', () => {
       dashboardTrendsRange: '30d',
       setupProgressCollapsed: false,
       setupProgressSkipped: [],
+      listColumns: {},
     });
     expect(claimed?.dashboardWidgets?.order).toEqual(DASHBOARD_WIDGET_IDS);
     expect(claimed).not.toHaveProperty('language');
@@ -207,6 +231,26 @@ describe('reconcile', () => {
     expect(patch).not.toHaveProperty('theme');
     expect(patch.sidebarCollapsed).toBe(true);
     expect(patch.syncDirty).toEqual(['ui.theme']);
+  });
+
+  it('applies one list without touching the others, sent or not', () => {
+    const local = defaults({
+      listColumns: { queries: ['risk'], audit_log: ['actor'] },
+      syncDirty: ['lists.queries'],
+    });
+    const patch = reconcile(
+      local,
+      {
+        'lists.queries': { hidden_columns: ['status'] },
+        'lists.reviews_queries': { hidden_columns: ['progress'] },
+      },
+      'u-1',
+    );
+    expect(patch).toEqual({
+      listColumns: { queries: ['risk'], audit_log: ['actor'], reviews_queries: ['progress'] },
+      syncAdopted: true,
+      syncDirty: ['lists.queries'],
+    });
   });
 
   it('keeps the local value, without uploading it, when the server has none', () => {
