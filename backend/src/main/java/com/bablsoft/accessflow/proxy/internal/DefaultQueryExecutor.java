@@ -56,12 +56,6 @@ class DefaultQueryExecutor implements QueryExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultQueryExecutor.class);
 
-    /**
-     * How long past the statement timeout a connection may stay silent. The statement timeout is
-     * enforced by asking the server to cancel, which cannot work once the server is out of reach.
-     */
-    private static final Duration NETWORK_TIMEOUT_GRACE = Duration.ofSeconds(30);
-
     private final RoutingDataSourceResolver routingResolver;
     private final DatasourceLookupService datasourceLookupService;
     private final ProxyPoolProperties properties;
@@ -207,8 +201,7 @@ class DefaultQueryExecutor implements QueryExecutor {
                 toTimeoutSeconds(effectiveTimeout), execProps.maxResultBytes());
         boolean writeSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                request.queryType(), descriptor.dbType())) {
-            boundNetworkWait(connection, effectiveTimeout);
+                request.queryType(), descriptor.dbType(), toTimeoutSeconds(effectiveTimeout))) {
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
             if (capture.isPresent()) {
                 var result = runCaptured(connection, capture.get(), rewrite, start, effectiveSql,
@@ -269,8 +262,7 @@ class DefaultQueryExecutor implements QueryExecutor {
             throw new AccessDeniedException(msg("error.permission.table_scope_unavailable"));
         }
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                QueryType.SELECT, dbType)) {
-            boundNetworkWait(connection, effectiveTimeout);
+                QueryType.SELECT, dbType, toTimeoutSeconds(effectiveTimeout))) {
             connection.setReadOnly(true);
             Predicate<List<Object>> visible = metadata.listsTables() && !scope.isUnrestricted()
                     ? visibleTables(metadata, scope, currentDatabase(connection, effectiveTimeout))
@@ -416,7 +408,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         var rewrite = rowSecurityRewriter.rewrite(request.sql(), request.rowSecurityPredicates());
         Instant start = clock.instant();
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                request.queryType(), descriptor.dbType())) {
+                request.queryType(), descriptor.dbType(), toTimeoutSeconds(effectiveTimeout))) {
             var planRequest = new DryRunPlanRequest(connection, rewrite.sql(), rewrite.binds(),
                     request.queryType(), engineId, effectiveTimeout, rewrite.appliedPolicyIds(),
                     start, clock, rewrite.numberedSql());
@@ -495,8 +487,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         // A transaction whose connection is lost before the commit is rolled back by the server.
         boolean commitSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
-                QueryType.OTHER, dbType)) {
-            boundNetworkWait(connection, effectiveTimeout);
+                QueryType.OTHER, dbType, toTimeoutSeconds(effectiveTimeout))) {
             connection.setReadOnly(false);
             connection.setAutoCommit(false);
             long totalAffected = 0;
@@ -566,25 +557,6 @@ class DefaultQueryExecutor implements QueryExecutor {
             connection.rollback();
         } catch (SQLException rollbackEx) {
             cause.addSuppressed(rollbackEx);
-        }
-    }
-
-    /**
-     * Ends the wait for an answer that never comes, which then fails like any lost connection. The
-     * pool restores the connection's own value when it is returned; a shorter one is kept. This is
-     * best effort: a driver that cannot do it, or predates it (JDBC 4.1), still runs the statement.
-     */
-    private static void boundNetworkWait(Connection connection, Duration effectiveTimeout) {
-        int millis = (int) Math.min(Integer.MAX_VALUE,
-                Duration.ofSeconds(toTimeoutSeconds(effectiveTimeout))
-                        .plus(NETWORK_TIMEOUT_GRACE).toMillis());
-        try {
-            int current = connection.getNetworkTimeout();
-            if (current <= 0 || current > millis) {
-                connection.setNetworkTimeout(Runnable::run, millis);
-            }
-        } catch (SQLException | UnsupportedOperationException | AbstractMethodError ex) {
-            log.debug("The driver has no network timeout: {}", ex.getMessage());
         }
     }
 
