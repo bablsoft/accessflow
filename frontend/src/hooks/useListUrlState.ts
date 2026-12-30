@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams, type Location } from 'react-router-dom';
 import {
   readListParams,
   writeListParams,
@@ -24,6 +24,11 @@ export interface ListUrlState<S extends ListUrlSpec> {
 
 /** Marks a history entry the list has written to. The browser keeps it over a reload. */
 const WRITTEN = 'listStateWritten';
+
+/** Whether a list was opened by a link with this parameter, rather than filtered on the page. */
+export const isListLink = (param: string) => (location: Location) =>
+  !(location.state as Record<string, unknown> | null)?.[WRITTEN] &&
+  new URLSearchParams(location.search).has(param);
 
 /**
  * Keeps a list's filters, sort and page in the URL, so a reload, back navigation and a pasted link

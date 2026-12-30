@@ -66,6 +66,12 @@ describe('api/admin', () => {
     });
   });
 
+  it('listUsers forwards q', async () => {
+    get.mockResolvedValueOnce({ data: { content: [] } });
+    await adminApi.listUsers({ q: 'alice', size: 5 });
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/users', { params: { q: 'alice', size: 5 } });
+  });
+
   it('listUsers omits unset params', async () => {
     get.mockResolvedValueOnce({
       data: { content: [], page: 0, size: 20, total_elements: 0, total_pages: 0 },

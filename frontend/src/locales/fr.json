@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "Une demande d'accès ne peut pas résoudre ce refus. Demande à un administrateur de modifier ton autorisation.",
     "schema_request_access": "Il manque une table ? Demander l'accès",
     "draft_restored": "Brouillon restauré depuis votre dernière visite.",
+    "preset_datasource_unavailable": "La source de données choisie pour cette requête ne vous est pas accessible ; {{name}} est sélectionnée à la place. Vérifiez-la avant de soumettre.",
     "draft_discard": "Supprimer le brouillon"
   },
   "dry_run_panel": {
@@ -2165,6 +2166,7 @@
     "users": {
       "title": "Utilisateurs",
       "subtitle_count": "{{count}} utilisateurs dans ton organisation",
+      "subtitle_matches": "Utilisateurs trouvés : {{count}}",
       "search_placeholder": "Rechercher un nom ou un e-mail…",
       "filter_all_roles": "Tous les rôles",
       "filter_all_providers": "Tous les fournisseurs",
@@ -2179,6 +2181,7 @@
       "status_inactive": "inactif",
       "load_error": "Impossible de charger les utilisateurs",
       "empty": "Aucun utilisateur pour le moment.",
+      "empty_filtered": "Aucun utilisateur ne correspond à votre recherche ou aux filtres.",
       "invite_modal_title": "Inviter un utilisateur",
       "edit_modal_title": "Modifier · {{email}}",
       "label_email": "E-mail",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "Palette de commandes",
-    "placeholder": "Rechercher des pages et des actions…",
+    "placeholder": "Rechercher des pages, requêtes, sources de données…",
     "open": "Rechercher",
     "empty": "Aucun résultat",
     "group_pages": "Pages",
@@ -7843,7 +7846,24 @@
     "group_actions": "Actions",
     "action_new_query": "Nouvelle requête",
     "action_toggle_theme": "Changer de thème",
-    "action_profile": "Ouvrir le profil"
+    "action_profile": "Ouvrir le profil",
+    "group_queries_search": "Requêtes",
+    "group_datasources": "Sources de données",
+    "group_templates": "Modèles de requête",
+    "group_connectors": "Connecteurs d'API",
+    "group_pipelines": "Pipelines de déploiement",
+    "group_users": "Utilisateurs",
+    "group_groups": "Groupes",
+    "group_request_access": "Demander l'accès",
+    "action_new_query_on": "Nouvelle requête sur {{name}}",
+    "action_request_access_to": "Demander l'accès à {{name}}",
+    "action_use_template": "Utiliser le modèle",
+    "action_open_settings": "Ouvrir les paramètres",
+    "action_open_reviews": "Ouvrir la file de revue",
+    "searching": "Recherche…",
+    "results_count": "Résultats : {{count}}",
+    "partial_failure": "Certains résultats n'ont pas pu être chargés",
+    "min_chars": "Saisissez au moins {{count}} caractères pour rechercher des sources de données, des requêtes, etc."
   },
   "shortcuts": {
     "title": "Raccourcis clavier",

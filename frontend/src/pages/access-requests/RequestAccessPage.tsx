@@ -3,12 +3,13 @@ import axios from 'axios';
 import { Alert, App, Button, Card, Checkbox, Form, Input, Popconfirm, Segmented, Select, Skeleton, Space, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, type Location } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { AccessStatusPill } from '@/components/common/AccessStatusPill';
+import { usePresetKey } from '@/hooks/usePresetKey';
 import { formatDurationCompact, remainingTtlMs } from '@/utils/accessTtl';
 import { showApiError } from '@/utils/showApiError';
 import { reviewErrorMessage } from '@/utils/apiErrors';
@@ -72,7 +73,16 @@ function isNotFound(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 404;
 }
 
+/** An in-page anchor (the skip link) keeps the query string, but asks for nothing. */
+const isPrefillLink = ({ search, hash }: Location) => search !== '' && hash === '';
+
+/** A prefilled link followed from the page itself starts the form again (#1479). */
 export function RequestAccessPage() {
+  const { key, isReplacedBy } = usePresetKey(isPrefillLink);
+  return <RequestAccess key={key} replacedBy={isReplacedBy} />;
+}
+
+function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean }) {
   const { t } = useTranslation();
   const { dirty, markDirty, markClean } = useDirtyState();
   const { message } = App.useApp();
@@ -464,7 +474,7 @@ export function RequestAccessPage() {
             onFinish={(values) => submit.mutate(values)}
             initialValues={initialValues}
           >
-            <UnsavedChangesGuard when={dirty} />
+            <UnsavedChangesGuard when={dirty} replacedBy={replacedBy} />
             <Form.Item name="resource_kind" label={t('access.request.resource_type')}>
               <Segmented
                 options={[

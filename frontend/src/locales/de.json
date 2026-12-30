@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "Eine Zugriffsanfrage kann das nicht beheben. Bitte einen Administrator, deine Berechtigung zu ändern.",
     "schema_request_access": "Fehlt eine Tabelle? Zugriff anfragen",
     "draft_restored": "Entwurf von Ihrem letzten Besuch wiederhergestellt.",
+    "preset_datasource_unavailable": "Die für diese Abfrage gewählte Datenquelle ist für Sie nicht verfügbar. Stattdessen ist {{name}} ausgewählt. Prüfen Sie das, bevor Sie die Abfrage einreichen.",
     "draft_discard": "Entwurf verwerfen"
   },
   "dry_run_panel": {
@@ -2165,6 +2166,7 @@
     "users": {
       "title": "Benutzer",
       "subtitle_count": "{{count}} Benutzer in deiner Organisation",
+      "subtitle_matches": "Passende Benutzer: {{count}}",
       "search_placeholder": "Name oder E-Mail suchen…",
       "filter_all_roles": "Alle Rollen",
       "filter_all_providers": "Alle Anbieter",
@@ -2179,6 +2181,7 @@
       "status_inactive": "inaktiv",
       "load_error": "Benutzer konnten nicht geladen werden",
       "empty": "Noch keine Benutzer.",
+      "empty_filtered": "Keine Benutzer entsprechen Ihrer Suche oder den Filtern.",
       "invite_modal_title": "Benutzer einladen",
       "edit_modal_title": "Bearbeiten · {{email}}",
       "label_email": "E-Mail",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "Befehlspalette",
-    "placeholder": "Seiten und Aktionen suchen…",
+    "placeholder": "Seiten, Abfragen, Datenquellen suchen…",
     "open": "Suchen",
     "empty": "Keine Ergebnisse",
     "group_pages": "Seiten",
@@ -7843,7 +7846,24 @@
     "group_actions": "Aktionen",
     "action_new_query": "Neue Abfrage",
     "action_toggle_theme": "Design wechseln",
-    "action_profile": "Profil öffnen"
+    "action_profile": "Profil öffnen",
+    "group_queries_search": "Abfragen",
+    "group_datasources": "Datenquellen",
+    "group_templates": "Abfragevorlagen",
+    "group_connectors": "API-Connectors",
+    "group_pipelines": "Deployment-Pipelines",
+    "group_users": "Benutzer",
+    "group_groups": "Gruppen",
+    "group_request_access": "Zugriff anfragen",
+    "action_new_query_on": "Neue Abfrage auf {{name}}",
+    "action_request_access_to": "Zugriff auf {{name}} anfragen",
+    "action_use_template": "Vorlage verwenden",
+    "action_open_settings": "Einstellungen öffnen",
+    "action_open_reviews": "Prüfungswarteschlange öffnen",
+    "searching": "Suche läuft…",
+    "results_count": "Ergebnisse: {{count}}",
+    "partial_failure": "Einige Ergebnisse konnten nicht geladen werden",
+    "min_chars": "Mindestens {{count}} Zeichen eingeben, um nach Datenquellen, Abfragen und mehr zu suchen"
   },
   "shortcuts": {
     "title": "Tastenkürzel",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton, Switch } from 'antd';
 import {
   DashboardOutlined,
@@ -13,7 +13,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
+import { DataTable, FilterBar, FilterInput, Page, PageBody } from '@/components/layout';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -45,7 +45,11 @@ import {
   invitationStatusLabel,
 } from '@/utils/enumLabels';
 import { roleSelectOptions, type RoleOption } from '@/utils/roleOptions';
+import { pageParam, textParam } from '@/utils/listUrlParams';
 import { showApiError } from '@/utils/showApiError';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { isListLink, useListUrlState } from '@/hooks/useListUrlState';
+import { usePresetKey } from '@/hooks/usePresetKey';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { userDisplay } from '@/utils/userDisplay';
 import type {
@@ -92,19 +96,36 @@ interface EditFormValues {
 }
 
 const PAGE_SIZE = 20;
+/** The longest `q` that `GET /admin/users` takes. */
+const MAX_SEARCH_LENGTH = 100;
+
+const URL_PARAMS = { q: textParam(MAX_SEARCH_LENGTH), page: pageParam() };
+const isSearchLink = isListLink('q');
 
 export function UsersPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
 
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState('');
+  const { values, set } = useListUrlState(URL_PARAMS);
+  const { q, page } = values;
+  const setPage = useCallback((next: number) => set({ page: next }), [set]);
   const [roleFilter, setRoleFilter] = useState<'all' | string>('all');
   const [providerFilter, setProviderFilter] = useState<'all' | AuthProvider>('all');
   // Service accounts are listed alongside people by default, badged (#875); the filter is
   // server-side because a service account can sit on any page.
   const [principalFilter, setPrincipalFilter] = useState<'all' | PrincipalType>('all');
+  // A link to one person (search, #1479) must find them whatever was filtered here before.
+  const { key: linkKey } = usePresetKey(isSearchLink);
+  const [appliedLink, setAppliedLink] = useState(linkKey);
+  if (linkKey !== appliedLink) {
+    setAppliedLink(linkKey);
+    setRoleFilter('all');
+    setProviderFilter('all');
+    setPrincipalFilter('all');
+  }
+  const narrowed =
+    !!q || roleFilter !== 'all' || providerFilter !== 'all' || principalFilter !== 'all';
   const navigate = useNavigate();
   const [inviting, setInviting] = useState(false);
   const [invitingByEmail, setInvitingByEmail] = useState(false);
@@ -118,14 +139,16 @@ export function UsersPage() {
       page,
       size: PAGE_SIZE,
       sort: 'email,asc' as const,
+      ...(q ? { q } : {}),
       ...(principalFilter === 'all' ? {} : { principal_type: principalFilter }),
     }),
-    [page, principalFilter],
+    [page, q, principalFilter],
   );
   const usersQuery = useQuery({
     queryKey: userKeys.list(filters),
     queryFn: () => listUsers(filters),
   });
+  const pastEnd = useLastPageFallback(page, usersQuery.data?.total_pages, setPage);
 
   const rolesQuery = useQuery({
     queryKey: roleKeys.lists(),
@@ -198,23 +221,15 @@ export function UsersPage() {
     onError: (err) => showApiError(message, err, adminErrorMessage),
   });
 
-  // Server-side pagination + sort. Role / provider / search filters are applied client-side
-  // because the backend `/admin/users` endpoint only accepts page, size, and sort today.
+  // `GET /admin/users` filters by text and principal; role and provider narrow the loaded page here.
   const filtered = useMemo(() => {
     const all = usersQuery.data?.content ?? [];
     return all.filter((u) => {
       if (roleFilter !== 'all' && roleNameOf(u) !== roleFilter) return false;
       if (providerFilter !== 'all' && u.auth_provider !== providerFilter) return false;
-      if (
-        search &&
-        !u.email.toLowerCase().includes(search.toLowerCase()) &&
-        !u.display_name.toLowerCase().includes(search.toLowerCase())
-      ) {
-        return false;
-      }
       return true;
     });
-  }, [usersQuery.data, search, roleFilter, providerFilter]);
+  }, [usersQuery.data, roleFilter, providerFilter]);
 
   const onConfirmDeactivate = (user: User) =>
     modal.confirm({
@@ -231,7 +246,7 @@ export function UsersPage() {
       <PageHeader
         docsAnchor="cfg-users"
         title={t('admin.users.title')}
-        subtitle={t('admin.users.subtitle_count', {
+        subtitle={t(q ? 'admin.users.subtitle_matches' : 'admin.users.subtitle_count', {
           count: usersQuery.data?.total_elements ?? 0,
         })}
         actions={
@@ -259,11 +274,13 @@ export function UsersPage() {
         }
       />
       <FilterBar>
-        <Input
+        <FilterInput
           prefix={<SearchOutlined className="u-fg-faint" />}
           placeholder={t('admin.users.search_placeholder')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          aria-label={t('admin.users.search_placeholder')}
+          maxLength={MAX_SEARCH_LENGTH}
+          value={q}
+          onCommit={(next) => set({ q: next })}
           className="u-w-xl"
         />
         <Select
@@ -301,7 +318,7 @@ export function UsersPage() {
         />
       </FilterBar>
       <PageBody flush>
-        {usersQuery.isLoading ? (
+        {usersQuery.isLoading || pastEnd ? (
           <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
         ) : usersQuery.isError ? (
           <EmptyState
@@ -311,7 +328,7 @@ export function UsersPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             title={t('admin.users.title')}
-            description={t('admin.users.empty')}
+            description={t(narrowed ? 'admin.users.empty_filtered' : 'admin.users.empty')}
           />
         ) : (
           <DataTable<User>

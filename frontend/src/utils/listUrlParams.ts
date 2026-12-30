@@ -50,10 +50,11 @@ export const instantParam = (): UrlParam<string | null> =>
     return Number.isNaN(time) ? undefined : new Date(time).toISOString();
   });
 
-export const textParam = (): UrlParam<string> => ({
+/** `maxLength` is what the server takes, where it takes less. */
+export const textParam = (maxLength = MAX_TEXT_LENGTH): UrlParam<string> => ({
   parse: (raw) => {
     const text = raw.trim();
-    return text && text.length <= MAX_TEXT_LENGTH && !CONTROL_CHARACTER.test(text)
+    return text && text.length <= maxLength && !CONTROL_CHARACTER.test(text)
       ? text
       : undefined;
   },
