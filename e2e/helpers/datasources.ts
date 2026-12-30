@@ -13,7 +13,10 @@ export function apiBase(): string {
   return process.env.E2E_API_BASE ?? DEFAULT_API_BASE;
 }
 
-function mailcrabBase(): string {
+// Resolve the Mailcrab HTTP/JSON API. The compose files publish it on port 1080; set
+// E2E_MAILCRAB_BASE when your stack maps it elsewhere. Never hardcode the address in a
+// spec: port 1080 may belong to another stack, and purgeMailcrab would empty its mailbox.
+export function mailcrabBase(): string {
   return process.env.E2E_MAILCRAB_BASE ?? DEFAULT_MAILCRAB_BASE;
 }
 
@@ -539,12 +542,16 @@ export async function grantPermissionViaApi(
     deniedColumns?: string[];
     // #939 — schema/table deny-lists; a denial always beats the allow-list.
     allowedSchemas?: string[];
+    // Table allow-list; with it set, a query on any other table is refused.
+    allowedTables?: string[];
     deniedSchemas?: string[];
     deniedTables?: string[];
     // #940 — QueryShape names the grantee may never use (JOIN, UNION, SUBQUERY, …).
     deniedShapes?: string[];
     // #933 — per-grant row cap; enforcement clamps it to the datasource cap.
     rowLimitOverride?: number;
+    // ISO-8601 instant. A grant that expires is one an approved access request replaces (#1450).
+    expiresAt?: string;
   } = {},
 ): Promise<GrantedPermission> {
   const res = await request.post(
@@ -559,10 +566,12 @@ export async function grantPermissionViaApi(
         can_break_glass: opts.canBreakGlass ?? false,
         denied_columns: opts.deniedColumns ?? null,
         allowed_schemas: opts.allowedSchemas ?? null,
+        allowed_tables: opts.allowedTables ?? null,
         denied_schemas: opts.deniedSchemas ?? null,
         denied_tables: opts.deniedTables ?? null,
         denied_shapes: opts.deniedShapes ?? null,
         row_limit_override: opts.rowLimitOverride ?? null,
+        expires_at: opts.expiresAt ?? null,
       },
     },
   );
@@ -1193,8 +1202,7 @@ export async function purgeMailcrab(request: APIRequestContext): Promise<void> {
 
 // Polls Mailcrab for the most recent email addressed to `recipient` and
 // extracts the one-time invitation token from the `/invite/{token}` URL in
-// the body. Mirrors the inline implementation in tests/query-detail-cancel.spec.ts
-// so future specs can reuse it.
+// the body.
 export async function waitForInviteToken(
   request: APIRequestContext,
   recipient: string,

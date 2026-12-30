@@ -145,7 +145,8 @@ public class DeploymentRequestEntity {
     @Column(name = "release_notified_at")
     private Instant releaseNotifiedAt;
 
-    // #985: idle-reviewer cursors stamped by DeploymentReviewEscalationJob; notify-only.
+    // #985: idle-reviewer cursors stamped by DeploymentReviewEscalationJob, and the last one by a
+    // manual nudge too (#1455); notify-only.
     @Column(name = "escalated_at")
     private Instant escalatedAt;
 

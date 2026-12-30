@@ -24,6 +24,7 @@ import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanner;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlannerRegistry;
 import com.bablsoft.accessflow.proxy.internal.dryrun.PlanRedaction;
+import com.bablsoft.accessflow.core.api.QueryExecutionException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.SampleTableRequest;
 import com.bablsoft.accessflow.core.api.SelectExecutionResult;
@@ -42,6 +43,7 @@ import org.springframework.stereotype.Service;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,6 +55,12 @@ import java.util.function.Predicate;
 class DefaultQueryExecutor implements QueryExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultQueryExecutor.class);
+
+    /**
+     * How long past the statement timeout a connection may stay silent. The statement timeout is
+     * enforced by asking the server to cancel, which cannot work once the server is out of reach.
+     */
+    private static final Duration NETWORK_TIMEOUT_GRACE = Duration.ofSeconds(30);
 
     private final RoutingDataSourceResolver routingResolver;
     private final DatasourceLookupService datasourceLookupService;
@@ -197,11 +205,14 @@ class DefaultQueryExecutor implements QueryExecutor {
         // consulted stops the statement instead of letting it run unrecorded.
         var capture = dataChangeCaptureFactory.open(request, descriptor.dbType(),
                 toTimeoutSeconds(effectiveTimeout), execProps.maxResultBytes());
+        boolean writeSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 request.queryType(), descriptor.dbType())) {
+            boundNetworkWait(connection, effectiveTimeout);
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
             if (capture.isPresent()) {
-                var result = runCaptured(connection, capture.get(), rewrite, start, effectiveSql);
+                var result = runCaptured(connection, capture.get(), rewrite, start, effectiveSql,
+                        effectiveTimeout, request);
                 resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
                 return result;
             }
@@ -221,6 +232,7 @@ class DefaultQueryExecutor implements QueryExecutor {
                     }
                     return result.withEffectiveSql(effectiveSql);
                 }
+                writeSent = true;
                 var result = runUpdate(statement, start, rewrite.appliedPolicyIds(), effectiveSql,
                         request.queryType() == QueryType.INSERT || request.queryType() == QueryType.UPDATE
                                 || request.queryType() == QueryType.DELETE);
@@ -232,8 +244,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
-                    LocaleContextHolder.getLocale(), hidesValues(request));
+            throw translateWrite(ex, writeSent, effectiveTimeout, request);
         }
     }
 
@@ -259,6 +270,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 QueryType.SELECT, dbType)) {
+            boundNetworkWait(connection, effectiveTimeout);
             connection.setReadOnly(true);
             Predicate<List<Object>> visible = metadata.listsTables() && !scope.isUnrestricted()
                     ? visibleTables(metadata, scope, currentDatabase(connection, effectiveTimeout))
@@ -480,8 +492,11 @@ class DefaultQueryExecutor implements QueryExecutor {
         int chunkSize = properties.execution().insertBatchChunkSize();
         var capture = dataChangeCaptureFactory.open(request, dbType,
                 toTimeoutSeconds(effectiveTimeout), properties.execution().maxResultBytes());
+        // A transaction whose connection is lost before the commit is rolled back by the server.
+        boolean commitSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 QueryType.OTHER, dbType)) {
+            boundNetworkWait(connection, effectiveTimeout);
             connection.setReadOnly(false);
             connection.setAutoCommit(false);
             long totalAffected = 0;
@@ -498,6 +513,7 @@ class DefaultQueryExecutor implements QueryExecutor {
                                         chunkSize);
                     };
                 }
+                commitSent = true;
                 if (capture.isPresent()) {
                     capture.get().commit(connection);
                 } else {
@@ -512,23 +528,34 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException ex) {
             log.debug("Transactional SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
-            throw sqlExceptionTranslator.translate(ex, effectiveTimeout,
-                    LocaleContextHolder.getLocale(), hidesValues(request));
+            throw translateWrite(ex, commitSent, effectiveTimeout, request);
         }
     }
 
-    /** One UPDATE or DELETE and the record of its rows, in one customer transaction (#1656). */
+    /**
+     * One UPDATE or DELETE and the record of its rows, in one customer transaction (#1656). A
+     * connection lost before the commit is rolled back by the server, so only a failed commit can
+     * leave the outcome unknown.
+     */
     private UpdateExecutionResult runCaptured(Connection connection, DataChangeCapture capture,
                                               RowSecurityRewriter.RewriteResult rewrite,
-                                              Instant start, String effectiveSql)
-            throws SQLException {
+                                              Instant start, String effectiveSql,
+                                              Duration effectiveTimeout,
+                                              QueryExecutionRequest request) throws SQLException {
         connection.setAutoCommit(false);
+        boolean commitSent = false;
         try {
             long affected = capture.run(connection, rewrite, 0);
+            commitSent = true;
             capture.commit(connection);
             return new UpdateExecutionResult(affected, durationSince(start),
                     rewrite.appliedPolicyIds(), effectiveSql);
-        } catch (SQLException | RuntimeException ex) {
+        } catch (SQLException ex) {
+            rollback(connection, ex);
+            log.debug("Recorded SQL execution failed for datasource {}: {}",
+                    request.datasourceId(), ex.getMessage());
+            throw translateWrite(ex, commitSent, effectiveTimeout, request);
+        } catch (RuntimeException ex) {
             rollback(connection, ex);
             throw ex;
         }
@@ -540,6 +567,42 @@ class DefaultQueryExecutor implements QueryExecutor {
         } catch (SQLException rollbackEx) {
             cause.addSuppressed(rollbackEx);
         }
+    }
+
+    /**
+     * Ends the wait for an answer that never comes, which then fails like any lost connection. The
+     * pool restores the connection's own value when it is returned; a shorter one is kept. This is
+     * best effort: a driver that cannot do it, or predates it (JDBC 4.1), still runs the statement.
+     */
+    private static void boundNetworkWait(Connection connection, Duration effectiveTimeout) {
+        int millis = (int) Math.min(Integer.MAX_VALUE,
+                Duration.ofSeconds(toTimeoutSeconds(effectiveTimeout))
+                        .plus(NETWORK_TIMEOUT_GRACE).toMillis());
+        try {
+            int current = connection.getNetworkTimeout();
+            if (current <= 0 || current > millis) {
+                connection.setNetworkTimeout(Runnable::run, millis);
+            }
+        } catch (SQLException | UnsupportedOperationException | AbstractMethodError ex) {
+            log.debug("The driver has no network timeout: {}", ex.getMessage());
+        }
+    }
+
+    private QueryExecutionException translateWrite(SQLException ex, boolean sent,
+                                                   Duration effectiveTimeout,
+                                                   QueryExecutionRequest request) {
+        var locale = LocaleContextHolder.getLocale();
+        if (!sent) {
+            return sqlExceptionTranslator.translate(ex, effectiveTimeout, locale,
+                    hidesValues(request));
+        }
+        var translated = sqlExceptionTranslator.translateSentWrite(ex, effectiveTimeout, locale,
+                hidesValues(request));
+        if (translated instanceof QueryExecutionFailedException failed && failed.outcomeUnknown()) {
+            // The change may have been applied, so cached reads of these tables may be stale.
+            resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
+        }
+        return translated;
     }
 
     private long runTransactionalStatement(Connection connection,
@@ -681,7 +744,7 @@ class DefaultQueryExecutor implements QueryExecutor {
     private static long updateCount(PreparedStatement statement) throws SQLException {
         try {
             return statement.getLargeUpdateCount();
-        } catch (UnsupportedOperationException | java.sql.SQLFeatureNotSupportedException ex) {
+        } catch (UnsupportedOperationException | SQLFeatureNotSupportedException ex) {
             return statement.getUpdateCount();
         }
     }

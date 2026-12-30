@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal;
 
+import com.bablsoft.accessflow.core.api.AiAnalysisFailureCounts;
 import com.bablsoft.accessflow.core.api.AiAnalysisIssueCategoryView;
 import com.bablsoft.accessflow.core.api.AiAnalysisModelStatView;
 import com.bablsoft.accessflow.core.api.AiAnalysisRiskScoreBucketView;
@@ -62,6 +63,13 @@ class DefaultAiAnalysisStatsLookupService implements AiAnalysisStatsLookupServic
     @Transactional(readOnly = true)
     public long sumTokensSince(UUID organizationId, Instant since) {
         return repository.sumTokensSince(organizationId, since);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiAnalysisFailureCounts failureCountsSince(UUID organizationId, Instant since) {
+        var counts = repository.countFailuresSince(organizationId, since);
+        return new AiAnalysisFailureCounts(counts.getTotalCount(), counts.getFailedCount());
     }
 
     /**

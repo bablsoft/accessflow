@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-27",
+      "dateModified": "2026-12-29",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -279,7 +279,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-27">27 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-29">29 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -529,10 +529,21 @@ APPROVED → FAILED (execution error)</pre>
             </li>
             <li>
               <strong>Nudge every</strong> &mdash; re-notifies the reviewers who still have not
-              decided, on this cadence. It reaches only the people already on the hook, never
-              admins, and never pages: a reminder is not an incident.
+              decided, on this cadence. For queries and deployments it reaches only the
+              people already on the hook; for API requests it reaches everyone with the Reviewer or
+              Admin role. It never pages: a reminder is not an incident.
             </li>
           </ul>
+          <p>
+            <strong>Reminders sent by the submitter.</strong> Someone waiting for a decision can also
+            remind the reviewers of their own query, API request or deployment, even when the plan
+            has no reminder schedule. The <strong>Nudge reviewers</strong> button is on the page of
+            the request and on the <strong>My requests</strong> page in the main menu. It stays
+            disabled until the next reminder is allowed, and says how long that is. By default each
+            request allows one reminder every four hours, counted from the submission or the last
+            reminder, including scheduled ones. Set
+            <code>ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN</code> to change the wait.
+          </p>
           <p>
             <strong>What it does not do.</strong> Escalation is <strong>notify-only</strong>. It
             never changes who is allowed to approve, and it never approves, rejects, or times out

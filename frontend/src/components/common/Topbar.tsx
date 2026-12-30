@@ -14,8 +14,14 @@ import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
-import { buildNavGroups } from './Sidebar';
-import { activeNavEntry, flattenNav, visibleNavGroups } from './navModel';
+import { buildNavGroups, settingsNavItem } from './Sidebar';
+import {
+  activeNavEntry,
+  flattenNav,
+  isSettingsHub,
+  visibleNavGroups,
+  type NavEntry,
+} from './navModel';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { NotificationBell } from './NotificationBell';
 import './topbar.css';
@@ -36,8 +42,11 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const connection = useConnectionStatus();
+  const settingsHub: NavEntry | null = isSettingsHub(location.pathname)
+    ? { item: settingsNavItem(t) }
+    : null;
   const here = user
-    ? activeNavEntry(flattenNav(visibleNavGroups(buildNavGroups(t), user)), location.pathname)
+    ? settingsHub ?? activeNavEntry(flattenNav(visibleNavGroups(buildNavGroups(t), user)), location.pathname)
     : null;
   const crumbs = here ? [here.groupLabel, here.subLabel].filter(Boolean) : [];
 

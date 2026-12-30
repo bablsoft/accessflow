@@ -12,6 +12,7 @@ import { DetailCard } from '@/components/common/DetailCard';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { ApprovalTimeline } from '@/components/review/ApprovalTimeline';
+import { NudgeReviewersButton } from '@/components/review/NudgeReviewersButton';
 import {
   cancelDeploymentRequest,
   deploymentKeys,
@@ -540,7 +541,7 @@ export default function DeploymentDetailPage() {
               />
             </Card>
 
-            {(canCancel || canDecide) && (
+            {(canCancel || canDecide || request.nudge_available_at) && (
               <div className="u-flex u-gap-3 u-items-center u-wrap">
                 {canDecide && (
                   <>
@@ -552,6 +553,11 @@ export default function DeploymentDetailPage() {
                     </Button>
                   </>
                 )}
+                <NudgeReviewersButton
+                  kind="deployment"
+                  id={request.id}
+                  availableAt={request.nudge_available_at}
+                />
                 {canCancel && (
                   <Popconfirm
                     title={t('deploygov.detail.cancelConfirmTitle')}

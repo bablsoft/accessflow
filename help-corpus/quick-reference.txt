@@ -42,6 +42,7 @@ Where things are in the app
 
   Top of the sidebar (above the first group heading)
     Dashboard · /dashboard · needs QUERY_SUBMIT_SELECT — Personalized home: summary tiles, query trends, AI suggestions, weekly digest.
+    My requests · /my-requests · needs QUERY_SUBMIT_SELECT — All of the user's own queries, API requests, deployments, request groups and access requests in one newest-first list, with status. Shows who a request in review is waiting on, except for access requests.
     Review queue · /reviews · needs QUERY_REVIEW, API_REQUEST_REVIEW or DEPLOYMENT_REVIEW — Everything waiting on your decision, in tabs for queries, API calls, deployments and rollbacks.
 
   Workflow → Database
@@ -67,6 +68,7 @@ Where things are in the app
     Schema drift · /schema-drift · needs SCHEMA_CHANGE_MANAGE — Schema differences per environment against its baseline.
 
   Workflow → Access & lifecycle
+    My access · /my-access · needs QUERY_SUBMIT_SELECT — Own access: what the user can do on each datasource, where it comes from, when it ends, and which other datasources they can request.
     Request access · /access-requests · needs QUERY_SUBMIT_SELECT — Ask for access to a datasource, or track a request already made.
     Request erasure · /lifecycle/erasure · needs QUERY_SUBMIT_SELECT — Right-to-erasure requests over personal data.
     Erasure review · /lifecycle/erasure-reviews · needs ERASURE_REVIEW — Review queue for erasure requests.
@@ -115,6 +117,7 @@ Where things are in the app
     Compliance reports · /admin/auditor · needs COMPLIANCE_REPORT_VIEW — Compliance reports and signed PDF / CSV exports.
 
   System
+    Configuration checkup · /admin/checkup · needs SETUP_PROGRESS_VIEW — Configuration checkup: what is broken or risky in the configuration, why it matters and where to fix it.
     Datasource health · /admin/datasource-health · needs DATASOURCE_MANAGE — Connection health across every registered datasource.
     Anomalies · /admin/anomalies · needs ANOMALY_MANAGE — User-behaviour anomalies the AI flagged.
     Notifications · /admin/notifications · needs NOTIFICATION_CHANNEL_MANAGE — Notification channels: email, Slack, webhooks, Discord, Telegram, Microsoft Teams, PagerDuty, ServiceNow and Jira.
@@ -190,7 +193,7 @@ Buttons and fields on the main screens (quote these labels verbatim)
     "Profile settings" — menu entry. Opens the profile screen, from the avatar menu at the top right.
     "Sign out" — menu entry. Ends the session, from that same menu.
 
-Screens with no menu entry
+Screens outside the menu sections
   / — Lands on the dashboard once signed in. How you get there: the application root; signing in lands here.
   /queries/:id — One query: SQL, AI analysis, approval chain, results, audit trail. How you get there: open a row in Query history, or follow the link in a notification.
   /reviews/:id/decide — Approve or reject one request, re-authenticating with your password or TOTP code. There is no comment field on this screen — the review queue is where a decision takes a comment. How you get there: follow the decision link in a review notification or push message.
@@ -213,6 +216,7 @@ Screens with no menu entry
   /forgot-password — Ask for a password-reset email. How you get there: the forgotten-password link on the sign-in screen.
   /reset-password/:token — Set a new password from the link in that email. How you get there: the link in the password-reset email.
   /invite/:token — Accept an invitation and choose a password. How you get there: the link in the invitation email.
+  /admin — Settings: every configuration page you may open, as searchable cards. Admins also see which areas are configured and which need attention. How you get there: the Settings link in the sidebar, or the command palette.
   /admin/groups/:id — One group: its members and the permissions it grants them. How you get there: open a row in Groups.
   /admin/service-accounts/:id — One service account: overview, API keys (issue, rotate, revoke), MCP tool allow-list, rate limits, on-behalf-of principals and activity. How you get there: open an account from Service accounts.
   /admin/organizations/:id — One organization and its settings. How you get there: open a row in Organizations.

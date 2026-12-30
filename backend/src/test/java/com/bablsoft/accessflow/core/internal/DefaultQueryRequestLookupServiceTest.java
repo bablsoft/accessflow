@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -342,6 +343,61 @@ class DefaultQueryRequestLookupServiceTest {
         assertThat(detail.applicationName()).isEqualTo("etl");
         assertThat(detail.applicationNameSource())
                 .isEqualTo(com.bablsoft.accessflow.core.api.ApplicationNameSource.HEADER);
+    }
+
+    @Test
+    void findDetailByIdLinksAResubmissionBothWays() {
+        var orgId = UUID.randomUUID();
+        var queryId = UUID.randomUUID();
+        var originalId = UUID.randomUUID();
+        var newerId = UUID.randomUUID();
+        var entity = entityWith(queryId, UUID.randomUUID(), orgId, UUID.randomUUID(),
+                "alice@example.com", QueryStatus.REJECTED);
+        entity.setResubmissionOfId(originalId);
+        var original = new com.bablsoft.accessflow.core.api.ResubmissionSource(originalId,
+                QueryStatus.TIMED_OUT);
+        when(queryRequestRepository.findById(queryId)).thenReturn(Optional.of(entity));
+        when(queryRequestRepository.findResubmissionSource(originalId)).thenReturn(Optional.of(original));
+        when(queryRequestRepository.findNewestResubmissionId(queryId)).thenReturn(Optional.of(newerId));
+
+        var detail = service.findDetailById(queryId, orgId).orElseThrow();
+
+        assertThat(detail.resubmissionOf()).isEqualTo(original);
+        assertThat(detail.resubmittedAsId()).isEqualTo(newerId);
+    }
+
+    @Test
+    void findDetailByIdLeavesTheLinksNullOnAnOrdinaryQuery() {
+        var orgId = UUID.randomUUID();
+        var queryId = UUID.randomUUID();
+        when(queryRequestRepository.findById(queryId)).thenReturn(Optional.of(entityWith(queryId,
+                UUID.randomUUID(), orgId, UUID.randomUUID(), "alice@example.com", QueryStatus.EXECUTED)));
+
+        var detail = service.findDetailById(queryId, orgId).orElseThrow();
+
+        assertThat(detail.resubmissionOf()).isNull();
+        assertThat(detail.resubmittedAsId()).isNull();
+        verify(queryRequestRepository, never()).findResubmissionSource(any());
+    }
+
+    @Test
+    void findForOrganizationCarriesTheLinkWithoutAQueryPerRow() {
+        var orgId = UUID.randomUUID();
+        var originalId = UUID.randomUUID();
+        var entity = entityWith(UUID.randomUUID(), UUID.randomUUID(), orgId, UUID.randomUUID(),
+                "alice@example.com", QueryStatus.PENDING_AI);
+        entity.setResubmissionOfId(originalId);
+        var pageable = PageRequest.of(0, 20);
+        when(queryRequestRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                eq(pageable))).thenReturn(new PageImpl<>(List.of(entity), pageable, 1));
+
+        var page = service.findForOrganization(
+                new QueryListFilter(orgId, null, null, null, null, null, null),
+                com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+
+        assertThat(page.content().getFirst().resubmissionOfId()).isEqualTo(originalId);
+        verify(queryRequestRepository, never()).findResubmissionSource(any());
+        verify(queryRequestRepository, never()).findNewestResubmissionId(any());
     }
 
     @Test

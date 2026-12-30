@@ -1746,7 +1746,12 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
   `deployment.status_changed`. A settings change reaches requests and pushes on other nodes only
   after their 30-second settings cache expires; a collaboration member re-verified just before
   that can stay trusted for up to another 30 seconds. The following still show datasource **names** (not data) from any network: per-user data-budget
-  usage, the grant-usage report, the notification inbox and the audit log. None of these runs a
+  usage, the grant-usage report, the notification inbox, the audit log and the configuration
+  checkup's review-coverage checks (#1463). Its checks on datasource errors, read replicas and
+  drivers (#1464) read the zone-filtered datasource list instead: for a caller
+  bound by a zone they pass over a datasource the zone does not reach. A query resubmitted to
+  another datasource shows its original's id and status, even when the original's datasource is out
+  of zone (#1456). None of these runs a
   query or returns its rows. Do not rely on a zone to hide them from a network.
 - **Platform administrators.** An administrator with no organization is not bound by any
   organization's zones, `restrict_admins` included.
@@ -2202,10 +2207,19 @@ posture as the query proxy:
   stored path, headers, query params, body and overrides as a **new** request; the replay command has
   no field for connector credentials or resolved variable values, which are decrypted and resolved
   only when the new request executes. It is **submitter-only** (anyone else, `QUERY_VIEW_ALL`
-  included, gets `404`), because the stored headers and body — a typed API key, say — are shown on no
-  read surface and must not be resent under another name. The new request is permission-checked for
+  included, gets `404`), because nobody else can read the stored headers and body — a typed API key,
+  say — and they must not be resent under another name. The new request is permission-checked for
   the replaying caller exactly as any submission is (admins exempt, as there), re-enters AI → routing → review, and keeps the self-approval ban; overrides the
   caller may no longer set are dropped. See [docs/17 §8](17-api-governance.md#8-replay--response-diff-epic-885).
+- **Only the submitter reads a stored call back (#1456).** `GET /api-requests/{id}/composition`
+  returns the caller's own headers, query parameters, body and form files, exactly as typed. It has
+  no permission input: a reviewer, a `QUERY_VIEW_ALL` holder and an admin get the same `404` as for an
+  unknown id. A reviewer who needs to see a header has to ask the submitter. An API key is
+  refused with `403 API_REQUEST_COMPOSITION_SESSION_REQUIRED`, whatever the id: a key acts as its
+  owner, and a `SERVICE_ACCOUNT_MANAGE` holder can issue one, which would let them read what a
+  service account typed. A service account cannot sign in, so nobody can read its compositions back.
+- **A resubmission link confers nothing (#1456).** The link of a resubmitted query or API request to
+  its original is display data: no decision, routing or execution path reads it.
 - **The response diff never unmasks (#887).** `GET /api-requests/{id}/diff` applies the detail
   view's visibility rule to **both** sides (submitter or `QUERY_VIEW_ALL`; otherwise `404`, never
   `403`, so it cannot probe for another user's runs), compares the already-masked stored snapshots,
@@ -2641,7 +2655,7 @@ AccessFlow uses defense-in-depth against injection attacks:
 
 5. **Row cap enforcement** — `max_rows_per_query` is enforced via JDBC `setMaxRows()`, not by appending LIMIT to the query string. The executor reads one extra row beyond the cap to set a `truncated=true` flag on the result, then discards it.
 
-6. **Statement timeout** — `accessflow.proxy.execution.statement-timeout` (default 30s) is applied via `PreparedStatement.setQueryTimeout()`. Driver-level cancellation paths (PostgreSQL SQLState `57014`, MySQL `HY008`/`70100`) are mapped to `QueryExecutionTimeoutException` → HTTP 504, distinct from generic execution failures (HTTP 422).
+6. **Statement timeout** — `accessflow.proxy.execution.statement-timeout` (default 30s) is applied via `PreparedStatement.setQueryTimeout()`. Driver-level cancellation paths (PostgreSQL SQLState `57014`, MySQL `HY008`/`70100`) are mapped to `QueryExecutionTimeoutException` → HTTP 504, distinct from generic execution failures (HTTP 422). That limit works by asking the server to cancel, so it cannot end a wait for a server that is out of reach: `DefaultQueryExecutor` also sets a network timeout of the statement timeout plus 30 s, after which the connection counts as lost.
 
 7. **Read-only connection for SELECT** — `Connection.setReadOnly(true)` is set for `SELECT` queries before execution, as a backstop if a misclassified statement ever reaches the executor (for example a `SELECT` approved before the check in (1) existed). The proxy runs with `autoCommit=true`, and pgjdbc's default `readOnlyMode=transaction` **ignores** `setReadOnly(true)` under autocommit, so every PostgreSQL pool (primary and read replicas, bundled or uploaded driver) is built with the driver property `readOnlyMode=always`: the session is then genuinely read-only and a write on the `SELECT` path fails with SQLSTATE `25006`. Side effects of that: on the `SELECT` path, PostgreSQL also refuses `SELECT … FOR UPDATE / FOR SHARE` and functions that write (`nextval`, `setval`, user functions that modify data). A `jdbc_url_override` that sets its own `readOnlyMode` query parameter wins over the pool property — do not set one. `DefaultQueryExecutorPostgresIntegrationTest` pins the behaviour against a real PostgreSQL. pgjdbc applies it with a separate `SET SESSION CHARACTERISTICS` round trip, so **behind a transaction-mode pooler (PgBouncer `pool_mode=transaction`, RDS Proxy) it is not guaranteed** — the next statement may run on a different server connection; point AccessFlow at the database directly or at a session-mode pool if you rely on this layer. On other engines the read-only flag is only as strong as the driver makes it (MySQL Connector/J propagates it to the server session by default; other drivers may treat it as a hint), so there the parser checks in (1) and (3) are the control.
 
@@ -2795,7 +2809,8 @@ What follows from it:
 - All production deployments must run behind TLS termination (nginx ingress or load balancer).
 - The Spring Boot backend sets `server.ssl.enabled=false` by default — TLS is handled at the ingress layer.
 - `HttpOnly; Secure; SameSite=Strict` cookies for refresh tokens prevent CSRF and XSS token theft.
-- CORS is configured to allow only the configured frontend origin (`accessflow.cors.allowed-origin` env var).
+- CORS is configured to allow only the configured frontend origin (`accessflow.cors.allowed-origin`, env var `CORS_ALLOWED_ORIGIN`).
+  The allowed methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`.
 
 ---
 

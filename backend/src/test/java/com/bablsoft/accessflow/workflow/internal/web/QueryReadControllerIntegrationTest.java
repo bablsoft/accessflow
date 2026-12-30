@@ -1,5 +1,8 @@
 package com.bablsoft.accessflow.workflow.internal.web;
 
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
@@ -226,6 +229,17 @@ class QueryReadControllerIntegrationTest {
         assertThat(filter.submittedByUserId()).isEqualTo(analyst.getId());
     }
 
+    @Test
+    void listKeepsOccurrencesUnlessAskedToLeaveThemOut() {
+        assertThat(listFilterVia("/api/v1/queries", analystToken).excludeOccurrences()).isFalse();
+    }
+
+    @Test
+    void listBindsExcludeOccurrences() {
+        assertThat(listFilterVia("/api/v1/queries?exclude_occurrences=true", analystToken)
+                .excludeOccurrences()).isTrue();
+    }
+
     private QueryListFilter listFilterVia(String uri, String token) {
         when(queryRequestLookupService.findForOrganization(any(), any()))
                 .thenReturn(new com.bablsoft.accessflow.core.api.PageResponse<>(
@@ -279,6 +293,22 @@ class QueryReadControllerIntegrationTest {
         assertThat(response).hasStatus(200);
         assertThat(response.getResponse().getHeader("X-AccessFlow-Export-Truncated"))
                 .isEqualTo("true");
+    }
+
+    @Test
+    void exportCsvBindsExcludeOccurrences() {
+        when(queryCsvExportService.exportQueries(any()))
+                .thenReturn(new QueryCsvExportService.CsvExport(new byte[0],
+                        "queries-20260511-100000.csv", false));
+
+        var response = mvc.get().uri("/api/v1/queries/export.csv?exclude_occurrences=true")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
+
+        assertThat(response).hasStatus(200);
+        var captor = ArgumentCaptor.forClass(QueryListFilter.class);
+        verify(queryCsvExportService).exportQueries(captor.capture());
+        assertThat(captor.getValue().excludeOccurrences()).isTrue();
     }
 
     @Test
@@ -666,6 +696,15 @@ class QueryReadControllerIntegrationTest {
                 Instant.now(), Instant.now());
     }
 
+    private QueryDetailView pendingReviewDetail(UUID qid, Instant lastNudgedAt) {
+        return new QueryDetailView(qid, UUID.randomUUID(), "Prod PG", DbType.POSTGRESQL,
+                org.getId(), analyst.getId(), analyst.getEmail(), analyst.getDisplayName(),
+                "SELECT 1", QueryType.SELECT, QueryStatus.PENDING_REVIEW, "x", null, null, null,
+                null, null, null, null, null, null, null, null, null, List.of(), null, null, null,
+                null, null, null, Instant.parse("2026-12-01T08:00:00Z"), Instant.now(), null, null,
+                null, null, null, lastNudgedAt);
+    }
+
     // ── POST /api/v1/queries/{id}/reanalyze ─────────────────────────────────────
 
     @Test
@@ -774,6 +813,89 @@ class QueryReadControllerIntegrationTest {
                 .exchange();
 
         assertThat(response).hasStatus(202);
+    }
+
+    // ── POST /api/v1/queries/{id}/nudge (#1455) ─────────────────────────────────
+
+    @Test
+    void nudgeReturns204AndWritesOneAuditRowForTheCaller() {
+        var qid = UUID.randomUUID();
+
+        var response = nudge(qid);
+
+        assertThat(response).hasStatus(204);
+        assertThat(response).body().isEmpty();
+        var command = ArgumentCaptor.forClass(QueryLifecycleService.NudgeQueryCommand.class);
+        verify(queryLifecycleService).nudge(command.capture());
+        assertThat(command.getValue().queryRequestId()).isEqualTo(qid);
+        assertThat(command.getValue().callerUserId()).isEqualTo(analyst.getId());
+        assertThat(command.getValue().callerOrganizationId()).isEqualTo(org.getId());
+        assertThat(command.getValue().callerPermissions()).isNotEmpty();
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().action()).isEqualTo(AuditAction.QUERY_REVIEW_NUDGED);
+        assertThat(entry.getValue().resourceId()).isEqualTo(qid);
+        assertThat(entry.getValue().actorId()).isEqualTo(analyst.getId());
+        assertThat(entry.getValue().metadata()).containsEntry("trigger", "manual");
+    }
+
+    @Test
+    void nudgeInsideTheCooldownReturns429WithRetryAfterAndSkipsAudit() {
+        var availableAt = Instant.parse("2026-12-01T12:00:00Z");
+        doThrow(new ReviewNudgeTooSoonException(availableAt, 91)).when(queryLifecycleService).nudge(any());
+
+        var response = nudge(UUID.randomUUID());
+
+        assertThat(response).hasStatus(429);
+        assertThat(response).hasHeader(HttpHeaders.RETRY_AFTER, "91");
+        assertThat(response).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("REVIEW_NUDGE_TOO_SOON");
+        assertThat(response).bodyJson().extractingPath("$.nudge_available_at").asString()
+                .isEqualTo("2026-12-01T12:00:00Z");
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void nudgeOutsideReviewReturns409AndSkipsAudit() {
+        doThrow(new ReviewNudgeNotPendingException()).when(queryLifecycleService).nudge(any());
+
+        var response = nudge(UUID.randomUUID());
+
+        assertThat(response).hasStatus(409);
+        assertThat(response).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("REVIEW_NUDGE_NOT_PENDING");
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void nudgeStillReturns204WhenAuditWriteFails() {
+        doThrow(new RuntimeException("audit-down")).when(auditLogService).record(any());
+
+        assertThat(nudge(UUID.randomUUID())).hasStatus(204);
+    }
+
+    @Test
+    void getTellsOnlyTheSubmitterWhenTheNextNudgeIsAllowed() {
+        var detail = pendingReviewDetail(UUID.randomUUID(), Instant.parse("2026-12-01T10:00:00Z"));
+        when(queryRequestLookupService.findDetailById(detail.id(), org.getId()))
+                .thenReturn(Optional.of(detail));
+
+        var own = mvc.get().uri("/api/v1/queries/" + detail.id())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken).exchange();
+        var reviewers = mvc.get().uri("/api/v1/queries/" + detail.id())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + reviewerToken).exchange();
+
+        // The default cooldown, counted from the last reminder rather than the submission.
+        assertThat(own).bodyJson().extractingPath("$.nudge_available_at").asString()
+                .isEqualTo("2026-12-01T14:00:00Z");
+        assertThat(reviewers).hasStatus(200);
+        assertThat(reviewers).bodyJson().doesNotHavePath("$.nudge_available_at");
+    }
+
+    private MvcTestResult nudge(UUID queryId) {
+        return mvc.post().uri("/api/v1/queries/" + queryId + "/nudge")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + analystToken)
+                .exchange();
     }
 
     // ── POST /api/v1/queries/{id}/cancel ────────────────────────────────────────

@@ -1,6 +1,7 @@
 import type { TimelineApprover } from '@/components/review/ApprovalTimeline';
 import type {
   PendingReviewProgress,
+  QueryDetail,
   ReviewDecisionType,
   ReviewProgress,
   ReviewerRef,
@@ -150,4 +151,24 @@ export function pendingApprovers(
           };
         }),
     );
+}
+
+/** The names in the stage now open for a decision — later stages are left out. */
+export function currentApproverNames(
+  progress: ReviewProgress | null | undefined,
+  t: Translate,
+): string[] {
+  if (progress == null) return [];
+  const open = { ...progress, stages: progress.stages.filter((s) => s.state === 'CURRENT') };
+  return pendingApprovers(open, t).map((approver) => approver.name);
+}
+
+/** The query is still in review, and the last thing a reviewer said was to change it. */
+export function isChangesRequested(
+  query: Pick<QueryDetail, 'status' | 'review_decisions'>,
+): boolean {
+  return (
+    query.status === 'PENDING_REVIEW' &&
+    query.review_decisions?.at(-1)?.decision === 'REQUESTED_CHANGES'
+  );
 }

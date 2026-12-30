@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal;
 
 import com.bablsoft.accessflow.apigov.api.ApiConnectorVariableLookupService;
-import com.bablsoft.accessflow.apigov.api.ApiFormField;
 import com.bablsoft.accessflow.apigov.api.ApiReplayOperationUnavailableException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestReplayProvenance;
@@ -20,12 +19,10 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -35,10 +32,6 @@ class DefaultApiRequestReplayService implements ApiRequestReplayService {
 
     private static final Set<QueryStatus> TERMINAL = Set.of(QueryStatus.EXECUTED, QueryStatus.FAILED,
             QueryStatus.REJECTED, QueryStatus.TIMED_OUT, QueryStatus.CANCELLED);
-    private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {
-    };
-    private static final TypeReference<List<ApiFormField>> FORM_FIELDS_TYPE = new TypeReference<>() {
-    };
 
     private final ApiRequestRepository requestRepository;
     private final ApiSchemaService schemaService;
@@ -52,7 +45,7 @@ class DefaultApiRequestReplayService implements ApiRequestReplayService {
     @Override
     @Transactional
     public ReplayResult replay(ReplayCommand command) {
-        // Submitter only, even for QUERY_VIEW_ALL: no read surface shows the stored headers, body or
+        // Submitter only, even for QUERY_VIEW_ALL: nobody else can read the stored headers, body or
         // form files, so another user's replay would resend input (e.g. a typed API key) unseen.
         var source = requestRepository
                 .findByIdAndOrganizationId(command.originalApiRequestId(), command.organizationId())
@@ -64,7 +57,7 @@ class DefaultApiRequestReplayService implements ApiRequestReplayService {
         }
         requireOperationAvailable(source);
 
-        var storedOverrides = readMap(source.getVariableOverrides());
+        var storedOverrides = StoredApiCallCodec.variableOverrides(objectMapper, source);
         var overrides = carriedOverrides(source, command, storedOverrides);
         int dropped = storedOverrides.size() - overrides.size();
 
@@ -76,12 +69,12 @@ class DefaultApiRequestReplayService implements ApiRequestReplayService {
                 source.getOperationId(),
                 source.getVerb(),
                 source.getRequestPath(),
-                readMap(source.getRequestHeaders()),
-                readMap(source.getQueryParams()),
+                StoredApiCallCodec.requestHeaders(objectMapper, source),
+                StoredApiCallCodec.queryParams(objectMapper, source),
                 source.getBodyType(),
                 source.getRequestContentType(),
                 source.getRequestBody(),
-                readFormFields(source.getFormFields()),
+                StoredApiCallCodec.formFields(objectMapper, source),
                 source.getBinaryFilename(),
                 overrides,
                 messageSource.getMessage("replay.api_justification", new Object[]{source.getId()},
@@ -134,27 +127,5 @@ class DefaultApiRequestReplayService implements ApiRequestReplayService {
         var safe = value == null ? "" : value;
         return safe.getBytes(StandardCharsets.UTF_8).length <= requestProperties.maxVariableValueBytes()
                 && !DefaultApiConnectorVariableResolutionService.containsControlCharacters(safe);
-    }
-
-    private Map<String, String> readMap(String json) {
-        if (json == null || json.isBlank()) {
-            return Map.of();
-        }
-        try {
-            return objectMapper.readValue(json, STRING_MAP_TYPE);
-        } catch (RuntimeException ex) {
-            return Map.of();
-        }
-    }
-
-    private List<ApiFormField> readFormFields(String json) {
-        if (json == null || json.isBlank()) {
-            return List.of();
-        }
-        try {
-            return objectMapper.readValue(json, FORM_FIELDS_TYPE);
-        } catch (RuntimeException ex) {
-            return List.of();
-        }
     }
 }

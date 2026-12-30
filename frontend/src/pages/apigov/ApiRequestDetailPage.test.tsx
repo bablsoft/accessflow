@@ -95,7 +95,8 @@ function axiosError(status: number, data: unknown): AxiosError {
 }
 
 function LocationProbe() {
-  return <div data-testid="location">{useLocation().pathname}</div>;
+  const { pathname, search } = useLocation();
+  return <div data-testid="location">{`${pathname}${search}`}</div>;
 }
 
 function wrap(node: ReactNode) {
@@ -107,6 +108,7 @@ function wrap(node: ReactNode) {
           <Routes>
             <Route path="/api-requests/:id" element={<>{node}<LocationProbe /></>} />
             <Route path="/api-requests" element={<LocationProbe />} />
+            <Route path="/api-editor" element={<LocationProbe />} />
           </Routes>
         </AntdApp>
       </MemoryRouter>
@@ -171,6 +173,58 @@ describe('ApiRequestDetailPage', () => {
     mocks.getApiRequest.mockRejectedValue(axiosError(404, {}));
     render(wrap(<ApiRequestDetailPage />));
     expect(await screen.findByText('Request not found')).toBeInTheDocument();
+  });
+
+  describe('nudge and resubmission (#1458)', () => {
+    it.each<QueryStatus>(['REJECTED', 'TIMED_OUT', 'FAILED', 'CANCELLED'])(
+      'offers Edit and resubmit to the submitter of a %s request',
+      async (status) => {
+        mocks.getApiRequest.mockResolvedValue(request({ status }));
+        render(wrap(<ApiRequestDetailPage />));
+        fireEvent.click(await screen.findByText('Edit and resubmit'));
+        expect(screen.getByTestId('location')).toHaveTextContent('/api-editor?resubmit=r-1');
+      },
+    );
+
+    it.each<[string, Partial<ApiRequest>]>([
+      ['a pending request', { status: 'PENDING_REVIEW' }],
+      ['an executed request', { status: 'EXECUTED' }],
+      ['a run of a series', { status: 'FAILED', recurring_parent_id: 'r-0' }],
+      ["someone else's request", { status: 'REJECTED', submitted_by: 'u-other' }],
+    ])('does not offer it for %s', async (_name, overrides) => {
+      mocks.getApiRequest.mockResolvedValue(request(overrides));
+      render(wrap(<ApiRequestDetailPage />));
+      await screen.findByText('GET /v1/charges');
+      expect(screen.queryByText('Edit and resubmit')).toBeNull();
+    });
+
+    it('offers the nudge only when the server says so', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({ status: 'PENDING_REVIEW', nudge_available_at: '2026-01-01T00:00:00Z' }),
+      );
+      const { unmount } = render(wrap(<ApiRequestDetailPage />));
+      expect((await screen.findByText('Nudge reviewers')).closest('button')).toBeEnabled();
+      unmount();
+
+      mocks.getApiRequest.mockResolvedValue(request({ status: 'PENDING_REVIEW' }));
+      render(wrap(<ApiRequestDetailPage />));
+      await screen.findByText('GET /v1/charges');
+      expect(screen.queryByText('Nudge reviewers')).toBeNull();
+    });
+
+    it('links both ways between a request and its resubmission', async () => {
+      mocks.getApiRequest.mockResolvedValue(
+        request({
+          resubmission_of: { id: 'older-request', status: 'REJECTED' },
+          resubmitted_as_id: 'newer-request',
+        }),
+      );
+      render(wrap(<ApiRequestDetailPage />));
+      const older = await screen.findByTestId('resubmission-link-of');
+      expect(within(older).getByRole('link')).toHaveAttribute('href', '/api-requests/older-request');
+      const newer = screen.getByTestId('resubmission-link-as');
+      expect(within(newer).getByRole('link')).toHaveAttribute('href', '/api-requests/newer-request');
+    });
   });
 
   describe('replay', () => {

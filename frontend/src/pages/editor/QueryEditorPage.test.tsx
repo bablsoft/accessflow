@@ -1,14 +1,22 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
-import type { AiAnalysis, Datasource, PaginatedResponse } from '@/types/api';
+import { AxiosError, type AxiosResponse } from 'axios';
+import type { AiAnalysis, Datasource, PaginatedResponse, QueryDetail } from '@/types/api';
 import '@/i18n';
 
-const { listDatasourcesMock, analyzeOnlyMock, submitQueryMock, evaluateSqlReviewMock } = vi.hoisted(
+const {
+  listDatasourcesMock,
+  analyzeOnlyMock,
+  submitQueryMock,
+  evaluateSqlReviewMock,
+  getQueryMock,
+} = vi.hoisted(
   () => ({
+    getQueryMock: vi.fn(),
     listDatasourcesMock: vi.fn(),
     analyzeOnlyMock: vi.fn(),
     submitQueryMock: vi.fn(),
@@ -25,6 +33,7 @@ vi.mock('@/api/queries', () => ({
   analyzeOnly: analyzeOnlyMock,
   dryRunQuery: vi.fn(),
   submitQuery: submitQueryMock,
+  getQuery: getQueryMock,
   queryKeys: {
     all: ['queries'] as const,
     lists: () => ['queries', 'list'] as const,
@@ -69,7 +78,22 @@ vi.mock('@/hooks/useSchemaIntrospect', () => ({
 }));
 
 vi.mock('@/components/editor/SchemaTree', () => ({
-  SchemaTree: () => <div data-testid="schema-tree-stub" />,
+  // The real tree owns the datasource picker; the stub keeps a way to switch.
+  SchemaTree: ({
+    datasources,
+    onChangeDs,
+  }: {
+    datasources: Datasource[];
+    onChangeDs: (id: string) => void;
+  }) => (
+    <div data-testid="schema-tree-stub">
+      {datasources.map((d) => (
+        <button key={d.id} type="button" onClick={() => onChangeDs(d.id)}>
+          {`use ${d.id}`}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 
 vi.mock('@/components/editor/ReviewPlanPreview', () => ({
@@ -592,9 +616,363 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     expect(submitQueryMock).not.toHaveBeenCalled();
   });
 
-  it('shows an empty state when there is no datasource', async () => {
+  it('points a user with no datasource at the access request form', async () => {
     listDatasourcesMock.mockResolvedValue(page([]));
     render(wrap(<QueryEditorPage />));
     expect(await screen.findByText('No datasource to query')).toBeInTheDocument();
+    expect(screen.getByText(/You do not have access to any datasource yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/add one to get started/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request access' }));
+    expect(navigateMock).toHaveBeenCalledWith('/access-requests');
+  });
+
+  it('points a user who can create datasources at the create wizard', async () => {
+    const { useAuthStore } = await import('@/store/authStore');
+    const user = useAuthStore.getState().user!;
+    // The describe's beforeEach puts the analyst back before the next test.
+    useAuthStore.setState({ user: { ...user, permissions: ['DATASOURCE_MANAGE'] } });
+    listDatasourcesMock.mockResolvedValue(page([]));
+    render(wrap(<QueryEditorPage />));
+
+    expect(await screen.findByText(/add one to get started/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add datasource' }));
+    expect(navigateMock).toHaveBeenCalledWith('/datasources/new');
+  });
+
+  it('does not claim the user has no datasource when the list failed to load', async () => {
+    listDatasourcesMock.mockRejectedValueOnce(new Error('boom'));
+    render(wrap(<QueryEditorPage />));
+
+    expect(await screen.findByText('Failed to load datasources')).toBeInTheDocument();
+    expect(screen.queryByText(/You do not have access to any datasource yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+
+    listDatasourcesMock.mockResolvedValue(page([aiOffDs]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('sql-editor')).toBeInTheDocument();
+  });
+});
+
+describe('QueryEditorPage — refused submission (#1450)', () => {
+  const ds: Datasource = {
+    ...baseDatasource,
+    id: 'ds-refused',
+    ai_analysis_enabled: false,
+    ai_config_id: null,
+  };
+  const other: Datasource = { ...ds, id: 'ds-other', name: 'Staging' };
+
+  function refusal(overrides: Record<string, unknown> = {}): AxiosError {
+    const response = {
+      data: {
+        title: 'Forbidden',
+        status: 403,
+        detail: 'Query references tables that are not in the allow-list: public.users',
+        error: 'DATASOURCE_ACCESS_DENIED',
+        reason: 'TABLE_NOT_ALLOWED',
+        datasource_id: ds.id,
+        capability: 'READ',
+        objects: ['public.users'],
+        requestable: true,
+        ...overrides,
+      },
+      status: 403,
+      statusText: '',
+      headers: {},
+      config: {} as never,
+    } as AxiosResponse;
+    return new AxiosError('Request failed', undefined, undefined, undefined, response);
+  }
+
+  async function submit(sql = 'SELECT * FROM public.users') {
+    render(wrap(<QueryEditorPage />));
+    const editor = await screen.findByLabelText('sql-editor');
+    fireEvent.change(editor, { target: { value: sql } });
+    fireEvent.click(findSubmitButton());
+    return editor;
+  }
+
+  beforeEach(async () => {
+    listDatasourcesMock.mockReset();
+    submitQueryMock.mockReset();
+    navigateMock.mockReset();
+    evaluateSqlReviewMock.mockReset();
+    evaluateSqlReviewMock.mockResolvedValue({ applicable: true, findings: [] });
+    sessionStorage.clear();
+    listDatasourcesMock.mockResolvedValue(page([ds, other]));
+    // A plain analyst: no test before this one may leave its own permissions behind.
+    const { useAuthStore } = await import('@/store/authStore');
+    const user = useAuthStore.getState().user;
+    if (user) useAuthStore.setState({ user: { ...user, permissions: ['QUERY_SUBMIT_SELECT'] } });
+  });
+
+  it('shows the refusal inline with one click to a prefilled request', async () => {
+    submitQueryMock.mockRejectedValue(refusal());
+    await submit();
+
+    const alert = await screen.findByTestId('access-denied-alert');
+    expect(alert).toHaveTextContent('not in the allow-list: public.users');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Request access' }));
+
+    expect(navigateMock).toHaveBeenCalledWith(
+      `/access-requests?datasource_id=${ds.id}&capabilities=read&tables=public.users&reason=denied`,
+    );
+    // Nothing the user typed travels in the link.
+    expect(String(navigateMock.mock.calls[0]?.[0])).not.toMatch(/select/i);
+  });
+
+  it('asks for the missing capability without naming tables', async () => {
+    submitQueryMock.mockRejectedValue(
+      refusal({ reason: 'MISSING_CAPABILITY', capability: 'WRITE', objects: [] }),
+    );
+    await submit('DELETE FROM public.users');
+
+    const alert = await screen.findByTestId('access-denied-alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Request access' }));
+    expect(navigateMock).toHaveBeenCalledWith(
+      `/access-requests?datasource_id=${ds.id}&capabilities=write&reason=denied`,
+    );
+  });
+
+  it('offers no button when a request cannot cure the refusal', async () => {
+    submitQueryMock.mockRejectedValue(refusal({ reason: 'TABLE_DENIED', requestable: false }));
+    await submit();
+
+    const alert = await screen.findByTestId('access-denied-alert');
+    expect(alert).toHaveTextContent('Ask an administrator');
+    expect(within(alert).queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+  });
+
+  it('clears the notice when the statement changes', async () => {
+    submitQueryMock.mockRejectedValue(refusal());
+    const editor = await submit();
+    await screen.findByTestId('access-denied-alert');
+
+    fireEvent.change(editor, { target: { value: 'SELECT * FROM public.orders' } });
+    expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
+  });
+
+  it('clears the notice when another datasource is picked, and brings it back with the first', async () => {
+    submitQueryMock.mockRejectedValue(refusal());
+    await submit();
+    await screen.findByTestId('access-denied-alert');
+
+    fireEvent.click(screen.getByRole('button', { name: `use ${other.id}` }));
+    expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
+
+    // Same statement, same datasource: the refusal is still the answer to it.
+    fireEvent.click(screen.getByRole('button', { name: `use ${ds.id}` }));
+    expect(screen.getByTestId('access-denied-alert')).toBeInTheDocument();
+  });
+
+  it('shows no notice for any other submission error', async () => {
+    submitQueryMock.mockRejectedValue(
+      refusal({ error: 'DATASOURCE_UNAVAILABLE', detail: 'Datasource is switched off' }),
+    );
+    await submit();
+
+    // The toast proves the error handler has run before the notice is looked for.
+    expect(await screen.findByText('Datasource is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('QueryEditorPage — edit and resubmit (#1458)', () => {
+  const first: Datasource = { ...baseDatasource, ai_analysis_enabled: false, ai_config_id: null };
+  const target: Datasource = { ...first, id: 'ds-target', name: 'Ledger' };
+  const DRAFT_KEY = 'af-editor-draft:u-editor';
+  const original = {
+    id: 'q-old',
+    datasource: { id: 'ds-target', name: 'Ledger' },
+    submitted_by: { id: 'u-editor', email: 'editor@example.com', display_name: 'Ed' },
+    sql_text: 'select * from ledger',
+    justification: 'ticket-42',
+    status: 'REJECTED',
+    recurring_parent_id: null,
+    review_decisions: [
+      {
+        id: 'd-1',
+        reviewer: { id: 'u-2', email: 'rev@example.com', display_name: 'Rita' },
+        decision: 'REJECTED',
+        comment: 'narrow the WHERE clause',
+        stage: 1,
+        decided_at: '2026-05-01T10:05:00Z',
+      },
+    ],
+  } as unknown as QueryDetail;
+
+  const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+  const open = (
+    entry: string | { pathname: string; search?: string; state?: unknown },
+    client = newClient(),
+  ) =>
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[entry]}>
+          <App>
+            <QueryEditorPage />
+            <Link to="/editor">blank</Link>
+            <Link to="/editor?resubmit=q-old">resubmit</Link>
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  const sql = () => screen.findByLabelText('sql-editor');
+  const submitted = async () => {
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    return submitQueryMock.mock.calls[0]![0] as Record<string, unknown>;
+  };
+
+  beforeEach(async () => {
+    listDatasourcesMock.mockReset().mockResolvedValue(page([first, target]));
+    getQueryMock.mockReset().mockResolvedValue(original);
+    submitQueryMock.mockReset().mockResolvedValue({ id: 'q-new' });
+    navigateMock.mockReset();
+    evaluateSqlReviewMock.mockReset().mockResolvedValue({ applicable: true, findings: [] });
+    sessionStorage.clear();
+    const { useAuthStore } = await import('@/store/authStore');
+    useAuthStore.setState({
+      user: { id: 'u-editor', permissions: ['QUERY_SUBMIT_SELECT'] } as never,
+      accessToken: 'token',
+    });
+  });
+
+  it('fills the editor in, ahead of a kept draft, and links the new query to the old one', async () => {
+    sessionStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ datasourceId: first.id, sql: 'select kept', justification: 'draft' }),
+    );
+    open('/editor?resubmit=q-old');
+    expect(await sql()).toHaveValue('select * from ledger');
+    const banner = screen.getByTestId('resubmission-banner');
+    expect(banner).toHaveTextContent('Rejected · Rita');
+    expect(banner).toHaveTextContent('narrow the WHERE clause');
+    expect(screen.queryByText('Draft restored from your last visit.')).toBeNull();
+
+    fireEvent.change(await sql(), { target: { value: 'select id from ledger' } });
+    expect(await submitted()).toMatchObject({
+      datasource_id: 'ds-target',
+      sql: 'select id from ledger',
+      justification: 'ticket-42',
+      resubmission_of: 'q-old',
+      submission_reason: 'USER_SUBMITTED',
+    });
+  });
+
+  it('reads the original again after the submission, as it now names its replacement', async () => {
+    open('/editor?resubmit=q-old');
+    await sql();
+    expect(getQueryMock).toHaveBeenCalledOnce();
+    await submitted();
+    await waitFor(() => expect(getQueryMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('drops the link, and only the link, when the banner is dismissed', async () => {
+    open('/editor?resubmit=q-old');
+    await sql();
+    fireEvent.click(screen.getByLabelText('Remove the link to the original'));
+    expect(screen.queryByTestId('resubmission-banner')).toBeNull();
+    const input = await submitted();
+    expect(input).toMatchObject({ sql: 'select * from ledger', justification: 'ticket-42' });
+    expect(input).not.toHaveProperty('resubmission_of');
+  });
+
+  it('reads the query again when the cached copy is still in review (Cancel and edit)', async () => {
+    const client = newClient();
+    client.setQueryData(['queries', 'detail', 'q-old'], { ...original, status: 'PENDING_REVIEW' });
+    getQueryMock.mockResolvedValue({ ...original, status: 'CANCELLED' });
+    open('/editor?resubmit=q-old', client);
+    expect(await sql()).toHaveValue('select * from ledger');
+    expect(screen.getByTestId('resubmission-banner')).toHaveTextContent('Cancelled');
+  });
+
+  it('opens again on the way back from the blank editor', async () => {
+    open('/editor?resubmit=q-old');
+    await sql();
+    fireEvent.click(screen.getByText('blank'));
+    await waitFor(() => expect(screen.queryByTestId('resubmission-banner')).toBeNull());
+    fireEvent.click(screen.getByText('resubmit'));
+    expect(await screen.findByTestId('resubmission-banner')).toBeInTheDocument();
+  });
+
+  it('says so when the original datasource is no longer available', async () => {
+    listDatasourcesMock.mockResolvedValue(page([first]));
+    open('/editor?resubmit=q-old');
+    expect(await sql()).toHaveValue('select * from ledger');
+    expect(screen.getByTestId('resubmission-banner')).toHaveTextContent(
+      'The original datasource, Ledger, is no longer available to you',
+    );
+    expect(await submitted()).toMatchObject({ datasource_id: first.id });
+  });
+
+  it("shows the server's reason and an empty editor when the query cannot be read", async () => {
+    getQueryMock.mockRejectedValue(
+      new AxiosError('Request failed', undefined, undefined, undefined, {
+        status: 404,
+        data: { detail: 'Query request not found' },
+      } as AxiosResponse),
+    );
+    open('/editor?resubmit=q-old');
+    expect(await sql()).toHaveValue('');
+    expect(screen.getByTestId('resubmission-unavailable')).toHaveTextContent(
+      'Query request not found',
+    );
+    expect(getQueryMock).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, Partial<QueryDetail>]>([
+    [
+      "someone else's query",
+      { submitted_by: { id: 'u-other', email: 'o@example.com', display_name: 'O' } },
+    ],
+    ['a query still in review', { status: 'PENDING_REVIEW' }],
+    ['a run of a recurring series', { status: 'FAILED', recurring_parent_id: 'q-series' }],
+  ])('fills nothing in for %s', async (_name, overrides) => {
+    getQueryMock.mockResolvedValue({ ...original, ...overrides });
+    open('/editor?resubmit=q-old');
+    expect(await sql()).toHaveValue('');
+    expect(screen.getByTestId('resubmission-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('resubmission-banner')).toBeNull();
+    fireEvent.change(await sql(), { target: { value: 'select 1' } });
+    expect(await submitted()).not.toHaveProperty('resubmission_of');
+  });
+
+  it('keeps the text and the notice when the original is read again and fails', async () => {
+    const client = newClient();
+    open('/editor?resubmit=q-old', client);
+    fireEvent.change(await sql(), { target: { value: 'select typed' } });
+    getQueryMock.mockRejectedValue(new Error('Network Error'));
+    await act(() => client.invalidateQueries({ queryKey: ['queries', 'detail', 'q-old'] }));
+    expect(getQueryMock).toHaveBeenCalledTimes(2);
+    expect(await sql()).toHaveValue('select typed');
+    expect(screen.getByTestId('resubmission-banner')).toBeInTheDocument();
+    expect(screen.queryByTestId('resubmission-unavailable')).toBeNull();
+  });
+
+  it('keeps the text and the reason when a failed first read succeeds later', async () => {
+    getQueryMock.mockRejectedValueOnce(new Error('Network Error'));
+    const client = newClient();
+    open('/editor?resubmit=q-old', client);
+    fireEvent.change(await sql(), { target: { value: 'select typed' } });
+    await act(() => client.invalidateQueries({ queryKey: ['queries', 'detail', 'q-old'] }));
+    expect(getQueryMock).toHaveBeenCalledTimes(2);
+    expect(await sql()).toHaveValue('select typed');
+    expect(screen.getByTestId('resubmission-unavailable')).toBeInTheDocument();
+    expect(await submitted()).not.toHaveProperty('resubmission_of');
+  });
+
+  it('leaves the Duplicate preset as it was', async () => {
+    open({
+      pathname: '/editor',
+      state: { presetSql: 'select dup', datasourceId: 'ds-target' },
+    });
+    expect(await sql()).toHaveValue('select dup');
+    expect(getQueryMock).not.toHaveBeenCalled();
+    const input = await submitted();
+    expect(input).toMatchObject({ datasource_id: 'ds-target', sql: 'select dup' });
+    expect(input).not.toHaveProperty('resubmission_of');
   });
 });

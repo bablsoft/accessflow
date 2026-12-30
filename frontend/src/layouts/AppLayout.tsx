@@ -14,6 +14,7 @@ import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { usePendingReviewCounts } from '@/hooks/usePendingReviewCounts';
+import { usePreferencesSync } from '@/hooks/usePreferencesSync';
 import '@/components/common/common.css';
 import './app-layout.css';
 
@@ -24,6 +25,7 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const { t } = useTranslation();
+  usePreferencesSync();
 
   // One badge for the unified review queue (#772): the sum over every queue the user may work.
   const { total: pendingCount } = usePendingReviewCounts();

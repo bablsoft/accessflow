@@ -1,5 +1,5 @@
 import { dataBudgetKeys } from '@/api/dataBudgets';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hasPermission } from '@/utils/permissions';
 import { Alert, App, Button, Form, Input, Modal, Popconfirm, Select, Skeleton } from 'antd';
@@ -33,6 +33,8 @@ import { DetailCard } from '@/components/common/DetailCard';
 import { ApprovalTimeline, type TimelineStage } from '@/components/review/ApprovalTimeline';
 import { CostEstimatePanel } from '@/components/review/CostEstimatePanel';
 import { ApprovalPredictionPanel } from '@/components/review/ApprovalPredictionPanel';
+import { NudgeReviewersButton } from '@/components/review/NudgeReviewersButton';
+import { ResubmissionLinks } from '@/components/review/ResubmissionLinks';
 import { SqlReviewFindingList } from '@/components/review/SqlReviewFindingList';
 import { ShipsInDeploymentCallout } from '@/components/queries/ShipsInDeploymentCallout';
 import { countBlockingFindings } from '@/utils/sqlReview';
@@ -73,10 +75,13 @@ import {
 import { apiErrorMessage, queryCancelErrorMessage, queryReplayErrorMessage, reviewErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { pendingAiPoll } from '@/utils/pendingAiPoll';
+import { isResubmittable } from '@/utils/resubmission';
+import { isChangesRequested } from '@/utils/reviewApprovers';
 import { userDisplay } from '@/utils/userDisplay';
 import type { LinkedTicketRef, QueryDetail, QueryOccurrence } from '@/types/api';
 import { QueryDiffCard } from './QueryDiffCard';
 import { QuerySqlView } from './QuerySqlView';
+import { QueryOutcomeCard } from './QueryOutcomeCard';
 import { buildTimelineStages } from './buildTimelineStages';
 import './query-detail.css';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
@@ -112,6 +117,7 @@ export function QueryDetailPage() {
   // The id of the query whose capped SQL the reader expanded — so the choice does not follow them
   // to the next query this page instance renders.
   const [sqlExpandedFor, setSqlExpandedFor] = useState<string | null>(null);
+  const sqlReviewRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   // #1366: a reader who is neither the submitter nor a plan reviewer gets this query's decision
   // and status triggers only while watching it.
@@ -229,10 +235,7 @@ export function QueryDetailPage() {
     const decisions = query?.review_decisions ?? [];
     return decisions.length > 0 ? decisions[decisions.length - 1] : null;
   }, [query]);
-  const changesRequested =
-    !!query &&
-    query.status === 'PENDING_REVIEW' &&
-    latestDecision?.decision === 'REQUESTED_CHANGES';
+  const changesRequested = !!query && isChangesRequested(query);
 
   const stages: TimelineStage[] = useMemo(() => {
     if (!query) return [];
@@ -301,6 +304,8 @@ export function QueryDetailPage() {
     (submitterId === user.id || hasPermission(user, 'QUERY_ADMIN'));
   // Replay is offered once a query has executed; its immutable snapshot exists from then on.
   const canReplay = query.status === 'EXECUTED';
+  const isSubmitter = submitterId === user.id;
+  const editAndResubmit = () => navigate(`/editor?resubmit=${query.id}`);
   const replayTargets = (replayDatasources?.content ?? []).filter(
     (d) => d.active && d.id !== query.datasource.id && d.db_type === query.db_type,
   );
@@ -313,6 +318,12 @@ export function QueryDetailPage() {
   // reviewer/admin; the backend confirms assigned-reviewer eligibility on join.
   const canCollaborate =
     query.status === 'PENDING_REVIEW' && (submitterId === user.id || isReviewer);
+
+  // Focus moves with the scroll, so a keyboard or screen-reader user lands on the findings too.
+  const showSqlReview = () => {
+    sqlReviewRef.current?.scrollIntoView?.({ block: 'start' });
+    sqlReviewRef.current?.focus({ preventScroll: true });
+  };
 
   // Every notice about how this request was scheduled, routed and decided. Problems and anything
   // the viewer must act on stay banners above the SQL; the rest is context and goes into one
@@ -378,6 +389,20 @@ export function QueryDetailPage() {
         when: timeAgo(latestDecision.decided_at),
         comment: latestDecision.comment ?? '',
       }),
+      // A request in review cannot be changed, so acting on the comment means cancelling it first.
+      action: isSubmitter ? (
+        <Popconfirm
+          title={t('resubmission.cancel_and_edit_confirm_title')}
+          description={t('resubmission.cancel_and_edit_confirm_body')}
+          okText={t('resubmission.cancel_and_edit')}
+          cancelText={t('common.back')}
+          onConfirm={() => cancelMutation.mutate(undefined, { onSuccess: editAndResubmit })}
+        >
+          <Button size="small" icon={<EditOutlined />} loading={cancelMutation.isPending}>
+            {t('resubmission.cancel_and_edit')}
+          </Button>
+        </Popconfirm>
+      ) : undefined,
     });
   }
   if (aiFailed) {
@@ -569,6 +594,16 @@ export function QueryDetailPage() {
             >
               {t('common.duplicate')}
             </Button>
+            {isSubmitter && isResubmittable(query) && (
+              <Button icon={<EditOutlined />} onClick={editAndResubmit}>
+                {t('resubmission.edit_and_resubmit')}
+              </Button>
+            )}
+            <NudgeReviewersButton
+              kind="query"
+              id={query.id}
+              availableAt={query.nudge_available_at}
+            />
             {canCancel && (
               <Popconfirm
                 title={
@@ -681,6 +716,7 @@ export function QueryDetailPage() {
               />
             </>
           )}
+          <ResubmissionLinks request={query} pathFor={(target) => `/queries/${target}`} />
         </div>
         <div className="qd-main">
           {banners.map((n) => (
@@ -924,25 +960,33 @@ export function QueryDetailPage() {
               a rule fired, so a clean query keeps its page short. A BLOCK is why the query could
               not auto-approve — it escalated to this reviewer, it never rejected. */}
           {sqlReviewFindings.length > 0 && (
-            <DetailCard
-              key={`sql-review-${foldKey}`}
-              collapsible
-              defaultCollapsed={hasRun}
-              collapsedSummary={t('queries.detail.sql_review_count', {
-                count: sqlReviewFindings.length,
-              })}
-              title={t('queries.detail.card_sql_review')}
-              icon={<FileSearchOutlined className="u-fg-accent" />}
+            <div
+              ref={sqlReviewRef}
+              tabIndex={-1}
+              role="region"
+              aria-label={t('queries.detail.card_sql_review')}
+              className="qd-scroll-target"
             >
-              <div data-testid="sql-review-findings-card" className="u-flex u-col u-gap-2 u-p-4">
-                {sqlReviewBlocking > 0 && (
-                  <div className="muted u-text-xs">
-                    {t('queries.detail.sql_review_blocked_note', { count: sqlReviewBlocking })}
-                  </div>
-                )}
-                <SqlReviewFindingList findings={sqlReviewFindings} />
-              </div>
-            </DetailCard>
+              <DetailCard
+                key={`sql-review-${foldKey}`}
+                collapsible
+                defaultCollapsed={hasRun}
+                collapsedSummary={t('queries.detail.sql_review_count', {
+                  count: sqlReviewFindings.length,
+                })}
+                title={t('queries.detail.card_sql_review')}
+                icon={<FileSearchOutlined className="u-fg-accent" />}
+              >
+                <div data-testid="sql-review-findings-card" className="u-flex u-col u-gap-2 u-p-4">
+                  {sqlReviewBlocking > 0 && (
+                    <div className="muted u-text-xs">
+                      {t('queries.detail.sql_review_blocked_note', { count: sqlReviewBlocking })}
+                    </div>
+                  )}
+                  <SqlReviewFindingList findings={sqlReviewFindings} />
+                </div>
+              </DetailCard>
+            </div>
           )}
 
           {/* Where this query ships (#1035) — after "what is it", before the decision aids. */}
@@ -1035,6 +1079,7 @@ export function QueryDetailPage() {
               </div>
             </div>
           )}
+          <QueryOutcomeCard query={query} onShowSqlReview={showSqlReview} />
           <ApprovalTimeline stages={stages} />
           {contextNotices.length > 0 && (
             <DetailCard title={t('queries.detail.handling_title')} icon={<InfoCircleOutlined />}>

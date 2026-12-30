@@ -17,8 +17,9 @@ without volumes re-seeds it):
 
 ## Running locally
 
-Requirements: Node 24, Docker (with Compose v2), and Playwright browsers
-(installed on first run).
+Requirements: Node 24, Docker (with Compose v2, and 8 GB of memory for its VM on
+Docker Desktop — the frontend image build alone peaks above 2.5 GB), and Playwright
+browsers (installed on first run).
 
 ```bash
 cd e2e
@@ -59,8 +60,11 @@ npm run stack:logs
   bootstrap reconciler points system SMTP at `mailcrab:1025`, so any
   transactional email the product sends (today: password-reset emails) is
   captured here instead of leaving the stack. Mailcrab's HTTP/JSON API is
-  published on `localhost:1080` so `tests/auth-forgot-password.spec.ts` can
-  poll it for the rendered email and scrape the one-time token from the URL.
+  published on `localhost:1080` so the specs can poll it for the rendered email
+  and scrape the one-time token from the URL. Every spec reads the address
+  through `mailcrabBase()` in [`helpers/datasources.ts`](helpers/datasources.ts);
+  set `E2E_MAILCRAB_BASE` (for example `http://localhost:11080`) when your stack
+  publishes Mailcrab on another port.
 - **Backend** built from [`../backend/Dockerfile`](../backend/Dockerfile). Boots
   with `ACCESSFLOW_BOOTSTRAP_ENABLED=true`, which makes the bootstrap reconciler
   create the org + admin (and seed system SMTP pointing at Mailcrab) on
@@ -131,7 +135,7 @@ end-to-end, including the SMTP send + email scrape via Mailcrab:
    validation error fires, and confirms no `POST /api/v1/auth/password/reset/`
    request leaves the browser.
 3. **Happy path** — clicks the *Forgot?* link on `/login`, submits the admin
-   email, polls Mailcrab (`GET http://localhost:1080/api/message/{id}`) for
+   email, polls Mailcrab (`GET /api/message/{id}`) for
    the rendered email, extracts the one-time token from the reset URL with
    `/\/reset-password\/([A-Za-z0-9_-]+)/`, sets a new password, asserts the
    "Password updated. Sign in to continue." banner on `/login`, and logs in
@@ -597,6 +601,11 @@ Log in through `helpers/login.ts` (`login(page)` / `login(page, email,
 password)`) — it authenticates via the API and boots the SPA off the refresh
 cookie, skipping the /login form. Only specs whose subject *is* the login or
 credential flow drive the real form.
+
+UI preferences follow a user between browser contexts, so `login` keeps the shared
+admin's out of the server: a sidebar section opened by one such spec does not
+appear in another. Signing in through the /login form is not isolated this way.
+`preferences-sync.spec.ts` covers the real thing with a user of its own.
 
 If you need a fresh database between specs, tear the stack down and bring it
 back up between runs. Prefer a fresh database (`npm run stack:down &&

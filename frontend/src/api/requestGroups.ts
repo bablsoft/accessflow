@@ -27,6 +27,9 @@ export const requestGroupKeys = {
   all: ['request-groups'] as const,
   lists: () => ['request-groups', 'list'] as const,
   list: (filters: RequestGroupListFilters) => ['request-groups', 'list', filters] as const,
+  /** `useInfiniteQuery` data has another shape than one page, so it never shares `list`'s key. */
+  infiniteList: (filters: RequestGroupListFilters) =>
+    ['request-groups', 'list', 'infinite', filters] as const,
   details: () => ['request-groups', 'detail'] as const,
   detail: (id: string) => ['request-groups', 'detail', id] as const,
   reviews: (filters: RequestGroupReviewFilters) => ['request-groups', 'reviews', filters] as const,

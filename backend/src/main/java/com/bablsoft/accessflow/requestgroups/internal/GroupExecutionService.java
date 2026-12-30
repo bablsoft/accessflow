@@ -22,6 +22,7 @@ import com.bablsoft.accessflow.core.api.DataBudgetUsageSource;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.DatasourceNotFoundException;
 import com.bablsoft.accessflow.core.api.MaskingPolicyResolutionService;
+import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.DataLifecycleDirectiveService;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
@@ -178,6 +179,7 @@ public class GroupExecutionService {
     private void runMember(RequestGroupEntity group, RequestGroupItemEntity item, UUID actorUserId,
                            String refusal) {
         var start = Instant.now();
+        boolean outcomeUnknown = false;
         try {
             if (refusal != null) {
                 throw new RequestGroupPermissionException(refusal);
@@ -192,11 +194,13 @@ public class GroupExecutionService {
                     item.getSequenceOrder(), ex.getMessage());
             item.setStatus(RequestGroupItemStatus.FAILED);
             item.setErrorMessage(ex.getMessage());
+            outcomeUnknown = ex instanceof QueryExecutionFailedException failed
+                    && failed.outcomeUnknown();
         }
         item.setDurationMs((int) java.time.Duration.between(start, Instant.now()).toMillis());
         item.setExecutedAt(Instant.now());
         itemRepository.save(item);
-        auditMember(group, item, actorUserId);
+        auditMember(group, item, actorUserId, outcomeUnknown);
     }
 
     private void runQuery(RequestGroupEntity group, RequestGroupItemEntity item) {
@@ -310,12 +314,17 @@ public class GroupExecutionService {
                 group.getSubmittedBy(), item.getSequenceOrder(), item.getStatus()));
     }
 
-    private void auditMember(RequestGroupEntity group, RequestGroupItemEntity item, UUID actorUserId) {
-        audit(AuditAction.REQUEST_GROUP_EXECUTED, group, actorUserId, Map.of(
-                "item_id", item.getId().toString(),
-                "sequence_order", item.getSequenceOrder(),
-                "target_kind", item.getTargetKind().name(),
-                "member_status", item.getStatus().name()));
+    private void auditMember(RequestGroupEntity group, RequestGroupItemEntity item, UUID actorUserId,
+                             boolean outcomeUnknown) {
+        var metadata = new HashMap<String, Object>();
+        metadata.put("item_id", item.getId().toString());
+        metadata.put("sequence_order", item.getSequenceOrder());
+        metadata.put("target_kind", item.getTargetKind().name());
+        metadata.put("member_status", item.getStatus().name());
+        if (outcomeUnknown) {
+            metadata.put("outcome_unknown", true);
+        }
+        audit(AuditAction.REQUEST_GROUP_EXECUTED, group, actorUserId, metadata);
     }
 
     /**
