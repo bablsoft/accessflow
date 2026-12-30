@@ -6,7 +6,6 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
-import { muteRealtime } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -490,16 +489,13 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
   test('500 from the list endpoint does not crash the page', async ({
     page,
   }) => {
-    // QueryListPage does not implement an explicit error state today
-    // (see plan — useQuery is destructured for data + isLoading only). This
-    // test prevents a regression where the 500 takes the SPA down or breaks
-    // the table render. Adding a real error UI is out of scope for #265.
-    // Another spec's query would push an event that refetches the failing list, skeleton and all.
-    await muteRealtime(page);
+    // Realtime stays connected on purpose: another spec's query pushes an event that reads the
+    // failing list again, and the error has to survive that (#1511).
+    let failing = true;
     await page.route('**/api/v1/queries**', async (route) => {
       const req = route.request();
       const url = req.url();
-      if (req.method() !== 'GET' || !/\/api\/v1\/queries(\?|$)/.test(url)) {
+      if (!failing || req.method() !== 'GET' || !/\/api\/v1\/queries(\?|$)/.test(url)) {
         return route.fallback();
       }
       await route.fulfill({
@@ -517,21 +513,21 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     await login(page);
     await page.goto('/queries');
 
-    // The page renders: header + filter strip + Table with empty data.
-    // The page-level Skeleton clears once isLoading flips false (data
-    // stays undefined on error → rows = []).
-    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible(
-      { timeout: 15_000 },
-    );
-    await expect(page.locator('.ant-skeleton-active')).toHaveCount(0, {
-      timeout: 15_000,
-    });
-    await expect(
-      page.locator('.ant-table-placeholder .ant-empty-description', {
-        hasText: 'No data',
-      }),
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('tr.ant-table-row')).toHaveCount(0);
+    // The error appears once TanStack Query has used up its own retries.
+    const loadError = page.getByRole('alert').filter({ hasText: 'Could not load the queries' });
+    await expect(loadError).toBeVisible({ timeout: 20_000 });
+    await expect(loadError).toContainText('forced by e2e stub');
+    // The rest of the page still renders, and nothing claims that the list is empty.
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+    await expect(page.locator('.ant-skeleton-active')).toHaveCount(0);
+    await expect(page.locator('.ant-table')).toHaveCount(0);
+
+    // Clicked while the list still fails: once it no longer does, a realtime event may clear the
+    // error before the click. The button is busy while such an event has the list read again.
+    await loadError.getByRole('button', { name: 'Retry' }).click({ timeout: 20_000 });
+    failing = false;
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible({ timeout: 15_000 });
+    await expect(loadError).toHaveCount(0);
   });
 });
 

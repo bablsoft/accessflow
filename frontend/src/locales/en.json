@@ -766,6 +766,7 @@
     "list": {
       "title": "Query history",
       "subtitle": "All queries you've submitted or have access to view.",
+      "load_error": "Could not load the queries",
       "search_placeholder": "Search SQL, ID or submitter…",
       "filter_all_statuses": "All statuses",
       "filter_all_types": "All types",
@@ -1048,6 +1049,7 @@
       "tab_deployments": "Deployments · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
+    "load_error": "Could not load the review queue",
     "empty_title": "All caught up",
     "empty_description": "No queries are waiting on you right now.",
     "empty_page_title": "Nothing to decide on this page",

@@ -766,6 +766,7 @@
     "list": {
       "title": "Historial de consultas",
       "subtitle": "Todas las consultas que has enviado o tienes acceso a ver.",
+      "load_error": "No se pudieron cargar las consultas",
       "search_placeholder": "Buscar SQL, ID o autor…",
       "filter_all_statuses": "Todos los estados",
       "filter_all_types": "Todos los tipos",
@@ -1048,6 +1049,7 @@
       "tab_deployments": "Despliegues · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
+    "load_error": "No se pudo cargar la cola de revisión",
     "empty_title": "Todo al día",
     "empty_description": "No hay consultas esperándote ahora mismo.",
     "empty_page_title": "No hay nada que decidir en esta página",

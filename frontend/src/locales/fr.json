@@ -766,6 +766,7 @@
     "list": {
       "title": "Historique des requêtes",
       "subtitle": "Toutes les requêtes que tu as soumises ou que tu peux consulter.",
+      "load_error": "Impossible de charger les requêtes",
       "search_placeholder": "Rechercher SQL, ID ou auteur…",
       "filter_all_statuses": "Tous les statuts",
       "filter_all_types": "Tous les types",
@@ -1048,6 +1049,7 @@
       "tab_deployments": "Déploiements · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
+    "load_error": "Impossible de charger la file de revue",
     "empty_title": "Tout est à jour",
     "empty_description": "Aucune requête ne t'attend pour le moment.",
     "empty_page_title": "Rien à décider sur cette page",

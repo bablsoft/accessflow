@@ -766,6 +766,7 @@
     "list": {
       "title": "Abfrageverlauf",
       "subtitle": "Alle Abfragen, die du eingereicht hast oder einsehen darfst.",
+      "load_error": "Abfragen konnten nicht geladen werden",
       "search_placeholder": "SQL, ID oder Einreicher suchen…",
       "filter_all_statuses": "Alle Status",
       "filter_all_types": "Alle Typen",
@@ -1048,6 +1049,7 @@
       "tab_deployments": "Deployments · {{count}}",
       "tab_rollbacks": "Rollbacks · {{count}}"
     },
+    "load_error": "Prüfungs-Warteschlange konnte nicht geladen werden",
     "empty_title": "Alles erledigt",
     "empty_description": "Aktuell warten keine Abfragen auf dich.",
     "empty_page_title": "Auf dieser Seite gibt es nichts zu entscheiden",
