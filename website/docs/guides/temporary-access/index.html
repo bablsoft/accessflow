@@ -230,7 +230,7 @@
         <details class="docs-sidebar-mobile">
           <summary>On this page</summary>
           <nav class="docs-toc">
-            <p class="docs-toc-label">Connect an AI agent</p>
+            <p class="docs-toc-label">Grant temporary access</p>
             <a href="#guide-temporary-access">What you are building</a>
             <a href="#guide-temporary-access-prepare">1. Prepare the datasource</a>
             <a href="#guide-temporary-access-request">2. Ask for access</a>
@@ -293,8 +293,8 @@
 <section class="docs-section">
           <h2 id="guide-temporary-access">What you are building</h2>
           <p>
-            Nobody keeps permanent access to the production database. When someone needs it, they ask for
-            the tables they need and say why. Someone else approves, and the access ends on its own.
+            Your team no longer keeps permanent access to the production database. When someone needs it, they ask
+            for the tables they need and say why. Someone else approves, and the access ends on its own.
           </p>
 
           <h3>How do you give someone temporary access to a production database?</h3>
@@ -334,8 +334,10 @@
               purpose.</li>
           </ol>
           <p>
-            Admins can approve any access request, even if the plan does not name them, and one admin
-            approval is enough. Nobody can approve their own request, admins included.
+            Admins are an exception to both sides of this. They can submit queries to every datasource without
+            asking for access, so keep that role for few people. An admin whom the plan does not name can also
+            approve any request alone, even if the plan asks for two approvals. Nobody can approve their own
+            request, admins included.
           </p>
         </section>
 
@@ -381,7 +383,7 @@
           </ul>
           <p>
             Rejecting needs a comment. A plan with several stages or a higher number of approvals applies
-            here as well, so access can require two people.
+            here as well, so you can ask for two people, apart from the admin exception in step 1.
           </p>
           <div class="docs-callout info">
             <strong>Tell people where to look.</strong> Access requests show up in the notification bell inside
@@ -394,7 +396,7 @@
           <h2 id="guide-temporary-access-use">4. Use it, and check the limits</h2>
           <p>
             The requester can now pick the datasource in the query editor. Have them try a few queries, to
-            see that the limits hold. This is what happens with <strong>Read</strong> access to the table
+            see that the limits hold. Do not test with an admin account, which has no such limits. This is what happens with <strong>Read</strong> access to the table
             <code>orders</code>:
           </p>
           <table class="docs-table compare-table" aria-label="What temporary read access to the orders table allows">
@@ -426,9 +428,13 @@
           <div class="docs-callout warn">
             <strong>Be careful when this is combined with Write.</strong> High-risk queries still go to a person,
             but the risk level comes from <a href="/docs/guides/ai-analysis/">AI analysis</a>. With AI analysis
-            off, an <code>UPDATE</code> with no <code>WHERE</code>, which changes every row, was approved
-            automatically in our test. Turn AI analysis on first, or keep pre-approval for read access.
+            off, an <code>UPDATE</code> with no <code>WHERE</code>, which changes every row, is approved
+            automatically. Turn AI analysis on first, or keep pre-approval for read access.
           </div>
+          <p>
+            <strong>Keep pre-approved access short.</strong> Pre-approval lasts until the end time that was approved, even if
+            the person gets different access to the same tables in the meantime.
+          </p>
           <p>
             A <a href="/docs/configuration/review-workflows/#cfg-sql-review">SQL review rule</a> set to block, or
             a <a href="/docs/configuration/review-workflows/#cfg-routing-policies">routing policy</a> that
@@ -443,18 +449,22 @@
               it. It has to list everything the person still needs, and the time starts over when it is
               approved.</li>
             <li><strong>To end it early,</strong> an admin opens the datasource's <strong>Permissions</strong> tab and
-              chooses <strong>Revoke</strong> on the person's row. New queries are refused at once. The request
-              itself keeps the status <em>Approved</em>, because only the permission was removed. To have it
-              read <em>Revoked</em>, end it through the API with
-              <code>POST /api/v1/admin/access-requests/{id}/revoke</code>.</li>
-            <li><strong>When someone leaves,</strong> deactivate their account. That signs them out and ends all
-              their temporary access.</li>
+              chooses <strong>Revoke</strong> on the person's row. New queries are refused at once, unless the person
+              also has access through a group.</li>
+            <li><strong>If queries were pre-approved,</strong> end it through the API instead, with
+              <code>POST /api/v1/admin/access-requests/{id}/revoke</code>. This removes the access and the
+              pre-approval. Removing only the row leaves the pre-approval in place, and it counts again if the
+              person gets new access before the original end time.</li>
+            <li><strong>When someone leaves,</strong> do both: revoke their rows on the <strong>Permissions</strong> tabs, then
+              deactivate their account. Deactivating alone does not always remove temporary access.</li>
           </ul>
           <div class="docs-callout warn">
-            <strong>Queries approved earlier can still be run.</strong> The end of access stops new queries. A query
-            that was already approved but not yet run stays runnable by the person who submitted it, even after
-            their access has expired or been revoked. If you are ending access because you no longer trust
-            the account, deactivate it.
+            <strong>Queries approved earlier can still run.</strong> The end of access stops new queries. A query that was
+            already approved can still be run afterwards by the person who submitted it, and one that was
+            approved with a scheduled time runs by itself. Deactivating the account stops both, but someone who is
+            signed in can continue for up to 15 minutes. To stop everything at once, also turn off
+            <strong>Datasource active</strong> on the <strong>Configuration</strong> tab. That stops the datasource for
+            everyone.
           </div>
         </section>
 
@@ -475,6 +485,8 @@
 <section class="docs-section">
           <h2 id="guide-temporary-access-limits">What this does not cover</h2>
           <ul>
+            <li><strong>Admins.</strong> They can query every datasource without a grant. Their queries still follow the review
+              plan and are in the audit log.</li>
             <li><strong>Other ways into the database.</strong> Someone who knows a database password can still
               connect directly. Change shared passwords once people go through AccessFlow.</li>
             <li><strong>Rows already seen.</strong> Results stay with the person after their access ends.</li>

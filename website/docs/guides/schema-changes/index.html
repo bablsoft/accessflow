@@ -230,7 +230,7 @@
         <details class="docs-sidebar-mobile">
           <summary>On this page</summary>
           <nav class="docs-toc">
-            <p class="docs-toc-label">Connect an AI agent</p>
+            <p class="docs-toc-label">Approve schema changes</p>
             <a href="#guide-schema-changes">What you are building</a>
             <a href="#guide-schema-changes-databases">1. Connect the databases</a>
             <a href="#guide-schema-changes-rules">2. Block the statements you never want</a>
@@ -328,7 +328,7 @@
           </p>
           <p>
             Then attach a <strong>review plan</strong> to each datasource, on its <strong>Configuration</strong> tab. The plan
-            decides who approves:
+            decides whether a person has to approve, and who:
           </p>
           <ul>
             <li><strong>Development</strong>: a plan with <strong>Require human approval</strong> off, if changes should run
@@ -337,16 +337,21 @@
               For two approvals before production, set <strong>Minimum approvals</strong> to 2 in the production
               plan.</li>
           </ul>
+          <p>
+            Admins can approve too, and so can any reviewers assigned to the datasource. If a plan has several stages,
+            a schema change treats them as one, so rely on <strong>Minimum approvals</strong> rather than on stages.
+          </p>
         </section>
 
 <section class="docs-section">
           <h2 id="guide-schema-changes-rules">2. Block the statements you never want</h2>
           <p>
-            Without rules, a change set accepts <code>DROP TABLE</code> like any other schema statement. To stop that,
+            Without rules, a change set accepts <code>DROP TABLE</code> and <code>TRUNCATE</code>, which empties a table, like any
+            other schema statement. To stop that,
             open sidebar → <em>Identity &amp; access</em> → <em>Access control</em> → <strong>SQL review</strong>, choose
             <strong>Add ruleset</strong> and save one for <strong>Organization default</strong>. You do not have to change any
-            rule: with the built-in settings, a statement that drops a table or a column can no longer be saved
-            in a change set, and other changes to tables get a warning.
+            rule: with the built-in settings, a statement that drops a table or a column, or empties a table, can no longer be
+            saved in a change set, and other changes to tables get a warning.
           </p>
           <p>
             The ruleset also applies to ordinary queries, where a blocking rule sends a query to a person instead of
@@ -399,9 +404,11 @@
             Pick the pipeline, give it a name, then add one statement per box and choose
             <strong>Save statements</strong>. For example:
           </p>
-          <pre class="codeblock"><code>ALTER TABLE public.orders ADD COLUMN note text
-CREATE INDEX idx_orders_customer ON public.orders (customer_id)
-COMMENT ON COLUMN public.orders.note IS 'Support note'</code></pre>
+          <ol>
+            <li><code>ALTER TABLE public.orders ADD COLUMN note text</code></li>
+            <li><code>CREATE INDEX CONCURRENTLY idx_orders_customer ON public.orders (customer_id)</code></li>
+            <li><code>COMMENT ON COLUMN public.orders.note IS 'Support note'</code></li>
+          </ol>
           <p>Saving checks each statement against all three databases' rules. These are refused:</p>
           <table class="docs-table compare-table" aria-label="Statements a change set refuses">
             <thead><tr><th>Statement</th><th>Why it is refused</th></tr></thead>
@@ -410,11 +417,12 @@ COMMENT ON COLUMN public.orders.note IS 'Support note'</code></pre>
               <tr><td><code>BEGIN; … COMMIT;</code></td><td>Each statement runs on its own, not in a transaction</td></tr>
               <tr><td>Two statements in one box</td><td>Give each its own box</td></tr>
               <tr><td>SQL that cannot be read, such as <code>ALTR TABLE</code></td><td>Mistakes are caught before anything runs</td></tr>
-              <tr><td><code>DROP TABLE</code></td><td>Only if you added the ruleset in step 2</td></tr>
+              <tr><td><code>DROP TABLE</code>, <code>TRUNCATE</code></td><td>Only if you added the ruleset in step 2</td></tr>
             </tbody>
           </table>
           <p>
-            Saving does not check that a table exists. That shows when the change runs in development.
+            Some statements that change data do get through, such as <code>MERGE</code> and <code>CALL</code>, so reviewers
+            should still read every line. Saving also does not check that a table exists. That shows when the change runs in development.
           </p>
         </section>
 
@@ -422,7 +430,9 @@ COMMENT ON COLUMN public.orders.note IS 'Support note'</code></pre>
           <h2 id="guide-schema-changes-promote">6. Promote it, one environment at a time</h2>
           <ol>
             <li><strong>Development.</strong> On the change set's page, choose <strong>Promote to dev</strong>. With the plan
-              from step 1 it needs no approval and runs within about a minute. From this moment the statements
+              from step 1 it needs no approval and runs within about a minute. If
+              <a href="/docs/guides/ai-analysis/">AI analysis</a> is on for that datasource, it runs first, and a failed
+              analysis sends the change to a person. From this moment the statements
               cannot be edited.</li>
             <li><strong>Staging.</strong> Choose <strong>Promote to staging</strong>. Now it waits. The reviewer opens
               sidebar → <em>Workflow</em> → <em>Request groups</em> → <strong>Group Reviews</strong>, reads the statements and
@@ -459,7 +469,9 @@ COMMENT ON COLUMN public.orders.note IS 'Support note'</code></pre>
             it cannot be edited.
           </p>
           <ul>
-            <li>Create a new change set for what is left, and promote that from the first environment.</li>
+            <li>If the very first statement fails, nothing was applied and the promotion reads <strong>Failed</strong>. You
+              can promote again, or correct the statements if no other environment has them yet.</li>
+            <li>After a partial failure, create a new change set for what is left, and promote that from the first environment.</li>
             <li>The new set also runs in environments that already have part of the change, so write statements that can
               run twice where your database allows it, such as <code>ADD COLUMN IF NOT EXISTS</code> on
               PostgreSQL.</li>
@@ -474,12 +486,15 @@ COMMENT ON COLUMN public.orders.note IS 'Support note'</code></pre>
           <p>
             Sidebar → <em>Workflow</em> → <em>Schema changes</em> → <strong>Schema drift</strong> → <strong>Scan now</strong> compares an
             environment with the one before it. If someone added a column to production by hand, it is listed with
-            the difference.
+            the difference. A change set that has reached staging but not production is listed as well, so
+            scan when no change is on its way. The first environment has nothing before it to compare
+            with.
           </p>
           <p>
-            The comparison covers tables, columns and foreign keys. It does not see indexes, default values or
-            constraints: in our test it found a column added by hand and missed an index. It reports
-            differences and never changes anything. To scan on a schedule, see
+            The comparison covers tables, columns and foreign keys. Among other things, it does not see indexes, default
+            values or check constraints, so a clean result does not prove that nothing changed. It reports
+            differences and never changes anything. To scan on a schedule, or to compare with
+            the state after the last successful promotion instead, see
             <a href="/docs/configuration/review-workflows/#cfg-schema-changes">Schema change sets</a>.
           </p>
         </section>
