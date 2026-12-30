@@ -25,8 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.ArgumentMatchers;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.jpa.domain.Specification;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
@@ -37,7 +39,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -75,14 +79,14 @@ class UserAdminServiceImplTest {
         // Exact-match stub: a sortless request must be upgraded to the
         // newest-first default (unspecified heap order hides fresh users on
         // later pages).
-        when(userRepository.findAllByOrganization_Id(orgId,
-                org.springframework.data.domain.PageRequest.of(0, 20,
+        when(userRepository.findAll(ArgumentMatchers.<Specification<UserEntity>>any(),
+                eq(org.springframework.data.domain.PageRequest.of(0, 20,
                         org.springframework.data.domain.Sort.by(
                                 org.springframework.data.domain.Sort.Order.desc("createdAt"),
-                                org.springframework.data.domain.Sort.Order.asc("id")))))
+                                org.springframework.data.domain.Sort.Order.asc("id"))))))
                 .thenReturn(new PageImpl<>(List.of(entity)));
 
-        var page = service.listUsers(orgId,
+        var page = service.listUsers(orgId, null, null,
                 com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
         assertThat(page.content()).hasSize(1);
@@ -91,24 +95,26 @@ class UserAdminServiceImplTest {
     }
 
     @Test
-    void listUsersWithPrincipalTypeUsesTheFilteredQuery() {
+    void listUsersFiltersByPrincipalTypeAndTextInTheQuery() {
         var bot = buildUser(userId, orgId, "bot@example.com", UserRoleType.READONLY);
         bot.setPrincipalType(com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT);
         var pageable = org.springframework.data.domain.PageRequest.of(0, 20,
                 org.springframework.data.domain.Sort.by(
                         org.springframework.data.domain.Sort.Order.desc("createdAt"),
                         org.springframework.data.domain.Sort.Order.asc("id")));
-        when(userRepository.findAllByOrganization_IdAndPrincipalType(orgId,
-                com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT, pageable))
+        when(userRepository.findAll(ArgumentMatchers.<Specification<UserEntity>>any(), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(bot)));
 
-        var page = service.listUsers(orgId, com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT,
-                com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+        try (var specifications = mockStatic(UserSpecifications.class)) {
+            var page = service.listUsers(orgId, com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT, "bot",
+                    com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
-        assertThat(page.content()).hasSize(1);
-        assertThat(page.content().get(0).principalType())
-                .isEqualTo(com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT);
-        verify(userRepository, never()).findAllByOrganization_Id(any(), any(org.springframework.data.domain.Pageable.class));
+            assertThat(page.content()).hasSize(1);
+            assertThat(page.content().get(0).principalType())
+                    .isEqualTo(com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT);
+            specifications.verify(() -> UserSpecifications.forList(orgId,
+                    com.bablsoft.accessflow.core.api.PrincipalType.SERVICE_ACCOUNT, "bot"));
+        }
     }
 
     @Test

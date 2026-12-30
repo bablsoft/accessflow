@@ -436,15 +436,28 @@ class NetworkZoneGuardTest {
     void datasourceListsAreRestrictedInTheQueryAndNeverRefusedForLength() throws Throwable {
         var long_ = new PageResponse<>(List.of(view(DEV_DS, DatasourceEnvironment.DEVELOPMENT)), 0, 1, 10_000, 10_000);
         Object[] adminArgs = {ORG, null, PageRequest.of(0, 1)};
-        var admin = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin"), long_, adminArgs);
+        var admin = invocation(datasources, method(DatasourceAdminService.class, "listForAdmin", 3), long_, adminArgs);
 
         assertThat(guard.invoke(admin)).isSameAs(long_);
         assertThat(adminArgs[1]).isEqualTo(Set.of(DEV_DS));
         verify(admin, never()).invocableClone();
 
         Object[] userArgs = {ORG, USER, Set.of(DEV_DS, PROD_DS), PageRequest.of(0, 20)};
-        guard.invoke(invocation(datasources, method(DatasourceAdminService.class, "listForUser"), null, userArgs));
+        guard.invoke(invocation(datasources, method(DatasourceAdminService.class, "listForUser", 4), null, userArgs));
         assertThat(userArgs[2]).isEqualTo(Set.of(DEV_DS));
+    }
+
+    @Test
+    void searchedDatasourceListsAreRestrictedInTheQueryAndKeepTheSearchText() throws Throwable {
+        Object[] adminArgs = {ORG, null, "orders", PageRequest.of(0, 20)};
+        guard.invoke(invocation(datasources, method(DatasourceAdminService.class, "listForAdmin", 4), null, adminArgs));
+        assertThat(adminArgs[1]).isEqualTo(Set.of(DEV_DS));
+        assertThat(adminArgs[2]).isEqualTo("orders");
+
+        Object[] userArgs = {ORG, USER, Set.of(DEV_DS, PROD_DS), "orders", PageRequest.of(0, 20)};
+        guard.invoke(invocation(datasources, method(DatasourceAdminService.class, "listForUser", 5), null, userArgs));
+        assertThat(userArgs[2]).isEqualTo(Set.of(DEV_DS));
+        assertThat(userArgs[3]).isEqualTo("orders");
     }
 
     @Test
@@ -496,7 +509,7 @@ class NetworkZoneGuardTest {
         assertThat(NetworkZoneGuard.restrictedArgument(findForOrganization, new Object[] {filter, null})).isZero();
         assertThatThrownBy(() -> NetworkZoneGuard.restrictedArgument(findForOrganization, new Object[] {null, null}))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(NetworkZoneGuard.restrictedArgument(method(DatasourceAdminService.class, "listForAdmin"),
+        assertThat(NetworkZoneGuard.restrictedArgument(method(DatasourceAdminService.class, "listForAdmin", 3),
                 new Object[] {ORG, null, null})).isEqualTo(1);
         assertThatThrownBy(() -> NetworkZoneGuard.restrictedArgument(Object.class.getMethod("toString"),
                 new Object[0])).isInstanceOf(IllegalStateException.class);
@@ -681,6 +694,15 @@ class NetworkZoneGuardTest {
         when(inv.getArguments()).thenReturn(args);
         when(inv.proceed()).thenReturn(result);
         return inv;
+    }
+
+    private static Method method(Class<?> type, String name, int parameterCount) {
+        for (var m : type.getMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == parameterCount) {
+                return m;
+            }
+        }
+        throw new IllegalArgumentException(name + "/" + parameterCount);
     }
 
     private static Method method(Class<?> type, String name) {

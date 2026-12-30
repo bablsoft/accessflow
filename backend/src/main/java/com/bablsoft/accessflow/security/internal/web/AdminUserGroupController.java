@@ -17,9 +17,11 @@ import com.bablsoft.accessflow.security.internal.web.model.UserGroupMemberRespon
 import com.bablsoft.accessflow.security.internal.web.model.UserGroupPageResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserGroupResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -53,12 +56,18 @@ class AdminUserGroupController {
     private final AuditLogService auditLogService;
 
     @GetMapping
-    @Operation(summary = "List user groups in the caller's organization (paginated)")
+    @Operation(summary = "List user groups in the caller's organization (paginated), optionally filtered by name")
     @ApiResponse(responseCode = "200", description = "Page of groups")
+    @ApiResponse(responseCode = "400", description = "q is longer than 100 characters")
     @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN")
-    UserGroupPageResponse listGroups(Authentication authentication, Pageable pageable) {
+    UserGroupPageResponse listGroups(
+            Authentication authentication,
+            @Parameter(description = "Keep only groups whose name contains this text (case-insensitive)")
+            @RequestParam(required = false)
+            @Size(max = 100, message = "{validation.search_query_size}") String q,
+            Pageable pageable) {
         var caller = currentClaims(authentication);
-        var page = userGroupService.listGroups(caller.organizationId(),
+        var page = userGroupService.listGroups(caller.organizationId(), q,
                         SpringPageableAdapter.toPageRequest(pageable))
                 .map(UserGroupResponse::from);
         return UserGroupPageResponse.from(page);

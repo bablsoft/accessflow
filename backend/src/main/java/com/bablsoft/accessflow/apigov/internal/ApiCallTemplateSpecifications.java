@@ -3,17 +3,16 @@ package com.bablsoft.accessflow.apigov.internal;
 import com.bablsoft.accessflow.apigov.api.ApiCallTemplateFilter;
 import com.bablsoft.accessflow.apigov.api.ApiCallTemplateVisibility;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiCallTemplateEntity;
+import com.bablsoft.accessflow.core.api.TextSearch;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
-import java.util.Locale;
 import java.util.UUID;
 
 final class ApiCallTemplateSpecifications {
-
-    private static final char LIKE_ESCAPE = '\\';
 
     private ApiCallTemplateSpecifications() {
     }
@@ -46,18 +45,15 @@ final class ApiCallTemplateSpecifications {
                             root.get("tags"), cb.literal(filter.tag().trim()));
                     predicates.add(cb.gt(position, 0));
                 }
-                if (filter.search() != null && !filter.search().isBlank()) {
-                    var pattern = "%" + escapeLike(filter.search().trim().toLowerCase(Locale.ROOT)) + "%";
+                var pattern = TextSearch.likePattern(filter.search());
+                if (pattern != null) {
+                    var lowered = cb.lower(((HibernateCriteriaBuilder) cb).value(pattern));
                     predicates.add(cb.or(
-                            cb.like(cb.lower(root.get("name")), pattern, LIKE_ESCAPE),
-                            cb.like(cb.lower(root.get("description")), pattern, LIKE_ESCAPE)));
+                            cb.like(cb.lower(root.get("name")), lowered, TextSearch.LIKE_ESCAPE),
+                            cb.like(cb.lower(root.get("description")), lowered, TextSearch.LIKE_ESCAPE)));
                 }
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
-    }
-
-    private static String escapeLike(String value) {
-        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }
