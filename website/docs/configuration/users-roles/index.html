@@ -410,21 +410,31 @@
               calls</em> and <em>Gate CI/CD deployments</em>. An org admin does not need a platform
               admin for this: the same two switches live at <code>/admin/governance-domains</code>,
               under <strong>System</strong> in the sidebar.</li>
+            <li><strong>Offer self-service requests or not.</strong> Two more switches on both screens
+              decide whether people see <em>Request access</em> (temporary, approved access to a
+              datasource) — in the menu, on the dashboard, in the query editor and on
+              <strong>My access</strong> — and <em>Request erasure</em> (right-to-erasure requests).
+              Requests can still arrive through the API, and some may be waiting when you flip the
+              switch, so the review queue (<em>Access requests</em>, <em>Erasure review</em>) comes
+              back into the menu whenever it has something to decide, and people keep seeing the
+              requests they already filed under <strong>My requests</strong>. Both start on; a
+              team that only wants "submit a query, a colleague approves it" can turn them off.</li>
             <li><strong>Disable a tenant.</strong> Use <em>Disable</em> as a kill-switch — its users are
               blocked at login (local <em>and</em> SSO) and every in-flight session stops on its next
               request. The block is immediate (no cache, no waiting for token expiry). <em>Enable</em>
               restores access.</li>
           </ol>
           <p>
-            <strong>What the two switches actually do.</strong> They decide what the app
-            <em>shows</em>, not what anyone is allowed to do. Turning a domain off removes its
-            sidebar sections, its tab on the review queue, and its dashboard widgets, so a
+            <strong>What these switches actually do.</strong> They decide what the app
+            <em>shows</em>, not what anyone is allowed to do. Turning one off removes its
+            sidebar entries, its tab on the review queue, and its dashboard widgets, so a
             team that only governs databases is not looking at menus it will never use. Nobody
             loses a permission, no page stops working, and a link someone already has — from a
             notification, a bookmark, or a colleague — still opens. Turn the switch back on and
             everything reappears. <a href="/docs/configuration/connectors/#cfg-api-connectors">API</a>
             and <a href="/docs/configuration/review-workflows/#cfg-deployment-pipelines">deployment</a>
-            governance stay fully usable whichever way the switches are set.
+            governance, access requests and erasure requests all stay fully usable whichever way the
+            switches are set.
           </p>
           <p>
             Every organization action (create, update, disable, enable) is written to the
@@ -719,6 +729,11 @@
             audit log. The flag is shown as a highlighted tag in the approval queue so the reviewer
             sees exactly what they authorize; auto-reject and escalation routing policies, high-risk
             AI verdicts, and open behavioural anomalies still override the fast-path.
+          </p>
+          <p>
+            If your organization has switched <em>Request access</em> off (see
+            <a href="#cfg-organizations">Organizations &amp; quotas</a>), none of the entry points
+            below are shown and the editor tells people to ask an administrator instead.
           </p>
           <p>
             People do not have to find the request form first. When a query is refused because

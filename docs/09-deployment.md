@@ -700,10 +700,10 @@ optional governance domains the bootstrapped organization uses. Database access 
 always on and has no flag. A bootstrapped install never runs the first-run wizard, so without these
 the organization keeps the provisioning default — **both off**, which since #926 means the SPA does
 not offer the API or Deployments navigation, review-hub tabs or dashboard widgets. Both are boxed
-booleans: an unset variable leaves whatever the row already holds, and the reconciler applies a set
-value on every run, to a freshly-created organization and a pre-existing one alike. They are a
-visibility hint only — they gate no route, permission or endpoint authorization, and an org admin
-can change the answer at `/admin/governance-domains`.
+booleans: unset leaves the stored value; a set one applies on create and when the declared spec
+changes. `..._OFFERS_ACCESS_REQUESTS` / `..._OFFERS_ERASURE_REQUESTS` (default on) do the same for
+**Request access** / **Request erasure**. All are visibility hints only; an org admin can change
+them at `/admin/governance-domains`.
 
 ### Reconcile order
 
@@ -775,6 +775,7 @@ bootstrap:
     name: Acme
     governsApis: true          # optional (#926) — omit to leave the stored value alone
     governsDeployments: true
+    offersErasureRequests: false   # optional — self-service surfaces default to on
   admin:
     email: admin@acme.com
     displayName: Initial Admin

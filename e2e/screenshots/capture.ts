@@ -39,7 +39,7 @@ import {
   executeApiRequestViaApi,
   waitForApiConnectorProbed,
 } from '../helpers/apiConnectors';
-import { setGovernanceDomainsViaApi } from '../helpers/governanceDomains';
+import { ALL_GOVERNANCE_DOMAINS_ON, setGovernanceDomainsViaApi } from '../helpers/governanceDomains';
 import {
   createDeploymentPipelineViaApi,
   createDeploymentEnvironmentViaApi,
@@ -714,15 +714,12 @@ async function seedData() {
 
   // #926 — the stack's baseline is database-only, which hides the API and Deployments nav
   // sub-sections, the review-hub tabs and the dashboard widgets. The published screenshots must
-  // show the full product, so switch both domains on. Deliberately last: the connector and the
+  // show the full product, so switch both domains on (and keep both self-service surfaces on). Deliberately last: the connector and the
   // pipeline seeded above satisfy the two onboarding steps the domains add, so the admin
   // setup-progress banner stays hidden instead of appearing across every capture.
   try {
-    await setGovernanceDomainsViaApi(api, adminToken, {
-      governs_apis: true,
-      governs_deployments: true,
-    });
-    console.log('[seed] governance domains: API + deployments on');
+    await setGovernanceDomainsViaApi(api, adminToken, ALL_GOVERNANCE_DOMAINS_ON);
+    console.log('[seed] governance domains: API + deployments on, self-service surfaces on');
   } catch (e) {
     console.warn(`  [warn] governance domains: ${(e as Error).message}`);
   }

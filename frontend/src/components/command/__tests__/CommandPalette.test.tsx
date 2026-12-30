@@ -92,6 +92,21 @@ describe('CommandPalette', () => {
     expect(screen.getByText('No results')).toBeInTheDocument();
   });
 
+  it('drops the self-service request pages the organization does not offer', () => {
+    renderPalette({ ...admin, offers_access_requests: false, offers_erasure_requests: false });
+    expect(screen.queryByText('Request access')).toBeNull();
+    expect(screen.queryByText('Access requests')).toBeNull();
+    expect(screen.queryByText('Request erasure')).toBeNull();
+    expect(screen.queryByText('Erasure review')).toBeNull();
+    expect(screen.getByText('Users')).toBeInTheDocument();
+  });
+
+  it('lists the self-service request pages for a session that predates the flags', () => {
+    renderPalette();
+    expect(screen.getByText('Request access')).toBeInTheDocument();
+    expect(screen.getByText('Request erasure')).toBeInTheDocument();
+  });
+
   it('shows recent pages first and skips ids no longer visible', () => {
     usePreferencesStore.setState({ navRecent: ['audit', 'gone'] });
     renderPalette();

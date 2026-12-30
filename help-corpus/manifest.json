@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "8d7b01d911ea",
-  "generatedAt": "2026-12-30T14:01:02.665Z",
-  "sourceCommit": "a464c4f6c4a9f9e92587ef4c827cf3cddd963173",
+  "corpusVersion": "1a85011b5da8",
+  "generatedAt": "2026-12-30T16:30:51.751Z",
+  "sourceCommit": "f09376c056617b713b58cdd0c5affaa2b0a61ecf",
   "chunkCount": 699,
-  "sha256": "8d7b01d911ea9aab7a7f6a3f6d0b0e466ba9c8c3e01a903ed7ea506e9bf1b245",
-  "quickReferenceSha256": "3a8dc5fc4e877be569995fbc958d1d2cdaf41435f319a96d12705fd2ae3241f7",
+  "sha256": "1a85011b5da8e7472c4815555c169c70ce14c4a2befc433ae89439d8552ec82c",
+  "quickReferenceSha256": "50c8896834bb42bb888dd4327aaaa27ce739306e348d77457aaa5b9e7ad0bc42",
   "sources": [
     {
       "path": "website/ai-agents/index.html",
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 22,
-      "sha256": "f11329b5baddd41a827d673b28b89de3dc27166bd4988487f627f56142ee4f74"
+      "sha256": "f2aa6b82bc5c70f6181810d76a8eb7c4381d247b107b9fd3e10169875fbb6e0c"
     },
     {
       "path": "website/docs/guides/ai-analysis/index.html",
@@ -309,7 +309,7 @@
       "url": "https://accessflow.io/docs/guides/team/",
       "section": "Guides",
       "chunks": 9,
-      "sha256": "d75ccf7e358e8218d605d1c7fefd142aaa5c5c2a5775a55c5b38540923db9a0c"
+      "sha256": "9865a76b6a7a63ec0aeaa137bfb951dbe63f72becb4eac70c8877bce4200e167"
     },
     {
       "path": "website/docs/guides/terraform/index.html",
@@ -421,7 +421,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 130,
-      "sha256": "93da082480eb56f9b3cc40f498c6caca55eb20840ca4675d5dedcba8917a574a"
+      "sha256": "f64ff0258eec691246e777e8caf03d1966c9d1bef335964f0d15990ebc7af73d"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 12,
-      "sha256": "5a16d77bf80fbda86d0d80349060faa850501d7a26b0b3f718f8ee782d7f8b0a"
+      "sha256": "54abae592eee4979aab124242baf11e99bd1ec2b28e956679b2d5aec79b1b13e"
     }
   ]
 }

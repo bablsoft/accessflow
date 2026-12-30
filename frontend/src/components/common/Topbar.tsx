@@ -27,6 +27,7 @@ import {
 } from './navModel';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { NotificationBell } from './NotificationBell';
+import { usePendingSwitchedOffQueues } from '@/hooks/useSwitchedOffQueues';
 import './topbar.css';
 
 interface TopbarProps {
@@ -44,11 +45,15 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
   const location = useLocation();
   const connection = useConnectionStatus();
   const { setOpen: setShortcutsOpen } = useShortcutSheet();
+  const pendingQueues = usePendingSwitchedOffQueues();
   const settingsHub: NavEntry | null = isSettingsHub(location.pathname)
     ? { item: settingsNavItem(t) }
     : null;
   const here = user
-    ? settingsHub ?? activeNavEntry(flattenNav(visibleNavGroups(buildNavGroups(t), user)), location.pathname)
+    ? settingsHub ?? activeNavEntry(
+        flattenNav(visibleNavGroups(buildNavGroups(t), user, pendingQueues)),
+        location.pathname,
+      )
     : null;
   const crumbs = here ? [here.groupLabel, here.subLabel].filter(Boolean) : [];
 

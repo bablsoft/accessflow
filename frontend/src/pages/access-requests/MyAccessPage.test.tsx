@@ -11,6 +11,8 @@ import {
   hoursFromNow,
 } from '@/mocks/myAccess';
 import type { MyDatasourceAccess } from '@/types/api';
+import type { AuthUser } from '@/api/auth';
+import { useAuthStore } from '@/store/authStore';
 
 const getMyAccess = vi.fn();
 const getMyDatasourceAccess = vi.fn();
@@ -72,6 +74,7 @@ describe('MyAccessPage', () => {
       { id: THIRD_ID, name: 'warehouse' },
     ]);
     listMyAccessRequests.mockReset().mockResolvedValue({ content: [] });
+    useAuthStore.setState({ user: null });
   });
 
   it('shows capabilities, sources and expiry for each datasource held', async () => {
@@ -211,6 +214,55 @@ describe('MyAccessPage', () => {
     const { container } = renderPage();
     expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(2);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('invites no new request when the organization switched Request access off', async () => {
+    useAuthStore.setState({
+      user: {
+        id: 'u-1',
+        email: 'dev@example.com',
+        display_name: 'Dev',
+        role: 'ANALYST',
+        role_id: null,
+        permissions: ['QUERY_SUBMIT_SELECT'],
+        auth_provider: 'LOCAL',
+        totp_enabled: false,
+        platform_admin: false,
+        preferred_language: null,
+        offers_access_requests: false,
+      } satisfies AuthUser,
+    });
+    getMyAccess.mockResolvedValue({ query_admin: false, datasources: [held({ jit_requestable: true })] });
+    renderPage();
+
+    expect(await heldSection().findByText('orders')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request more: orders' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Available to request' })).toBeNull();
+    expect(listRequestableDatasources).not.toHaveBeenCalled();
+    expect(listMyAccessRequests).not.toHaveBeenCalled();
+  });
+
+  it('offers no way to the request list from the empty state when Request access is off', async () => {
+    useAuthStore.setState({
+      user: {
+        id: 'u-1',
+        email: 'dev@example.com',
+        display_name: 'Dev',
+        role: 'ANALYST',
+        role_id: null,
+        permissions: ['QUERY_SUBMIT_SELECT'],
+        auth_provider: 'LOCAL',
+        totp_enabled: false,
+        platform_admin: false,
+        preferred_language: null,
+        offers_access_requests: false,
+      } satisfies AuthUser,
+    });
+    getMyAccess.mockResolvedValue({ query_admin: false, datasources: [] });
+    renderPage();
+
+    expect(await screen.findByText('You have no datasource access yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See what you can request' })).toBeNull();
   });
 
   it('leads from the empty state to the second section', async () => {

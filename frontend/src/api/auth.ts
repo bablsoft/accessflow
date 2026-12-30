@@ -23,6 +23,13 @@ export interface AuthUser {
    */
   governs_apis?: boolean;
   governs_deployments?: boolean;
+  /**
+   * Whether the organization offers the self-service JIT **Request access** and **Request
+   * erasure** surfaces. Same contract as the two flags above: optional, absent reads as "on",
+   * visibility only.
+   */
+  offers_access_requests?: boolean;
+  offers_erasure_requests?: boolean;
 }
 
 export interface LoginPayload {

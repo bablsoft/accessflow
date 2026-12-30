@@ -32,6 +32,7 @@ import {
   HUB_DESCRIPTION_KEYS,
   type HubCardStatus,
 } from './settingsHub';
+import { usePendingSwitchedOffQueues } from '@/hooks/useSwitchedOffQueues';
 import './settings-hub.css';
 
 const STATUS_TONES: Record<HubCardStatus, StatusTone> = {
@@ -47,9 +48,10 @@ export default function SettingsHubPage() {
   const [query, setQuery] = useState('');
   const checkup = useConfigurationCheckup();
 
+  const pendingQueues = usePendingSwitchedOffQueues();
   const groups = useMemo(
-    () => (user ? hubGroups(visibleNavGroups(buildNavGroups(t), user)) : []),
-    [t, user],
+    () => (user ? hubGroups(visibleNavGroups(buildNavGroups(t), user, pendingQueues)) : []),
+    [t, user, pendingQueues],
   );
   const describe = (item: NavItem) => {
     const key = HUB_DESCRIPTION_KEYS[item.id];

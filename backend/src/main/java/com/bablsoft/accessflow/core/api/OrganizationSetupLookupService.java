@@ -20,4 +20,12 @@ public interface OrganizationSetupLookupService {
 
     /** Whether the organization opted into deployment approval governance (AF-898). */
     boolean governsDeployments(UUID organizationId);
+
+    /**
+     * The governance-domain hints and the self-service surface flags (the just-in-time "Request
+     * access" surface, AF-378, and the "Request erasure" surface, AF-499) in one read.
+     * Visibility only — never gates a request; {@link OrganizationSurfaces#NONE} for a missing
+     * organization.
+     */
+    OrganizationSurfaces surfaces(UUID organizationId);
 }

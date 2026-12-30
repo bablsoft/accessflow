@@ -552,7 +552,7 @@ const ROUTES = [
   ['/admin/organizations/:id', 'One organization and its settings.', 'open a row in Organizations'],
   ['/admin/jobs', 'Scheduled background jobs: their health and execution history (platform admins, read-only).'],
   ['/admin/languages', 'Which of the eight interface languages are offered.'],
-  ['/admin/governance-domains', 'Whether this organization governs outbound API calls and CI/CD deployments — which navigation, review tabs and dashboard widgets are shown.'],
+  ['/admin/governance-domains', 'Whether this organization governs outbound API calls and CI/CD deployments, and whether it offers self-service access and erasure requests — which navigation, review tabs and dashboard widgets are shown.'],
   ['/admin/governance-presets', 'Preview a quick-start preset, then create its review plan, routing policies and SQL review ruleset.'],
   ['/admin/access-requests', 'Approve or reject incoming access requests.'],
   ['/admin/break-glass', 'Break-glass grants and the mandatory retro-review of each use.'],

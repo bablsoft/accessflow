@@ -65,6 +65,72 @@ describe('visibleNavGroups', () => {
     expect(ids).toContain('orgs');
     expect(ids).not.toContain('api');
   });
+
+  it('hides an item whose own surface is switched off, keeping its siblings', () => {
+    const lifecycle: NavGroup[] = [
+      {
+        id: 'work',
+        label: 'Work',
+        subgroups: [
+          {
+            id: 'lifecycle',
+            label: 'Lifecycle',
+            items: [
+              { id: 'req', to: '/access-requests', label: 'Request access', icon: null, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'accessRequests' },
+              { id: 'era', to: '/lifecycle/erasure', label: 'Request erasure', icon: null, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'erasureRequests' },
+              { id: 'att', to: '/reviews/attestations', label: 'Attestations', icon: null, permissions: ['QUERY_SUBMIT_SELECT'] },
+            ],
+          },
+          {
+            id: 'only-erasure',
+            label: 'Only erasure',
+            items: [
+              { id: 'era2', to: '/lifecycle/erasure-reviews', label: 'Erasure review', icon: null, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'erasureRequests' },
+            ],
+          },
+        ],
+      },
+    ];
+    const ids = (u: AuthUser) => flattenNav(visibleNavGroups(lifecycle, u)).map((e) => e.item.id);
+
+    expect(ids(user())).toEqual(['req', 'era', 'att', 'era2']);
+    expect(ids(user({ offers_access_requests: false }))).toEqual(['era', 'att', 'era2']);
+    const noErasure = visibleNavGroups(lifecycle, user({ offers_erasure_requests: false }));
+    expect(flattenNav(noErasure).map((e) => e.item.id)).toEqual(['req', 'att']);
+    // A sub-section emptied by the item-level filter is dropped like any other empty one.
+    expect(noErasure[0]?.subgroups.map((s) => s.id)).toEqual(['lifecycle']);
+  });
+
+  it('never reveals a switched-on item the user lacks the permission for', () => {
+    const one: NavGroup[] = [
+      { id: 'g', items: [{ id: 'adm', to: '/admin/access-requests', label: 'Access requests', icon: null, permissions: ['ACCESS_REQUEST_REVIEW'], domain: 'accessRequests' }] },
+    ];
+    expect(visibleNavGroups(one, user({ offers_access_requests: true }))).toEqual([]);
+  });
+
+  it('brings a switched-off reviewer queue back only while it holds pending work', () => {
+    const queues: NavGroup[] = [
+      {
+        id: 'g',
+        items: [
+          { id: 'queue', to: '/lifecycle/erasure-reviews', label: 'Erasure review', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhilePending: true },
+          { id: 'form', to: '/lifecycle/erasure', label: 'Request erasure', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests' },
+        ],
+      },
+    ];
+    const reviewer = user({ permissions: ['ERASURE_REVIEW'], offers_erasure_requests: false });
+    const ids = (pending: { erasureRequests?: boolean }) =>
+      flattenNav(visibleNavGroups(queues, reviewer, pending)).map((e) => e.item.id);
+
+    expect(ids({})).toEqual([]);
+    expect(ids({ erasureRequests: false })).toEqual([]);
+    // Pending work reveals the queue, never the request form beside it.
+    expect(ids({ erasureRequests: true })).toEqual(['queue']);
+    // Pending work grants nothing: the permission still decides.
+    expect(
+      visibleNavGroups(queues, user({ offers_erasure_requests: false }), { erasureRequests: true }),
+    ).toEqual([]);
+  });
 });
 
 describe('settings hub scope (#1465)', () => {

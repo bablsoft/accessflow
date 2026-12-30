@@ -10,8 +10,9 @@ import java.util.UUID;
  *
  * <p>The one non-platform caller is the org-scoped governance-domain toggle (#926): it passes the
  * caller's own organization id from the JWT and a command whose every other field is null, so an
- * organization admin can flip {@code governsApis}/{@code governsDeployments} for their own tenant
- * without reaching another one.
+ * organization admin can flip {@code governsApis}/{@code governsDeployments} and the two
+ * self-service surface flags ({@code offersAccessRequests}/{@code offersErasureRequests}) for their
+ * own tenant without reaching another one.
  */
 public interface OrganizationAdminService {
 

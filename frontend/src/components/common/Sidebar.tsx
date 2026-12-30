@@ -93,6 +93,7 @@ import {
 } from './navModel';
 import { LogoMark } from './LogoMark';
 import { VersionBadge } from './VersionBadge';
+import { usePendingSwitchedOffQueues } from '@/hooks/useSwitchedOffQueues';
 import './sidebar.css';
 
 /**
@@ -163,9 +164,9 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
           label: t('nav.sub_access_lifecycle'),
           items: [
             { id: 'my-access', to: '/my-access', label: t('nav.my_access'), icon: <EyeOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
-            { id: 'request-access', to: '/access-requests', label: t('nav.request_access'), icon: <KeyOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
-            { id: 'request-erasure', to: '/lifecycle/erasure', label: t('nav.request_erasure'), icon: <FieldTimeOutlined />, permissions: ['QUERY_SUBMIT_SELECT'] },
-            { id: 'erasure-review', to: '/lifecycle/erasure-reviews', label: t('nav.erasure_review'), icon: <FileProtectOutlined />, permissions: ['ERASURE_REVIEW'] },
+            { id: 'request-access', to: '/access-requests', label: t('nav.request_access'), icon: <KeyOutlined />, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'accessRequests' },
+            { id: 'request-erasure', to: '/lifecycle/erasure', label: t('nav.request_erasure'), icon: <FieldTimeOutlined />, permissions: ['QUERY_SUBMIT_SELECT'], domain: 'erasureRequests' },
+            { id: 'erasure-review', to: '/lifecycle/erasure-reviews', label: t('nav.erasure_review'), icon: <FileProtectOutlined />, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhilePending: true },
             { id: 'attestation-reviews', to: '/reviews/attestations', label: t('nav.attestation_reviews'), icon: <CheckSquareOutlined />, permissions: ['ATTESTATION_REVIEW'] },
           ],
         },
@@ -223,7 +224,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
           id: 'security-access-control',
           label: t('nav.sub_access_control'),
           items: [
-            { id: 'access-requests', to: '/admin/access-requests', label: t('nav.access_requests'), icon: <UnlockOutlined />, permissions: ['ACCESS_REQUEST_REVIEW'] },
+            { id: 'access-requests', to: '/admin/access-requests', label: t('nav.access_requests'), icon: <UnlockOutlined />, permissions: ['ACCESS_REQUEST_REVIEW'], domain: 'accessRequests', showWhilePending: true },
             { id: 'review-plans', to: '/admin/review-plans', label: t('nav.review_plans'), icon: <ApartmentOutlined />, permissions: ['REVIEW_PLAN_MANAGE'] },
             { id: 'routing-policies', to: '/admin/routing-policies', label: t('nav.routing_policies'), icon: <NodeIndexOutlined />, permissions: ['ROUTING_POLICY_MANAGE'] },
             { id: 'decision-hooks', to: '/admin/decision-hooks', label: t('nav.decision_hooks'), icon: <GatewayOutlined />, permissions: ['ROUTING_POLICY_MANAGE'] },
@@ -330,7 +331,8 @@ export function Sidebar({
   const pinnedIds = usePreferencesStore((s) => s.navPinned);
   const togglePinned = usePreferencesStore((s) => s.toggleNavPinned);
 
-  const visibleGroups = visibleNavGroups(buildNavGroups(t), user);
+  const pendingQueues = usePendingSwitchedOffQueues();
+  const visibleGroups = visibleNavGroups(buildNavGroups(t), user, pendingQueues);
   const entries = flattenNav(visibleGroups);
   const activePath = isSettingsHub(location.pathname)
     ? SETTINGS_HUB_PATH

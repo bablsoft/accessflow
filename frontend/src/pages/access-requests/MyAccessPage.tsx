@@ -19,6 +19,7 @@ import { getMyAccess, myAccessKeys } from '@/api/myAccess';
 import type { MyDatasourceAccess, RequestableDatasource } from '@/types/api';
 import { dbTypeLabel, myAccessSourceLabel } from '@/utils/enumLabels';
 import { someAccessEndsSooner } from '@/utils/myAccess';
+import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { buildRequestAccessUrl } from './accessRequestPrefill';
 
 const PENDING_FILTERS = { status: 'PENDING', size: 50 } as const;
@@ -32,15 +33,19 @@ export function MyAccessPage() {
   const [nameFilter, setNameFilter] = useState('');
   const closeDetail = useCallback(() => setDetailOf(null), []);
   const availableHeading = useRef<HTMLHeadingElement>(null);
+  // With the Request access surface switched off, nothing here invites a new request.
+  const { accessRequests } = useGovernanceDomains();
 
   const overview = useQuery({ queryKey: myAccessKeys.overview(), queryFn: getMyAccess });
   const requestable = useQuery({
     queryKey: accessRequestKeys.datasources(),
     queryFn: listRequestableDatasources,
+    enabled: accessRequests,
   });
   const pending = useQuery({
     queryKey: accessRequestKeys.mine(PENDING_FILTERS),
     queryFn: () => listMyAccessRequests(PENDING_FILTERS),
+    enabled: accessRequests,
   });
 
   const held = overview.data?.datasources;
@@ -99,7 +104,7 @@ export function MyAccessPage() {
           >
             {t('myAccess.details')}
           </Button>
-          {d.jit_requestable && (
+          {d.jit_requestable && accessRequests && (
             <Button
               size="small"
               aria-label={named(t('myAccess.request_more'), d.name)}
@@ -177,9 +182,11 @@ export function MyAccessPage() {
               }
               action={
                 // Focusing the heading also scrolls it into view.
-                <Button onClick={() => availableHeading.current?.focus()}>
-                  {t('myAccess.see_available')}
-                </Button>
+                accessRequests ? (
+                  <Button onClick={() => availableHeading.current?.focus()}>
+                    {t('myAccess.see_available')}
+                  </Button>
+                ) : undefined
               }
             />
           ) : (
@@ -194,7 +201,7 @@ export function MyAccessPage() {
         </section>
 
         {/* Without the caller's own access there is no telling what to leave out of this list. */}
-        {!overview.isLoadingError && (
+        {accessRequests && !overview.isLoadingError && (
           <section aria-labelledby="my-access-available">
             <h2
               id="my-access-available"

@@ -47,6 +47,7 @@ class OAuth2ExchangeControllerIntegrationTest {
         org.setId(UUID.randomUUID());
         org.setName("Primary");
         org.setSlug("primary-" + UUID.randomUUID());
+        org.setOffersErasureRequests(false);
         organizationRepository.save(org);
 
         user = new UserEntity();
@@ -77,6 +78,10 @@ class OAuth2ExchangeControllerIntegrationTest {
         assertThat(result).hasStatus(200);
         assertThat(result).bodyJson().extractingPath("$.access_token").asString().isNotBlank();
         assertThat(result).bodyJson().extractingPath("$.user.email").asString().isEqualTo("u@example.com");
+        // Self-service surfaces ride on the session payload: one left at its default, one switched off.
+        assertThat(result).bodyJson().extractingPath("$.user.offers_access_requests").asBoolean().isTrue();
+        assertThat(result).bodyJson().extractingPath("$.user.offers_erasure_requests").asBoolean()
+                .isFalse();
         assertThat(result.getResponse().getHeader("Set-Cookie")).startsWith("refresh_token=");
     }
 

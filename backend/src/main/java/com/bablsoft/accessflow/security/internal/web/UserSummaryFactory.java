@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * Builds the {@link UserSummary} every authentication response carries — password login, refresh,
  * SAML and OAuth2 code exchange alike — so the three controllers cannot drift on what a session
  * payload contains. Resolves the role's functional permissions and the organization's
- * governance-domain hints (#926) in one place.
+ * governance-domain hints (#926) and self-service surface flags in one place.
  */
 @Component
 @RequiredArgsConstructor
@@ -21,10 +21,13 @@ class UserSummaryFactory {
     private final OrganizationSetupLookupService organizationSetupLookupService;
 
     UserSummary of(UserView user) {
+        var surfaces = organizationSetupLookupService.surfaces(user.organizationId());
         return UserSummary.from(
                 user,
                 rolePermissionResolver.resolve(user.roleId(), user.role()),
-                organizationSetupLookupService.governsApis(user.organizationId()),
-                organizationSetupLookupService.governsDeployments(user.organizationId()));
+                surfaces.governsApis(),
+                surfaces.governsDeployments(),
+                surfaces.offersAccessRequests(),
+                surfaces.offersErasureRequests());
     }
 }

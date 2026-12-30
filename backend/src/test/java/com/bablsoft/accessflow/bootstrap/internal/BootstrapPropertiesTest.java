@@ -63,8 +63,24 @@ class BootstrapPropertiesTest {
         var props = bind(values);
 
         assertThat(props.enabled()).isTrue();
-        assertThat(props.organization()).isEqualTo(new OrganizationSpec("Acme", "acme", null, null));
+        assertThat(props.organization()).isEqualTo(new OrganizationSpec("Acme", "acme", null, null, null, null));
         assertThat(props.admin()).isEqualTo(new AdminSpec("admin@acme.com", "Initial Admin", "s3cret"));
+    }
+
+    @Test
+    void bindsOrganizationGovernanceDomainsAndSelfServiceSurfaces() {
+        // The kebab-case keys are what ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_* relax-bind onto.
+        var values = new LinkedHashMap<String, Object>();
+        values.put("accessflow.bootstrap.enabled", "true");
+        values.put("accessflow.bootstrap.organization.name", "Acme");
+        values.put("accessflow.bootstrap.organization.governs-apis", "true");
+        values.put("accessflow.bootstrap.organization.offers-access-requests", "false");
+        values.put("accessflow.bootstrap.organization.offers-erasure-requests", "true");
+
+        var props = bind(values);
+
+        assertThat(props.organization())
+                .isEqualTo(new OrganizationSpec("Acme", null, true, null, false, true));
     }
 
     @Test

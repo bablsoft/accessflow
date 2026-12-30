@@ -2043,15 +2043,42 @@ Labels are `t()`-keyed under `nav.sub_*` (plus `nav.group_connections`, which re
 place — `hooks/useGovernanceDomains.ts`:
 
 ```ts
-export type GovernanceDomain = 'apis' | 'deployments';
+export type GovernanceDomain = 'apis' | 'deployments' | 'accessRequests' | 'erasureRequests';
 export type GovernanceDomains = Record<GovernanceDomain, boolean>;
 export function governanceDomainsOf(user: AuthUser | null | undefined): GovernanceDomains;
 export function useGovernanceDomains(): GovernanceDomains;   // the same, over authStore
 ```
 
-Three surfaces consume it, and only these three: the sidebar sub-sections (`NavSubGroup.domain`),
-the review-hub tabs (`REVIEW_HUB_TAB_DOMAIN`) and the dashboard widget catalogue
-(`WIDGET_DOMAIN`). Two rules hold everywhere:
+`accessRequests` / `erasureRequests` are not governance domains but the two self-service
+surfaces an organization can choose not to offer — `organizations.offers_access_requests` /
+`.offers_erasure_requests`, on the auth payload as `AuthUser.offers_access_requests` /
+`.offers_erasure_requests` (also optional). They ride the same record and the same rules.
+
+Three surfaces consume the governance domains: the sidebar (`NavSubGroup.domain` for a whole
+sub-section, `NavItem.domain` for a single entry — both filtered in `visibleNavGroups`, so the
+command palette and breadcrumbs follow), the review-hub tabs (`REVIEW_HUB_TAB_DOMAIN`) and the
+dashboard widget catalogue (`WIDGET_DOMAIN`). The self-service flags are item-level: **Request
+access** and **Access requests** (`/admin/access-requests`) carry `domain: 'accessRequests'`,
+**Request erasure** and **Erasure review** carry `domain: 'erasureRequests'`, and the
+`myAccessRequests` widget maps to `accessRequests`. `accessRequests` also hides the shortcuts that
+lead to the request form, read through `useGovernanceDomains`: the schema tree's request link
+(`QueryAuthoringPanel` → `SchemaTree.showRequestAccess`), the editor's **Request access** buttons
+(the no-datasource empty state, and the refused-submission alert, which then says to ask an
+administrator), on **My access** the **Request more** buttons and the *Available to request*
+section, whose two queries are then not sent. Two deliberate exceptions keep switched-off work
+reachable:
+
+- **Reviewer queues come back while they hold work.** **Access requests** and **Erasure review**
+  carry `showWhilePending: true`. `usePendingSwitchedOffQueues` probes a queue (`size=1`, polled
+  every 30 s) only when its surface is off and the user may review it, and `visibleNavGroups`
+  offers the entry again while that queue is non-empty — so a request left pending when the switch
+  flipped, or filed through the API, is never stranded until its review timeout rejects it. Every
+  consumer of `visibleNavGroups` (sidebar, command palette, breadcrumbs, settings hub, checkup)
+  passes the same probe.
+- **A user's own access requests stay on My requests.** `useMyRequests` always fetches the `access`
+  kind; with the surface off it is offered as a filter only while the user has any.
+
+Two rules hold everywhere:
 
 - **Permission AND domain.** An enabled domain grants nothing; a disabled one hides only what the
   user could already see. No route is unregistered, no `AuthGuard` check changes, no endpoint's
@@ -2064,9 +2091,11 @@ the review-hub tabs (`REVIEW_HUB_TAB_DOMAIN`) and the dashboard widget catalogue
 `GovernanceDomainsPage` (`/admin/governance-domains`, nav entry in **System**, guarded on
 `SETUP_PROGRESS_VIEW`) is the in-app way back for an org admin who declined a domain in the
 first-run wizard — before #926 that needed a platform admin on `/admin/organizations/:id`. Two
-switches over `GET`/`PUT /admin/governance-domains`; on save it patches the cached session user
-through `authStore.patchUser`, so the sidebar, review tabs and dashboard react on that render
-rather than at the next token refresh.
+sections — **Governance domains** (the two `governs_*` switches) and **Self-service requests**
+(the two `offers_*` switches) — over `GET`/`PUT /admin/governance-domains`; the SPA always sends
+all four flags. On save it patches the cached session user through `authStore.patchUser`, so the
+sidebar, review tabs and dashboard react on that render rather than at the next token refresh.
+`OrganizationDetailPage` carries the same four switches for a platform admin.
 
 ### Governance presets (#1436)
 

@@ -16,6 +16,7 @@ import {
 import { StatusPill } from '@/components/common/StatusPill';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { hasAnyPermission } from '@/utils/permissions';
+import { usePendingSwitchedOffQueues } from '@/hooks/useSwitchedOffQueues';
 import './command-palette.css';
 
 const RECENT_QUERIES = { page: 0, size: 5 } as const;
@@ -36,7 +37,11 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
   const theme = usePreferencesStore((s) => s.theme);
   const setTheme = usePreferencesStore((s) => s.setTheme);
 
-  const visibleGroups = useMemo(() => visibleNavGroups(buildNavGroups(t), user), [t, user]);
+  const pendingQueues = usePendingSwitchedOffQueues();
+  const visibleGroups = useMemo(
+    () => visibleNavGroups(buildNavGroups(t), user, pendingQueues),
+    [t, user, pendingQueues],
+  );
   const entries = useMemo(() => flattenNav(visibleGroups), [visibleGroups]);
   const recent = recentIds
     .map((id) => entries.find((e) => e.item.id === id))
