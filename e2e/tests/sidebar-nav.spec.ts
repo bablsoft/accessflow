@@ -80,4 +80,50 @@ test.describe('sidebar navigation', () => {
     await expect(page.getByRole('heading', { name: 'My requests', exact: true })).toBeVisible();
     await expect(page.locator('a.af-sidebar-item[href="/my-requests"]')).toHaveClass(/active/);
   });
+
+  test('the top bar offers the Help menu (#1469)', async ({ page }) => {
+    await login(page);
+    await page.getByRole('button', { name: 'Help and tours' }).click();
+    const link = page.getByRole('menuitem', { name: 'Documentation' }).getByRole('link');
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', 'https://accessflow.io/docs/');
+    // The help agent is off in this stack, so the menu does not offer it.
+    await expect(page.getByRole('menuitem', { name: 'Ask the help assistant' })).toHaveCount(0);
+  });
+
+  test('the Help menu works from the keyboard and hands the focus back (#1469)', async ({ page }) => {
+    await login(page);
+    const button = page.getByRole('button', { name: 'Help and tours' });
+    const documentation = page.getByRole('menuitem', { name: 'Documentation' });
+    const shortcuts = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
+    const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+
+    await button.press('Enter');
+    await expect(documentation).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button).toBeFocused();
+
+    await button.press('Enter');
+    await expect(documentation).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(shortcuts).toBeFocused();
+    await page.keyboard.press('Enter');
+    // The same key press must not reach the sheet's close button.
+    await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+    await expect(sheet.getByText('Show this list')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(button).toBeFocused();
+
+    // The menu shows the `?`, so the key works in it too, and does not leave it open over the sheet.
+    await button.press('Enter');
+    // It opens on the entry that was used last.
+    await expect(shortcuts).toBeFocused();
+    await page.keyboard.press('?');
+    await expect(sheet.getByText('Show this list')).toBeVisible();
+    await expect(shortcuts).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
 });

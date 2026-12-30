@@ -122,7 +122,7 @@ function createSyncSession(userId: string) {
 
 /**
  * Replicates the synced preferences to `/me/preferences` (#1504). Mounted once, in `AppLayout`.
- * Components go on reading `usePreferencesStore`; nothing reads this query's data.
+ * Components go on reading `usePreferencesStore`. Only `useOnboardingState` reads this query's data.
  */
 export function usePreferencesSync(): void {
   const userId = useAuthStore((s) => s.user?.id);

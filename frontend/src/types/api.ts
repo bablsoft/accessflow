@@ -352,6 +352,20 @@ export interface MePreferences {
   updated_at?: string;
 }
 
+export type OnboardingStepId = 'review_queue';
+export type TourId = 'dashboard' | 'editor' | 'reviews';
+
+/**
+ * One value of that document (#1469): what a user has seen of the welcome card, the tours and the
+ * release notes. Every field is absent until it is first written.
+ */
+export interface OnboardingState {
+  welcome_dismissed?: boolean;
+  steps?: OnboardingStepId[];
+  tours_seen?: TourId[];
+  whats_new_seen?: string;
+}
+
 export interface PublicLocalizationConfig {
   available_languages: string[];
   default_language: string;

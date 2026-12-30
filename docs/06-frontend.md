@@ -115,6 +115,7 @@ accessflow-ui/
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree and the entities behind it
 │   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
+│   │       ├── HelpMenu.tsx          # Top-bar Help menu (#1469); its entries come from helpMenuItems.tsx
 │   │       ├── HelpChatLauncher.tsx  # Fixed launcher; renders null unless availability.enabled
 │   │       ├── HelpChatPanel.tsx     # Drawer shell (placement=right, mask={false})
 │   │       ├── HelpChatMessageList.tsx # Transcript — safe markdown subset, no auto-linking
@@ -144,6 +145,7 @@ accessflow-ui/
 │   │   ├── usePresetKey.ts         # Tells a page that a link to itself brought a new preset (#1479)
 │   │   ├── useColumnVisibility.ts  # A list's visible columns + the chooser's options (#1506)
 │   │   ├── useSavedViews.ts        # A list's saved views, applying one, and the default view (#1507)
+│   │   ├── useOnboardingState.ts   # What the user has seen of the welcome, tours and release notes (#1469)
 │   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
 │   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
@@ -1084,9 +1086,8 @@ them: a missing `vector` extension, `ACCESSFLOW_RAG_PGVECTOR_ENABLED=false` havi
 ### Topbar (`components/common/Topbar.tsx`)
 
 The app shell topbar contains: a mobile-nav menu button, a breadcrumb trail, the command-palette
-trigger, the keyboard-shortcuts button (hidden at ≤ 720px), a realtime connection indicator, a
-light/dark theme toggle, the
-[language switcher](#language-switcher), the notification bell, and the user menu.
+trigger, a realtime connection indicator, a light/dark theme toggle, the
+[language switcher](#language-switcher), the notification bell, the Help menu, and the user menu.
 
 - **Breadcrumb.** Derived from the nav tree (`navModel.ts`): group › sub-section › destination, for
   the most specific destination matching the current path. On the destination itself the last
@@ -1141,18 +1142,28 @@ light/dark theme toggle, the
   still takes them but keeps the shortcut off the cheat sheet. A handler that returns `false` leaves
   the key alone; `editor.format` always does, because CodeMirror binds that key itself.
   - **Plain keys** are handled in the bubble phase, so an open menu or a tab list that used the key
-    comes first. They are ignored while typing, in the column chooser and the saved-views picker, and
-    while an Ant Design modal is open.
+    comes first. They are ignored while typing, inside any menu (`role="menu"`), in the column chooser
+    and the saved-views picker, and while an Ant Design modal is open.
   - **Chords** are handled in the capture phase, ahead of CodeMirror, and work while typing. Only
     `⌘K` works over a modal.
   - **`g`, then a letter within a second**, opens a main destination: `d` dashboard, `r` review
     queue, `e` query editor, `q` query history, `a` request access, `s` datasources. Only
     destinations in the user's menu are registered. Within that second the letter is always spent,
     so `g` `a` does not approve the selected request; after it, `a` is an ordinary key again.
-  - **`?`**, or the top-bar button, opens `ShortcutCheatSheet`: every registered shortcut that is
-    listed.
+  - **`?`**, or *Keyboard shortcuts* in the Help menu, opens `ShortcutCheatSheet`: every registered
+    shortcut that is listed. The Help menu shows the `?`, so it handles that key itself while open.
   - **To add one**, define it, register a handler, and add its label to every locale file. Never add
     a page-level `keydown` listener.
+- **Help menu** (`components/help/HelpMenu.tsx`, #1469): the question-mark button, named *Help and
+  tours*. Offered to every signed-in user: *Documentation*
+  (`DOCS_BASE_URL`, in a new tab), *Keyboard shortcuts* (hidden at ≤ 720px) and, only while the
+  organization has the [help assistant](#in-app-help-chat-componentshelp-af-906) on, *Ask the help
+  assistant*, which opens the same panel as the floating launcher. It reads the launcher's
+  availability query, so it adds no request. To add an entry, extend `buildHelpMenuItems`
+  (`helpMenuItems.tsx`). An entry that is a link also needs an `onClick` for the keyboard: the focus is
+  on the menu item, so Enter does not reach the link inside it.
+  Opening it moves the focus into the menu, and closing it gives the focus back to the button unless
+  the focus has already moved elsewhere.
 - **Connection indicator.** `useConnectionStatus()` reads `websocketManager`'s status
   (`idle` / `connecting` / `open` / `reconnecting`); the dot is hidden while idle and pulses amber
   while reconnecting.
@@ -1165,7 +1176,7 @@ the routed page fades in on navigation through `useEnterAnimation`, which does n
 
 ### Language switcher
 
-`components/common/LanguageSwitcher.tsx` is a dropdown next to the theme toggle. It takes a `mode?: 'authenticated' | 'public'` prop (default `'authenticated'`):
+`components/common/LanguageSwitcher.tsx` is a dropdown next to the theme toggle. In the top bar it shows only its icon at ≤ 480px. It takes a `mode?: 'authenticated' | 'public'` prop (default `'authenticated'`):
 
 - **`'authenticated'` (Topbar)** calls `GET /me/localization` (TanStack Query, key `['localization', 'me']`) to discover the org-admin's allow-list, and its menu lists only those languages by display name. On select it optimistically updates `preferencesStore.language` (which is what i18next, dayjs, and the Ant Design `ConfigProvider locale` all subscribe to in `main.tsx`) and fires `PUT /me/localization` to persist the choice on the server. On 4xx the mutation surfaces a toast via `errors.languages_save_error` but does not roll back the optimistic update — i18next has already switched and rolling back would be jarring; the user can re-select.
 - **`'public'` (LoginPage)** calls the unauthenticated `GET /auth/localization-config` (TanStack Query, key `['localization', 'public']`) for the union of allowed languages across every persisted org. On select it only updates `preferencesStore.language` (and via the store, i18next) — no per-user write happens, since no user is signed in yet. After login the choice survives because the store persists to `localStorage`; the authenticated `LanguageSwitcher` then takes over and starts writing to `me/localization`.
@@ -1591,7 +1602,7 @@ the server's document ([`/me/preferences`](04-api-spec.md#me-preferences-meprefe
 replica. Apart from the language, which `/me/localization` owns, this is the only server data a store
 may mirror. It may because only this user changes these values, the theme must paint before the
 network answers, and a change must survive being offline. A query cache can do neither of those last
-two things. No component reads the document.
+two things. No component reads these values from the document.
 
 | Preference key | Store fields | Value |
 |---|---|---|
@@ -1646,6 +1657,38 @@ be adopted. A later change of a value's shape must keep `parse` accepting the ol
 older client on another device still writes it. Code that writes synced fields to the store on the
 server's behalf must also set a new `syncDirty` array: that is how the hook tells such a write from a
 user's change.
+
+### Onboarding state (#1469)
+
+What a user has seen of the welcome card, the tours and the release notes is one value in the same
+preference document, `onboarding.state`. #1469 adds only this state and the persona helper below; no
+screen uses them yet. The welcome card, the tours and the release-notes card come with the later parts
+of epic #1468.
+
+```json
+{ "welcome_dismissed": true, "steps": ["review_queue"], "tours_seen": ["editor"], "whats_new_seen": "2.11.0" }
+```
+
+`hooks/useOnboardingState.ts` is the only code that knows the key. Unlike the synced preferences above,
+this is server state and stays in the TanStack Query cache: never copy it into a store, and never add it
+to `SYNCED_KEYS`.
+
+- **It never fetches.** It subscribes to the cache entry that `usePreferencesSync` fills. It does not call
+  `useQuery` for it: a second observer replaces the options of the query, and a retry would then run
+  without the sync's fetcher.
+- **`ready` is false** until the document has been read, also when that failed. Render nothing until then.
+  A failed read or write shows no toast.
+- **Writes** show at once and are taken back when they fail: a pending write is laid over the cached
+  document on read, and enters it only when the server has stored it. They go out one at a time, and a value that is
+  already stored sends nothing. Before `ready`, a write does nothing. Fields and ids that this version does
+  not know are ignored when read and kept when written, because a newer version may have stored them.
+  The whole value is sent, so of two devices writing at the same time the last one wins; at worst a tour is
+  offered again.
+
+`utils/personas.ts` says who a user is for onboarding: `resolvePersonas(user, t)` returns `requester` (the
+sidebar offers `editor` or `request-access`), `reviewer` (it offers `reviews`) and `admin`
+(the `SETUP_PROGRESS_VIEW` permission). They add up. None of them reads a role name, so custom roles
+count, and the first two follow the governance domains as the sidebar does. `navEntryVisible(user, t, id)` answers for a single entry.
 
 ### List state and column chooser (#1506)
 

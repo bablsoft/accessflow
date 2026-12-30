@@ -3867,6 +3867,12 @@
     "profile": "Profile settings",
     "sign_out": "Sign out"
   },
+  "help_menu": {
+    "open": "Help and tours",
+    "documentation": "Documentation",
+    "shortcuts": "Keyboard shortcuts",
+    "ask_assistant": "Ask the help assistant"
+  },
   "drivers": {
     "list": {
       "title": "Custom JDBC drivers",
@@ -7879,7 +7885,6 @@
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
-    "open": "Show keyboard shortcuts",
     "group_global": "Anywhere",
     "group_navigation": "Go to a page",
     "group_review": "Review queue",
