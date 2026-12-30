@@ -1147,7 +1147,7 @@ The SSO group-sync flow replaces only `source = 'IDP'` rows per user on each log
 
 ## datasource_reviewers
 
-Per-datasource reviewer assignment. Each row attaches **either** a user or a group to a datasource as an eligible reviewer. When a datasource has at least one row in this table, **only** listed reviewers (and members of listed groups) can see and decide its queries. Datasources with zero rows fall back to the existing plan-approver logic.
+Per-datasource reviewer assignment. Each row attaches **either** a user or a group to a datasource as an eligible reviewer. When a datasource has at least one row in this table, **only** listed reviewers (and members of listed groups) can see and decide its queries, and only when the review plan also makes them approvers: the two sets are intersected. A review delegate is checked as the person they stand in for. Datasources with zero rows fall back to the plan's approvers alone. On a datasource with no review plan the rows do not affect query review. In a request group the listed reviewers of a member datasource that has a plan are *added* to the plans' approvers (`GroupReviewPlanResolver`). The same rows also scope access-request, erasure and recertification reviewers.
 
 | Column | Type / Notes |
 |--------|-------------|
