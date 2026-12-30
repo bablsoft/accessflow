@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-28",
+      "dateModified": "2026-12-30",
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/datasources/",
       "image": "https://accessflow.io/og-image.png",
@@ -115,11 +115,9 @@
       "alternateName": "bablsoft (maker of AccessFlow)",
       "url": "https://accessflow.io/",
       "logo": "https://accessflow.io/logo.png",
-      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses and outbound APIs.",
+      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
       "sameAs": [
-        "https://github.com/bablsoft",
-        "https://github.com/bablsoft/accessflow",
-        "https://x.com/AccessFlowIO"
+        "https://github.com/bablsoft"
       ]
     },
     {
@@ -127,7 +125,7 @@
       "@id": "https://accessflow.io/#software",
       "name": "AccessFlow",
       "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
-      "sameAs": ["https://github.com/bablsoft/accessflow"],
+      "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
       "url": "https://accessflow.io/",
       "applicationCategory": "DeveloperApplication",
       "publisher": { "@id": "https://accessflow.io/#org" }
@@ -223,7 +221,7 @@
     <div class="wrap docs-layout">
 
       <aside class="docs-sidebar" aria-label="Documentation table of contents">
-        <details class="docs-sidebar-mobile" open>
+        <details class="docs-sidebar-mobile">
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Datasources</p>
@@ -273,7 +271,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Datasources.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-28">28 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-30">30 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -304,7 +302,7 @@
             <picture>
               <source srcset="/images/docs/datasources-create-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/datasources-create-dark.webp"
-                   alt="Add datasource wizard, step one (Database type), showing a grid of bundled drivers — PostgreSQL marked Bundled and MySQL, MariaDB, Oracle, MS SQL Server marked Unavailable until their driver is downloaded."
+                   alt="Add datasource wizard, step one (Database type), showing a grid of database tiles: PostgreSQL is marked Bundled, while MySQL, MariaDB, Oracle Database, Microsoft SQL Server and MongoDB are marked Will download."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/datasources/new</code> — five-step wizard: <em>Database type → Connection details → Connection test → Configuration → Access</em>.</figcaption>
@@ -432,7 +430,7 @@
             <picture>
               <source srcset="/images/docs/datasources-er-diagram-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/datasources-er-diagram-dark.webp"
-                   alt="Datasource settings page with the ER diagram tab active, showing entity boxes for users, datasources, query_requests, audit_log and related tables connected by relationship edges."
+                   alt="Datasource settings page with the ER diagram tab active, showing table boxes for decision_hooks, api_requests, discovery_finding and datasources, each listing its columns and types, joined by lines for their foreign keys."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/datasources/&lt;id&gt;/settings</code> → <em>ER diagram</em>. Auto-laid-out via dagre; node positions persist after manual edits.</figcaption>
