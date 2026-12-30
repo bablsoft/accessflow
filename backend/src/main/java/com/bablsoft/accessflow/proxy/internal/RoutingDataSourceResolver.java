@@ -97,16 +97,25 @@ class RoutingDataSourceResolver {
 
     private void prepareOrClose(Connection connection, DbType dbType, int timeoutSeconds)
             throws SQLException {
+        boolean prepared = false;
         try {
             boundNetworkWait(connection, timeoutSeconds);
             sessionReset.apply(connection, dbType, timeoutSeconds);
-        } catch (SQLException | RuntimeException ex) {
-            try {
-                connection.close();
-            } catch (SQLException closeEx) {
-                ex.addSuppressed(closeEx);
+            prepared = true;
+        } finally {
+            // Not a catch: a driver can also fail with an Error, and the connection must go back.
+            if (!prepared) {
+                closeAfterFailure(connection);
             }
-            throw ex;
+        }
+    }
+
+    /** Never throws what closing threw, which would replace the failure that led here. */
+    private static void closeAfterFailure(Connection connection) {
+        try {
+            connection.close();
+        } catch (SQLException | RuntimeException | LinkageError ex) {
+            log.warn("Could not close a connection that was not handed over: {}", ex.getMessage());
         }
     }
 
