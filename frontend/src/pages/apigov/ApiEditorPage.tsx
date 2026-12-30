@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, App, Button, DatePicker, Input, Select, Space } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams, type Location } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/layout';
@@ -36,6 +36,7 @@ import {
 } from '@/utils/apiRequestComposition';
 import { isRecurrenceInvalid, type RecurrenceMode } from '@/utils/recurrence';
 import { isResubmittable } from '@/utils/resubmission';
+import { usePresetKey } from '@/hooks/usePresetKey';
 import type {
   ApiCallTemplate,
   ApiConnector,
@@ -43,12 +44,21 @@ import type {
   StoredApiRequestComposition,
 } from '@/types/api';
 
-/** Resolves what the editor starts from: `?resubmit=` (#1458), else `?template=`, else nothing. */
+const connectorIdOf = ({ state }: Location) =>
+  (state as { connectorId?: string } | null)?.connectorId;
+const hasConnectorPreset = (location: Location) => !!connectorIdOf(location);
+
+/**
+ * Resolves what the editor starts from: `?resubmit=` (#1458), else `?template=`, else the connector
+ * named by the navigation state (search, #1479), else nothing.
+ */
 export default function ApiEditorPage() {
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const resubmitId = searchParams.get('resubmit');
   const templateId = resubmitId ? null : searchParams.get('template');
+  const presetConnectorId = connectorIdOf(useLocation());
+  const { key: presetKey } = usePresetKey(hasConnectorPreset);
 
   const connectorsQuery = useQuery({
     queryKey: apiConnectorKeys.list({ size: 100 }),
@@ -78,6 +88,8 @@ export default function ApiEditorPage() {
   return (
     <ApiEditor
       key={templateId ?? 'blank'}
+      presetConnectorId={presetConnectorId}
+      presetKey={presetKey}
       resubmission={null}
       connectors={connectors}
       template={templateId && !templateQuery.isError ? (templateQuery.data ?? null) : null}
@@ -180,6 +192,9 @@ interface ApiEditorProps {
   connectors: ApiConnector[];
   resubmission: Resubmission | null;
   resubmitProblem?: ReactNode;
+  presetConnectorId?: string;
+  /** Changes with each new preset; the call typed so far is kept (#1479). */
+  presetKey?: string;
   template: ApiCallTemplate | null;
   templateFailed: boolean;
 }
@@ -189,6 +204,8 @@ function ApiEditor({
   connectors,
   resubmission: loadedResubmission,
   resubmitProblem,
+  presetConnectorId,
+  presetKey,
   template: loaded,
   templateFailed: failed,
 }: ApiEditorProps) {
@@ -203,7 +220,9 @@ function ApiEditor({
   const [resubmissionOf, setResubmissionOf] = useState(resubmission?.original.id);
   const saved = resubmission ? resubmission.composition : template;
   const pinned = connectors.find((c) => c.id === saved?.connector_id);
-  const [connectorId, setConnectorId] = useState<string | undefined>(pinned?.id);
+  const [connectorId, setConnectorId] = useState<string | undefined>(
+    pinned?.id ?? connectors.find((c) => c.id === presetConnectorId)?.id,
+  );
   const [justification, setJustification] = useState(resubmission?.composition?.justification ?? '');
   const [scheduledFor, setScheduledFor] = useState<Dayjs | null>(null);
   // #979: a recurring series excludes a one-time schedule; setting one clears the other.
@@ -221,6 +240,15 @@ function ApiEditor({
         }
       : { operationId: null, verb: 'GET', requestPath: '', composition: newComposition() },
   );
+  const [appliedPreset, setAppliedPreset] = useState(presetKey);
+  if (presetKey !== appliedPreset) {
+    setAppliedPreset(presetKey);
+    if (connectors.some((c) => c.id === presetConnectorId)) {
+      // As picking it by hand does: an operation belongs to one connector.
+      setConnectorId(presetConnectorId);
+      setValue((prev) => ({ ...prev, operationId: null }));
+    }
+  }
   const connector = connectors.find((c) => c.id === connectorId) ?? null;
 
   // AF-613: the submitter-safe projection, so the composer can offer per-request overrides.

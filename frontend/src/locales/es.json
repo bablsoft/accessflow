@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "Una solicitud de acceso no puede resolver esto. Pide a un administrador que cambie tu permiso.",
     "schema_request_access": "¿Falta una tabla? Solicitar acceso",
     "draft_restored": "Borrador restaurado de tu última visita.",
+    "preset_datasource_unavailable": "La fuente de datos elegida para esta consulta no está disponible para ti, así que se ha seleccionado {{name}}. Compruébalo antes de enviarla.",
     "draft_discard": "Descartar borrador"
   },
   "dry_run_panel": {
@@ -2165,6 +2166,7 @@
     "users": {
       "title": "Usuarios",
       "subtitle_count": "{{count}} usuarios en tu organización",
+      "subtitle_matches": "Usuarios encontrados: {{count}}",
       "search_placeholder": "Buscar nombre o correo…",
       "filter_all_roles": "Todos los roles",
       "filter_all_providers": "Todos los proveedores",
@@ -2179,6 +2181,7 @@
       "status_inactive": "inactivo",
       "load_error": "No se pudieron cargar los usuarios",
       "empty": "Aún no hay usuarios.",
+      "empty_filtered": "Ningún usuario coincide con la búsqueda o los filtros.",
       "invite_modal_title": "Invitar usuario",
       "edit_modal_title": "Editar · {{email}}",
       "label_email": "Correo electrónico",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "Paleta de comandos",
-    "placeholder": "Buscar páginas y acciones…",
+    "placeholder": "Buscar páginas, consultas, fuentes de datos…",
     "open": "Buscar",
     "empty": "Sin resultados",
     "group_pages": "Páginas",
@@ -7843,7 +7846,24 @@
     "group_actions": "Acciones",
     "action_new_query": "Nueva consulta",
     "action_toggle_theme": "Cambiar tema",
-    "action_profile": "Abrir perfil"
+    "action_profile": "Abrir perfil",
+    "group_queries_search": "Consultas",
+    "group_datasources": "Fuentes de datos",
+    "group_templates": "Plantillas de consulta",
+    "group_connectors": "Conectores de API",
+    "group_pipelines": "Pipelines de despliegue",
+    "group_users": "Usuarios",
+    "group_groups": "Grupos",
+    "group_request_access": "Solicitar acceso",
+    "action_new_query_on": "Nueva consulta en {{name}}",
+    "action_request_access_to": "Solicitar acceso a {{name}}",
+    "action_use_template": "Usar plantilla",
+    "action_open_settings": "Abrir configuración",
+    "action_open_reviews": "Abrir la cola de revisión",
+    "searching": "Buscando…",
+    "results_count": "Resultados: {{count}}",
+    "partial_failure": "No se pudieron cargar algunos resultados",
+    "min_chars": "Escriba al menos {{count}} caracteres para buscar fuentes de datos, consultas y más"
   },
   "shortcuts": {
     "title": "Atajos de teclado",

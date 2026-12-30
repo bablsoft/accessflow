@@ -11,7 +11,7 @@ import {
   ExperimentOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams, type Location } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/layout';
@@ -19,6 +19,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RouteFallback } from '@/components/layout/RouteFallback';
 import { useAuthStore } from '@/store/authStore';
+import { usePresetKey } from '@/hooks/usePresetKey';
 import { clearEditorDraft, loadEditorDraft, saveEditorDraft } from './editorDraft';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
 import { RecurrencePicker } from '@/components/editor/RecurrencePicker';
@@ -30,7 +31,7 @@ import {
   ResubmissionBanner,
   ResubmissionUnavailable,
 } from '@/components/review/ResubmissionBanner';
-import { datasourceKeys, listDatasources } from '@/api/datasources';
+import { datasourceKeys, getDatasource, listDatasources } from '@/api/datasources';
 import { breakGlassSubmit, getQuery, queryKeys, submitQuery } from '@/api/queries';
 import { getBreakGlassEligibility, meKeys } from '@/api/me';
 import { apiErrorMessage, datasourceAccessDenial } from '@/utils/apiErrors';
@@ -49,10 +50,22 @@ const SUBMISSION_REASON_BY_SOURCE: Partial<Record<SqlChangeSource, SubmissionRea
   history_suggestion: 'HISTORY_SUGGESTION',
 };
 
+/** What a link into the editor may start it from: a dashboard suggestion, *Duplicate*, search. */
+interface EditorPreset {
+  presetSql?: string;
+  datasourceId?: string;
+}
+
+const hasEditorPreset = ({ state }: Location) => {
+  const preset = state as EditorPreset | null;
+  return !!preset?.presetSql || !!preset?.datasourceId;
+};
+
 /** Resolves the optional `?resubmit=` before the editor takes its state (#1458). */
 export function QueryEditorPage() {
   const [searchParams] = useSearchParams();
   const resubmitId = searchParams.get('resubmit');
+  const { key: presetKey } = usePresetKey(hasEditorPreset);
   const userId = useAuthStore((s) => s.user?.id);
   const originalQuery = useQuery({
     queryKey: queryKeys.detail(resubmitId ?? ''),
@@ -74,6 +87,7 @@ export function QueryEditorPage() {
   return (
     <QueryEditor
       key={resubmitId ?? 'blank'}
+      presetKey={presetKey}
       original={original}
       resubmitProblem={
         resubmitId && !original ? <ResubmissionUnavailable error={originalQuery.error} /> : null
@@ -86,37 +100,58 @@ interface QueryEditorProps {
   /** The caller's own declined query that is being resubmitted. */
   original: QueryDetail | null;
   resubmitProblem: ReactNode;
+  /** Changes with each new preset in the navigation state. */
+  presetKey: string;
 }
 
-/** Both props are the *initial* state only, so a later refetch changes neither text nor notices. */
+/**
+ * `original` and `resubmitProblem` are the *initial* state only, so a later refetch changes neither
+ * text nor notices.
+ */
 function QueryEditor({
   original: loadedOriginal,
   resubmitProblem: loadedProblem,
+  presetKey,
 }: QueryEditorProps) {
   const { t } = useTranslation();
   const [original] = useState(loadedOriginal);
   const [resubmitProblem] = useState(loadedProblem);
   // Dismissing the banner keeps the text and drops the link to the original.
   const [resubmissionOf, setResubmissionOf] = useState(original?.id);
-  // A dashboard AI suggestion ("open in editor", AF-498) navigates here with a preset SQL + datasource.
-  const presetState = useLocation().state as { presetSql?: string; datasourceId?: string } | null;
+  const location = useLocation();
+  const [presetState, setPresetState] = useState(() => location.state as EditorPreset | null);
   const datasourcesQuery = useQuery({
     queryKey: datasourceKeys.list({ size: 100 }),
     queryFn: () => listDatasources({ size: 100 }),
   });
+  // The list is one page, so a preset datasource beyond it is read on its own.
+  const presetDsId = presetState?.datasourceId;
+  const presetListed =
+    !presetDsId || (datasourcesQuery.data?.content ?? []).some((d) => d.id === presetDsId);
+  const presetDsQuery = useQuery({
+    queryKey: datasourceKeys.detail(presetDsId ?? ''),
+    queryFn: () => getDatasource(presetDsId as string),
+    enabled: datasourcesQuery.isSuccess && !presetListed,
+    // Gone or no longer accessible: a retry cannot change that.
+    retry: false,
+  });
+  const presetDs = presetListed ? undefined : presetDsQuery.data;
   const datasources = useMemo(
-    () => (datasourcesQuery.data?.content ?? []).filter((d) => d.active),
-    [datasourcesQuery.data],
+    () =>
+      [...(datasourcesQuery.data?.content ?? []), ...(presetDs ? [presetDs] : [])].filter(
+        (d) => d.active,
+      ),
+    [datasourcesQuery.data, presetDs],
   );
   const userId = useAuthStore((s) => s.user?.id);
   // A preset (resubmission, dashboard suggestion, Duplicate) wins over a kept draft; the draft is
   // read once.
-  const [initialDraft] = useState(() =>
-    original || presetState?.presetSql ? null : loadEditorDraft(userId),
-  );
+  const [keptDraft] = useState(() => loadEditorDraft(userId));
+  const initialDraft = original || presetState?.presetSql ? null : keptDraft;
   const [draftRestored, setDraftRestored] = useState(initialDraft !== null);
   const [selectedDsId, setSelectedDsId] = useState<string | null>(
-    original?.datasource.id ?? presetState?.datasourceId ?? initialDraft?.datasourceId ?? null,
+    // A template that names no datasource is for the one the user was working on.
+    original?.datasource.id ?? presetState?.datasourceId ?? keptDraft?.datasourceId ?? null,
   );
   // A remembered datasource that is gone (deleted, deactivated, access revoked) falls back to
   // the first one instead of leaving the editor without a target.
@@ -141,6 +176,22 @@ function QueryEditor({
   const [refusal, setRefusal] = useState<{ denial: DatasourceAccessDenial; sql: string } | null>(
     null,
   );
+  // A preset followed from the editor itself (search, #1479) changes only what it names, so the
+  // justification and the schedule stay.
+  const [appliedPreset, setAppliedPreset] = useState(presetKey);
+  if (presetKey !== appliedPreset) {
+    const next = location.state as EditorPreset | null;
+    setAppliedPreset(presetKey);
+    setPresetState(next);
+    if (next?.datasourceId) setSelectedDsId(next.datasourceId);
+    if (next?.presetSql) {
+      setSql(next.presetSql);
+      setSubmissionReason('USER_SUBMITTED');
+      setDraftRestored(false);
+    }
+  }
+  // Said out loud, because the statement now points at another database than it was meant for.
+  const presetDsUnavailable = !!presetDsId && selectedDsId === presetDsId && dsId !== presetDsId;
   const canAddDatasource = usePermission('DATASOURCE_MANAGE');
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -272,7 +323,7 @@ function QueryEditor({
     setDraftRestored(false);
   };
 
-  if (datasourcesQuery.isLoading) {
+  if (datasourcesQuery.isLoading || presetDsQuery.isLoading) {
     return <RouteFallback />;
   }
 
@@ -413,6 +464,13 @@ function QueryEditor({
         sql={sql}
         footer={
           <>
+            {presetDsUnavailable && (
+              <Alert
+                type="warning"
+                showIcon
+                title={t('editor.preset_datasource_unavailable', { name: ds.name })}
+              />
+            )}
             {draftRestored && (
               <Alert
                 type="info"

@@ -11,6 +11,7 @@ import '@/i18n';
 
 const {
   listDatasourcesMock,
+  getDatasourceMock,
   analyzeOnlyMock,
   submitQueryMock,
   evaluateSqlReviewMock,
@@ -19,6 +20,7 @@ const {
   () => ({
     getQueryMock: vi.fn(),
     listDatasourcesMock: vi.fn(),
+    getDatasourceMock: vi.fn(),
     analyzeOnlyMock: vi.fn(),
     submitQueryMock: vi.fn(),
     evaluateSqlReviewMock: vi.fn(),
@@ -46,9 +48,11 @@ vi.mock('@/api/queries', () => ({
 
 vi.mock('@/api/datasources', () => ({
   listDatasources: listDatasourcesMock,
+  getDatasource: getDatasourceMock,
   datasourceKeys: {
     all: ['datasources'] as const,
     list: (filters: unknown) => ['datasources', 'list', filters] as const,
+    detail: (id: string) => ['datasources', 'detail', id] as const,
   },
 }));
 
@@ -822,6 +826,8 @@ describe('QueryEditorPage — edit and resubmit (#1458)', () => {
             <QueryEditorPage />
             <Link to="/editor">blank</Link>
             <Link to="/editor?resubmit=q-old">resubmit</Link>
+            <Link to="/editor" state={{ datasourceId: 'ds-target' }}>on target</Link>
+            <Link to="/editor" state={{ presetSql: 'select tpl' }}>template</Link>
           </App>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -969,6 +975,70 @@ describe('QueryEditorPage — edit and resubmit (#1458)', () => {
     expect(await sql()).toHaveValue('select typed');
     expect(screen.getByTestId('resubmission-unavailable')).toBeInTheDocument();
     expect(await submitted()).not.toHaveProperty('resubmission_of');
+  });
+
+  it('takes from a new preset only what it names while it is already open (#1479)', async () => {
+    open('/editor');
+    fireEvent.change(await sql(), { target: { value: 'select typed' } });
+    const reason = () => screen.getByPlaceholderText("Why are you running this query?");
+    fireEvent.change(reason(), { target: { value: 'ticket-7' } });
+
+    fireEvent.click(screen.getByText('on target'));
+    expect(await sql()).toHaveValue('select typed');
+    expect(await submitted()).toMatchObject({
+      datasource_id: 'ds-target',
+      sql: 'select typed',
+      justification: 'ticket-7',
+    });
+
+    // A template that names no datasource stays on the selected one, not on the first.
+    submitQueryMock.mockClear();
+    fireEvent.click(screen.getByText('template'));
+    await waitFor(async () => expect(await sql()).toHaveValue('select tpl'));
+    expect(await submitted()).toMatchObject({
+      datasource_id: 'ds-target',
+      sql: 'select tpl',
+      justification: 'ticket-7',
+    });
+
+    // No preset: the editor stays as it is.
+    fireEvent.change(await sql(), { target: { value: 'select edited' } });
+    fireEvent.click(screen.getByText('blank'));
+    expect(await sql()).toHaveValue('select edited');
+  });
+
+  it('opens a template that names no datasource on the one of the kept draft', async () => {
+    sessionStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ datasourceId: 'ds-target', sql: 'select kept', justification: '' }),
+    );
+    open({ pathname: '/editor', state: { presetSql: 'select tpl' } });
+    expect(await sql()).toHaveValue('select tpl');
+    expect(screen.queryByText('Draft restored from your last visit.')).toBeNull();
+    expect(await submitted()).toMatchObject({ datasource_id: 'ds-target', sql: 'select tpl' });
+  });
+
+  it.each([
+    ['cannot be read', () => getDatasourceMock.mockRejectedValue(new Error('404'))],
+    ['is inactive', () => getDatasourceMock.mockResolvedValue({ ...target, active: false })],
+  ])('says so when the preset datasource %s', async (_case, arrange) => {
+    listDatasourcesMock.mockResolvedValue(page([first]));
+    getDatasourceMock.mockReset();
+    arrange();
+    open({ pathname: '/editor', state: { presetSql: 'select 1', datasourceId: 'ds-target' } });
+    expect(await sql()).toHaveValue('select 1');
+    expect(
+      screen.getByText(new RegExp(`not available to you, so ${first.name} is selected instead`)),
+    ).toBeInTheDocument();
+  });
+
+  it('reads a preset datasource the first page does not list, instead of using another', async () => {
+    listDatasourcesMock.mockResolvedValue(page([first]));
+    getDatasourceMock.mockReset().mockResolvedValue(target);
+    open({ pathname: '/editor', state: { presetSql: 'select 1', datasourceId: 'ds-target' } });
+    expect(await sql()).toHaveValue('select 1');
+    expect(getDatasourceMock.mock.calls[0]![0]).toBe('ds-target');
+    expect(await submitted()).toMatchObject({ datasource_id: 'ds-target' });
   });
 
   it('leaves the Duplicate preset as it was', async () => {

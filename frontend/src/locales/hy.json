@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "Մուտքի հարցումը չի կարող լուծել սա։ Խնդրեք ադմինիստրատորին փոխել ձեր թույլտվությունը։",
     "schema_request_access": "Աղյուսակ չկա՞։ Հայցել մուտք",
     "draft_restored": "Սևագիրը վերականգնվել է ձեր վերջին այցից։",
+    "preset_datasource_unavailable": "Այս հարցման համար ընտրված տվյալների աղբյուրը ձեզ հասանելի չէ, ուստի ընտրվել է {{name}}-ը։ Ստուգեք այն մինչև ուղարկելը։",
     "draft_discard": "Հեռացնել սևագիրը"
   },
   "dry_run_panel": {
@@ -2165,6 +2166,7 @@
     "users": {
       "title": "Օգտատերեր",
       "subtitle_count": "Ձեր կազմակերպությունում {{count}} օգտատեր կա",
+      "subtitle_matches": "Գտնված օգտատերեր՝ {{count}}",
       "search_placeholder": "Որոնել անուն կամ էլ. փոստ…",
       "filter_all_roles": "Բոլոր դերերը",
       "filter_all_providers": "Բոլոր մատակարարները",
@@ -2179,6 +2181,7 @@
       "status_inactive": "ոչ ակտիվ",
       "load_error": "Չհաջողվեց բեռնել օգտատերերին",
       "empty": "Օգտատերեր դեռ չկան։",
+      "empty_filtered": "Ձեր որոնմանը կամ զտիչներին համապատասխանող օգտատեր չկա։",
       "invite_modal_title": "Հրավիրել օգտատիրոջը",
       "edit_modal_title": "Խմբագրել · {{email}}",
       "label_email": "Էլ. փոստ",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "Հրամանների վահանակ",
-    "placeholder": "Որոնել էջեր և գործողություններ…",
+    "placeholder": "Որոնել էջեր, հարցումներ, տվյալների աղբյուրներ…",
     "open": "Որոնել",
     "empty": "Արդյունքներ չկան",
     "group_pages": "Էջեր",
@@ -7843,7 +7846,24 @@
     "group_actions": "Գործողություններ",
     "action_new_query": "Նոր հարցում",
     "action_toggle_theme": "Փոխել թեման",
-    "action_profile": "Բացել պրոֆիլը"
+    "action_profile": "Բացել պրոֆիլը",
+    "group_queries_search": "Հարցումներ",
+    "group_datasources": "Տվյալների աղբյուրներ",
+    "group_templates": "Հարցման կաղապարներ",
+    "group_connectors": "API միակցիչներ",
+    "group_pipelines": "Տեղակայման փիփլայններ",
+    "group_users": "Օգտատերեր",
+    "group_groups": "Խմբեր",
+    "group_request_access": "Հայցել մուտք",
+    "action_new_query_on": "Նոր հարցում՝ {{name}}",
+    "action_request_access_to": "Հայցել մուտք՝ {{name}}",
+    "action_use_template": "Օգտագործել կաղապարը",
+    "action_open_settings": "Բացել կարգավորումները",
+    "action_open_reviews": "Բացել վերանայման հերթը",
+    "searching": "Որոնում…",
+    "results_count": "Արդյունքներ՝ {{count}}",
+    "partial_failure": "Որոշ արդյունքներ հնարավոր չեղավ բեռնել",
+    "min_chars": "Մուտքագրեք առնվազն {{count}} նիշ՝ տվյալների աղբյուրներ, հարցումներ և այլն որոնելու համար"
   },
   "shortcuts": {
     "title": "Ստեղնաշարի դյուրանցումներ",

@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "액세스 요청으로는 해결할 수 없습니다. 관리자에게 권한 변경을 요청하세요.",
     "schema_request_access": "테이블이 보이지 않나요? 액세스 요청",
     "draft_restored": "지난 방문 때의 초안을 복원했습니다.",
+    "preset_datasource_unavailable": "이 쿼리에 지정된 데이터 소스를 사용할 수 없어 {{name}}이(가) 대신 선택되었습니다. 제출하기 전에 확인하세요.",
     "draft_discard": "초안 버리기"
   },
   "dry_run_panel": {
@@ -2224,6 +2225,7 @@
     "users": {
       "title": "사용자",
       "subtitle_count": "조직의 사용자 {{count}}명",
+      "subtitle_matches": "일치하는 사용자: {{count}}명",
       "search_placeholder": "이름 또는 이메일 검색…",
       "filter_all_roles": "모든 역할",
       "filter_all_providers": "모든 공급자",
@@ -2238,6 +2240,7 @@
       "status_inactive": "비활성",
       "load_error": "사용자를 불러오지 못했습니다",
       "empty": "아직 사용자가 없습니다.",
+      "empty_filtered": "검색어나 필터와 일치하는 사용자가 없습니다.",
       "invite_modal_title": "사용자 초대",
       "edit_modal_title": "편집 · {{email}}",
       "label_email": "이메일",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "명령 팔레트",
-    "placeholder": "페이지와 작업 검색…",
+    "placeholder": "페이지, 쿼리, 데이터소스 검색…",
     "open": "검색",
     "empty": "결과 없음",
     "group_pages": "페이지",
@@ -7843,7 +7846,24 @@
     "group_actions": "작업",
     "action_new_query": "새 쿼리",
     "action_toggle_theme": "테마 전환",
-    "action_profile": "프로필 열기"
+    "action_profile": "프로필 열기",
+    "group_queries_search": "쿼리",
+    "group_datasources": "데이터소스",
+    "group_templates": "쿼리 템플릿",
+    "group_connectors": "API 커넥터",
+    "group_pipelines": "배포 파이프라인",
+    "group_users": "사용자",
+    "group_groups": "그룹",
+    "group_request_access": "액세스 요청",
+    "action_new_query_on": "{{name}}에 새 쿼리",
+    "action_request_access_to": "{{name}} 액세스 요청",
+    "action_use_template": "템플릿 사용",
+    "action_open_settings": "설정 열기",
+    "action_open_reviews": "검토 대기열 열기",
+    "searching": "검색 중…",
+    "results_count": "결과: {{count}}개",
+    "partial_failure": "일부 결과를 불러오지 못했습니다",
+    "min_chars": "데이터소스, 쿼리 등을 검색하려면 {{count}}자 이상 입력하세요"
   },
   "shortcuts": {
     "title": "키보드 단축키",

@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "An access request cannot fix this. Ask an administrator to change your permission.",
     "schema_request_access": "Missing a table? Request access",
     "draft_restored": "Draft restored from your last visit.",
+    "preset_datasource_unavailable": "The datasource chosen for this query is not available to you, so {{name}} is selected instead. Check it before you submit.",
     "draft_discard": "Discard draft"
   },
   "dry_run_panel": {
@@ -2224,6 +2225,7 @@
     "users": {
       "title": "Users",
       "subtitle_count": "{{count}} users in your organization",
+      "subtitle_matches": "Matching users: {{count}}",
       "search_placeholder": "Search name or email…",
       "filter_all_roles": "All roles",
       "filter_all_providers": "All providers",
@@ -2238,6 +2240,7 @@
       "status_inactive": "inactive",
       "load_error": "Failed to load users",
       "empty": "No users yet.",
+      "empty_filtered": "No users match your search or filters.",
       "invite_modal_title": "Invite user",
       "edit_modal_title": "Edit · {{email}}",
       "label_email": "Email",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "Command palette",
-    "placeholder": "Search pages and actions…",
+    "placeholder": "Search pages, queries, datasources…",
     "open": "Search",
     "empty": "No results",
     "group_pages": "Pages",
@@ -7843,7 +7846,24 @@
     "group_actions": "Actions",
     "action_new_query": "New query",
     "action_toggle_theme": "Switch theme",
-    "action_profile": "Open profile"
+    "action_profile": "Open profile",
+    "group_queries_search": "Queries",
+    "group_datasources": "Datasources",
+    "group_templates": "Query templates",
+    "group_connectors": "API connectors",
+    "group_pipelines": "Deployment pipelines",
+    "group_users": "Users",
+    "group_groups": "Groups",
+    "group_request_access": "Request access",
+    "action_new_query_on": "New query on {{name}}",
+    "action_request_access_to": "Request access to {{name}}",
+    "action_use_template": "Use template",
+    "action_open_settings": "Open settings",
+    "action_open_reviews": "Open review queue",
+    "searching": "Searching…",
+    "results_count": "Results: {{count}}",
+    "partial_failure": "Some results could not be loaded",
+    "min_chars": "Type at least {{count}} characters to search for datasources, queries and more"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

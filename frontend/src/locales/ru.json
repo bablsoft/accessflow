@@ -693,6 +693,7 @@
     "access_denied_ask_admin": "Запрос доступа это не исправит. Попросите администратора изменить ваше разрешение.",
     "schema_request_access": "Не хватает таблицы? Запросить доступ",
     "draft_restored": "Черновик восстановлен с прошлого посещения.",
+    "preset_datasource_unavailable": "Источник данных, выбранный для этого запроса, вам недоступен, поэтому вместо него выбран {{name}}. Проверьте его перед отправкой.",
     "draft_discard": "Удалить черновик"
   },
   "dry_run_panel": {
@@ -2165,6 +2166,7 @@
     "users": {
       "title": "Пользователи",
       "subtitle_count": "В вашей организации {{count}} пользователей",
+      "subtitle_matches": "Найдено пользователей: {{count}}",
       "search_placeholder": "Поиск имени или e-mail…",
       "filter_all_roles": "Все роли",
       "filter_all_providers": "Все провайдеры",
@@ -2179,6 +2181,7 @@
       "status_inactive": "неактивен",
       "load_error": "Не удалось загрузить пользователей",
       "empty": "Пользователей пока нет.",
+      "empty_filtered": "Нет пользователей, подходящих под поиск или фильтры.",
       "invite_modal_title": "Пригласить пользователя",
       "edit_modal_title": "Редактировать · {{email}}",
       "label_email": "Электронная почта",
@@ -7834,7 +7837,7 @@
   },
   "command": {
     "label": "Палитра команд",
-    "placeholder": "Поиск страниц и действий…",
+    "placeholder": "Поиск страниц, запросов, источников данных…",
     "open": "Поиск",
     "empty": "Ничего не найдено",
     "group_pages": "Страницы",
@@ -7843,7 +7846,24 @@
     "group_actions": "Действия",
     "action_new_query": "Новый запрос",
     "action_toggle_theme": "Сменить тему",
-    "action_profile": "Открыть профиль"
+    "action_profile": "Открыть профиль",
+    "group_queries_search": "Запросы",
+    "group_datasources": "Источники данных",
+    "group_templates": "Шаблоны запросов",
+    "group_connectors": "API-коннекторы",
+    "group_pipelines": "Пайплайны развертываний",
+    "group_users": "Пользователи",
+    "group_groups": "Группы",
+    "group_request_access": "Запросить доступ",
+    "action_new_query_on": "Новый запрос к {{name}}",
+    "action_request_access_to": "Запросить доступ к {{name}}",
+    "action_use_template": "Использовать шаблон",
+    "action_open_settings": "Открыть настройки",
+    "action_open_reviews": "Открыть очередь проверки",
+    "searching": "Поиск…",
+    "results_count": "Результатов: {{count}}",
+    "partial_failure": "Не удалось загрузить часть результатов",
+    "min_chars": "Минимальная длина для поиска источников данных, запросов и другого: {{count}} симв."
   },
   "shortcuts": {
     "title": "Сочетания клавиш",

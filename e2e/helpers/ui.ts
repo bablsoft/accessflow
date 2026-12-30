@@ -79,8 +79,8 @@ export async function openEditorOnDatasource(page: Page, datasourceName: string)
  *
  * Under the parallel e2e project, org-shared paginated tables (users, review
  * plans, …) accumulate rows from every concurrently-running spec, so "my
- * freshly created row is on page 1" no longer holds. There is no server-side
- * search on these endpoints, so paging through is the reliable lookup.
+ * freshly created row is on page 1" no longer holds. Few of these pages have a
+ * server-side search, so paging through is the lookup that works on all of them.
  *
  * Throws if the row is not found on any page.
  */
