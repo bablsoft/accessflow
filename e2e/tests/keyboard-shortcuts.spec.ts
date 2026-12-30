@@ -16,6 +16,8 @@ test.describe('keyboard shortcuts (#1478)', () => {
     await expect(sheet.getByText('Next request')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
+    // Plain keys are ignored until the wrapper of the closing modal is gone too.
+    await expect(page.locator('.ant-modal-wrap:not([style*="display: none"])')).toHaveCount(0);
 
     await page.keyboard.press('g');
     await page.keyboard.press('q');
@@ -45,7 +47,8 @@ test.describe('keyboard shortcuts (#1478)', () => {
       // CodeMirror binds the formatter itself; the registry must let the key through to it.
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('select 1');
-      await page.keyboard.press('ControlOrMeta+Shift+f');
+      // Upper case, as a keyboard sends it: off macOS CodeMirror reads a lower-case f as Ctrl+F.
+      await page.keyboard.press('ControlOrMeta+Shift+F');
       await expect(editor).toContainText('SELECT');
 
       await page.getByRole('button', { name: 'Show keyboard shortcuts' }).click();
