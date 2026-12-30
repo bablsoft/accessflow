@@ -20,6 +20,7 @@ const grantGroupPermission = vi.fn();
 const getDatasourceSchema = vi.fn();
 const listUsers = vi.fn();
 const listAllGroups = vi.fn();
+const listReviewers = vi.fn().mockResolvedValue([]);
 
 vi.mock('@/api/datasources', () => ({
   getDatasource: (...args: unknown[]) => getDatasource(...args),
@@ -67,6 +68,15 @@ vi.mock('@/api/groups', () => ({
   groupKeys: {
     all: ['groups'] as const,
     lists: () => ['groups', 'list'] as const,
+  },
+}));
+
+vi.mock('@/api/datasourceReviewers', () => ({
+  listReviewers: (...args: unknown[]) => listReviewers(...args),
+  addReviewer: vi.fn(),
+  removeReviewer: vi.fn(),
+  datasourceReviewerKeys: {
+    list: (id: string) => ['datasourceReviewers', 'list', id] as const,
   },
 }));
 
@@ -1022,7 +1032,7 @@ describe('DatasourceSettingsPage — bytes-scanned cap (#941)', () => {
   });
 });
 
-describe('DatasourceSettingsPage — effective-access tab (#946)', () => {
+describe('DatasourceSettingsPage — tabs for permission managers', () => {
   beforeEach(() => {
     getDatasource.mockReset();
     getDatasource.mockResolvedValue(baseDs);
@@ -1045,10 +1055,22 @@ describe('DatasourceSettingsPage — effective-access tab (#946)', () => {
     useAuthStore.setState({ user: null, accessToken: null });
   });
 
-  it('offers the effective-access tab only to a permission manager', async () => {
+  it('offers the effective-access and reviewers tabs only to a permission manager', async () => {
+    listReviewers.mockReset().mockResolvedValue([
+      {
+        id: 'rev-1',
+        datasource_id: 'ds-1',
+        group_id: 'g-1',
+        group_name: 'Billing Reviewers',
+        created_by: 'admin-1',
+        created_at: '2026-09-01T10:00:00Z',
+      },
+    ]);
     const { unmount } = render(wrap(<DatasourceSettingsPage />));
     await waitFor(() => expect(screen.getByRole('tab', { name: /Permissions/ })).toBeInTheDocument());
     expect(screen.queryByRole('tab', { name: 'Effective access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Reviewers/ })).not.toBeInTheDocument();
+    expect(listReviewers).not.toHaveBeenCalled();
     unmount();
 
     useAuthStore.setState({
@@ -1070,6 +1092,9 @@ describe('DatasourceSettingsPage — effective-access tab (#946)', () => {
     const tab = await screen.findByRole('tab', { name: 'Effective access' });
     fireEvent.click(tab);
     expect(await screen.findByText(/Pick a user and a datasource/)).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reviewers · 1' }));
+    expect(await screen.findByText('Billing Reviewers')).toBeInTheDocument();
   });
 
   it('offers the change-ledger tab only to a retention-policy manager (#1656)', async () => {

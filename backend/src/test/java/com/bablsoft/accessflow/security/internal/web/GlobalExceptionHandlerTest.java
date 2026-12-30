@@ -21,6 +21,10 @@ import com.bablsoft.accessflow.core.api.IllegalUserOperationException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.SavedViewInvalidException;
+import com.bablsoft.accessflow.core.api.SavedViewLimitExceededException;
+import com.bablsoft.accessflow.core.api.SavedViewNameConflictException;
+import com.bablsoft.accessflow.core.api.SavedViewNotFoundException;
 import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
@@ -948,6 +952,43 @@ class GlobalExceptionHandlerTest {
                 UserPreferenceInvalidException.Reason.KEY_INVALID, "a".repeat(99) + "\uD83D\uDE00" + "b".repeat(500)));
 
         assertThat(pd.getProperties()).containsEntry("key", "a".repeat(99) + "?");
+    }
+
+    @Test
+    void savedViewNotFoundReturns404WithoutTheId() {
+        var id = UUID.randomUUID();
+        var pd = handler.handleSavedViewNotFound(new SavedViewNotFoundException(id));
+
+        assertThat(pd.getStatus()).isEqualTo(404);
+        assertThat(pd.getProperties()).containsEntry("error", "SAVED_VIEW_NOT_FOUND").containsKey("timestamp");
+        assertThat(pd.toString()).doesNotContain(id.toString());
+    }
+
+    @Test
+    void savedViewNameConflictReturns409() {
+        var pd = handler.handleSavedViewNameConflict(new SavedViewNameConflictException());
+
+        assertThat(pd.getStatus()).isEqualTo(409);
+        assertThat(pd.getProperties()).containsEntry("error", "SAVED_VIEW_NAME_CONFLICT").containsKey("timestamp");
+    }
+
+    @Test
+    void savedViewLimitExceededReturns409WithTheLimit() {
+        var pd = handler.handleSavedViewLimitExceeded(new SavedViewLimitExceededException(20));
+
+        assertThat(pd.getStatus()).isEqualTo(409);
+        assertThat(pd.getProperties()).containsEntry("error", "SAVED_VIEW_LIMIT_REACHED")
+                .containsEntry("limit", 20).containsKey("timestamp");
+    }
+
+    @ParameterizedTest
+    @EnumSource(SavedViewInvalidException.Reason.class)
+    void savedViewInvalidReturns400WithReason(SavedViewInvalidException.Reason reason) {
+        var pd = handler.handleSavedViewInvalid(new SavedViewInvalidException(reason));
+
+        assertThat(pd.getStatus()).isEqualTo(400);
+        assertThat(pd.getProperties()).containsEntry("error", "SAVED_VIEW_INVALID")
+                .containsEntry("reason", reason.name().toLowerCase(Locale.ROOT)).containsKey("timestamp");
     }
 
     @Test

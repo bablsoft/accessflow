@@ -8016,6 +8016,105 @@ document.
 | `value_too_large` | The value is over 16 KiB | yes |
 | `document_too_large` | The resulting document would be over 64 KiB or 64 keys | no |
 
+### Me Saved Views (`/me/saved-views`)
+
+Named views of a list — a filter set, a sort and the hidden columns — that a user can return to
+(#1505). Available to any authenticated user, and only for their own views: the user is the caller,
+there is no user id in the path or the body, and views cannot be shared. There is no admin endpoint.
+Writes are not audited.
+
+`state` is JSON that the frontend owns. The server checks that it is an object it can store and that
+it is not too large, and never interprets it. A view is not an input to any list endpoint: the client
+turns it into ordinary request parameters, and those endpoints authorize the request as they always
+do. Never store a credential, a token, SQL text or result data in it.
+
+| Method | Path | Result |
+|---|---|---|
+| `GET` | `/me/saved-views?list=<key>` | 200 — the caller's views of that list |
+| `POST` | `/me/saved-views` | 201 — the created view |
+| `PUT` | `/me/saved-views/{id}` | 200 — the replaced view |
+| `DELETE` | `/me/saved-views/{id}` | 204 |
+
+| Rule | Value |
+|---|---|
+| `list` | `queries` (the queries list), `audit_log` (the audit log) or `reviews_queries` (the query review queue) |
+| `name` | 1–80 characters as sent, counted in UTF-16 units; surrounding whitespace is then removed; unique per user and list, ignoring case |
+| `state` | a JSON object of at most 8 KiB, with objects and arrays nested at most 32 levels deep, the state itself included |
+| Views | at most 20 per user and list |
+| Default (`is_default`) | at most one per user and list: the view the client opens the list with. The server only stores the flag |
+
+The size of `state` is the UTF-8 bytes of the serialized JSON, with numbers written out in full. The
+caps are fixed; there is no setting for them.
+
+#### GET /me/saved-views
+
+`list` is required. The result is a plain array ordered by `name`, ignoring case. It is not paged,
+because the number of views is capped.
+
+**Response 200:**
+```json
+[
+  {
+    "id": "0b8e6f0e-6f0c-4c55-9f0e-3d1b1f6f2a10",
+    "list": "queries",
+    "name": "Failed this week",
+    "is_default": false,
+    "state": { "v": 1, "filters": { "status": "FAILED" }, "hidden_columns": ["risk"] },
+    "created_at": "2026-12-30T12:00:00Z",
+    "updated_at": "2026-12-30T12:00:00Z"
+  }
+]
+```
+
+A `null` inside `state` is kept and returned. Object members may come back in a different order.
+
+#### POST /me/saved-views
+
+**Request** — every field is required:
+```json
+{
+  "list": "queries",
+  "name": "Failed this week",
+  "is_default": false,
+  "state": { "v": 1, "filters": { "status": "FAILED" } }
+}
+```
+
+**Response 201** is the created view, in the shape shown above. With `is_default: true` the view
+becomes the default of its list, and the previous default stops being one.
+
+#### PUT /me/saved-views/{id}
+
+Replaces `name`, `state` and `is_default`; all three are required. `is_default` works as in `POST`,
+and `false` on the current default leaves the list without one. A view stays on the list it was
+created for: a `list` in the body is ignored.
+
+**Response 200** is the stored view.
+
+#### DELETE /me/saved-views/{id}
+
+**Response 204.** Deleting the default leaves the list without one.
+
+**Errors.** A refused request changes nothing.
+
+| Code | Status | Cause |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | A required field is missing or `null`, `list` in the body or `name` is blank, `name` is over 80 characters, `state` is not an object, `{id}` is not a UUID, the `list` parameter of a `GET` is missing, or the body cannot be read |
+| `SAVED_VIEW_INVALID` | 400 | The list, the name or the state was refused; see `reason` |
+| `SAVED_VIEW_NOT_FOUND` | 404 | `PUT` / `DELETE`: the caller has no view with this id. A view of another user gets the same answer |
+| `USER_NOT_FOUND` | 404 | `POST`: the caller's `users` row no longer exists |
+| `SAVED_VIEW_NAME_CONFLICT` | 409 | The caller already has a view with this name on the list |
+| `SAVED_VIEW_LIMIT_REACHED` | 409 | `POST`: the caller already has 20 views of the list. The body includes `limit` |
+
+`SAVED_VIEW_INVALID` carries a `reason`:
+
+| `reason` | Cause |
+|---|---|
+| `list_unknown` | `list` is not one of the known keys, or is empty in a `GET` |
+| `name_invalid` | The name cannot be stored: it contains the character U+0000 or an unpaired surrogate |
+| `state_invalid` | The state is nested more than 32 levels deep, or cannot be stored: it contains the character U+0000, an unpaired surrogate, or a number out of range |
+| `state_too_large` | The state is over 8 KiB |
+
 ### Me Profile (`/me`, `/me/profile`, `/me/password`, `/me/totp/*`)
 
 Self-service profile, password, and TOTP endpoints. Available to any authenticated user — no role check.
@@ -12522,6 +12621,10 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `UNSUPPORTED_LANGUAGE` | 400 | `UnsupportedLanguageException` | A BCP-47 code in a localization request is not one of the eight supported languages. Body includes `language`. |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | `LanguageNotInAllowedListException` | User attempted to pick a language that is not in the org's `available_languages`. Body includes `language`. |
 | `USER_PREFERENCE_INVALID` | 400 | `UserPreferenceInvalidException` | A key, a value or the resulting document was refused by [`/me/preferences`](#me-preferences-mepreferences). Body includes `reason`, and `key` when a single key is at fault. |
+| `SAVED_VIEW_NOT_FOUND` | 404 | `SavedViewNotFoundException` | Unknown saved view id, or the view belongs to another user. |
+| `SAVED_VIEW_NAME_CONFLICT` | 409 | `SavedViewNameConflictException` | The caller already has a view with this name (ignoring case) on the same list. |
+| `SAVED_VIEW_LIMIT_REACHED` | 409 | `SavedViewLimitExceededException` | The caller already has the maximum number of views of the list. Body includes `limit`. |
+| `SAVED_VIEW_INVALID` | 400 | `SavedViewInvalidException` | The list, the name or the state was refused by [`/me/saved-views`](#me-saved-views-mesaved-views). Body includes `reason`. |
 | `ILLEGAL_LOCALIZATION_CONFIG` | 400 | `IllegalLocalizationConfigException` | Empty `available_languages`, or `default_language` not in `available_languages`. |
 | `API_KEY_NOT_FOUND` | 404 | `ApiKeyNotFoundException` | Unknown API key id, or the key is owned by another user. |
 | `API_KEY_DUPLICATE_NAME` | 409 | `ApiKeyDuplicateNameException` | The caller already has an API key with the requested name. |
