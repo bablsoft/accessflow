@@ -414,7 +414,9 @@ export function DatasourceSettingsPage() {
             />
           </div>
         )}
-        {tab === 'reviewers' && canManageAccess && <ReviewersTab dsId={ds.id} />}
+        {tab === 'reviewers' && canManageAccess && (
+          <ReviewersTab dsId={ds.id} hasReviewPlan={Boolean(ds.review_plan_id)} />
+        )}
         {tab === 'schema' && <SchemaTab dsId={ds.id} />}
         {tab === 'masking' && <MaskingTab dsId={ds.id} />}
         {tab === 'row-security' && <RowSecurityTab dsId={ds.id} />}

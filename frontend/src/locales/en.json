@@ -1765,6 +1765,11 @@
       "reviewers": {
         "title": "Assigned reviewers",
         "description": "Once anyone is listed here, only they can approve queries on this datasource, and only if its review plan also names them as approvers. A group stands for its current members. In a request group, they can approve in addition to the plan's approvers.",
+        "description_other": "Once anyone is listed, only they can decide this datasource's attestation items, whether or not the review plan names them. Its access requests and erasure requests are limited to them and administrators.",
+        "no_plan_title": "This datasource has no review plan",
+        "no_plan_body": "Assigned reviewers do not change who approves its queries: only administrators can. Choose a review plan on the Configuration tab to limit query review to the people listed here.",
+        "empty_description_no_plan": "Only administrators can approve queries on this datasource, because it has no review plan.",
+        "remove_confirm_no_plan": "This does not change who approves queries, because the datasource has no review plan.",
         "add": "Add reviewer",
         "add_title": "Add reviewer",
         "add_success": "Reviewer added",

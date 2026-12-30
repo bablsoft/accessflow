@@ -79,14 +79,14 @@ function signIn(permissions: Permission[]) {
   useAuthStore.setState({ user: { id: 'u-9', permissions } as unknown as AuthUser });
 }
 
-function renderTab() {
+function renderTab({ hasReviewPlan = true } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <AntdApp>
-          <ReviewersTab dsId="ds-1" />
+          <ReviewersTab dsId="ds-1" hasReviewPlan={hasReviewPlan} />
         </AntdApp>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -101,6 +101,11 @@ async function openAddModal(): Promise<HTMLElement> {
     expect(el).toBeTruthy();
     return el!;
   });
+}
+
+/** AntD's leave motion never ends in jsdom, so a closing dialog stays mounted: ask for its state. */
+function isOpen(modal: HTMLElement): boolean {
+  return modal.isConnected && !/-leave/.test(modal.className);
 }
 
 function optionLabels(): string[] {
@@ -170,6 +175,33 @@ describe('ReviewersTab', () => {
     renderTab();
 
     expect(await screen.findByText(EMPTY_TEXT)).toBeInTheDocument();
+    expect(screen.getByText(/^Every approver in the review plan can review/)).toBeInTheDocument();
+    expect(screen.getByText(/attestation items/)).toBeInTheDocument();
+    expect(screen.queryByText('This datasource has no review plan')).toBeNull();
+  });
+
+  it('does not claim to limit query review when the datasource has no review plan', async () => {
+    listReviewers.mockResolvedValue([]);
+    renderTab({ hasReviewPlan: false });
+
+    expect(await screen.findByText(/^Only administrators can approve/)).toBeInTheDocument();
+    expect(screen.getByText('This datasource has no review plan')).toBeInTheDocument();
+    expect(screen.getByText(/attestation items/)).toBeInTheDocument();
+    expect(screen.queryByText(/only they can approve queries/)).toBeNull();
+    expect(screen.queryByText(/^Every approver in the review plan/)).toBeNull();
+
+    const modal = await openAddModal();
+    expect(within(modal).queryByText(/must also be an approver/)).toBeNull();
+  });
+
+  it('says that removing a reviewer changes nothing for queries without a review plan', async () => {
+    listReviewers.mockResolvedValue([groupReviewer]);
+    renderTab({ hasReviewPlan: false });
+    await screen.findByText('Billing Reviewers');
+    fireEvent.click(screen.getByLabelText('Remove Billing Reviewers'));
+
+    expect(await screen.findByText(/^This does not change who approves/)).toBeInTheDocument();
+    expect(screen.queryByText(/This is the last assigned reviewer/)).toBeNull();
   });
 
   it('shows a failed load with the server detail, never as an empty list', async () => {
@@ -198,6 +230,7 @@ describe('ReviewersTab', () => {
 
     await waitFor(() => expect(addReviewer).toHaveBeenCalledWith('ds-1', { userId: 'u-2' }));
     expect(await screen.findByText('Reviewer added')).toBeInTheDocument();
+    await waitFor(() => expect(isOpen(modal)).toBe(false));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['datasourceReviewers', 'list', 'ds-1'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['reviews'] });
   });
@@ -232,7 +265,7 @@ describe('ReviewersTab', () => {
     fireEvent.click(within(modal).getByText('Add'));
 
     expect(await screen.findByText('That user is already a reviewer.')).toBeInTheDocument();
-    expect(modal).toBeInTheDocument();
+    expect(isOpen(modal)).toBe(true);
     // Somebody else added them first, so the list on screen is out of date.
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['datasourceReviewers', 'list', 'ds-1'] });
   });
@@ -245,6 +278,17 @@ describe('ReviewersTab', () => {
     const alert = await within(modal).findByRole('alert');
     expect(alert).toHaveTextContent('Failed to load users');
     expect(alert).toHaveTextContent('Not allowed to list users.');
+  });
+
+  it('says so when the groups to choose from cannot be loaded', async () => {
+    listAllGroups.mockRejectedValue(serverError(403, 'Not allowed to list groups.'));
+    renderTab();
+    const modal = await openAddModal();
+    fireEvent.click(within(modal).getByText('Group'));
+
+    const alert = await within(modal).findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load groups');
+    expect(alert).toHaveTextContent('Not allowed to list groups.');
   });
 
   it('removes a reviewer after confirmation', async () => {

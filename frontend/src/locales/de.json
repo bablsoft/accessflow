@@ -1765,6 +1765,11 @@
       "reviewers": {
         "title": "Zugewiesene Prüfer",
         "description": "Sobald hier jemand aufgeführt ist, können nur diese Personen und Gruppen Abfragen auf dieser Datenquelle genehmigen, und nur, wenn der Prüfplan sie auch als Genehmiger nennt. Eine Gruppe steht für ihre aktuellen Mitglieder. Bei einer Anfragegruppe können sie zusätzlich zu den Genehmigern des Prüfplans genehmigen.",
+        "description_other": "Sobald hier jemand aufgeführt ist, können nur diese Personen und Gruppen über die Attestierungen dieser Datenquelle entscheiden, unabhängig davon, ob der Prüfplan sie nennt. Über ihre Zugriffs- und Löschanfragen können nur sie und Administratoren entscheiden.",
+        "no_plan_title": "Diese Datenquelle hat keinen Prüfplan",
+        "no_plan_body": "Zugewiesene Prüfer ändern nicht, wer ihre Abfragen genehmigt: Das können nur Administratoren. Wähle im Tab „Konfiguration“ einen Prüfplan, um die Abfrageprüfung auf die hier Aufgeführten zu beschränken.",
+        "empty_description_no_plan": "Nur Administratoren können Abfragen auf dieser Datenquelle genehmigen, weil sie keinen Prüfplan hat.",
+        "remove_confirm_no_plan": "Dadurch ändert sich nicht, wer Abfragen genehmigt, weil die Datenquelle keinen Prüfplan hat.",
         "add": "Prüfer hinzufügen",
         "add_title": "Prüfer hinzufügen",
         "add_success": "Prüfer hinzugefügt",

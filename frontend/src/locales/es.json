@@ -1765,6 +1765,11 @@
       "reviewers": {
         "title": "Revisores asignados",
         "description": "En cuanto haya alguien en esta lista, solo esas personas y grupos pueden aprobar consultas en esta fuente de datos, y solo si el plan de revisión también los nombra como aprobadores. Un grupo representa a sus miembros actuales. En un grupo de solicitudes, pueden aprobar además de los aprobadores del plan.",
+        "description_other": "En cuanto haya alguien en esta lista, solo esas personas y grupos pueden decidir las atestaciones de esta fuente de datos, los nombre o no el plan de revisión. Sus solicitudes de acceso y de borrado solo pueden decidirlas ellos y los administradores.",
+        "no_plan_title": "Esta fuente de datos no tiene plan de revisión",
+        "no_plan_body": "Los revisores asignados no cambian quién aprueba sus consultas: solo pueden hacerlo los administradores. Elige un plan de revisión en la pestaña «Configuración» para limitar la revisión de consultas a quienes figuran aquí.",
+        "empty_description_no_plan": "Solo los administradores pueden aprobar consultas en esta fuente de datos, porque no tiene plan de revisión.",
+        "remove_confirm_no_plan": "Esto no cambia quién aprueba las consultas, porque la fuente de datos no tiene plan de revisión.",
         "add": "Añadir revisor",
         "add_title": "Añadir revisor",
         "add_success": "Revisor añadido",

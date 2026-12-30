@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Form, Modal, Segmented, Select } from 'antd';
+import { Alert, App, Button, Form, Modal, Segmented, Select } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -38,7 +38,13 @@ function useRefreshReviewers(dsId: string) {
   };
 }
 
-export function ReviewersTab({ dsId }: { dsId: string }) {
+interface ReviewersTabProps {
+  dsId: string;
+  /** Without a plan, assignments leave query review alone, so the tab must not claim otherwise. */
+  hasReviewPlan: boolean;
+}
+
+export function ReviewersTab({ dsId, hasReviewPlan }: ReviewersTabProps) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const confirmDanger = useConfirm();
@@ -65,15 +71,19 @@ export function ReviewersTab({ dsId }: { dsId: string }) {
     onSettled: refresh,
   });
 
+  const removeEffect = (): string => {
+    if (!hasReviewPlan) return t('datasources.settings.reviewers.remove_confirm_no_plan');
+    return reviewers.length === 1
+      ? t('datasources.settings.reviewers.remove_confirm_last')
+      : t('datasources.settings.reviewers.remove_confirm_body');
+  };
+
   const onRemove = (reviewer: DatasourceReviewer) => {
     confirmDanger({
       title: t('datasources.settings.reviewers.remove_confirm_title', {
         name: reviewerName(reviewer),
       }),
-      content:
-        reviewers.length === 1
-          ? t('datasources.settings.reviewers.remove_confirm_last')
-          : t('datasources.settings.reviewers.remove_confirm_body'),
+      content: removeEffect(),
       okText: t('datasources.settings.reviewers.remove'),
       // onError has already shown the failure; swallowing it here only closes the dialog.
       onOk: () => removeMutation.mutateAsync(reviewer.id).catch(() => undefined),
@@ -91,12 +101,27 @@ export function ReviewersTab({ dsId }: { dsId: string }) {
       <div className="u-flex u-justify-between u-items-start u-mb-4 u-gap-4">
         <div>
           <div className="u-fw-600">{t('datasources.settings.reviewers.title')}</div>
-          <div className="muted u-text-xs u-max-w-text">
-            {t('datasources.settings.reviewers.description')}
+          {hasReviewPlan && (
+            <div className="muted u-text-xs u-max-w-text">
+              {t('datasources.settings.reviewers.description')}
+            </div>
+          )}
+          <div className="muted u-text-xs u-max-w-text u-mt-1">
+            {t('datasources.settings.reviewers.description_other')}
           </div>
         </div>
         {reviewersQuery.isSuccess && addButton}
       </div>
+
+      {!hasReviewPlan && (
+        <Alert
+          type="info"
+          showIcon
+          className="u-mb-4"
+          title={t('datasources.settings.reviewers.no_plan_title')}
+          description={t('datasources.settings.reviewers.no_plan_body')}
+        />
+      )}
 
       {reviewersQuery.isError ? (
         <LoadError
@@ -108,7 +133,11 @@ export function ReviewersTab({ dsId }: { dsId: string }) {
       ) : reviewersQuery.isSuccess && reviewers.length === 0 ? (
         <EmptyState
           title={t('datasources.settings.reviewers.empty_title')}
-          description={t('datasources.settings.reviewers.empty_description')}
+          description={
+            hasReviewPlan
+              ? t('datasources.settings.reviewers.empty_description')
+              : t('datasources.settings.reviewers.empty_description_no_plan')
+          }
         />
       ) : (
         <DataTable<DatasourceReviewer>
@@ -182,6 +211,7 @@ export function ReviewersTab({ dsId }: { dsId: string }) {
       <AddReviewerModal
         open={modalOpen}
         dsId={dsId}
+        hasReviewPlan={hasReviewPlan}
         reviewers={reviewers}
         onClose={() => setModalOpen(false)}
       />
@@ -200,11 +230,18 @@ interface AddReviewerFormValues {
 interface AddReviewerModalProps {
   open: boolean;
   dsId: string;
+  hasReviewPlan: boolean;
   reviewers: DatasourceReviewer[];
   onClose: () => void;
 }
 
-function AddReviewerModal({ open, dsId, reviewers, onClose }: AddReviewerModalProps) {
+function AddReviewerModal({
+  open,
+  dsId,
+  hasReviewPlan,
+  reviewers,
+  onClose,
+}: AddReviewerModalProps) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const refresh = useRefreshReviewers(dsId);
@@ -305,7 +342,7 @@ function AddReviewerModal({ open, dsId, reviewers, onClose }: AddReviewerModalPr
             key="group"
             name="group_id"
             label={t('datasources.settings.reviewers.label_group')}
-            extra={t('datasources.settings.reviewers.group_hint')}
+            extra={hasReviewPlan ? t('datasources.settings.reviewers.group_hint') : undefined}
             rules={[
               { required: true, message: t('datasources.settings.reviewers.group_required') },
             ]}
@@ -322,7 +359,7 @@ function AddReviewerModal({ open, dsId, reviewers, onClose }: AddReviewerModalPr
             key="user"
             name="user_id"
             label={t('datasources.settings.reviewers.label_user')}
-            extra={t('datasources.settings.reviewers.user_hint')}
+            extra={hasReviewPlan ? t('datasources.settings.reviewers.user_hint') : undefined}
             rules={[
               { required: true, message: t('datasources.settings.reviewers.user_required') },
             ]}

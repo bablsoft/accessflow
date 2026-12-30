@@ -1765,6 +1765,11 @@
       "reviewers": {
         "title": "Réviseurs assignés",
         "description": "Dès que quelqu’un figure dans cette liste, seuls ces personnes et ces groupes peuvent approuver les requêtes sur cette source de données, et seulement si son plan de revue les désigne aussi comme approbateurs. Un groupe représente ses membres actuels. Dans un groupe de demandes, ils peuvent approuver en plus des approbateurs du plan.",
+        "description_other": "Dès que quelqu’un figure dans cette liste, seuls ces personnes et ces groupes peuvent statuer sur les attestations de cette source de données, que le plan de revue les désigne ou non. Seuls eux et les administrateurs peuvent statuer sur ses demandes d’accès et d’effacement.",
+        "no_plan_title": "Cette source de données n’a pas de plan de revue",
+        "no_plan_body": "Les réviseurs assignés ne changent pas qui approuve ses requêtes : seuls les administrateurs le peuvent. Choisissez un plan de revue dans l’onglet « Configuration » pour réserver la revue des requêtes aux personnes listées ici.",
+        "empty_description_no_plan": "Seuls les administrateurs peuvent approuver les requêtes sur cette source de données, car elle n’a pas de plan de revue.",
+        "remove_confirm_no_plan": "Cela ne change pas qui approuve les requêtes, car la source de données n’a pas de plan de revue.",
         "add": "Ajouter un réviseur",
         "add_title": "Ajouter un réviseur",
         "add_success": "Réviseur ajouté",
