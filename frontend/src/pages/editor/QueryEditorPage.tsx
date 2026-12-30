@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, App, Button, DatePicker, Input, Modal, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import {
@@ -11,7 +11,7 @@ import {
   ExperimentOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/layout';
@@ -26,12 +26,19 @@ import { isRecurrenceInvalid, type RecurrenceMode } from '@/utils/recurrence';
 import { useQueryAuthoring } from '@/components/editor/useQueryAuthoring';
 import { DataBudgetIndicator } from '@/components/editor/DataBudgetIndicator';
 import { ReviewPlanPreview } from '@/components/editor/ReviewPlanPreview';
+import {
+  ResubmissionBanner,
+  ResubmissionUnavailable,
+} from '@/components/review/ResubmissionBanner';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
-import { breakGlassSubmit, queryKeys, submitQuery } from '@/api/queries';
+import { breakGlassSubmit, getQuery, queryKeys, submitQuery } from '@/api/queries';
 import { getBreakGlassEligibility, meKeys } from '@/api/me';
-import { apiErrorMessage } from '@/utils/apiErrors';
+import { apiErrorMessage, datasourceAccessDenial } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
-import type { SubmissionReason } from '@/types/api';
+import { usePermission } from '@/utils/permissions';
+import { isResubmittable } from '@/utils/resubmission';
+import { buildRequestAccessUrl, prefillFromDenial } from '@/pages/access-requests/accessRequestPrefill';
+import type { DatasourceAccessDenial, QueryDetail, SubmissionReason } from '@/types/api';
 import type { SqlChangeSource } from '@/components/editor/useQueryAuthoring';
 import './editor.css';
 
@@ -43,8 +50,55 @@ const SUBMISSION_REASON_BY_SOURCE: Partial<Record<SqlChangeSource, SubmissionRea
   history_suggestion: 'HISTORY_SUGGESTION',
 };
 
+/** Resolves the optional `?resubmit=` before the editor takes its state (#1458). */
 export function QueryEditorPage() {
+  const [searchParams] = useSearchParams();
+  const resubmitId = searchParams.get('resubmit');
+  const userId = useAuthStore((s) => s.user?.id);
+  const originalQuery = useQuery({
+    queryKey: queryKeys.detail(resubmitId ?? ''),
+    queryFn: () => getQuery(resubmitId as string),
+    enabled: !!resubmitId,
+    // Always read again: *Cancel and edit* arrives here with a cached copy still in review.
+    staleTime: 0,
+    // A request that is gone or not visible stays so; say it at once.
+    retry: false,
+  });
+
+  if (resubmitId && !originalQuery.isFetchedAfterMount) {
+    return <RouteFallback />;
+  }
+  const loaded = resubmitId && !originalQuery.isError ? originalQuery.data : undefined;
+  // Reviewers and admins can read the query too, but only its submitter may resubmit it.
+  const original =
+    loaded && loaded.submitted_by.id === userId && isResubmittable(loaded) ? loaded : null;
+  return (
+    <QueryEditor
+      key={resubmitId ?? 'blank'}
+      original={original}
+      resubmitProblem={
+        resubmitId && !original ? <ResubmissionUnavailable error={originalQuery.error} /> : null
+      }
+    />
+  );
+}
+
+interface QueryEditorProps {
+  /** The caller's own declined query that is being resubmitted. */
+  original: QueryDetail | null;
+  resubmitProblem: ReactNode;
+}
+
+/** Both props are the *initial* state only, so a later refetch changes neither text nor notices. */
+function QueryEditor({
+  original: loadedOriginal,
+  resubmitProblem: loadedProblem,
+}: QueryEditorProps) {
   const { t } = useTranslation();
+  const [original] = useState(loadedOriginal);
+  const [resubmitProblem] = useState(loadedProblem);
+  // Dismissing the banner keeps the text and drops the link to the original.
+  const [resubmissionOf, setResubmissionOf] = useState(original?.id);
   // A dashboard AI suggestion ("open in editor", AF-498) navigates here with a preset SQL + datasource.
   const presetState = useLocation().state as { presetSql?: string; datasourceId?: string } | null;
   const datasourcesQuery = useQuery({
@@ -56,21 +110,26 @@ export function QueryEditorPage() {
     [datasourcesQuery.data],
   );
   const userId = useAuthStore((s) => s.user?.id);
-  // A preset (dashboard suggestion, Duplicate) wins over a kept draft; the draft is read once.
+  // A preset (resubmission, dashboard suggestion, Duplicate) wins over a kept draft; the draft is
+  // read once.
   const [initialDraft] = useState(() =>
-    presetState?.presetSql ? null : loadEditorDraft(userId),
+    original || presetState?.presetSql ? null : loadEditorDraft(userId),
   );
   const [draftRestored, setDraftRestored] = useState(initialDraft !== null);
   const [selectedDsId, setSelectedDsId] = useState<string | null>(
-    presetState?.datasourceId ?? initialDraft?.datasourceId ?? null,
+    original?.datasource.id ?? presetState?.datasourceId ?? initialDraft?.datasourceId ?? null,
   );
   // A remembered datasource that is gone (deleted, deactivated, access revoked) falls back to
   // the first one instead of leaving the editor without a target.
   const dsId =
     (datasources.some((d) => d.id === selectedDsId) ? selectedDsId : datasources[0]?.id) ?? null;
   const ds = datasources.find((d) => d.id === dsId) ?? null;
-  const [sql, setSql] = useState(() => presetState?.presetSql ?? initialDraft?.sql ?? '');
-  const [justification, setJustification] = useState(initialDraft?.justification ?? '');
+  const [sql, setSql] = useState(
+    () => original?.sql_text ?? presetState?.presetSql ?? initialDraft?.sql ?? '',
+  );
+  const [justification, setJustification] = useState(
+    original?.justification ?? initialDraft?.justification ?? '',
+  );
   const [scheduledFor, setScheduledFor] = useState<Dayjs | null>(null);
   // #627 recurring series — mutually exclusive with scheduledFor (setting one clears the other).
   const [recurrenceMode, setRecurrenceMode] = useState<RecurrenceMode>('none');
@@ -79,6 +138,11 @@ export function QueryEditorPage() {
   const [submissionReason, setSubmissionReason] = useState<SubmissionReason>('USER_SUBMITTED');
   const [breakGlassOpen, setBreakGlassOpen] = useState(false);
   const [breakGlassJustification, setBreakGlassJustification] = useState('');
+  // The last refused submission (#1450), kept with the statement it was about.
+  const [refusal, setRefusal] = useState<{ denial: DatasourceAccessDenial; sql: string } | null>(
+    null,
+  );
+  const canAddDatasource = usePermission('DATASOURCE_MANAGE');
   const { message } = App.useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -107,9 +171,19 @@ export function QueryEditorPage() {
         recurrence_rule: recurrenceMode !== 'none' && recurrenceRule ? recurrenceRule : null,
         recurrence_until:
           recurrenceMode !== 'none' && recurrenceUntil ? recurrenceUntil.toISOString() : null,
+        ...(resubmissionOf ? { resubmission_of: resubmissionOf } : {}),
       }),
+    // The statement as submitted: the editor may have moved on by the time the answer arrives.
+    onMutate: () => ({ sql }),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
+      // The original now names the query that replaced it.
+      if (original) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.detail(original.id),
+          exact: true,
+        });
+      }
       clearEditorDraft(userId);
       message.success({
         content: t('editor.submit_success', { id: created.id }),
@@ -117,10 +191,17 @@ export function QueryEditorPage() {
       });
       navigate(`/queries/${created.id}`);
     },
-    onError: (err) => {
+    onError: (err, _variables, context) => {
       showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.submit_error')));
+      const denial = datasourceAccessDenial(err);
+      setRefusal(denial && context ? { denial, sql: context.sql } : null);
     },
   });
+  // Shown only for the statement and datasource it answers, so an edit or a switch clears it.
+  const accessDenial =
+    refusal && refusal.sql === sql && refusal.denial.datasource_id === dsId
+      ? refusal.denial
+      : null;
 
   const breakGlassEligibilityQuery = useQuery({
     queryKey: meKeys.breakGlass,
@@ -202,11 +283,37 @@ export function QueryEditorPage() {
     return <RouteFallback />;
   }
 
+  if (datasourcesQuery.isError) {
+    // Not "you have no datasource": the list could not be read, so nothing is known about access.
+    return (
+      <EmptyState
+        icon={<WarningOutlined />}
+        title={t('datasources.list.error')}
+        action={
+          <Button onClick={() => void datasourcesQuery.refetch()}>{t('common.retry')}</Button>
+        }
+      />
+    );
+  }
+
   if (!ds) {
     return (
       <EmptyState
         title={t('editor.no_datasource_title')}
-        description={t('datasources.list.empty')}
+        description={
+          canAddDatasource ? t('datasources.list.empty') : t('editor.no_datasource_description')
+        }
+        action={
+          canAddDatasource ? (
+            <Button type="primary" onClick={() => navigate('/datasources/new')}>
+              {t('datasources.list.add_button')}
+            </Button>
+          ) : (
+            <Button type="primary" onClick={() => navigate(buildRequestAccessUrl())}>
+              {t('editor.request_access')}
+            </Button>
+          )
+        }
       />
     );
   }
@@ -287,6 +394,24 @@ export function QueryEditorPage() {
           </>
         }
       />
+      {(resubmitProblem || (original && resubmissionOf)) && (
+        <div className="u-px-gutter u-py-3">
+          {resubmitProblem}
+          {original && resubmissionOf && (
+            <ResubmissionBanner
+              source={original}
+              decisions={original.review_decisions}
+              originalPath={`/queries/${original.id}`}
+              warning={
+                datasources.some((d) => d.id === original.datasource.id)
+                  ? undefined
+                  : t('resubmission.datasource_unavailable', { name: original.datasource.name })
+              }
+              onDismiss={() => setResubmissionOf(undefined)}
+            />
+          )}
+        </div>
+      )}
       <QueryAuthoringPanel
         authoring={authoring}
         ds={ds}
@@ -305,6 +430,27 @@ export function QueryEditorPage() {
                   <Button size="small" onClick={discardDraft}>
                     {t('editor.draft_discard')}
                   </Button>
+                }
+              />
+            )}
+            {accessDenial && (
+              <Alert
+                type="warning"
+                showIcon
+                data-testid="access-denied-alert"
+                title={accessDenial.detail ?? t('editor.submit_error')}
+                description={
+                  accessDenial.requestable ? undefined : t('editor.access_denied_ask_admin')
+                }
+                action={
+                  accessDenial.requestable ? (
+                    <Button
+                      size="small"
+                      onClick={() => navigate(buildRequestAccessUrl(prefillFromDenial(accessDenial)))}
+                    >
+                      {t('editor.request_access')}
+                    </Button>
+                  ) : undefined
                 }
               />
             )}

@@ -47,8 +47,10 @@ class QuerySubmissionController {
     @ApiResponse(responseCode = "202", description = "Query accepted; AI analysis runs asynchronously")
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "403", description = "The caller's permission does not cover the statement (DATASOURCE_ACCESS_DENIED)")
-    @ApiResponse(responseCode = "404", description = "Datasource not found or not accessible")
-    @ApiResponse(responseCode = "422", description = "SQL could not be parsed or query type is not supported")
+    @ApiResponse(responseCode = "404", description = "Datasource not found or not accessible, or "
+            + "resubmission_of is not one of the caller's queries (RESUBMISSION_SOURCE_NOT_FOUND)")
+    @ApiResponse(responseCode = "422", description = "SQL could not be parsed, query type is not "
+            + "supported, or the original cannot be resubmitted (RESUBMISSION_SOURCE_INVALID)")
     ResponseEntity<SubmitQueryResponse> submit(@Valid @RequestBody SubmitQueryRequestBody body,
                                                Authentication authentication,
                                                RequestAuditContext auditContext,
@@ -74,7 +76,8 @@ class QuerySubmissionController {
                 body.recurrenceRule(),
                 body.recurrenceUntil(),
                 onBehalfOfPrincipalService.current().orElse(null),
-                requestApplicationService.current().orElse(null)));
+                requestApplicationService.current().orElse(null),
+                body.resubmissionOf()));
         recordAudit(caller, result.id(), body, submissionReason, auditContext);
         return ResponseEntity.accepted().body(new SubmitQueryResponse(
                 result.id(), result.status(), null, null, null));
@@ -98,6 +101,10 @@ class QuerySubmissionController {
                 if (body.recurrenceUntil() != null) {
                     metadata.put("recurrence_until", body.recurrenceUntil().toString());
                 }
+            }
+            if (body.resubmissionOf() != null) {
+                metadata.put("trigger", "resubmission");
+                metadata.put("resubmission_of_id", body.resubmissionOf().toString());
             }
             auditLogService.record(new AuditEntry(
                     AuditAction.QUERY_SUBMITTED,

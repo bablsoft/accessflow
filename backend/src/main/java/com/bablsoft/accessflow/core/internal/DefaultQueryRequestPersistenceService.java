@@ -61,6 +61,7 @@ class DefaultQueryRequestPersistenceService implements QueryRequestPersistenceSe
         entity.setRecurrenceRule(command.recurrenceRule());
         entity.setRecurrenceUntil(command.recurrenceUntil());
         entity.setRecurrenceNextRunAt(command.recurrenceNextRunAt());
+        entity.setResubmissionOfId(command.resubmissionOfId());
         var saved = queryRequestRepository.save(entity);
         return saved.getId();
     }

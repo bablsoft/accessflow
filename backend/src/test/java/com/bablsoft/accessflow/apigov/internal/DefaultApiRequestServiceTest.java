@@ -1,5 +1,16 @@
 package com.bablsoft.accessflow.apigov.internal;
 
+import org.junit.jupiter.params.provider.EnumSource;
+import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionSessionRequiredException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionView;
+import com.bablsoft.accessflow.apigov.api.ApiFormField;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.apigov.api.ApiBodyType;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException;
@@ -60,6 +71,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -82,6 +94,7 @@ class DefaultApiRequestServiceTest {
             variableLookupService;
 
     @Mock private MessageSource messageSource;
+    @Mock private ManualNudgePolicy manualNudgePolicy;
     @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private static final Instant NOW = Instant.parse("2026-12-21T09:00:00Z");
@@ -102,7 +115,8 @@ class DefaultApiRequestServiceTest {
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(5_242_880L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                manualNudgePolicy);
         lenient().when(reviewProgressService.forRequest(any(), any())).thenReturn(Optional.empty());
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         lenient().when(userQueryService.findById(any())).thenReturn(Optional.empty());
@@ -565,7 +579,8 @@ class DefaultApiRequestServiceTest {
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(5_242_880L, 10_485_760L, 8L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                manualNudgePolicy);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         var full = "0123456789ABCDEF"; // 16 chars, longer than the 8-char preview budget
         var e = persisted(QueryStatus.EXECUTED);
@@ -634,7 +649,8 @@ class DefaultApiRequestServiceTest {
                 aiAnalysisLookupService, userQueryService, variableLookupService,
                 new ApigovRequestProperties(4L, 10_485_760L, 65_536L, 8192, 500, 0, null, null, 0, null),
                 auditLogService, eventPublisher, JsonMapper.builder().build(), reviewProgressService,
-                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                new DefaultRecurrenceRuleService(), messageSource, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager,
+                manualNudgePolicy);
         lenient().when(schemaService.listOperations(any(), any())).thenReturn(List.of());
         when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
         when(permissionResolver.resolve(connectorId, userId))
@@ -1137,5 +1153,271 @@ class DefaultApiRequestServiceTest {
         assertThat(view.recurrenceNextRunAt()).isEqualTo(NOW);
         assertThat(view.recurrenceHaltedReason()).isEqualTo("CONNECTOR_INACTIVE");
         assertThat(view.recurringParentId()).isNull();
+    }
+
+    // ── nudge (#1455) ─────────────────────────────────────────────────────────
+
+    private ApiRequestService.NudgeCommand nudge(ApiRequestEntity e, UUID caller, Set<Permission> permissions) {
+        return new ApiRequestService.NudgeCommand(e.getId(), orgId, caller, permissions, "9.9.9.9", "nudge-ua");
+    }
+
+    @Test
+    void nudgeAuditsTheSubmitterOnceTheReminderIsSent() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(stateService.markNudgedBySubmitter(e.getId(), NOW)).thenReturn(ManualNudgeResult.nudged());
+
+        service.nudge(nudge(e, userId, Set.of()));
+
+        var entry = auditEntry();
+        assertThat(entry.action())
+                .isEqualTo(com.bablsoft.accessflow.audit.api.AuditAction.API_REQUEST_REVIEW_NUDGED);
+        assertThat(entry.actorId()).isEqualTo(userId);
+        assertThat(entry.ipAddress()).isEqualTo("9.9.9.9");
+        assertThat(entry.metadata()).containsEntry("trigger", "manual");
+    }
+
+    @Test
+    void aRefusedNudgeIsNotAudited() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(stateService.markNudgedBySubmitter(e.getId(), NOW))
+                .thenReturn(ManualNudgeResult.tooSoon(NOW.plusSeconds(60), NOW))
+                .thenReturn(ManualNudgeResult.notPending());
+
+        assertThatThrownBy(() -> service.nudge(nudge(e, userId, Set.of())))
+                .isInstanceOf(ReviewNudgeTooSoonException.class);
+        assertThatThrownBy(() -> service.nudge(nudge(e, userId, Set.of())))
+                .isInstanceOf(ReviewNudgeNotPendingException.class);
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void nudgeHidesARequestTheCallerCannotRead() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId))
+                .thenReturn(Optional.of(e)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.nudge(nudge(e, UUID.randomUUID(), Set.of())))
+                .isInstanceOf(ApiRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.nudge(nudge(e, userId, Set.of())))
+                .isInstanceOf(ApiRequestNotFoundException.class);
+        verify(stateService, never()).markNudgedBySubmitter(any(), any());
+    }
+
+    @Test
+    void nudgeIsDeniedToAReviewerWhoDidNotSubmitTheRequest() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+
+        assertThatThrownBy(() -> service.nudge(nudge(e, UUID.randomUUID(),
+                Set.of(Permission.API_REQUEST_REVIEW, Permission.QUERY_VIEW_ALL))))
+                .isInstanceOf(ApiRequestPermissionException.class);
+        verify(stateService, never()).markNudgedBySubmitter(any(), any());
+    }
+
+    @Test
+    void getCarriesWhatThePolicySaysForThisCaller() {
+        var e = persisted(QueryStatus.PENDING_REVIEW);
+        e.setCreatedAt(NOW);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        lenient().when(connectorRepository.findById(any())).thenReturn(Optional.of(connector()));
+        when(manualNudgePolicy.availableAtFor(userId, userId, QueryStatus.PENDING_REVIEW, NOW, null))
+                .thenReturn(NOW.plusSeconds(60));
+
+        assertThat(service.get(e.getId(), orgId, userId, Set.of()).nudgeAvailableAt())
+                .isEqualTo(NOW.plusSeconds(60));
+    }
+
+    // ── #1456: resubmission link and composition read ────────────────────────
+
+    private SubmitApiRequestCommand resubmission(UUID sourceId, SubmissionReason reason) {
+        return new SubmitApiRequestCommand(connectorId, orgId, userId, false, null, "POST", "/charges",
+                null, null, ApiBodyType.RAW, "application/json", "{}", null, null, java.util.Map.of(), "need",
+                null, reason, "1.2.3.4", "ua", null, null, null, null, sourceId);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QueryStatus.class, names = {"REJECTED", "TIMED_OUT", "FAILED", "CANCELLED"})
+    void aResubmissionStoresAndAuditsTheLinkAndStartsOver(QueryStatus status) {
+        var original = persisted(status);
+        when(requestRepository.findByIdAndOrganizationId(original.getId(), orgId))
+                .thenReturn(Optional.of(original));
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, false)));
+        when(requestRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        var result = service.submit(resubmission(original.getId(), SubmissionReason.USER_SUBMITTED));
+
+        assertThat(result.status()).isEqualTo(QueryStatus.PENDING_AI);
+        verify(eventPublisher).publishEvent(any(ApiRequestSubmittedEvent.class));
+        var saved = org.mockito.ArgumentCaptor.forClass(ApiRequestEntity.class);
+        verify(requestRepository).save(saved.capture());
+        assertThat(saved.getValue().getResubmissionOfId()).isEqualTo(original.getId());
+        assertThat(saved.getValue().getStatus()).isEqualTo(QueryStatus.PENDING_AI);
+        var audit = org.mockito.ArgumentCaptor.forClass(com.bablsoft.accessflow.audit.api.AuditEntry.class);
+        verify(auditLogService).record(audit.capture());
+        assertThat(audit.getValue().metadata()).containsEntry("trigger", "resubmission")
+                .containsEntry("resubmission_of_id", original.getId().toString());
+    }
+
+    @Test
+    void aResubmissionOfSomeoneElsesRequestAnswersLikeAMissingOne() {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        lenient().when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, false)));
+        var others = persisted(QueryStatus.REJECTED);
+        others.setSubmittedBy(UUID.randomUUID());
+        var missing = UUID.randomUUID();
+        when(requestRepository.findByIdAndOrganizationId(others.getId(), orgId)).thenReturn(Optional.of(others));
+        when(requestRepository.findByIdAndOrganizationId(missing, orgId)).thenReturn(Optional.empty());
+
+        for (var sourceId : List.of(others.getId(), missing)) {
+            assertThatThrownBy(() -> service.submit(resubmission(sourceId, SubmissionReason.USER_SUBMITTED)))
+                    .isInstanceOf(ResubmissionSourceNotFoundException.class);
+        }
+        verify(requestRepository, never()).save(any());
+        verify(auditLogService, never()).record(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = QueryStatus.class, names = {"PENDING_AI", "PENDING_REVIEW", "APPROVED", "EXECUTED"})
+    void aRequestThatWasNotDeclinedCannotBeResubmitted(QueryStatus status) {
+        var original = persisted(status);
+        assertResubmissionRefused(original, SubmissionReason.USER_SUBMITTED, status.name());
+    }
+
+    @Test
+    void anOccurrenceCannotBeResubmitted() {
+        var original = persisted(QueryStatus.FAILED);
+        original.setRecurringParentId(UUID.randomUUID());
+        assertResubmissionRefused(original, SubmissionReason.USER_SUBMITTED, "RECURRING_OCCURRENCE");
+    }
+
+    @Test
+    void breakGlassRefusesTheResubmissionLink() {
+        assertResubmissionRefused(persisted(QueryStatus.REJECTED), SubmissionReason.EMERGENCY_ACCESS,
+                "EMERGENCY_ACCESS");
+        verify(executionService, never()).executeBreakGlass(any(), any());
+    }
+
+    private void assertResubmissionRefused(ApiRequestEntity original, SubmissionReason reason, String expected) {
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.of(connector()));
+        lenient().when(permissionResolver.resolve(connectorId, userId))
+                .thenReturn(Optional.of(permission(true, true, true)));
+        lenient().when(requestRepository.findByIdAndOrganizationId(original.getId(), orgId))
+                .thenReturn(Optional.of(original));
+
+        assertThatThrownBy(() -> service.submit(resubmission(original.getId(), reason)))
+                .isInstanceOfSatisfying(ResubmissionSourceInvalidException.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(expected));
+        verify(requestRepository, never()).save(any());
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void theDetailLinksAResubmissionBothWaysAndTheListOnlyNamesTheOriginal() {
+        var e = persisted(QueryStatus.REJECTED);
+        var originalId = UUID.randomUUID();
+        var newerId = UUID.randomUUID();
+        e.setResubmissionOfId(originalId);
+        var original = new ResubmissionSource(originalId, QueryStatus.TIMED_OUT);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(connectorRepository.findById(connectorId)).thenReturn(Optional.of(connector()));
+        when(requestRepository.findResubmissionSource(originalId)).thenReturn(Optional.of(original));
+        when(requestRepository.findNewestResubmissionId(e.getId())).thenReturn(Optional.of(newerId));
+
+        var detail = service.get(e.getId(), orgId, userId, SystemRolePermissions.of(UserRoleType.ANALYST));
+
+        assertThat(detail.resubmissionOfId()).isEqualTo(originalId);
+        assertThat(detail.resubmissionOf()).isEqualTo(original);
+        assertThat(detail.resubmittedAsId()).isEqualTo(newerId);
+
+        org.mockito.Mockito.clearInvocations(requestRepository);
+        when(requestRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(e)));
+        var row = service.list(new com.bablsoft.accessflow.apigov.api.ApiRequestListFilter(orgId, userId, null,
+                null, null, null, null, null, null), com.bablsoft.accessflow.core.api.PageRequest.of(0, 20))
+                .content().getFirst();
+
+        assertThat(row.resubmissionOfId()).isEqualTo(originalId);
+        assertThat(row.resubmissionOf()).isNull();
+        assertThat(row.resubmittedAsId()).isNull();
+        verify(requestRepository, never()).findResubmissionSource(any());
+        verify(requestRepository, never()).findNewestResubmissionId(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(QueryStatus.class)
+    void theSubmitterReadsTheCompositionExactlyAsTyped(QueryStatus status) {
+        var e = composed(status);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+
+        var composition = service.getComposition(e.getId(), orgId, userId, false);
+
+        assertThat(composition).isEqualTo(new ApiRequestCompositionView(connectorId, "createCharge", "POST",
+                "/charges", java.util.Map.of("Authorization", "Bearer typed"), java.util.Map.of("limit", "10"),
+                ApiBodyType.FORM_DATA, "multipart/form-data", "raw body",
+                List.of(new ApiFormField("amount", ApiFormField.ApiFormFieldType.TEXT, "100", null, null)), "in.bin",
+                java.util.Map.of("region", "eu"), "need"));
+        assertThat(composition.toString()).doesNotContain("typed").doesNotContain("raw body");
+    }
+
+    @Test
+    void anEmptyCompositionReadsAsEmptyCollections() {
+        var e = persisted(QueryStatus.REJECTED);
+        e.setRequestHeaders(null);
+        e.setQueryParams(" ");
+        e.setFormFields(null);
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+
+        var composition = service.getComposition(e.getId(), orgId, userId, false);
+
+        assertThat(composition.requestHeaders()).isEmpty();
+        assertThat(composition.queryParams()).isEmpty();
+        assertThat(composition.formFields()).isEmpty();
+    }
+
+    // The method takes no permission set, so an admin or QUERY_VIEW_ALL holder is just another user.
+    @Test
+    void anApiKeyNeverReadsTheCompositionEvenForTheSubmitter() {
+        assertThatThrownBy(() -> service.getComposition(UUID.randomUUID(), orgId, userId, true))
+                .isInstanceOf(ApiRequestCompositionSessionRequiredException.class);
+
+        // Decided before the lookup, so a key cannot tell an existing id from a missing one.
+        verifyNoInteractions(requestRepository);
+    }
+
+    @Test
+    void nobodyButTheSubmitterReadsTheComposition() {
+        var e = composed(QueryStatus.REJECTED);
+        var admin = UUID.randomUUID();
+        var otherOrg = UUID.randomUUID();
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), orgId)).thenReturn(Optional.of(e));
+        when(requestRepository.findByIdAndOrganizationId(e.getId(), otherOrg)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getComposition(e.getId(), orgId, admin, false))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException.class);
+        assertThatThrownBy(() -> service.getComposition(e.getId(), otherOrg, userId, false))
+                .isInstanceOf(com.bablsoft.accessflow.apigov.api.ApiRequestNotFoundException.class);
+    }
+
+    private ApiRequestEntity composed(QueryStatus status) {
+        var e = persisted(status);
+        e.setOperationId("createCharge");
+        e.setVerb("POST");
+        e.setRequestPath("/charges");
+        e.setRequestHeaders("{\"Authorization\":\"Bearer typed\"}");
+        e.setQueryParams("{\"limit\":\"10\"}");
+        e.setBodyType(ApiBodyType.FORM_DATA);
+        e.setRequestContentType("multipart/form-data");
+        e.setRequestBody("raw body");
+        e.setFormFields("[{\"key\":\"amount\",\"type\":\"TEXT\",\"value\":\"100\"}]");
+        e.setBinaryFilename("in.bin");
+        e.setVariableOverrides("{\"region\":\"eu\"}");
+        e.setJustification("need");
+        return e;
     }
 }

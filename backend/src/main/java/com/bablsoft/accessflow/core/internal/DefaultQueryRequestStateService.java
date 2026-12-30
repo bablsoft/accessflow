@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.core.internal;
 
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
 import com.bablsoft.accessflow.core.api.QueryRequestNotFoundException;
 import com.bablsoft.accessflow.core.api.BytesScannedCapOutcome;
 import com.bablsoft.accessflow.core.api.BytesScannedCapSource;
@@ -43,6 +45,7 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
     private final ReviewDecisionRepository reviewDecisionRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ManualNudgePolicy manualNudgePolicy;
 
     @Override
     @Transactional
@@ -302,10 +305,30 @@ class DefaultQueryRequestStateService implements QueryRequestStateService {
         if (entity.getStatus() != QueryStatus.PENDING_REVIEW) {
             return false;
         }
+        // The submitter nudged after this scan started (#1455): the next interval runs from then.
+        if (entity.getLastNudgedAt() != null && entity.getLastNudgedAt().isAfter(at)) {
+            return false;
+        }
+        stampNudge(entity, at);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public ManualNudgeResult markNudgedBySubmitter(UUID queryRequestId, Instant at) {
+        var entity = lockOrThrow(queryRequestId);
+        var result = manualNudgePolicy.evaluate(entity.getStatus(), entity.getCreatedAt(),
+                entity.getLastNudgedAt(), at);
+        if (result.wasNudged()) {
+            stampNudge(entity, at);
+        }
+        return result;
+    }
+
+    private void stampNudge(QueryRequestEntity entity, Instant at) {
         entity.setLastNudgedAt(at);
         queryRequestRepository.save(entity);
-        eventPublisher.publishEvent(new QueryReviewNudgedEvent(queryRequestId));
-        return true;
+        eventPublisher.publishEvent(new QueryReviewNudgedEvent(entity.getId()));
     }
 
     @Override

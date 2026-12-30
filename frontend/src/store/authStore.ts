@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import * as authApi from '@/api/auth';
 import type { AuthUser, LoginPayload } from '@/api/auth';
 import { usePreferencesStore } from '@/store/preferencesStore';
+import { claimOwner } from '@/store/preferencesSync';
 
 interface AuthState {
   user: AuthUser | null;
@@ -49,6 +50,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
   isAuthenticated: () => get().user !== null,
 }));
+
+// A subscription rather than a line in each action, so no way of changing the user can miss it.
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) {
+    usePreferencesStore.getState().resetHelpChat();
+    // Before the server copy arrives, and even when it never does: the previous user's theme and
+    // layout must neither be shown to this one nor be uploaded into their document (#1504).
+    const claimed = state.user && claimOwner(usePreferencesStore.getState(), state.user.id);
+    if (claimed) usePreferencesStore.setState(claimed);
+  }
+});
 
 // Exposed for Playwright E2E (e2e/) — already reachable via React DevTools, so no extra surface.
 if (typeof window !== 'undefined') {

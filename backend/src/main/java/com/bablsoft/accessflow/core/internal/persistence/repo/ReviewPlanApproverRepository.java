@@ -12,5 +12,7 @@ public interface ReviewPlanApproverRepository extends JpaRepository<ReviewPlanAp
 
     List<ReviewPlanApproverEntity> findAllByReviewPlan_IdOrderByStageAsc(UUID reviewPlanId);
 
+    List<ReviewPlanApproverEntity> findAllByReviewPlan_Organization_Id(UUID organizationId);
+
     void deleteAllByReviewPlan_Id(UUID reviewPlanId);
 }

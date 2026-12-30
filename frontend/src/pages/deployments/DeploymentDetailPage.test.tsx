@@ -607,6 +607,22 @@ describe('DeploymentDetailPage', () => {
     expect(screen.getByRole('button', { name: 'Cancel deployment' })).toBeInTheDocument();
   });
 
+  it('offers the nudge only when the server says so (#1458)', async () => {
+    getDeploymentRequestMock.mockResolvedValue({
+      ...baseRequest,
+      status: 'PENDING_REVIEW',
+      nudge_available_at: '2026-01-01T00:00:00Z',
+    });
+    const { unmount } = render(wrap(<DeploymentDetailPage />));
+    expect((await screen.findByText('Nudge reviewers')).closest('button')).toBeEnabled();
+    unmount();
+
+    getDeploymentRequestMock.mockResolvedValue({ ...baseRequest, status: 'PENDING_REVIEW' });
+    render(wrap(<DeploymentDetailPage />));
+    await screen.findByText('Cancel deployment');
+    expect(screen.queryByText('Nudge reviewers')).toBeNull();
+  });
+
   it('approves with the comment typed into the modal', async () => {
     getDeploymentRequestMock.mockResolvedValue({
       ...baseRequest,

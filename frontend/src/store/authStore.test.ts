@@ -10,6 +10,7 @@ vi.mock('@/api/auth', () => ({
 }));
 
 import { useAuthStore } from './authStore';
+import { usePreferencesStore } from './preferencesStore';
 
 const sessionPayload = {
   access_token: 'tok',
@@ -64,5 +65,67 @@ describe('authStore', () => {
     expect(useAuthStore.getState().isAuthenticated()).toBe(true);
     useAuthStore.getState().clear();
     expect(useAuthStore.getState().isAuthenticated()).toBe(false);
+  });
+
+  describe('help chat drawer', () => {
+    const bob = { ...sessionPayload, user: { ...sessionPayload.user, id: 'u-2' } };
+    const helpChat = () => {
+      const { helpChatOpen, activeHelpSessionId } = usePreferencesStore.getState();
+      return { helpChatOpen, activeHelpSessionId };
+    };
+
+    beforeEach(() => {
+      useAuthStore.getState().setSession(sessionPayload);
+      usePreferencesStore.setState({ helpChatOpen: true, activeHelpSessionId: 'conversation-1' });
+    });
+
+    it.each([
+      ['the user signs out', () => useAuthStore.getState().logout()],
+      ['the session is cleared', () => useAuthStore.getState().clear()],
+      ['a different user takes over', () => useAuthStore.getState().setSession(bob)],
+    ])('is closed and forgets its conversation when %s', async (_case, change) => {
+      await change();
+      expect(helpChat()).toEqual({ helpChatOpen: false, activeHelpSessionId: null });
+    });
+
+    it('stays as it is on a token refresh and a profile change of the same user', () => {
+      useAuthStore.getState().setSession({ ...sessionPayload, access_token: 'tok-2' });
+      useAuthStore.getState().patchUser({ display_name: 'A2' });
+      expect(helpChat()).toEqual({ helpChatOpen: true, activeHelpSessionId: 'conversation-1' });
+    });
+  });
+
+  describe('synced preferences (#1504)', () => {
+    const bob = { ...sessionPayload, user: { ...sessionPayload.user, id: 'u-2' } };
+    const customised = { navPinned: ['audit'], syncOwner: 'u-1', syncDirty: ['nav.sidebar'] };
+    const synced = () => {
+      const { navPinned, syncOwner, syncDirty } = usePreferencesStore.getState();
+      return { navPinned, syncOwner, syncDirty };
+    };
+
+    beforeEach(() => {
+      useAuthStore.getState().setSession(sessionPayload);
+      usePreferencesStore.setState(customised);
+    });
+
+    it('survive a sign-out and the next sign-in of the same user', async () => {
+      await useAuthStore.getState().logout();
+      expect(synced()).toEqual(customised);
+      useAuthStore.getState().setSession(sessionPayload);
+      expect(synced()).toEqual(customised);
+    });
+
+    it('go back to the defaults as soon as a different user signs in', async () => {
+      await useAuthStore.getState().logout();
+      useAuthStore.getState().setSession(bob);
+      expect(synced()).toEqual({ navPinned: [], syncOwner: 'u-2', syncDirty: [] });
+    });
+
+    it('are stamped at sign-in, and kept, in a browser without an owner', async () => {
+      await useAuthStore.getState().logout();
+      usePreferencesStore.setState({ navPinned: ['audit'], syncOwner: null, syncDirty: [] });
+      useAuthStore.getState().setSession(bob);
+      expect(synced()).toEqual({ navPinned: ['audit'], syncOwner: 'u-2', syncDirty: [] });
+    });
   });
 });

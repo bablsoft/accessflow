@@ -153,7 +153,16 @@ public interface QueryRequestStateService {
 
     /**
      * Stamps {@code last_nudged_at} (#622). Returns false when the request already left
-     * {@code PENDING_REVIEW}, so a decision racing the job cannot produce a stray reminder.
+     * {@code PENDING_REVIEW}, so a decision racing the job cannot produce a stray reminder, or
+     * when the submitter nudged after {@code at} (#1455).
      */
     boolean markNudged(UUID queryRequestId, Instant at);
+
+    /**
+     * {@link #markNudged} at the submitter's own request (#1455): the same stamp and the same event,
+     * but only once {@link ManualNudgePolicy} allows it. The status and the cooldown are checked
+     * under the row lock, so two simultaneous calls send one reminder. The caller has already
+     * checked that it acts for the submitter.
+     */
+    ManualNudgeResult markNudgedBySubmitter(UUID queryRequestId, Instant at);
 }

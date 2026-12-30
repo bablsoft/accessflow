@@ -205,6 +205,9 @@ test.describe.serial('query submission from /editor', () => {
     await expect(
       page.getByText('No datasources yet — add one to get started.'),
     ).toBeVisible({ timeout: 10_000 });
+    // The admin can create one, so the action is the create wizard, not an access request (#1450).
+    await expect(page.getByRole('button', { name: 'Add datasource' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Request access' })).toHaveCount(0);
 
     // The early `if (!ds) return …` branch in QueryEditorPage.tsx:94-100
     // renders only the empty-state — no PageHeader, no Submit button.

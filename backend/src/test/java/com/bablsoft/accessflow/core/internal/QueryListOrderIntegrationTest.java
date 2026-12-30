@@ -113,6 +113,29 @@ class QueryListOrderIntegrationTest {
         assertThat(rows).extracting(QueryCorpusRow::id).containsExactlyElementsOf(expected);
     }
 
+    @Test
+    void theRunsOfASeriesFillTheNewestPageUnlessLeftOut() {
+        var series = expected.getLast();
+        var waiting = expected.get(ROWS - 2);
+        jdbcTemplate.update("UPDATE query_requests SET recurring_parent_id = ? WHERE id NOT IN (?, ?)",
+                series, series, waiting);
+        var newest50 = PageRequest.of(0, 50);
+        var withoutRuns = new QueryListFilter(filter.organizationId(), null, null, null, null, null, null, null,
+                null, true);
+
+        var all = queryRequestLookupService.findForOrganization(filter, newest50);
+        var filtered = queryRequestLookupService.findForOrganization(withoutRuns, newest50);
+        var exported = new ArrayList<UUID>();
+        queryRequestLookupService.streamForOrganization(withoutRuns, 50_000, row -> exported.add(row.id()));
+
+        assertThat(all.totalElements()).isEqualTo(ROWS);
+        assertThat(all.content()).extracting(QueryListItemView::id).doesNotContain(waiting, series);
+        assertThat(filtered.totalElements()).isEqualTo(2);
+        assertThat(filtered.content()).extracting(QueryListItemView::id)
+                .containsExactly(waiting, series);
+        assertThat(exported).containsExactly(waiting, series);
+    }
+
     /** One newest row, one oldest, all others created at the same instant; returned in list order. */
     private List<UUID> saveQueries(DatasourceEntity datasource, UserEntity submitter) {
         var ids = new ArrayList<>(queryRequestRepository.saveAll(IntStream.range(0, ROWS)

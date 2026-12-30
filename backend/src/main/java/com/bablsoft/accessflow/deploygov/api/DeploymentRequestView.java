@@ -63,7 +63,40 @@ public record DeploymentRequestView(
         /** Approval progress (#1361); only on the detail read of a request in review, else null. */
         DeploymentReviewProgressView reviewProgress,
         /** The governed queries this deployment ships (#1030), in trigger order; never null. */
-        List<DeploymentLinkedQueryView> linkedQueries) {
+        List<DeploymentLinkedQueryView> linkedQueries,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else and outside review. */
+        Instant nudgeAvailableAt) {
+
+    /** Backward-compatible constructor without the #1455 manual nudge. */
+    public DeploymentRequestView(UUID id, UUID pipelineId, String pipelineName,
+                                 PipelineProvider provider, UUID environmentId,
+                                 String environmentName, UUID submittedBy,
+                                 String submittedByEmail, String version, String commitSha,
+                                 String artifactRef, String runUrl, String externalRunId,
+                                 Map<String, Object> metadata, QueryStatus status,
+                                 SubmissionReason submissionReason, String justification,
+                                 UUID aiAnalysisId, RiskLevel aiRiskLevel, Integer aiRiskScore,
+                                 String aiSummary, int requiredApprovals, Instant scheduledFor,
+                                 DeploymentOutcome outcome, Instant outcomeReportedAt,
+                                 String outcomeDetail, Instant createdAt,
+                                 List<DeploymentReviewDecisionView> decisions,
+                                 UUID onBehalfOfUserId, String onBehalfOfEmail,
+                                 boolean changeTicketRequired, DeploymentTicketView changeTicket,
+                                 VerificationStatus verificationStatus,
+                                 Instant verificationStartedAt, Instant verificationFinishedAt,
+                                 String verificationDetail,
+                                 DeploymentVerificationSnapshotView verificationSnapshot,
+                                 DeploymentReviewProgressView reviewProgress,
+                                 List<DeploymentLinkedQueryView> linkedQueries) {
+        this(id, pipelineId, pipelineName, provider, environmentId, environmentName,
+                submittedBy, submittedByEmail, version, commitSha, artifactRef, runUrl,
+                externalRunId, metadata, status, submissionReason, justification, aiAnalysisId,
+                aiRiskLevel, aiRiskScore, aiSummary, requiredApprovals, scheduledFor, outcome,
+                outcomeReportedAt, outcomeDetail, createdAt, decisions, onBehalfOfUserId,
+                onBehalfOfEmail, changeTicketRequired, changeTicket, verificationStatus,
+                verificationStartedAt, verificationFinishedAt, verificationDetail,
+                verificationSnapshot, reviewProgress, linkedQueries, null);
+    }
 
     /** Backward-compatible constructor without the #1030 linked queries. */
     public DeploymentRequestView(UUID id, UUID pipelineId, String pipelineName, PipelineProvider provider,

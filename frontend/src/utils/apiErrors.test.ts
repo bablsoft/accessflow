@@ -7,6 +7,7 @@ import {
   apiQuotaWarning,
   apiRequestExecuteErrorMessage,
   auditSinkErrorMessage,
+  datasourceAccessDenial,
   datasourceSecretRequired,
   decisionHookErrorMessage,
   queryReplayErrorMessage,
@@ -385,5 +386,63 @@ describe('apiQuotaWarning (#974)', () => {
   it('returns the bare text without a limit kind, and null for other errors', () => {
     expect(apiQuotaWarning(axiosError(429, { error: 'API_CONNECTOR_QUOTA_EXCEEDED', detail: 'Queued' }), label)).toBe('Queued');
     expect(apiQuotaWarning(axiosError(500, { detail: 'x' }), label)).toBeNull();
+  });
+});
+
+describe('datasourceAccessDenial (#1447)', () => {
+  const body = {
+    title: 'Forbidden',
+    status: 403,
+    detail: 'Query references tables that are not in the allow-list: public.orders',
+    error: 'DATASOURCE_ACCESS_DENIED',
+    reason: 'TABLE_NOT_ALLOWED',
+    datasource_id: 'ds-1',
+    capability: 'READ',
+    objects: ['public.orders'],
+    requestable: true,
+  };
+
+  it('returns the refusal for its error code', () => {
+    expect(datasourceAccessDenial(axiosError(403, body))).toEqual({
+      error: 'DATASOURCE_ACCESS_DENIED',
+      detail: body.detail,
+      reason: 'TABLE_NOT_ALLOWED',
+      datasource_id: 'ds-1',
+      capability: 'READ',
+      objects: ['public.orders'],
+      requestable: true,
+    });
+  });
+
+  it('is null for any other error', () => {
+    expect(datasourceAccessDenial(axiosError(403, { error: 'FORBIDDEN' }))).toBeNull();
+    expect(datasourceAccessDenial(new Error('boom'))).toBeNull();
+    expect(datasourceAccessDenial(null)).toBeNull();
+  });
+
+  it('is null when the body does not say which datasource or capability', () => {
+    expect(datasourceAccessDenial(axiosError(403, { ...body, datasource_id: undefined }))).toBeNull();
+    expect(datasourceAccessDenial(axiosError(403, { ...body, capability: undefined }))).toBeNull();
+  });
+
+  it('does not guess at a capability or a reason it does not know', () => {
+    expect(datasourceAccessDenial(axiosError(403, { ...body, capability: 'EXECUTE' }))).toBeNull();
+    const denial = datasourceAccessDenial(
+      axiosError(403, { ...body, reason: 'SOMETHING_NEW', objects: 'public.orders' }),
+    );
+    expect(denial?.reason).toBeUndefined();
+    expect(denial?.objects).toEqual([]);
+    expect(denial?.capability).toBe('READ');
+  });
+
+  it('never treats a refusal as requestable unless the server says so', () => {
+    const bare = { error: body.error, datasource_id: body.datasource_id, capability: body.capability };
+    const denial = datasourceAccessDenial(axiosError(403, bare));
+    expect(denial?.requestable).toBe(false);
+    expect(denial?.objects).toEqual([]);
+    expect(denial?.reason).toBeUndefined();
+    expect(datasourceAccessDenial(axiosError(403, { ...body, requestable: 'yes' }))?.requestable).toBe(
+      false,
+    );
   });
 });

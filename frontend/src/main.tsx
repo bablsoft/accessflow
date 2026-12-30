@@ -12,7 +12,7 @@ import ruRU from 'antd/locale/ru_RU';
 import hyAM from 'antd/locale/hy_AM';
 import koKR from 'antd/locale/ko_KR';
 import type { Locale } from 'antd/lib/locale';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import 'dayjs/locale/en';
 import 'dayjs/locale/es';
@@ -23,6 +23,7 @@ import 'dayjs/locale/ru';
 import 'dayjs/locale/hy-am';
 import 'dayjs/locale/ko';
 import { App } from './App';
+import { createQueryClient } from './api/queryClient';
 import { BootGate } from './components/common/BootGate';
 import { darkTheme, lightTheme } from './theme/antdTheme';
 import { darkPalette, lightPalette } from './theme/palette';
@@ -57,11 +58,8 @@ const DAYJS_LOCALES: Record<Language, string> = {
   ko: 'ko',
 };
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 30_000, refetchOnWindowFocus: false },
-  },
-});
+// Serves the signed-out pages only; the signed-in ones use SessionQueryProvider's client.
+const queryClient = createQueryClient();
 
 function ThemedApp() {
   const theme = usePreferencesStore((s) => s.theme);
@@ -106,7 +104,7 @@ createRoot(document.getElementById('root')!).render(
 );
 
 // PWA service worker (AF-444): register manually (not via an inline script) so the strict CSP is
-// honoured. Production only — the dev server has its own module graph. Enables the offline review
+// honoured. Production only — the dev server has its own module graph. Enables the offline app
 // shell and Web Push delivery.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

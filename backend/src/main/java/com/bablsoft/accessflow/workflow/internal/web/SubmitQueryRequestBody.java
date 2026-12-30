@@ -19,5 +19,7 @@ public record SubmitQueryRequestBody(
         // #627: 6-field Spring cron (UTC) or ISO-8601 duration; cross-field rules (mandatory
         // expiry, exclusivity with scheduledFor, minimum interval) live in the submission service.
         @Size(max = 255, message = "{validation.recurrence_rule.max}") String recurrenceRule,
-        @Future(message = "{validation.recurrence_until.future}") Instant recurrenceUntil) {
+        @Future(message = "{validation.recurrence_until.future}") Instant recurrenceUntil,
+        // #1456: the caller's own declined query that this one replaces; checked by the service.
+        UUID resubmissionOf) {
 }

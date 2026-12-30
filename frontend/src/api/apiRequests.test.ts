@@ -8,6 +8,7 @@ vi.mock('./client', () => ({
 
 import * as api from './apiRequests';
 import { apiRequestKeys } from './apiRequests';
+import type { StoredApiRequestComposition } from '@/types/api';
 
 describe('api/apiRequests', () => {
   beforeEach(() => {
@@ -27,6 +28,7 @@ describe('api/apiRequests', () => {
       'diff',
       'previous',
     ]);
+    expect(apiRequestKeys.composition('r-1')).toEqual(['api-requests', 'detail', 'r-1', 'composition']);
     expect(apiRequestKeys.reviewQueue({ verb: 'GET' })).toEqual(['api-reviews', 'queue', { verb: 'GET' }]);
   });
 
@@ -80,7 +82,23 @@ describe('api/apiRequests', () => {
     expect(res.contentType).toBe('application/octet-stream');
   });
 
-  it('gets, submits, cancels and executes a request', async () => {
+  it('reads back the stored composition of a request', async () => {
+    const composition: StoredApiRequestComposition = {
+      connector_id: 'c-1',
+      verb: 'POST',
+      request_path: '/x',
+      request_headers: { A: 'b' },
+      query_params: {},
+      body_type: 'RAW',
+      form_fields: [],
+      variable_overrides: {},
+    };
+    get.mockResolvedValue({ data: composition });
+    expect(await api.getApiRequestComposition('r-1')).toEqual(composition);
+    expect(get).toHaveBeenCalledWith('/api/v1/api-requests/r-1/composition');
+  });
+
+  it('gets, submits, cancels, nudges and executes a request', async () => {
     get.mockResolvedValue({ data: { id: 'r-1' } });
     post.mockResolvedValue({ data: { id: 'r-1' } });
     expect(await api.getApiRequest('r-1')).toEqual({ id: 'r-1' });
@@ -90,6 +108,8 @@ describe('api/apiRequests', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/api-requests', input);
     await api.cancelApiRequest('r-1');
     expect(post).toHaveBeenCalledWith('/api/v1/api-requests/r-1/cancel');
+    await api.nudgeApiRequest('r-1');
+    expect(post).toHaveBeenCalledWith('/api/v1/api-requests/r-1/nudge');
     await api.executeApiRequest('r-1');
     expect(post).toHaveBeenCalledWith('/api/v1/api-requests/r-1/execute');
   });
@@ -146,5 +166,11 @@ describe('api/apiRequests', () => {
     });
     expect(apiRequestKeys.occurrences('r-1').slice(0, 3)).toEqual(apiRequestKeys.detail('r-1'));
     expect(apiRequestKeys.occurrences('r-1', 2).slice(0, 4)).toEqual(apiRequestKeys.occurrences('r-1'));
+  });
+
+  it('keys the infinite list under the list prefix, apart from a single page (#1457)', () => {
+    const filters = { size: 50 };
+    expect(apiRequestKeys.infiniteList(filters)).toEqual(['api-requests', 'list', 'infinite', filters]);
+    expect(apiRequestKeys.infiniteList(filters)).not.toEqual(apiRequestKeys.list(filters));
   });
 });

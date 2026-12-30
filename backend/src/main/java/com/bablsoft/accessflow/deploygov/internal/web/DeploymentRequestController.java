@@ -153,6 +153,27 @@ class DeploymentRequestController {
                 auditContext.ipAddress(), auditContext.userAgent());
     }
 
+    @PostMapping("/{id}/nudge")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Remind the reviewers of your own deployment request in review",
+            description = "Sends the same reminder as the review plan's nudge cadence, at most once "
+                    + "per cooldown counted from the submission or the last reminder.")
+    @ApiResponse(responseCode = "204", description = "Reviewers reminded")
+    @ApiResponse(responseCode = "403", description = "Caller may read the request but did not submit it")
+    @ApiResponse(responseCode = "404", description = "Not found, or not visible to the caller")
+    @ApiResponse(responseCode = "409", description = "Request is not in review "
+            + "(REVIEW_NUDGE_NOT_PENDING)")
+    @ApiResponse(responseCode = "429", description = "Cooldown not over (REVIEW_NUDGE_TOO_SOON); "
+            + "see Retry-After and nudge_available_at")
+    void nudge(@PathVariable UUID id, Authentication authentication,
+               RequestAuditContext auditContext) {
+        var caller = claims(authentication);
+        // The audit row is written with the stamp, in the state service.
+        requestService.nudge(new DeploymentRequestService.NudgeCommand(id, caller.organizationId(),
+                caller.userId(), caller.permissions(), auditContext.ipAddress(),
+                auditContext.userAgent()));
+    }
+
     private static JwtClaims claims(Authentication authentication) {
         return (JwtClaims) authentication.getPrincipal();
     }

@@ -38,6 +38,18 @@ final class DataChangeTableReader {
               AND lower(proname) IN (%s)
             LIMIT 1
             """;
+    /**
+     * Only a volatile function may have a side effect, and a function of the customer's own may be
+     * declared anything. The built-in ones named here are volatile for their result alone.
+     */
+    private static final String POSTGRES_SIDE_EFFECT = """
+            SELECT 1 FROM pg_proc
+            WHERE (pronamespace <> 'pg_catalog'::regnamespace
+                   OR (provolatile = 'v' AND proname NOT IN ('random', 'random_normal',
+                       'gen_random_uuid', 'uuidv4', 'uuidv7', 'clock_timestamp', 'timeofday')))
+              AND lower(proname) IN (%s)
+            LIMIT 1
+            """;
     /** Any function of the customer's own: that it is deterministic does not say it reads no table. */
     private static final String MYSQL_VARYING = """
             SELECT 1 FROM information_schema.routines
@@ -165,8 +177,27 @@ final class DataChangeTableReader {
                 postgres ? POSTGRES_PER_STATEMENT : MYSQL_BUILT_IN_VARYING)) {
             return true;
         }
-        var sql = (postgres ? POSTGRES_VARYING : MYSQL_VARYING)
-                .formatted(String.join(", ", Collections.nCopies(functions.size(), "?")));
+        return anyListed(connection, postgres ? POSTGRES_VARYING : MYSQL_VARYING, functions);
+    }
+
+    /**
+     * Whether any of these functions may change something a WHERE can read for the next row of the
+     * same statement: a setting, a session variable, a sequence.
+     */
+    boolean anySideEffect(Connection connection, Set<String> functions) throws SQLException {
+        if (functions.isEmpty()) {
+            return false;
+        }
+        if (functions.stream().anyMatch(SqlTextFunctions::reads)) {
+            return true;
+        }
+        return anyListed(connection,
+                dbType == DbType.POSTGRESQL ? POSTGRES_SIDE_EFFECT : MYSQL_VARYING, functions);
+    }
+
+    private boolean anyListed(Connection connection, String lookup, Set<String> functions)
+            throws SQLException {
+        var sql = lookup.formatted(String.join(", ", Collections.nCopies(functions.size(), "?")));
         try (PreparedStatement select = prepare(connection, sql, List.copyOf(functions));
              ResultSet rs = select.executeQuery()) {
             return rs.next();

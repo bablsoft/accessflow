@@ -174,6 +174,7 @@ export async function submitApiRequestViaApi(
     verb: string;
     requestPath: string;
     justification?: string;
+    headers?: Record<string, string>;
     /** Repeats the call until the end time (#979); the server refuses it together with a schedule. */
     recurrence?: { rule: string; until: string };
   },
@@ -185,6 +186,7 @@ export async function submitApiRequestViaApi(
       verb: options.verb,
       request_path: options.requestPath,
       justification: options.justification ?? null,
+      ...(options.headers === undefined ? {} : { request_headers: options.headers }),
       ...(options.recurrence === undefined
         ? {}
         : {
@@ -257,6 +259,21 @@ export async function approveApiReviewViaApi(
   });
   if (!res.ok()) {
     throw new Error(`Approve API request failed: ${res.status()} ${await res.text()}`);
+  }
+}
+
+export async function rejectApiReviewViaApi(
+  request: APIRequestContext,
+  token: string,
+  requestId: string,
+  comment: string,
+): Promise<void> {
+  const res = await request.post(`${apiBase()}/api/v1/api-reviews/${requestId}/reject`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { comment },
+  });
+  if (!res.ok()) {
+    throw new Error(`Reject API request failed: ${res.status()} ${await res.text()}`);
   }
 }
 

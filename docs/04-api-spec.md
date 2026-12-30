@@ -1878,6 +1878,7 @@ Synchronous.
 | `GET` | `/queries` | List query requests (filterable by status, datasource, user, date range) |
 | `GET` | `/queries/{id}` | Get full query request details including AI analysis |
 | `POST` | `/queries/{id}/cancel` | Cancel a pending query (submitter only, while `PENDING_AI`, `PENDING_REVIEW`, or `APPROVED` with `scheduled_for` set). For a recurring series (#627, `recurrence_rule` set) the `APPROVED` parent may additionally be cancelled by any holder of `QUERY_REVIEW` in the organization |
+| `POST` | `/queries/{id}/nudge` | Remind the reviewers of your own query in review (submitter only, once per cooldown — #1455). [See below](#post-queriesidnudge--response-204) |
 | `GET` | `/queries/{id}/occurrences` | List the executed occurrences of a recurring query series (#627), newest first, paginated |
 | `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now, or when an earlier run already sent it to the target and its outcome was never recorded (#1398 — the query then moves to `FAILED` on its own) — the statement runs once, so do not retry, read the query's status instead |
 | `POST` | `/queries/{id}/replay` | Replay an executed query's immutable snapshot against a test datasource (`?targetDatasourceId=`), re-entering the full review workflow (AF-449) |
@@ -1952,7 +1953,8 @@ Validation: `body` is required, ≤ 4000 chars; `anchor_start_line` / `anchor_en
   "scheduled_for": "2026-06-01T03:00:00Z",
   "recurrence_rule": "0 0 8 * * MON",
   "recurrence_until": "2026-09-01T00:00:00Z",
-  "submission_reason": "USER_SUBMITTED"
+  "submission_reason": "USER_SUBMITTED",
+  "resubmission_of": "uuid"
 }
 ```
 
@@ -1963,6 +1965,14 @@ The `sql` field carries the query text for **every** engine. For a `MONGODB` dat
 `recurrence_rule` + `recurrence_until` (#627) turn the request into a **recurring series**: the query, cadence, and expiry are reviewed and approved **once**, then the backend's `RecurringQueryRunJob` (cluster-locked via ShedLock) executes each occurrence through the full proxy pipeline with the policy state current at that moment. `recurrence_rule` is either a **6-field Spring cron expression** evaluated in **UTC** (`"0 0 8 * * MON"` — every Monday 08:00 UTC) or an **ISO-8601 duration** (`"PT6H"` — every 6 hours from approval). `recurrence_until` is **mandatory** when `recurrence_rule` is present, must be strictly in the future, and hard-stops the series. `recurrence_rule` is mutually exclusive with `scheduled_for` (HTTP 400 when both are supplied). The gap between occurrences must be at least `ACCESSFLOW_WORKFLOW_RECURRENCE_MIN_INTERVAL` (default 5 minutes) — shorter rules produce HTTP 400. Every recurrence-validation failure produces a `400` ProblemDetail with `error: RECURRENCE_INVALID` and a localized `detail`. Each occurrence is recorded as its own child `query_requests` row (`recurring_parent_id` = the series parent, `submission_reason` = `RECURRING`) created directly in `APPROVED` and executed immediately with audit metadata `"trigger": "recurring"` — the parent row **stays `APPROVED`** for the lifetime of the series. Missed occurrences (e.g. during downtime) are not backfilled; the schedule advances from the current time. When an occurrence of a `SELECT` completes, the submitter is notified through the review plan's notification channels — email channels receive the results as a capped `results.csv` attachment, chat channels a summary with a link (see [docs/08-notifications.md](08-notifications.md)). The series **halts fail-closed** — `recurrence_next_run_at` cleared, `recurrence_halted_reason` recorded, `RECURRING_SERIES_HALTED` audit row — when the submitter's permission on the datasource disappears, expires, or loses the required capability/table coverage, when the SQL no longer re-parses, or when the datasource is deactivated. When `recurrence_until` passes, the series completes: the parent keeps status `APPROVED` with `recurrence_next_run_at = null` and clients derive "Series completed".
 
 `submission_reason` is optional (default `USER_SUBMITTED`; the client-suppliable values are `AI_SUGGESTION` and `HISTORY_SUGGESTION`). The frontend sends `AI_SUGGESTION` when the submitted SQL came from applying an AI optimization suggestion in the editor (AF-451), and `HISTORY_SUGGESTION` when it came from applying an automatic suggestion mined from the organisation's approved history (#776) — the two are kept apart so the provenance of a draft stays legible in the audit trail. It is persisted on `query_requests.submission_reason` and recorded in the `QUERY_SUBMITTED` audit metadata (`"submission_reason"`). There is **no** separate "apply suggestion" endpoint — applying a suggestion just pre-fills the editor and reuses this endpoint. The system-only values `EMERGENCY_ACCESS` (stamped by the break-glass endpoint, AF-385) and `RECURRING` (stamped on occurrence rows by the recurring job, #627) are rejected here with `403 FORBIDDEN` so a client cannot pollute the audit trail with a system provenance.
+
+<a id="resubmission"></a>
+`resubmission_of` is optional (#1456): the id of the caller's own earlier query that this one replaces. The new query is an ordinary submission. It runs the whole pipeline and inherits nothing: no approval, AI result or routing decision. The link is display data, and no decision reads it. The target datasource may differ from the original's. The original must be the caller's own and `REJECTED`, `TIMED_OUT`, `FAILED` or `CANCELLED`. A query with requested changes stays `PENDING_REVIEW`, so cancel it before resubmitting. Refusals, decided before anything is stored:
+
+- `404 RESUBMISSION_SOURCE_NOT_FOUND` — no such query, or it belongs to another user or organization, or its datasource is outside the caller's network zone. The answer is the same in every case.
+- `422 RESUBMISSION_SOURCE_INVALID` — the original is in another status; `reason` holds that status. For an occurrence of a recurring series, in any status, `reason` is `RECURRING_OCCURRENCE`.
+
+The `QUERY_SUBMITTED` audit row then carries `"trigger": "resubmission"` and `"resubmission_of_id"`. `POST /queries/break-glass` has no such field, and a [replay](#post-queriesidreplay--response-202) is not a resubmission. `POST /api-requests` takes the same field under the same rule.
 
 **Client-context capture (AF-446).** On submission the backend captures the source IP (`X-Forwarded-For` first hop when it is an IP address literal, else remote address), the `User-Agent` header, and a CI/CD-origin flag, persisting them on `query_requests` for the context-aware routing conditions (`source_ip`, `user_agent`, `cicd_origin`). The CI/CD-origin flag is set when the request is authenticated via an API key **or** carries the optional **`X-AccessFlow-CI`** request header with a truthy value (`true` / `1` / `yes` / `ci` / `cicd`) — pipelines using a JWT instead of an API key set this header to opt into CI/CD-origin routing. See [docs/05-backend.md → "Policy-as-code routing engine"](05-backend.md#policy-as-code-routing-engine-af-379).
 
@@ -1997,6 +2007,7 @@ Identification and audit only — never an authorization input and not a routing
 - `403 DATASOURCE_ACCESS_DENIED` — the caller's permission on the datasource does not cover the statement (#1447). See [Permission refusal](#permission-refusal-403-datasource_access_denied) below. `QUERY_ADMIN` holders bypass this check.
 - `403 FORBIDDEN` — `submission_reason` is one of the values reserved for the system (`RECURRING`, `EMERGENCY_ACCESS`).
 - `404 DATASOURCE_NOT_FOUND` — datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no unexpired permission for it, direct or through a group.
+- `404 RESUBMISSION_SOURCE_NOT_FOUND`, `422 RESUBMISSION_SOURCE_INVALID` — `resubmission_of` was refused, see [above](#resubmission).
 - `422 INVALID_SQL` — SQL did not parse, contained multiple statements without a `BEGIN/COMMIT` envelope, or classified as `OTHER`. The `detail` field carries the specific reason. On a MySQL or MariaDB datasource the metadata statements `SHOW TABLES`, `SHOW COLUMNS` / `SHOW FIELDS`, `SHOW INDEX` / `SHOW INDEXES` / `SHOW KEYS`, `SHOW CREATE TABLE` and `DESCRIBE` / `DESC` are accepted as `SELECT` (#1246) — with an optional `FULL` and a plain `LIKE 'pattern'` (letters, digits, `_`, `$`, `-`, `%`, `\`), no `WHERE`, no comments; the full grammar is in [docs/05-backend.md](05-backend.md#mysql--mariadb-metadata-statements-1246). Every other `SHOW` form, and all of them on any other engine, are refused as before — classified `OTHER`, or a parse failure. Distinct sub-cases include:
   - mixed SELECT with INSERT/UPDATE/DELETE inside a transaction → "Transactions cannot mix SELECT with INSERT/UPDATE/DELETE; submit them as separate query requests";
   - SELECT-only transaction → "SELECT statements do not require a transaction";
@@ -2266,6 +2277,7 @@ self-acknowledge with 403 `SELF_ACKNOWLEDGE_NOT_ALLOWED` — the submitter and t
 | `to` | ISO datetime | Created before |
 | `query_type` | string | SELECT, INSERT, UPDATE, DELETE, DDL |
 | `application_name` | string | Exact match on the recorded calling application (#938; trimmed, blank = no filter) |
+| `exclude_occurrences` | boolean | `true` leaves out the runs of recurring series (#1836; rows with a `recurring_parent_id`, #627); the series itself stays. Default `false`: every run is a row. Read the runs of one series through [`GET /queries/{id}/occurrences`](#get-queriesidoccurrences--response-200) |
 | `page` | int | Page number (default 0) |
 | `size` | int | Page size (default 20, max 100) |
 
@@ -2276,7 +2288,7 @@ deprecated aliases (they were the only bound names before the snake_case filters
 when a filter is sent under both spellings, the snake_case value wins. New clients should use the
 snake_case names above. The same applies to `GET /queries/export.csv`.
 
-Each row in the paginated response carries the summary fields shown on `QueryListPage`: `id`, `datasource`, `submitted_by`, `query_type`, `status`, `risk_level`, `risk_score`, `ai_failed`, `scheduled_for` (nullable ISO-8601 — non-null when the submitter requested a scheduled execution, so the frontend can render a clock indicator on the row), `recurring` (boolean — `true` when the row is a recurring-series parent, #627, so the frontend can render a repeat indicator), `recurring_parent_id` (nullable UUID — set on occurrence rows), `created_at`, and — when one was recorded — `application_name` / `application_name_source` (`API_KEY` \| `HEADER`, #938). The full SQL text and AI analysis are only on `GET /queries/{id}`.
+Each row in the paginated response carries the summary fields shown on `QueryListPage`: `id`, `datasource`, `submitted_by`, `query_type`, `status`, `risk_level`, `risk_score`, `ai_failed`, `scheduled_for` (nullable ISO-8601 — non-null when the submitter requested a scheduled execution, so the frontend can render a clock indicator on the row), `recurring` (boolean — `true` when the row is a recurring-series parent, #627, so the frontend can render a repeat indicator), `recurring_parent_id` (nullable UUID — set on occurrence rows), `resubmission_of_id` (UUID of the query this one replaces, #1456; omitted when there is none), `created_at`, and — when one was recorded — `application_name` / `application_name_source` (`API_KEY` \| `HEADER`, #938). The full SQL text and AI analysis are only on `GET /queries/{id}`.
 
 ### GET /queries/export.csv — CSV export
 
@@ -2286,7 +2298,8 @@ callers see only their own queries; admins may pass `submitted_by` to scope to a
 Results are ordered by `created_at DESC`, then `id` — the order of `GET /queries`.
 
 **Query parameters** (all optional): `status`, `datasource_id`, `submitted_by` (admin-only
-override), `from`, `to`, `query_type`, `application_name` — same semantics as `GET /queries`.
+override), `from`, `to`, `query_type`, `application_name`, `exclude_occurrences` — same semantics as
+`GET /queries`.
 
 **Response**:
 - `200 OK`
@@ -2525,6 +2538,22 @@ job raised the request, null if never) and `escalation_after_hours` (the plan's 
 null when escalation is off). The frontend renders an escalation banner while the request is still
 `PENDING_REVIEW`.
 
+It also carries `nudge_available_at` (#1455): the first instant at which
+[`POST /queries/{id}/nudge`](#post-queriesidnudge--response-204) is allowed, which may already be in
+the past. It is sent only to the submitter and only while the query is `PENDING_REVIEW`; otherwise
+the key is omitted. `GET /api-requests/{id}` and `GET /deployment-requests/{id}` carry the same
+field under the same rule. The list endpoints never do.
+
+A [resubmitted](#resubmission) query links both ways (#1456). Each key is omitted when it does not
+apply:
+
+- `resubmission_of` — `{ "id", "status" }` of the query this one replaces.
+- `resubmitted_as_id` — the newest query that replaces this one.
+
+`GET /api-requests/{id}` carries the same two fields. They follow the detail read's own visibility
+and widen nothing: a reader who may open this query but not the linked one sees only its id and
+status.
+
 ### POST /queries/{id}/cancel — Response 204
 
 Cancels a query that is still pending AI analysis or human review. The request body is empty.
@@ -2538,6 +2567,41 @@ On success the query transitions to `CANCELLED`, a `QUERY_CANCELLED` audit row i
 - `403 FORBIDDEN` — caller is not the original submitter (nor, for a recurring series, a `QUERY_REVIEW` holder).
 - `404 QUERY_REQUEST_NOT_FOUND` — query does not exist in the caller's organization.
 - `409 QUERY_NOT_CANCELLABLE` — query is no longer in a cancellable state. The response carries the offending `currentStatus` as an extension property. A scheduled `APPROVED` query that has already been sent to the target is not cancellable either (#1398): it may have run, and it moves to `FAILED` on its own if its outcome was not recorded.
+
+### POST /queries/{id}/nudge — Response 204
+
+Sends the reviewers of a query in `PENDING_REVIEW` the same `REVIEW_NUDGE` reminder that the review
+plan's `nudge_interval_hours` sends, because the submitter asked for it (#1455). Request and response
+bodies are empty. It works whether or not the plan has a nudge cadence.
+
+**One reminder per cooldown.** A nudge is allowed once
+`ACCESSFLOW_CORE_MANUAL_NUDGE_COOLDOWN` (default 4 hours) has passed since the later of the
+submission and the last reminder. Manual and scheduled reminders share that clock
+(`last_nudged_at`): a scheduled reminder starts the submitter's cooldown, and a manual one postpones
+the next scheduled one. Two calls at the same moment send one reminder.
+
+**It is only a reminder.** It decides nothing and changes nobody's right to decide. Neither the
+submitter nor the human a service account submitted for receives it.
+
+Authorization: the submitter only. There is no exception for reviewers or admins. On success a
+`QUERY_REVIEW_NUDGED` audit row is written with `trigger: "manual"`.
+
+**Errors:**
+- `401 UNAUTHORIZED` — missing or invalid JWT.
+- `403 FORBIDDEN` — the caller may read the query but did not submit it.
+- `404 QUERY_REQUEST_NOT_FOUND` — the query does not exist in the caller's organization, or the caller may not read it.
+- `409 REVIEW_NUDGE_NOT_PENDING` — the query is not in `PENDING_REVIEW`.
+- `429 REVIEW_NUDGE_TOO_SOON` — the cooldown has not passed. `Retry-After` holds the seconds left, rounded up, and the body names the instant:
+
+```json
+{
+  "status": 429,
+  "detail": "Reviewers were reminded recently, or the request is too new. Try again later",
+  "error": "REVIEW_NUDGE_TOO_SOON",
+  "nudge_available_at": "2026-12-28T14:00:00Z",
+  "timestamp": "2026-12-28T12:30:00Z"
+}
+```
 
 ### GET /queries/{id}/occurrences — Response 200
 
@@ -4300,6 +4364,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `DELETE` | `/admin/slack-app-config` | Delete the Slack app configuration *(ADMIN only)* |
 | `POST` | `/admin/slack-app-config/test` | Post a test message to the default channel via the bot token *(ADMIN only)* |
 | `GET` | `/admin/setup-progress` | Onboarding progress for the caller's organization *(ADMIN only)* |
+| `GET` | `/admin/configuration-checkup` | Read-only checks for broken or risky configuration (#1462) *(`SETUP_PROGRESS_VIEW`)* |
 | `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses (#926) *(ADMIN only)* |
 | `PUT` | `/admin/governance-domains` | Replace both governance-domain flags for the caller's organization (#926) *(ADMIN only)* |
 | `GET` | `/admin/governance-presets` | Quick-start governance presets, previewed for the caller's organization (#1434) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
@@ -7866,6 +7931,91 @@ Available to any authenticated user. Returns the org allow-list plus the caller'
 | `UNSUPPORTED_LANGUAGE` | 400 | Not a recognised BCP-47 code |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | Code is not in the org's `available_languages` |
 
+### Me Preferences (`/me/preferences`)
+
+A small JSON document of UI preferences that follows the user across browsers (#1503). Available to
+any authenticated user, and only for their own document: the user is the caller, there is no user id
+in the path or the body, and there is no admin endpoint. Writes are not audited.
+
+The document is a flat map from key to JSON value. The server checks keys and sizes, and never
+interprets a value. No other endpoint reads the document. Never store a credential, a token, SQL
+text or result data in it.
+
+| Rule | Value |
+|---|---|
+| Key format | `^[a-z][a-z0-9_]{0,31}(\.[a-z][a-zA-Z0-9_]{0,31}){1,2}$` — two or three segments, e.g. `ui.theme`, `lists.queries.hiddenColumns` |
+| Namespace (first segment) | `ui`, `nav`, `dashboard`, `onboarding`, `editor`, `lists`, `search` |
+| Refused key | `ui.language` — the language belongs to [`/me/localization`](#me-localization-melocalization) |
+| Size of one value | at most 16 KiB |
+| Size of the document | at most 64 keys and 64 KiB |
+
+Sizes are the UTF-8 bytes of the serialized JSON, with numbers written out in full (`1e21` counts as
+22 digits). The caps are fixed; there is no setting for them.
+
+#### GET /me/preferences
+
+**Response 200:**
+```json
+{
+  "preferences": {
+    "ui.theme": "dark",
+    "dashboard.layout": { "hidden": ["trends"], "order": ["summary", "backlog"] }
+  },
+  "updated_at": "2026-12-29T12:00:00Z"
+}
+```
+
+For a user who has never written a preference the response is `{ "preferences": {} }`, with no
+`updated_at`. A `null` inside a value is kept and returned. Object members may come back in a
+different order.
+
+#### PUT /me/preferences
+
+Replaces the whole document. An empty map resets the user to the defaults. An entry whose
+value is `null` is ignored, whatever its key.
+
+**Request:**
+```json
+{ "preferences": { "ui.theme": "dark" } }
+```
+
+**Response 200** has the same shape as GET.
+
+#### PATCH /me/preferences
+
+Changes only the keys that are named. Each value replaces the stored value of that key as a whole
+(there is no deep merge), `null` removes the key, and every other key stays as it is. The last write
+wins for each key: there is no version and no 409, and two concurrent requests that name different
+keys both take effect.
+
+**Request:**
+```json
+{ "preferences": { "ui.theme": "dark", "nav.sidebar": null } }
+```
+
+**Response 200** has the same shape as GET and holds the resulting document. The document caps apply
+to that result. A request that only removes keys is never refused for its keys or for the size of the
+document.
+
+**Errors** for `PUT` and `PATCH`. A refused request changes nothing.
+
+| Code | Status | Cause |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | `preferences` is missing, `null` or not an object, or the body is not readable JSON |
+| `USER_PREFERENCE_INVALID` | 400 | A key, a value or the resulting document was refused; see `reason` |
+| `USER_NOT_FOUND` | 404 | The caller's `users` row no longer exists. Deactivating an account does not delete the row |
+
+`USER_PREFERENCE_INVALID` carries a `reason`, and the refused `key` when a single key is at fault
+(cut to 100 characters):
+
+| `reason` | Cause | `key` |
+|---|---|---|
+| `key_invalid` | The key does not match the format, or is `ui.language` | yes |
+| `namespace_unknown` | The first segment is not a known namespace | yes |
+| `value_invalid` | The value cannot be stored: it contains the character U+0000, an unpaired surrogate, or a number out of range | yes |
+| `value_too_large` | The value is over 16 KiB | yes |
+| `document_too_large` | The resulting document would be over 64 KiB or 64 keys | no |
+
 ### Me Profile (`/me`, `/me/profile`, `/me/password`, `/me/totp/*`)
 
 Self-service profile, password, and TOTP endpoints. Available to any authenticated user — no role check.
@@ -8501,6 +8651,141 @@ The frontend additionally hides a governed domain's step from an admin who lacks
 
 **Response 401:** Not authenticated.
 **Response 403:** Caller is not an `ADMIN`.
+
+### GET /admin/configuration-checkup
+
+Runs every configuration check on demand and reports what is broken or risky (#1462, epic #1461).
+Gated on `SETUP_PROGRESS_VIEW`; no new permission was minted. The organization comes from the JWT.
+
+The call is read-only. It stores nothing, writes no audit row, sends no notification, and never opens
+a connection to a governed database. The response carries codes and arguments, never rendered text:
+the frontend owns the wording.
+
+**Response 200** (abridged to four of the checks and two of the areas):
+```json
+{
+  "evaluated_at": "2026-12-29T09:14:00Z",
+  "summary": { "critical": 2, "warning": 0, "info": 1 },
+  "areas": [
+    { "area": "DATASOURCES", "configured": true },
+    { "area": "REVIEW_PLANS", "configured": true }
+  ],
+  "checks": [
+    {
+      "code": "ENCRYPTION_KEY_DEMO",
+      "area": "SYSTEM",
+      "severity": "CRITICAL",
+      "status": "FAILED",
+      "finding_count": 1,
+      "findings": [{ "args": {} }]
+    },
+    {
+      "code": "JWT_KEY_DEMO",
+      "area": "SYSTEM",
+      "severity": "CRITICAL",
+      "status": "PASSED",
+      "finding_count": 0,
+      "findings": []
+    },
+    {
+      "code": "REVIEW_STAGE_APPROVER_SHORTFALL",
+      "area": "REVIEW_PLANS",
+      "severity": "CRITICAL",
+      "status": "FAILED",
+      "finding_count": 1,
+      "findings": [
+        {
+          "subject_id": "uuid",
+          "subject_name": "Production changes",
+          "args": { "stage": "2", "required": "2", "eligible": "1", "datasource_name": "orders-prod" }
+        }
+      ]
+    },
+    {
+      "code": "UPDATE_AVAILABLE",
+      "area": "SYSTEM",
+      "severity": "INFO",
+      "status": "FAILED",
+      "finding_count": 1,
+      "findings": [
+        {
+          "args": {
+            "current_version": "2.10.0",
+            "latest_version": "2.11.0",
+            "changelog_url": "https://accessflow.io/changelog/#v2-11-0"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `evaluated_at` | When this response was computed. The server does not cache the response, but two checks (`DATASOURCE_HIGH_ERROR_RATE`, `DATASOURCE_REPLICA_DOWN`) read the datasource health data, which is cached for 30 seconds by default. |
+| `summary` | Number of findings per severity, over checks whose `status` is `FAILED`. Counts the uncapped totals. |
+| `areas[]` | `{ "area", "configured" }` for each configuration area a check owner reports on, in the order of the `area` values below. `configured` means that at least one row exists, active or not; for `CONNECTORS`, that at least one connector that is not built in is installed on the node that answers. Every area except `SYSTEM` is reported. An absent area is *unknown*, not unconfigured: no check owner reports on it, or its owner failed. |
+| `checks[]` | Every check exactly once, ordered by severity (`CRITICAL`, `WARNING`, `INFO`) and then by a fixed order within it. |
+| `checks[].status` | `PASSED` (no finding), `FAILED` (at least one finding) or `ERROR` (the check could not be evaluated; see below). |
+| `checks[].finding_count` | The true number of findings. `0` on an `ERROR` check means unknown. |
+| `checks[].findings[]` | At most 25 findings. `subject_id` and `subject_name` name the affected object and are omitted for a finding about the installation or the organization as a whole. `args` is a map of strings, `{}` when there are none. |
+
+`area` is one of `SYSTEM`, `DATASOURCES`, `CONNECTORS`, `REVIEW_PLANS`, `AI_CONFIGS`,
+`NOTIFICATION_CHANNELS`, `AUDIT_SINKS`, `SAML`, `SCIM`.
+
+| `code` | Severity | Fails when | `args` |
+|--------|----------|------------|--------|
+| `ENCRYPTION_KEY_DEMO` | `CRITICAL` | `ENCRYPTION_KEY` is the demo key published in the root `docker-compose.yml` | — |
+| `JWT_KEY_DEMO` | `CRITICAL` | `JWT_PRIVATE_KEY` is the demo key published there | — |
+| `DATASOURCE_FOREIGN_REVIEW_PLAN` | `CRITICAL` | An active datasource is still bound to a review plan of another organization, which an earlier release allowed: no reviewer is accepted, so a query that needs approval waits until it times out or is cancelled. The finding names the datasource, never the plan or its organization | — |
+| `REVIEW_PLAN_NO_APPROVER_RULES` | `CRITICAL` | A review plan in use names no approver, so nobody can approve its queries | — |
+| `REVIEW_STAGE_APPROVER_SHORTFALL` | `CRITICAL` | A stage of a review plan in use has fewer eligible approvers than `min_approvals_required`, so a request held to the plan's own approval count cannot pass it | `stage`, `required`, `eligible`, `datasource_name` (optional, see below) |
+| `DATASOURCE_ENGINE_UNAVAILABLE` | `CRITICAL` | An active datasource needs a driver or engine plugin that is neither installed nor downloadable: offline mode is on, the driver cache cannot be written, or the connector is no longer in the catalog. A connector that would be downloaded on first use passes, and a datasource whose queries run on an uploaded driver is not checked. The area is `CONNECTORS` | `connector` (its display name, or its id when the catalog no longer has it) |
+| `SAML_ACTIVE_WITHOUT_CERTIFICATE` | `CRITICAL` | SAML is active and no IdP signing certificate is stored, so SAML sign-in is unavailable | — |
+| `SAML_IDP_CERTIFICATE_EXPIRED` | `CRITICAL` | SAML is active and the IdP signing certificate has expired or cannot be read | `expires_at` (omitted when it cannot be read) |
+| `SAML_SP_CERTIFICATE_EXPIRED` | `CRITICAL` | The same for the certificate AccessFlow signs its SAML requests with | `expires_at` (omitted when it cannot be read) |
+| `DATASOURCE_NO_REVIEW_PLAN` | `WARNING` | An active datasource has no review plan: only a `REVIEW_OVERRIDE` holder can decide its queries | — |
+| `REVIEW_STAGE_SELF_APPROVAL_GAP` | `WARNING` | A stage has exactly as many eligible approvers as it requires, so a request that one of them submits cannot collect enough | `stage`, `required`, `eligible`, `datasource_name` (optional, see below) |
+| `REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY` | `WARNING` | A stage has enough eligible approvers, but all of them are service accounts | `stage`, `required`, `eligible`, `datasource_name` (optional, see below) |
+| `DATASOURCE_HIGH_ERROR_RATE` | `WARNING` | An active datasource had at least 10 query requests in the last 24 hours, in any status, and at least half of them are `FAILED` | `queries`, `errors` |
+| `DATASOURCE_REPLICA_DOWN` | `WARNING` | The node that answers has taken a read replica of an active datasource out of rotation. One finding per replica | `replica` (host and port where the JDBC URL has them, as in `GET /admin/datasource-health`; never a password) |
+| `NOTIFICATION_NO_ACTIVE_CHANNEL` | `WARNING` | No notification channel is active and no system SMTP is configured, so nothing is delivered to email or chat. In-app and browser push notifications are not affected | — |
+| `NOTIFICATION_DELIVERY_FAILING` | `WARNING` | An active channel gave up on at least one delivery in the last 24 hours. Webhook, PagerDuty, ServiceNow and Jira channels only: no other type records it | `failures` |
+| `AUDIT_SINK_FAILING` | `WARNING` | An enabled audit sink has failed at least 3 times in a row | `consecutive_failures` |
+| `SAML_IDP_CERTIFICATE_EXPIRING` | `WARNING` | SAML is active and the IdP signing certificate expires within 30 days | `expires_at` |
+| `SAML_SP_CERTIFICATE_EXPIRING` | `WARNING` | The same for the certificate AccessFlow signs its SAML requests with | `expires_at` |
+| `SCIM_ENABLED_WITHOUT_TOKEN` | `WARNING` | SCIM is enabled and every token is revoked, or there is none, so the IdP cannot authenticate | — |
+| `AI_CONFIG_UNUSABLE` | `WARNING` | An AI configuration cannot run an analysis: its provider needs an API key and none is stored, or the provider has no chat model | — |
+| `AI_ANALYSIS_FAILING` | `WARNING` | At least 5 AI query analyses ran in the last 24 hours and at least half of them failed | `analyses`, `failures` |
+| `UPDATE_AVAILABLE` | `INFO` | [`GET /system/update-status`](#get-systemupdate-status) answers `update_available: true` | `current_version`, `latest_version`, `changelog_url` (omitted when the release manifest has none) |
+
+The subject of a `DATASOURCE_*` finding is the datasource, that of a `REVIEW_*` finding the plan. A
+`NOTIFICATION_DELIVERY_FAILING`, `AUDIT_SINK_FAILING` or `AI_CONFIG_UNUSABLE` finding names the channel,
+sink or configuration; the other notification, SAML, SCIM and AI findings have no subject. `expires_at`
+is an ISO-8601 instant. `DATASOURCE_ENGINE_UNAVAILABLE`, `DATASOURCE_HIGH_ERROR_RATE` and
+`DATASOURCE_REPLICA_DOWN` cover only the datasources the caller's [network zone](07-security.md#network-zones-1423)
+reaches, so for a caller bound by a zone they can be `PASSED` although another datasource has the
+problem. How each check decides, and what it cannot see:
+[docs/05-backend.md → Module checks](05-backend.md#module-checks-1464).
+
+A plan is *in use* when it requires human approval and at least one active datasource is bound to it.
+`datasource_name` is present only when the problem exists inside that datasource's assigned reviewers
+and not for the plan as a whole. One stage can appear under both warnings, and one plan can have
+several findings under the same check (one per stage and datasource), so `subject_id` does not identify
+a finding. A routing policy can set another approval count for a single query; the checks use the
+plan's. Who counts as eligible:
+[docs/05-backend.md → Review coverage](05-backend.md#review-coverage-1463).
+
+`UPDATE_AVAILABLE` reads the cached update status and never waits for it. It is therefore also `PASSED`
+whenever that status is not a clear yes: the update check is switched off, has not finished yet or
+failed, the build metadata is missing, or the running build is a pre-release. Like any other read of
+that status, the call may start its background refresh.
+
+One failing check owner never fails the response. Its checks are reported as `ERROR` with no findings,
+its areas are left out, the reason goes to the server log, and every other check still reports.
+
+**Response 401:** Not authenticated. **Response 403:** Caller lacks `SETUP_PROGRESS_VIEW`.
 
 ### GET /admin/governance-domains
 
@@ -10324,12 +10609,14 @@ covers exactly what will execute.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `recurrence_rule?` + `recurrence_until?` (a recurring series, #979 — [see below](#recurring-api-requests-979)), `submission_reason?` (`EMERGENCY_ACCESS` = break-glass; `RECURRING` is reserved for occurrences and answers `403`). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). `request_path` is normally relative to the connector's `base_url`; an absolute one (`http://` / `https://`) must keep the base URL's scheme, host and port, or the call is refused with `422 API_REQUEST_PATH_NOT_ALLOWED` (#1523) — the connector's credentials, mTLS client certificate and TLS settings go wherever the call goes. An absolute path whose authority does not parse or contains a `{{…}}` placeholder is refused the same way. A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. On a connector that has a schema, a call without an `operation_id` always goes to review: the connector's review flags, a review plan that waives approval and an `AUTO_APPROVE` routing policy do not approve it ([docs/17 §4](17-api-governance.md#4-governed-call-pipeline)). |
-| `GET` | `/api-requests` | List requests (admins see all; others their own), newest first, then by `id`. Paginated. The occurrences of a recurring series are left out; read them through `/api-requests/{id}/occurrences`, or filter by `trace_id` / `span_id` (#979). Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, and `response_content_type`. |
-| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged), and the five recurrence fields of [a recurring series](#recurring-api-requests-979) (#979; absent when not recurring). A paginated request also carries `pages_fetched` and `pagination_stop_reason` (#980): `END`, `MAX_PAGES`, `BYTE_CAP`, `RATE_LIMIT`, `UPSTREAM_ERROR` or `TIME_LIMIT`. Both are absent when the request ran as a single call. |
+| `POST` | `/api-requests` | Submit a governed API call (`202`): `connector_id`, `operation_id?`, `verb`, `request_path`, `request_headers?`, `query_params?` (#517), `body_type?` (`NONE`/`RAW`/`FORM_DATA`/`FORM_URLENCODED`/`BINARY`, default `RAW`; #517), `request_content_type?` (for `RAW`), `request_body?` (raw text or base64 for `BINARY`), `form_fields?` (`[{key,type,value,filename,content_type}]` for form bodies; file parts base64), `binary_filename?`, `variable_overrides?` (AF-613; per-request values for connector variables marked `overridable` — requires `can_override_variables` on the connector grant, max 32 entries, each bounded by `ACCESSFLOW_APIGOV_MAX_VARIABLE_VALUE_BYTES` and rejected if it contains CR/LF/NUL; a name outside the connector's overridable set is `422` with a uniform message so the set cannot be enumerated), `justification?`, `scheduled_for?`, `recurrence_rule?` + `recurrence_until?` (a recurring series, #979 — [see below](#recurring-api-requests-979)), `resubmission_of?` (#1456; the id of the caller's own declined API request that this one replaces, with the rule, the errors and the audit metadata of [`POST /queries`](#resubmission); on a break-glass call it is refused with `422 RESUBMISSION_SOURCE_INVALID`, `reason` = `EMERGENCY_ACCESS`), `submission_reason?` (`EMERGENCY_ACCESS` = break-glass; `RECURRING` is reserved for occurrences and answers `403`). The total encoded body is capped by `ACCESSFLOW_APIGOV_MAX_REQUEST_BODY_BYTES` (`422` when exceeded). `request_path` is normally relative to the connector's `base_url`; an absolute one (`http://` / `https://`) must keep the base URL's scheme, host and port, or the call is refused with `422 API_REQUEST_PATH_NOT_ALLOWED` (#1523) — the connector's credentials, mTLS client certificate and TLS settings go wherever the call goes. An absolute path whose authority does not parse or contains a `{{…}}` placeholder is refused the same way. A W3C `trace_id`/`span_id` is generated. Runs AI → routing → review. On a connector that has a schema, a call without an `operation_id` always goes to review: the connector's review flags, a review plan that waives approval and an `AUTO_APPROVE` routing policy do not approve it ([docs/17 §4](17-api-governance.md#4-governed-call-pipeline)). |
+| `GET` | `/api-requests` | List requests (admins see all; others their own), newest first, then by `id`. Paginated. The occurrences of a recurring series are left out; read them through `/api-requests/{id}/occurrences`, or filter by `trace_id` / `span_id` (#979). Optional filters: `status`, `connector_id`, `verb`, `submitted_by` (admin-only, #517), `trace_id`, `span_id` (#517), `from`, `to` (ISO-8601 instants; `from` inclusive, `to` exclusive). The response carries `submitted_by_email`, `body_type`, `trace_id`, `span_id`, `response_content_type`, and — on a resubmission — `resubmission_of_id` (#1456). |
+| `GET` | `/api-requests/{id}` | Get a request with its (masked) response snapshot + review decisions — each naming its reviewer — and, while `PENDING_REVIEW`, a `review_progress` block (#1360, [see below](#get-api-requestsid--review-decisions-and-progress)). Readable by the **submitter, a REVIEWER, or an ADMIN** in the org (parity with query detail / "View all query history"); anyone else gets `404`. The view also returns three read-only fields (#971): `throttled_until` (when a rate-limited `APPROVED` request may next run; absent when not throttled), `throttle_count` and `cost_micros` (the charge recorded on execution; absent when not charged), and the five recurrence fields of [a recurring series](#recurring-api-requests-979) (#979; absent when not recurring). A paginated request also carries `pages_fetched` and `pagination_stop_reason` (#980): `END`, `MAX_PAGES`, `BYTE_CAP`, `RATE_LIMIT`, `UPSTREAM_ERROR` or `TIME_LIMIT`. Both are absent when the request ran as a single call. `resubmission_of` and `resubmitted_as_id` link a resubmission with its original, as on [`GET /queries/{id}`](#get-queriesid--response) (#1456). |
+| `GET` | `/api-requests/{id}/composition` | **Submitter only, signed in** (an API key is refused). What the caller sent, with exact values, so an editor can be prefilled (#1456) — [see below](#get-api-requestsidcomposition--response-200). |
 | `GET` | `/api-requests/{id}/occurrences` | The occurrences of a recurring series (#979), newest first, paginated. Readable by whoever may read the series; anyone else gets `404`. [See below](#recurring-api-requests-979). |
 | `GET` | `/api-requests/{id}/response` | Download the full stored (masked, size-capped) response snapshot as an attachment in its captured `Content-Type` (#517). Same access guard as the detail endpoint (submitter / REVIEWER / ADMIN); `409` if no response is stored. |
 | `POST` | `/api-requests/{id}/cancel` | Submitter cancels a pending, scheduled-and-approved, or throttled-and-approved (`throttled_until` set, #972) request (`204`). An `APPROVED` recurring series can be stopped by its submitter **or any `API_REQUEST_REVIEW` holder** (#979); every other request stays submitter-only (`403`). The audit row names whoever cancelled, with `cancelled_by_reviewer: true` when that is not the submitter. `409 API_REQUEST_EXECUTION_IN_PROGRESS` once a run has started sending the request. |
+| `POST` | `/api-requests/{id}/nudge` | Remind the reviewers of your own API request in review (`204`, #1455). Same rules, `409 REVIEW_NUDGE_NOT_PENDING` and `429 REVIEW_NUDGE_TOO_SOON` as [`POST /queries/{id}/nudge`](#post-queriesidnudge--response-204). A caller who may read the request but did not submit it gets `403 API_REQUEST_PERMISSION_DENIED`; anyone else `404`. Audited as `API_REQUEST_REVIEW_NUDGED`. The detail read carries `nudge_available_at`. |
 | `POST` | `/api-requests/{id}/execute` | Submitter executes an APPROVED request against the upstream target. When the connector has been deactivated since approval, or the submitter's account has (an admin running it for them), nothing is sent: the answer is `200` with the request `FAILED` and an `error_message` saying which. `409 API_REQUEST_EXECUTION_IN_PROGRESS` when another run (a second call, or a job) already sent it or is sending it: nothing is sent and no rate-limit slot is used. A request whose run died answers the same until it moves to `FAILED` on its own. A recurring series and its occurrences are run by the job only and answer `409` (#979). **`429 API_CONNECTOR_QUOTA_EXCEEDED`** (#972) when the connector's `calls_per_minute` / `calls_per_day` (or the submitter's `per_user_share_percent` slice of them) is used up: the request stays `APPROVED`, `throttled_until` is stamped and `ApiRequestRunJob` runs it automatically once the limit allows. Problem properties: `limitKind` (`MINUTE`, `DAY`, `USER_MINUTE`, `USER_DAY`), `retryAfterSeconds`, `throttledUntil` (ISO-8601, the same instant as the request's `throttled_until`) and `queuedForRetry: true`. No `Retry-After` header is set, and the client should **not** re-call execute: the request is already queued, and a later call after the job has run it answers `409`. Break-glass executions are never throttled. The final URL — after dynamic-variable substitution — is re-checked against the connector's base URL origin: a call that would leave it is never sent, and the request ends `FAILED` with the reason in `error_message` (#1523). |
 | `POST` | `/api-requests/analyze` | Debounced AI risk preview of a draft call. AI failures answer with the same codes as `POST /queries/analyze` (#1313): `409 AI_ANALYSIS_DISABLED` (the connector has AI analysis off) and `409 AI_NOT_CONFIGURED` (no usable AI configuration is bound — none, a deleted one, or one of another organization); neither takes a rate-limit slot, unless the bound configuration lacks its API key (#580), `429 AI_RATE_LIMIT_EXCEEDED` (per-minute request cap; `limit`, `retryAfterSeconds`), `429 AI_BUDGET_EXCEEDED` (monthly token budget used up), `503 AI_PROVIDER_UNAVAILABLE` (the provider call failed; the underlying message is never returned), `422 AI_RESPONSE_INVALID` (unparseable model response; `reason`) and `422 AI_GUARDRAIL_BLOCKED` (a guardrail pattern matched before the model call). |
 | `POST` | `/api-requests/generate` | Text-to-API: plain English → draft call (schema connectors with `text_to_api_enabled` only; otherwise `422 API_REQUEST_VALIDATION_ERROR`). AI failures answer with the same codes as `/api-requests/analyze`, except `409 AI_ANALYSIS_DISABLED`: text-to-API has its own switch. |
@@ -10429,6 +10716,39 @@ Each entry of `decisions` names who decided (#1360), and a request in review rep
 - **Unlike queries**, the block is still returned when the plan yields no stage-1 rule; `pending_approvers` is then empty. That covers two cases the block does not tell apart: no review plan (or a plan with no approver rules at all), where any `API_REQUEST_REVIEW` holder may decide, and a plan whose rules all sit at stage 2 or later, where API review — which only ever decides at stage 1 — matches nobody and only `REVIEW_OVERRIDE` holders can decide.
 - It is display data. Who may actually decide is determined by the review service alone, so a row here is not a guarantee of eligibility.
 
+### GET /api-requests/{id}/composition — Response 200
+
+Returns the stored call of the caller's **own** API request, in any status (#1456). It is the only read
+that shows the stored headers, parameters and body, and it exists so that a declined request can be
+edited and [resubmitted](#resubmission).
+
+```json
+{
+  "connector_id": "uuid",
+  "operation_id": "createCharge",
+  "verb": "POST",
+  "request_path": "/v1/charges",
+  "request_headers": { "Idempotency-Key": "abc" },
+  "query_params": { "expand": "customer" },
+  "body_type": "RAW",
+  "request_content_type": "application/json",
+  "request_body": "{\"amount\": 100}",
+  "form_fields": [],
+  "variable_overrides": {},
+  "justification": "Refund for ticket #8821"
+}
+```
+
+The fields are those of `POST /api-requests`. One that was not sent is omitted, except `body_type`,
+which is then `RAW`, and the maps and `form_fields`, which are then empty. Values are returned exactly
+as they were typed, so a header may hold a credential: treat the response as sensitive. Connector credentials and resolved dynamic
+variables are not part of it.
+
+**Errors:**
+- `401 UNAUTHORIZED` — missing or invalid JWT.
+- `403 API_REQUEST_COMPOSITION_SESSION_REQUIRED` — the request was authenticated with an API key. Only a signed-in session can read a composition. Decided before the lookup, so the answer is the same for any id.
+- `404 API_REQUEST_NOT_FOUND` — no such request in the caller's organization, or the caller is not its submitter. Unlike `GET /api-requests/{id}`, no permission widens this: reviewers, `QUERY_VIEW_ALL` holders and admins get the same `404`.
+
 ### POST /api-requests/{id}/replay — Response 202
 
 Clones a recorded API request that has reached a **terminal** status (`EXECUTED`, `FAILED`, `REJECTED`, `TIMED_OUT`, `CANCELLED`) into a **new governed submission** (#886). The request body is empty.
@@ -10452,7 +10772,7 @@ The replay writes exactly one audit row — the new request's `API_REQUEST_SUBMI
 
 **Errors:**
 - `401 UNAUTHORIZED` — missing or invalid JWT.
-- `404 API_REQUEST_NOT_FOUND` — the source does not exist in the caller's organization, or the caller is not its submitter. Unlike `GET /api-requests/{id}`, `QUERY_VIEW_ALL` does not widen this: no read surface shows the stored headers, body or form files, so replaying another user's request would resend input — a typed API key, say — the caller never saw, under the caller's name.
+- `404 API_REQUEST_NOT_FOUND` — the source does not exist in the caller's organization, or the caller is not its submitter. Unlike `GET /api-requests/{id}`, `QUERY_VIEW_ALL` does not widen this: only the submitter can read the stored headers, body or form files ([composition](#get-api-requestsidcomposition--response-200)), so replaying another user's request would resend input — a typed API key, say — the caller never saw, under the caller's name.
 - `409 API_REQUEST_INVALID_STATE` — the source is not terminal (`currentStatus`).
 - `422 API_REPLAY_OPERATION_UNAVAILABLE` — the source's operation is no longer in the connector's catalog (`operationId`).
 - Anything `POST /api-requests` raises for the new submission: `403 API_REQUEST_PERMISSION_DENIED`, `422 API_REQUEST_VALIDATION_ERROR`, `422 API_REQUEST_PATH_NOT_ALLOWED` (a source row stored before #1523 with an absolute path off the connector's origin), `404 API_CONNECTOR_NOT_FOUND`.
@@ -10845,6 +11165,7 @@ submitter for every downstream rule, including "a submitter can never approve th
 | `GET` | `/deployment-requests/{id}` | Get one request with its AI analysis summary and review decisions. Visible to the **submitter**, and to any holder of **`DEPLOYMENT_REVIEW`** or **`QUERY_ADMIN`** in the organization; everyone else gets `404` (never `403` — the endpoint is not an existence oracle). The response also carries **`canReview`** and, while the request is `PENDING_REVIEW`, **`review_progress`** (#1361) — see below. |
 | `GET` | `/deployment-requests/{id}/verification-samples` | The request's post-deployment verification samples (#1025), oldest first (`sampled_at` ascending) — one entry per check per tick, plus any [pipeline-pushed samples](#pipeline-pushed-samples-1331). Not paginated: a window is bounded by `window / sample_interval × checks` scheduled samples plus at most 500 pushed ones. Same visibility as the detail read (submitter, `DEPLOYMENT_REVIEW`, `QUERY_ADMIN`); anyone else — and an id in another organization — gets `404 DEPLOYMENT_REQUEST_NOT_FOUND`, never `403`. An unverified request returns `[]`. See [Post-deployment verification](#post-deployment-verification-1025). |
 | `POST` | `/deployment-requests/{id}/cancel` | Submitter cancels the request (`204`). Allowed from `PENDING_REVIEW`, or from `APPROVED` while a `scheduledFor` deferral is still in the future. `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED` for a non-submitter, `409 DEPLOYMENT_REQUEST_INVALID_STATE` otherwise. |
+| `POST` | `/deployment-requests/{id}/nudge` | Remind the undecided reviewers of your own deployment request in review (`204`, #1455). Same rules, `409 REVIEW_NUDGE_NOT_PENDING` and `429 REVIEW_NUDGE_TOO_SOON` as [`POST /queries/{id}/nudge`](#post-queriesidnudge--response-204). A caller who may read the request but did not submit it gets `403 DEPLOYMENT_REQUEST_PERMISSION_DENIED`; anyone else `404`. Audited as `DEPLOYMENT_REVIEW_NUDGED` with `trigger: "manual"`. The detail read carries `nudge_available_at`. |
 
 **`canReview` on the detail response (#770).** A boolean saying whether **the calling viewer** may
 record a decision on this request right now. It is the same predicate
@@ -12113,10 +12434,13 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `API_PAGINATION_CONFIG_INVALID` | 422 | A pagination config is incomplete for its strategy, out of range, uses something other than a dot-path, or names an operation missing from the connector's catalog when it has one (#980). `detail` is localized. |
 | `API_RECURRENCE_INVALID` | 400 | The recurrence of a submitted API request is unusable (#979): bad rule, an end without a rule or a rule without an end, too short an interval, no occurrence before the end, or combined with `scheduled_for` or break-glass. `detail` is localized. |
 | `API_REQUEST_SELF_APPROVAL` | 403 | The submitter attempted to approve their own request. |
+| `API_REQUEST_COMPOSITION_SESSION_REQUIRED` | 403 | `GET /api-requests/{id}/composition` was called with an API key; it needs a signed-in session (#1456). |
 | `API_REQUEST_PERMISSION_DENIED` | 403 | Caller lacks read/write/break-glass on the connector. |
 | `API_REQUEST_VALIDATION_ERROR` | 422 | The call failed validation against the connector schema (`reason`). |
 | `API_REQUEST_PATH_NOT_ALLOWED` | 422 | An absolute `request_path` names a scheme, host or port other than the connector's `base_url`, or an authority that does not parse or contains a `{{…}}` placeholder (#1523). |
 | `API_REPLAY_OPERATION_UNAVAILABLE` | 422 | A replayed request's operation is no longer in the connector's catalog (`operationId`, #886). |
+| `RESUBMISSION_SOURCE_NOT_FOUND` | 404 | `resubmission_of` names no query (or API request) of the caller's own (#1456). The same answer for a missing one and for someone else's. |
+| `RESUBMISSION_SOURCE_INVALID` | 422 | The request named by `resubmission_of` cannot be resubmitted: `reason` is its status, `RECURRING_OCCURRENCE`, or `EMERGENCY_ACCESS` for a break-glass API call (#1456). |
 | `API_RESPONSE_DIFF_NOT_AVAILABLE` | 404 | The API request has no stored response snapshot, or there is no previous run to diff against (`apiRequestId`, #887). |
 | `API_RESPONSE_DIFF_INCOMPATIBLE` | 422 | The `against` request is not an earlier `EXECUTED` run of the same connector + operation with a stored snapshot (#887). |
 | `API_RESPONSE_DIFF_UNSUPPORTED` | 422 | A response being diffed is neither JSON nor XML, or does not parse (`contentType`, #887). |
@@ -12197,6 +12521,7 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `USER_NOTIFICATION_NOT_FOUND` | 404 | `UserNotificationNotFoundException` | The notification id does not belong to the authenticated caller. |
 | `UNSUPPORTED_LANGUAGE` | 400 | `UnsupportedLanguageException` | A BCP-47 code in a localization request is not one of the eight supported languages. Body includes `language`. |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | `LanguageNotInAllowedListException` | User attempted to pick a language that is not in the org's `available_languages`. Body includes `language`. |
+| `USER_PREFERENCE_INVALID` | 400 | `UserPreferenceInvalidException` | A key, a value or the resulting document was refused by [`/me/preferences`](#me-preferences-mepreferences). Body includes `reason`, and `key` when a single key is at fault. |
 | `ILLEGAL_LOCALIZATION_CONFIG` | 400 | `IllegalLocalizationConfigException` | Empty `available_languages`, or `default_language` not in `available_languages`. |
 | `API_KEY_NOT_FOUND` | 404 | `ApiKeyNotFoundException` | Unknown API key id, or the key is owned by another user. |
 | `API_KEY_DUPLICATE_NAME` | 409 | `ApiKeyDuplicateNameException` | The caller already has an API key with the requested name. |

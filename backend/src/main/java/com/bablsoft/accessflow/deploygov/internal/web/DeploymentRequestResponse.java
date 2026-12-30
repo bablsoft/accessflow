@@ -63,7 +63,9 @@ public record DeploymentRequestResponse(
         /** Approval progress (#1361); null (omitted) unless this is the detail of a request in review. */
         ReviewProgress reviewProgress,
         /** The governed queries this deployment ships (#1030), in trigger order; never null. */
-        List<DeploymentLinkedQueryResponse> linkedQueries) {
+        List<DeploymentLinkedQueryResponse> linkedQueries,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else. */
+        Instant nudgeAvailableAt) {
 
     public record ReviewProgress(int currentStage, int requiredApprovals, List<StageDetail> stages) {
 
@@ -132,6 +134,7 @@ public record DeploymentRequestResponse(
                 view.verificationFinishedAt(), view.verificationDetail(),
                 VerificationSnapshot.from(view.verificationSnapshot()),
                 ReviewProgress.from(view.reviewProgress()),
-                view.linkedQueries().stream().map(DeploymentLinkedQueryResponse::from).toList());
+                view.linkedQueries().stream().map(DeploymentLinkedQueryResponse::from).toList(),
+                view.nudgeAvailableAt());
     }
 }

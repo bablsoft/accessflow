@@ -20,6 +20,19 @@ class QueryListFilterTest {
     }
 
     @Test
+    void shorterConstructorsKeepTheRunsOfRecurringSeries() {
+        assertThat(new QueryListFilter(null, null, null, null, null, null, null, "app").excludeOccurrences()).isFalse();
+        assertThat(new QueryListFilter(null, null, null, null, null, null, null).excludeOccurrences()).isFalse();
+    }
+
+    @Test
+    void restrictingKeepsTheOccurrenceExclusion() {
+        var filter = new QueryListFilter(null, null, null, null, null, null, null, null, null, true);
+
+        assertThat(filter.restrictedTo(Set.of(A)).excludeOccurrences()).isTrue();
+    }
+
+    @Test
     void restrictingAnUnrestrictedFilterTakesTheAllowedSet() {
         var filter = new QueryListFilter(UUID.randomUUID(), null, A, null, null, null, null, "app");
 
@@ -32,7 +45,8 @@ class QueryListFilterTest {
 
     @Test
     void restrictingARestrictedFilterIntersects() {
-        var filter = new QueryListFilter(null, null, null, null, null, null, null, null, Set.of(A, B));
+        var filter = new QueryListFilter(null, null, null, null, null, null, null, null, Set.of(A, B),
+                false);
 
         assertThat(filter.restrictedTo(Set.of(B)).datasourceIds()).containsExactly(B);
         assertThat(filter.restrictedTo(Set.of()).datasourceIds()).isEmpty();
@@ -41,7 +55,7 @@ class QueryListFilterTest {
     @Test
     void theRestrictionIsCopied() {
         var ids = new HashSet<>(Set.of(A));
-        var filter = new QueryListFilter(null, null, null, null, null, null, null, null, ids);
+        var filter = new QueryListFilter(null, null, null, null, null, null, null, null, ids, false);
         ids.add(B);
 
         assertThat(filter.datasourceIds()).containsExactly(A);

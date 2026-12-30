@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.apigov.api.ApiResponseDiffCommand;
 import com.bablsoft.accessflow.apigov.api.ApiResponseDiffService;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.QueryStatus;
+import com.bablsoft.accessflow.security.api.ApiKeyAuthentication;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.serviceaccounts.api.OnBehalfOfPrincipalService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -57,7 +58,10 @@ class ApiRequestController {
     @ApiResponse(responseCode = "400", description = "Validation error, or an unusable recurrence "
             + "(API_RECURRENCE_INVALID)")
     @ApiResponse(responseCode = "403", description = "No permission on the connector")
-    @ApiResponse(responseCode = "422", description = "Schema validation failed")
+    @ApiResponse(responseCode = "404", description = "Connector not found, or resubmission_of is not one "
+            + "of the caller's requests (RESUBMISSION_SOURCE_NOT_FOUND)")
+    @ApiResponse(responseCode = "422", description = "Schema validation failed, or the original cannot be "
+            + "resubmitted (RESUBMISSION_SOURCE_INVALID)")
     ApiRequestResponse submit(@Valid @RequestBody SubmitApiRequestRequest body,
                               Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
@@ -104,6 +108,20 @@ class ApiRequestController {
         var caller = claims(authentication);
         return ApiRequestResponse.from(requestService.get(id, caller.organizationId(), caller.userId(),
                 caller.permissions()));
+    }
+
+    @GetMapping("/{id}/composition")
+    @Operation(summary = "Read back the headers, parameters and body of your own API request",
+            description = "Submitter only, in any status, so a declined request can be edited and "
+                    + "resubmitted. Needs a signed-in session: an API key is refused. Values are returned exactly as typed and may include credentials.")
+    @ApiResponse(responseCode = "200", description = "The stored call")
+    @ApiResponse(responseCode = "403", description = "The request was authenticated with an API key")
+    @ApiResponse(responseCode = "404",
+            description = "Not found in caller's org, or the caller is not its submitter (admins included)")
+    ApiRequestCompositionResponse composition(@PathVariable UUID id, Authentication authentication) {
+        var caller = claims(authentication);
+        return ApiRequestCompositionResponse.from(requestService.getComposition(id,
+                caller.organizationId(), caller.userId(), authentication instanceof ApiKeyAuthentication));
     }
 
     @GetMapping("/{id}/occurrences")
@@ -162,6 +180,23 @@ class ApiRequestController {
     void cancel(@PathVariable UUID id, Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);
         requestService.cancel(new ApiRequestService.CancelCommand(id, caller.organizationId(),
+                caller.userId(), caller.permissions(), auditContext.ipAddress(), auditContext.userAgent()));
+    }
+
+    @PostMapping("/{id}/nudge")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Remind the reviewers of your own API request in review",
+            description = "Sends the same reminder as the review plan's nudge cadence, at most once "
+                    + "per cooldown counted from the submission or the last reminder.")
+    @ApiResponse(responseCode = "204", description = "Reviewers reminded")
+    @ApiResponse(responseCode = "403", description = "Caller may read the request but did not submit it")
+    @ApiResponse(responseCode = "404", description = "Request not found, or not readable by the caller")
+    @ApiResponse(responseCode = "409", description = "Request is not in review (REVIEW_NUDGE_NOT_PENDING)")
+    @ApiResponse(responseCode = "429", description = "Cooldown not over (REVIEW_NUDGE_TOO_SOON); see "
+            + "Retry-After and nudge_available_at")
+    void nudge(@PathVariable UUID id, Authentication authentication, RequestAuditContext auditContext) {
+        var caller = claims(authentication);
+        requestService.nudge(new ApiRequestService.NudgeCommand(id, caller.organizationId(),
                 caller.userId(), caller.permissions(), auditContext.ipAddress(), auditContext.userAgent()));
     }
 
