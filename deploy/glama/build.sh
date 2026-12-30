@@ -66,8 +66,15 @@ for f in "$HERE"/../postgres-init/*.sql; do
 done
 pg_ctlcluster 17 main stop
 
-# First start: runs the migrations now, so the sandbox only pays for a normal boot. It also proves
-# that the image answers tools/list.
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | "$OPT/start.sh" > /tmp/tools.json
-jq -e '.result.tools | length > 0' /tmp/tools.json
-rm /tmp/tools.json
+# First start: runs the migrations now, so the sandbox only pays for a normal boot. It also records
+# the server's own answers to the discovery calls, which bridge.mjs replays, and fails without tools.
+"$OPT/start.sh" > /tmp/replies.json <<'MCP'
+{"jsonrpc":"2.0","id":"initialize","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"build","version":"1"}}}
+{"jsonrpc":"2.0","id":"tools/list","method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":"resources/list","method":"resources/list","params":{}}
+{"jsonrpc":"2.0","id":"prompts/list","method":"prompts/list","params":{}}
+MCP
+jq -s 'map(select(.result) | {(.id): .result}) | add' /tmp/replies.json > /tmp/discovery.json
+jq -e '.initialize and (."tools/list".tools | length > 0)' /tmp/discovery.json
+mv /tmp/discovery.json "$OPT/discovery.json"
+rm /tmp/replies.json
