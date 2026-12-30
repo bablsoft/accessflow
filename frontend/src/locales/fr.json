@@ -7869,6 +7869,28 @@
     },
     "filters": {
       "invalid_id": "ID non valide : ce filtre n’est pas appliqué"
+    },
+    "views": {
+      "label": "Vues enregistrées",
+      "actions": "Actions sur les vues",
+      "all": "Tout",
+      "save_as": "Enregistrer comme nouvelle vue",
+      "update": "Mettre à jour « {{name}} »",
+      "rename": "Renommer la vue",
+      "set_default": "Définir par défaut",
+      "remove_default": "Ne plus utiliser par défaut",
+      "delete_confirm_title": "Supprimer cette vue ?",
+      "delete_confirm_body": "« {{name}} » est supprimée de tous les navigateurs où vous vous connectez. La liste conserve ses filtres actuels.",
+      "default_badge": "Par défaut",
+      "modified_hint": "Modifiée",
+      "name_label": "Nom",
+      "name_required": "Saisissez un nom",
+      "name_max": "Le nom peut comporter au maximum {{max}} caractères",
+      "make_default": "En faire ma vue par défaut",
+      "saved": "Vue enregistrée",
+      "deleted": "Vue supprimée",
+      "load_error": "Impossible de charger vos vues enregistrées",
+      "save_error": "Impossible de modifier la vue"
     }
   }
 }

@@ -65,4 +65,34 @@ describe('useListUrlState', () => {
     act(() => result.current.list.reset());
     expect(result.current.location.search).toBe('?tab=queries');
   });
+
+  describe('freshEntry (#1507)', () => {
+    it('names the entry of a visit without parameters of the list', () => {
+      const { result } = setup('/x?tab=queries');
+      expect(result.current.list.freshEntry).toBe(result.current.location.key);
+    });
+
+    it('is null when the URL names a parameter, even with a malformed value', () => {
+      expect(setup('/x?status=nope').result.current.list.freshEntry).toBeNull();
+    });
+
+    it('stays null for an entry the list has cleared, also after coming back to it', () => {
+      const { result } = setup('/x?status=OPEN');
+      act(() => result.current.list.reset());
+      expect(result.current.location.search).toBe('');
+      expect(result.current.list.freshEntry).toBeNull();
+
+      act(() => void result.current.navigate('/other'));
+      expect(result.current.list.freshEntry).not.toBeNull();
+      act(() => void result.current.navigate(-1));
+      expect(result.current.list.freshEntry).toBeNull();
+    });
+
+    it('keeps the state another part of the app put on the entry', () => {
+      const { result } = setup('/x');
+      act(() => void result.current.navigate('/x', { state: { from: 'here' } }));
+      act(() => result.current.list.set({ status: 'OPEN' }));
+      expect(result.current.location.state).toMatchObject({ from: 'here' });
+    });
+  });
 });

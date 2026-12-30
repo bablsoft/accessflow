@@ -7869,6 +7869,28 @@
     },
     "filters": {
       "invalid_id": "No es un ID válido, por lo que este filtro no se aplica"
+    },
+    "views": {
+      "label": "Vistas guardadas",
+      "actions": "Acciones de vista",
+      "all": "Todo",
+      "save_as": "Guardar como vista nueva",
+      "update": "Actualizar «{{name}}»",
+      "rename": "Cambiar nombre de la vista",
+      "set_default": "Establecer como predeterminada",
+      "remove_default": "Quitar como predeterminada",
+      "delete_confirm_title": "¿Eliminar esta vista?",
+      "delete_confirm_body": "«{{name}}» se elimina de todos los navegadores en los que inicie sesión. La lista conserva sus filtros actuales.",
+      "default_badge": "Predeterminada",
+      "modified_hint": "Modificada",
+      "name_label": "Nombre",
+      "name_required": "Introduzca un nombre",
+      "name_max": "El nombre puede tener como máximo {{max}} caracteres",
+      "make_default": "Usar como mi vista predeterminada",
+      "saved": "Vista guardada",
+      "deleted": "Vista eliminada",
+      "load_error": "No se pudieron cargar sus vistas guardadas",
+      "save_error": "No se pudo cambiar la vista"
     }
   }
 }

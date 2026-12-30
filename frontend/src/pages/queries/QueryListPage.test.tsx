@@ -7,7 +7,7 @@ import dayjs from 'dayjs';
 import { AxiosError, AxiosHeaders } from 'axios';
 import '@/i18n';
 import { usePreferencesStore } from '@/store/preferencesStore';
-import type { QueryListItem } from '@/types/api';
+import type { QueryListItem, SavedView } from '@/types/api';
 
 const { listQueriesMock, listDatasourcesMock } = vi.hoisted(() => ({
   listQueriesMock: vi.fn(),
@@ -21,6 +21,14 @@ vi.mock('@/api/queries', async () => ({
 vi.mock('@/api/datasources', async () => ({
   ...(await vi.importActual<typeof import('@/api/datasources')>('@/api/datasources')),
   listDatasources: listDatasourcesMock,
+}));
+
+const { listSavedViewsMock } = vi.hoisted(() => ({
+  listSavedViewsMock: vi.fn(() => Promise.resolve([] as SavedView[])),
+}));
+vi.mock('@/api/savedViews', async () => ({
+  ...(await vi.importActual<typeof import('@/api/savedViews')>('@/api/savedViews')),
+  listSavedViews: listSavedViewsMock,
 }));
 
 const { QueryListPage } = await import('./QueryListPage');
@@ -214,6 +222,68 @@ describe('QueryListPage (#1506)', () => {
       act(() => void view.client.invalidateQueries({ queryKey: ['queries', 'list'] }));
       await loadError();
       expect(screen.getByText('aaaaaaaa')).toBeInTheDocument();
+    });
+  });
+
+  describe('with a default view (#1507)', () => {
+    const view = (partial: Partial<SavedView> = {}): SavedView => ({
+      id: 'v-1',
+      list: 'queries',
+      name: 'Failed DDL',
+      is_default: true,
+      state: { v: 1, filters: { status: 'FAILED', query_type: 'DDL' }, hidden_columns: ['submitter'] },
+      created_at: '',
+      updated_at: '',
+      ...partial,
+    });
+
+    beforeEach(() => {
+      listSavedViewsMock.mockReset().mockResolvedValue([view()]);
+    });
+
+    it('opens a bare visit with it, and loads the list once', async () => {
+      const page = await renderPage();
+      expect(search()).toBe('?status=FAILED&query_type=DDL');
+      expect(headers(page)).not.toContain('Submitter');
+      expect(filterBar().getByText('Failed DDL')).toBeInTheDocument();
+      expect(listQueriesMock.mock.calls).toEqual([
+        [{ status: 'FAILED', query_type: 'DDL', page: 0, size: 20 }],
+      ]);
+    });
+
+    it('leaves a link with a parameter of the list alone, even an unusable one', async () => {
+      await renderPage('?status=NOPE');
+      expect(listQueriesMock.mock.calls).toEqual([[{ page: 0, size: 20 }]]);
+    });
+
+    it('waits for the views before it loads, and opens unfiltered without a default', async () => {
+      let settle: (views: SavedView[]) => void = () => undefined;
+      listSavedViewsMock.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+      const page = mount();
+      await waitFor(() => expect(listSavedViewsMock).toHaveBeenCalled());
+      expect(page.container.querySelector('.ant-skeleton')).not.toBeNull();
+      expect(listQueriesMock).not.toHaveBeenCalled();
+      await act(async () => settle([view({ is_default: false })]));
+      await screen.findByText('aaaaaaaa');
+      expect(listQueriesMock.mock.calls).toEqual([[{ page: 0, size: 20 }]]);
+    });
+
+    it('loads unfiltered when the views cannot be loaded', async () => {
+      listSavedViewsMock.mockRejectedValue(new Error('down'));
+      await renderPage();
+      expect(listQueriesMock.mock.calls).toEqual([[{ page: 0, size: 20 }]]);
+      expect(filterBar().getByText('Your saved views could not be loaded')).toBeInTheDocument();
+    });
+
+    it('applies what it can of a view with a retired status and an unknown datasource', async () => {
+      listSavedViewsMock.mockResolvedValue([
+        view({ state: { filters: { status: 'RETIRED', query_type: 'DDL', datasource_id: DS_UNKNOWN } } }),
+      ]);
+      await renderPage();
+      expect(listQueriesMock.mock.calls).toEqual([
+        [{ query_type: 'DDL', datasource_id: DS_UNKNOWN, page: 0, size: 20 }],
+      ]);
+      expect(filterBar().getByText('33333333…')).toBeInTheDocument();
     });
   });
 });

@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ColumnChooser, DataTable, StatusTag } from '@/components/layout';
+import { ColumnChooser, DataTable, SavedViewsPicker, StatusTag } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
 import { LoadError } from '@/components/common/LoadError';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
@@ -28,6 +28,7 @@ import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useDefaultView } from '@/hooks/useSavedViews';
 import { useAuthStore } from '@/store/authStore';
 import { createdSortColumn, onCreatedSort } from '@/utils/createdSort';
 import { timeAgo } from '@/utils/dateFormat';
@@ -76,7 +77,9 @@ const LOCKED_COLUMNS = ['id', 'status', 'actions'];
 export function QueryReviewsTab() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const { values, set } = useListUrlState(URL_PARAMS);
+  const listState = useListUrlState(URL_PARAMS);
+  const ready = useDefaultView('reviews_queries', listState);
+  const { values, set } = listState;
   const { page, sort } = values;
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
@@ -98,6 +101,7 @@ export function QueryReviewsTab() {
   const queueQuery = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),
+    enabled: ready,
     placeholderData: keepPreviousData,
   });
   const { data, isPending, isPlaceholderData } = queueQuery;
@@ -427,6 +431,12 @@ export function QueryReviewsTab() {
   return (
     <div className="u-flex u-col u-flex-1 u-min-h-0">
       <div className="af-triage-toolbar">
+        <SavedViewsPicker
+          listKey="reviews_queries"
+          listState={listState}
+          columns={columnOptions}
+          onApply={clearRowState}
+        />
         <span className="af-triage-toolbar-spacer" />
         <ColumnChooser listKey="reviews_queries" columns={columnOptions} />
         <TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />

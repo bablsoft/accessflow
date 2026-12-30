@@ -53,6 +53,37 @@
   font-variant-numeric: tabular-nums;
 }
 
+.af-saved-views {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+/* A long name gives way to the hint beside it. */
+.af-saved-views-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.af-saved-views-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The menu opens inside the picker and would otherwise wrap to its width. */
+.af-saved-views .ant-dropdown-menu-title-content {
+  max-width: var(--w-ctl-lg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-saved-views-hint {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+
 .af-column-chooser {
   position: relative;
   display: inline-flex;

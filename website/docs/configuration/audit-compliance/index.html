@@ -305,8 +305,9 @@
             <figcaption><code>/admin/audit-log</code> — filter, paginate, verify the HMAC chain, and export to CSV.</figcaption>
           </figure>
           <ol>
-            <li><strong>Filter and search.</strong> Narrow by action, resource type, actor user id, application, or resource id; an optional start/end date pair scopes the window. The filters are part of the address, so you can bookmark a view or send it to another auditor.</li>
+            <li><strong>Filter and search.</strong> Narrow by action, resource type, actor user id, application, or resource id; an optional start/end date pair scopes the window. The filters are part of the address, so you can bookmark the page or send the link to another auditor.</li>
             <li><strong>Arrange the table.</strong> Click the <em>When</em> heading to start with the oldest event, and use the <em>Columns</em> button to hide table columns you do not need. Both change only what you see on screen, not the CSV export.</li>
+            <li><strong>Save a view.</strong> To return to the same filters, sort order and columns, click the three-dot button beside the first drop-down and choose <em>Save as new view</em>. A date range is not saved with it. Set a view as the default to open the audit log with it. Saved views are visible only to you; see <a href="/docs/workflows/#saved-views">saved views</a> for the details.</li>
             <li><strong>Verify chain.</strong> The <em>Verify chain</em> button re-walks every row's HMAC link in order and surfaces the first mismatch — useful as a recurring auditor check.</li>
             <li><strong>Export CSV.</strong> Streams every event that matches the current filters as RFC 4180 CSV, newest first. The file always has the same full set of columns, including the IP address, user agent, chain hashes and metadata, even if you have hidden some in the table. Long-running exports respect the same query budget as the table view (use date filters to keep them bounded).</li>
           </ol>
