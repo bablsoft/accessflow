@@ -6,6 +6,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { muteRealtime } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -493,6 +494,8 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     // (see plan — useQuery is destructured for data + isLoading only). This
     // test prevents a regression where the 500 takes the SPA down or breaks
     // the table render. Adding a real error UI is out of scope for #265.
+    // Another spec's query would push an event that refetches the failing list, skeleton and all.
+    await muteRealtime(page);
     await page.route('**/api/v1/queries**', async (route) => {
       const req = route.request();
       const url = req.url();
