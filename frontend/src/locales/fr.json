@@ -7871,7 +7871,8 @@
     "review_reject": "Rejeter",
     "editor_submit": "Soumettre la requête",
     "editor_analyze": "Lancer l’analyse IA",
-    "editor_dry_run": "Lancer une simulation"
+    "editor_dry_run": "Lancer une simulation",
+    "editor_format": "Mettre en forme le SQL pendant l'édition"
   },
   "realtime_status": {
     "open": "Mises à jour en direct connectées",

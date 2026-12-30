@@ -43,10 +43,10 @@ export function ShortcutCheatSheet() {
         if (rows.length === 0) return null;
         return (
           <section key={group} className="af-shortcuts-group">
-            <h2 className="af-shortcuts-heading">
-              {t(`shortcuts.group_${group}`)}
+            <div className="af-shortcuts-heading">
+              <h2>{t(`shortcuts.group_${group}`)}</h2>
               {page && <span className="af-shortcuts-page">{t('shortcuts.on_this_page')}</span>}
-            </h2>
+            </div>
             <dl className="af-shortcuts-list">
               {rows.map((d) => (
                 <div key={d.id}>

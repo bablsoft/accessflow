@@ -23,6 +23,8 @@ interface ShortcutDefinitionShape {
   whileTyping?: boolean;
   /** Also works while an Ant Design modal is open. */
   whileModal?: boolean;
+  /** Also acts on the repeats of a held key. Only for plain keys: chords always do. */
+  whileHeld?: boolean;
   /** The sidebar entry a navigation shortcut leads to. */
   navId?: string;
 }
@@ -41,14 +43,15 @@ export const SHORTCUTS = [
   { id: 'nav.queries', keys: { sequence: ['g', 'q'] }, group: 'navigation', labelKey: 'shortcuts.nav_queries', navId: 'queries' },
   { id: 'nav.request_access', keys: { sequence: ['g', 'a'] }, group: 'navigation', labelKey: 'shortcuts.nav_request_access', navId: 'request-access' },
   { id: 'nav.datasources', keys: { sequence: ['g', 's'] }, group: 'navigation', labelKey: 'shortcuts.nav_datasources', navId: 'datasources' },
-  { id: 'review.next', keys: { key: 'j', aliases: ['ArrowDown'] }, group: 'review', labelKey: 'shortcuts.review_next' },
-  { id: 'review.previous', keys: { key: 'k', aliases: ['ArrowUp'] }, group: 'review', labelKey: 'shortcuts.review_previous' },
+  { id: 'review.next', keys: { key: 'j', aliases: ['ArrowDown'] }, group: 'review', labelKey: 'shortcuts.review_next', whileHeld: true },
+  { id: 'review.previous', keys: { key: 'k', aliases: ['ArrowUp'] }, group: 'review', labelKey: 'shortcuts.review_previous', whileHeld: true },
   { id: 'review.open', keys: { key: 'Enter' }, group: 'review', labelKey: 'shortcuts.review_open' },
   { id: 'review.approve', keys: { key: 'a' }, group: 'review', labelKey: 'shortcuts.review_approve' },
   { id: 'review.reject', keys: { key: 'r' }, group: 'review', labelKey: 'shortcuts.review_reject' },
   { id: 'editor.submit', keys: { key: 'Enter', mod: true }, group: 'editor', labelKey: 'shortcuts.editor_submit', whileTyping: true },
   { id: 'editor.analyze', keys: { key: 'Enter', mod: true, shift: true }, group: 'editor', labelKey: 'shortcuts.editor_analyze', whileTyping: true },
   { id: 'editor.dry_run', keys: { key: 'Enter', alt: true }, group: 'editor', labelKey: 'shortcuts.editor_dry_run', whileTyping: true },
+  { id: 'editor.format', keys: { key: 'f', mod: true, shift: true }, group: 'editor', labelKey: 'shortcuts.editor_format', whileTyping: true },
 ] as const satisfies readonly ShortcutDefinitionShape[];
 
 export type ShortcutId = (typeof SHORTCUTS)[number]['id'];
@@ -63,7 +66,9 @@ export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test
 
 type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
 
-export const normalizeKey = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
+/** Browser autofill sends key events without a `key`. */
+export const normalizeKey = (key: string | undefined) =>
+  (key?.length === 1 ? key.toLowerCase() : (key ?? ''));
 
 /** Whether one key press is `keys`. Always false for a sequence, which takes two. */
 export function matches(event: KeyPress, keys: ShortcutKeys): boolean {

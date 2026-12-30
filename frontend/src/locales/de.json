@@ -7871,7 +7871,8 @@
     "review_reject": "Ablehnen",
     "editor_submit": "Abfrage einreichen",
     "editor_analyze": "KI-Analyse ausführen",
-    "editor_dry_run": "Probelauf ausführen"
+    "editor_dry_run": "Probelauf ausführen",
+    "editor_format": "SQL beim Bearbeiten formatieren"
   },
   "realtime_status": {
     "open": "Live-Aktualisierungen verbunden",

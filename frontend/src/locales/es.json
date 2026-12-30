@@ -7871,7 +7871,8 @@
     "review_reject": "Rechazar",
     "editor_submit": "Enviar la consulta",
     "editor_analyze": "Ejecutar el análisis de IA",
-    "editor_dry_run": "Ejecutar una simulación"
+    "editor_dry_run": "Ejecutar una simulación",
+    "editor_format": "Formatear el SQL mientras lo editas"
   },
   "realtime_status": {
     "open": "Actualizaciones en vivo conectadas",

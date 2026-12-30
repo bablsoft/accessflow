@@ -342,7 +342,7 @@ Available to users holding `QUERY_REVIEW`:
 - Quick approve inline on the row. Reject opens `RejectModal` ([components/review/RejectModal.tsx](../frontend/src/components/review/RejectModal.tsx)) — a comment is required (the confirm button stays disabled until the textarea is non-whitespace), mirroring the backend `@NotBlank` constraint on `POST /reviews/{id}/reject`.
 - Selecting one or more rows reveals a **sticky action bar** above the table with "Approve selected", "Reject selected", "Request changes", and "Clear selection". Each button opens the shared `BulkDecisionModal` ([components/review/BulkDecisionModal.tsx](../frontend/src/components/review/BulkDecisionModal.tsx)), which collects one comment to apply to every selected query and submits to `POST /api/v1/reviews/bulk`. After submit, successful rows leave the queue; failed rows stay selected with a per-row status tag (Forbidden / Not pending review / Not found) so the reviewer can retry.
 - Row click opens the full detail page (`/queries/:id`) below 1440px; the row-actions column buttons stop propagation so they don't trigger navigation. At ≥ 1440px the queue is a **split view**: a click selects the row and `QueryReviewPreview` (`components/review/triage/`) shows its SQL, justification, AI summary and blocking-rule count beside the list, with Approve / Reject and an *Open full details* link; double-click or `Enter` opens the detail page. The preview is built from the queue payload — no extra request.
-- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` or the `TriageShortcuts` button opens the cheat sheet. The keys are entries of the [shortcut registry](#keyboard-shortcuts), which decides when they are left alone; the hook itself only leaves `Enter` to a sortable header. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
+- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` or the `TriageShortcuts` button opens the cheat sheet. The keys are entries of the [shortcut registry](#keyboard-shortcuts), which decides when they are left alone; the hook itself leaves `Enter` to a sortable header, and `Enter`, `A` and `R` alone when no request is selected. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
 - **Preview and optimistic decisions on every hub tab.** The API requests and Deployments tabs share the query tab's split view through the generic `ReviewPreview` (`components/review/triage/`), fed from the queue payload, and remove a decided row through `useOptimisticRemoval` (snapshot in `onMutate`, restored in `onError`). Their decisions still go through the comment modal; the comment travels in the mutation variables, not component state.
 - **Optimistic decisions.** Approve and reject remove the row from the cached queue in `onMutate` and move the selection to its neighbour (`nextActiveId`); `onError` restores the snapshot and shows the server's reason; `onSettled` invalidates. A completed rejection is announced with `message.success` — it is a successful action, not an error.
 - There is no sub-filter. The *Assigned to you* / *All pending* switch was removed (#1364): the endpoint already returns only what the caller can act on, and *Assigned to you* was merely the first eight rows of the same list. *Recently decided* went earlier, as no endpoint backs it.
@@ -1079,7 +1079,8 @@ them: a missing `vector` extension, `ACCESSFLOW_RAG_PGVECTOR_ENABLED=false` havi
 ### Topbar (`components/common/Topbar.tsx`)
 
 The app shell topbar contains: a mobile-nav menu button, a breadcrumb trail, the command-palette
-trigger, a realtime connection indicator, a light/dark theme toggle, the
+trigger, the keyboard-shortcuts button (hidden at ≤ 720px), a realtime connection indicator, a
+light/dark theme toggle, the
 [language switcher](#language-switcher), the notification bell, and the user menu.
 
 - **Breadcrumb.** Derived from the nav tree (`navModel.ts`): group › sub-section › destination, for
@@ -1088,25 +1089,32 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   it is a link back. Routes the menu does not list show no trail. The group and sub-section crumbs
   are hidden at ≤ 900px.
   On the settings hub (`/admin`), which is not in the tree, the page title is the only crumb.
-- **Command palette** (`components/command/CommandPalette.tsx`, `cmdk`). Opened by the trigger or
-  `⌘K` / `Ctrl+K` or `/` ([shortcut registry](#keyboard-shortcuts)). It searches every destination the user can see —
+- **Command palette** (`components/command/CommandPalette.tsx`, `cmdk`). Opened by its
+  trigger, by `⌘K` (`Ctrl+K`), or by the `/` key ([shortcut registry](#keyboard-shortcuts)). It searches every destination the user can see —
   the same permission- and domain-filtered tree the sidebar renders, plus the settings hub when it
   has cards for them — and lists recently visited
   destinations (`preferencesStore.navRecent`, newest first, capped at six), a few actions (new
   query, switch theme, profile) and the five most recent queries (fetched only while open, and
   only with `QUERY_SUBMIT_SELECT`). It replaces the earlier decision to ship no global search.
-- <a id="keyboard-shortcuts"></a>**Keyboard shortcuts** (`src/shortcuts/`). `definitions.ts` lists every shortcut of the app;
-  `ShortcutProvider`, mounted by `AppLayout`, holds the only shortcut listener on `window`; a component puts a
-  shortcut to use with `useShortcut(id, handler, { enabled, listed })`, and the handler mounted last
-  wins. A handler that returns `false` leaves the key alone. Plain keys are handled in the bubble
-  phase, so an open menu or a tab list that used the key comes first; they are ignored while typing,
-  in the column chooser and while an Ant Design modal is open. Chords work while typing, but only
-  `⌘K` works over a modal. `g` then a letter within a second opens a main destination: `d` dashboard,
-  `r` review queue, `e` query editor, `q` query history, `a` request access, `s` datasources. Only
-  destinations in the user's menu are registered, and the second key is always spent, so `g` `a`
-  never approves the selected request. `?`, or the button beside the search trigger, opens
-  `ShortcutCheatSheet`, which lists exactly the registered shortcuts. To add one: define it, register
-  a handler, and add its label to every locale file. Never add a page-level `keydown` listener.
+- <a id="keyboard-shortcuts"></a>**Keyboard shortcuts** (`src/shortcuts/`). `definitions.ts` lists every shortcut of the app.
+  `ShortcutProvider`, mounted by `AppLayout`, is the only code that listens for keys on `window`. A
+  component puts a shortcut to use with `useShortcut(id, handler, { enabled, listed })`, and the
+  handler mounted last wins. `enabled: false` leaves the keys their ordinary meaning; `listed: false`
+  still takes them but keeps the shortcut off the cheat sheet. A handler that returns `false` leaves
+  the key alone; `editor.format` always does, because CodeMirror binds that key itself.
+  - **Plain keys** are handled in the bubble phase, so an open menu or a tab list that used the key
+    comes first. They are ignored while typing, in the column chooser and while an Ant Design modal
+    is open.
+  - **Chords** are handled in the capture phase, ahead of CodeMirror, and work while typing. Only
+    `⌘K` works over a modal.
+  - **`g`, then a letter within a second**, opens a main destination: `d` dashboard, `r` review
+    queue, `e` query editor, `q` query history, `a` request access, `s` datasources. Only
+    destinations in the user's menu are registered. Within that second the letter is always spent,
+    so `g` `a` does not approve the selected request; after it, `a` is an ordinary key again.
+  - **`?`**, or the top-bar button, opens `ShortcutCheatSheet`: every registered shortcut that is
+    listed.
+  - **To add one**, define it, register a handler, and add its label to every locale file. Never add
+    a page-level `keydown` listener.
 - **Connection indicator.** `useConnectionStatus()` reads `websocketManager`'s status
   (`idle` / `connecting` / `open` / `reconnecting`); the dot is hidden while idle and pulses amber
   while reconnecting.

@@ -42,8 +42,15 @@ test.describe('keyboard shortcuts (#1478)', () => {
       await expect(editor).toContainText('SELECT ?');
       await expect(sheet).toHaveCount(0);
 
+      // CodeMirror binds the formatter itself; the registry must let the key through to it.
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('select 1');
+      await page.keyboard.press('ControlOrMeta+Shift+f');
+      await expect(editor).toContainText('SELECT');
+
       await page.getByRole('button', { name: 'Show keyboard shortcuts' }).click();
       await expect(sheet.getByText('Run a dry run')).toBeVisible();
+      await expect(sheet.getByText('Format the SQL while editing it')).toBeVisible();
       // This datasource has no AI, so there is no analysis to run.
       await expect(sheet.getByText('Run the AI analysis')).toHaveCount(0);
     } finally {

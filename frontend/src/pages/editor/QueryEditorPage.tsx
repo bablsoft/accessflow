@@ -246,7 +246,7 @@ function QueryEditor({
 
   // The guards are inside the handlers, not in `enabled`: a gated chord must still be taken, or
   // CodeMirror's own Mod-Enter would add a blank line to the statement.
-  const editorShown = ds !== null;
+  const editorShown = ds !== null && !datasourcesQuery.isError;
   useShortcut(
     'editor.submit',
     () => { if (canSubmit && ds) submitMutation.mutate(); },
@@ -262,6 +262,8 @@ function QueryEditor({
     () => { if (authoring.canDryRun) authoring.dryRun(); },
     { enabled: editorShown },
   );
+  // Listed only: `SqlEditor` binds the key itself and formats with the cursor in the text.
+  useShortcut('editor.format', () => false, { enabled: editorShown && authoring.canFormat });
 
   const discardDraft = () => {
     clearEditorDraft(userId);

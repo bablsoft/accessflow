@@ -50,6 +50,23 @@ describe('ShortcutProvider', () => {
     expect(press('Enter')).toBe(false);
   });
 
+  it('repeats a held key only for moving the selection', () => {
+    const next = vi.fn();
+    const approve = vi.fn();
+    render(
+      <ShortcutProvider>
+        <Use id="review.next" run={next} />
+        <Use id="review.approve" run={approve} />
+      </ShortcutProvider>,
+    );
+    for (const key of ['j', 'a']) {
+      press(key);
+      press(key, { repeat: true });
+    }
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(approve).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores plain keys, but not chords, while typing', () => {
     const plain = vi.fn();
     const chord = vi.fn();
@@ -231,6 +248,29 @@ describe('ShortcutProvider — sequences', () => {
     expect(nav).not.toHaveBeenCalled();
     press('a');
     expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not approve while the second key is held, or after a doubled first key', () => {
+    const { nav, approve } = setup();
+    press('g');
+    press('a');
+    press('a', { repeat: true });
+    press('g');
+    press('g');
+    press('a');
+    expect(approve).not.toHaveBeenCalled();
+    press('g');
+    press('g');
+    press('d');
+    expect(nav).toHaveBeenCalledTimes(1);
+  });
+
+  it('is cancelled by a registered chord', () => {
+    const { nav } = setup();
+    press('g');
+    press('k', { metaKey: true });
+    press('d');
+    expect(nav).not.toHaveBeenCalled();
   });
 
   it('is cancelled by a chord, but not by Shift or a held first key', () => {

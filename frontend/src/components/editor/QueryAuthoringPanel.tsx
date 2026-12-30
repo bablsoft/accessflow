@@ -21,6 +21,7 @@ import {
   usePreferencesStore,
   type EditorPanelId,
 } from '@/store/preferencesStore';
+import { shortcutHint } from '@/shortcuts/definitions';
 import type { Datasource } from '@/types/api';
 import type { QueryAuthoring, RightPanel } from './useQueryAuthoring';
 import '@/pages/editor/editor.css';
@@ -140,7 +141,7 @@ export function QueryAuthoringPanel({
           {authoring.canFormat && (
             <Button size="small" icon={<ThunderboltOutlined />} onClick={authoring.format}>
               {t('editor.format_button')}{' '}
-              <span className="kbd u-ml-1">⌘⇧F</span>
+              <span className="kbd u-ml-1">{shortcutHint('editor.format')}</span>
             </Button>
           )}
         </div>

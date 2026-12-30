@@ -7871,7 +7871,8 @@
     "review_reject": "Reject",
     "editor_submit": "Submit the query",
     "editor_analyze": "Run the AI analysis",
-    "editor_dry_run": "Run a dry run"
+    "editor_dry_run": "Run a dry run",
+    "editor_format": "Format the SQL while editing it"
   },
   "realtime_status": {
     "open": "Live updates connected",

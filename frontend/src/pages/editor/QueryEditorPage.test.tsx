@@ -615,6 +615,8 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
 
     fireEvent.keyDown(window, { key: 'Enter', metaKey: true, shiftKey: true });
     await waitFor(() => expect(analyzeOnlyMock).toHaveBeenCalled());
+    // SqlEditor binds the formatter itself, so the registry only lists it.
+    expect(fireEvent.keyDown(window, { key: 'f', ctrlKey: true, shiftKey: true })).toBe(true);
     // Plain Enter and other keys are left alone.
     fireEvent.keyDown(window, { key: 'Enter' });
     fireEvent.keyDown(window, { key: 'x', metaKey: true });

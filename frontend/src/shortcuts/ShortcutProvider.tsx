@@ -14,6 +14,7 @@ const CHORDS = SHORTCUT_DEFINITIONS.filter((d) => d.whileTyping);
 const PLAIN = SHORTCUT_DEFINITIONS.filter((d) => !d.whileTyping);
 
 const sequenceOf = ({ keys }: ShortcutDefinition) => ('sequence' in keys ? keys.sequence : null);
+const startsSequence = (key: string) => PLAIN.some((d) => sequenceOf(d)?.[0] === key);
 
 /** Attaches the app's keyboard shortcuts to `window`; returns the function that detaches them. */
 function listen(store: ShortcutStore): () => void {
@@ -53,21 +54,20 @@ function listen(store: ShortcutStore): () => void {
       return;
     }
     const key = normalizeKey(event.key);
+    if (startsSequence(key)) {
+      setPending(key);
+      return;
+    }
     if (first !== null) {
-      if (event.repeat && key === first) {
-        setPending(first);
-        return;
-      }
       // The second key belongs to the sequence even when it leads nowhere: `g` then `a` must not
       // approve the selected request for a user who has no such destination.
       run(PLAIN.find((d) => sequenceOf(d)?.[0] === first && sequenceOf(d)?.[1] === key), event);
       return;
     }
-    if (PLAIN.some((d) => sequenceOf(d)?.[0] === key)) {
-      setPending(key);
-      return;
-    }
-    run(PLAIN.find((d) => matches(event, d.keys)), event);
+    const definition = PLAIN.find((d) => matches(event, d.keys));
+    // A held key counts once, so holding the `a` of `g` `a` does not go on to approve.
+    if (event.repeat && !definition?.whileHeld) return;
+    run(definition, event);
   };
 
   window.addEventListener('keydown', onChord, true);

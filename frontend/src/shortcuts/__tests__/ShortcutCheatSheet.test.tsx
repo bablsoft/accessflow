@@ -43,6 +43,7 @@ describe('ShortcutCheatSheet', () => {
     expect(rowOf('Go to the query history')).toHaveTextContent('GthenQ');
     expect(rowOf('Next request')).toHaveTextContent('Jor↓');
     expect(screen.getByText('On this page')).toBeInTheDocument();
+    expect(screen.getByText('Review queue', { selector: 'h2' })).toHaveTextContent(/^Review queue$/);
     expect(screen.queryByText('Go to datasources')).toBeNull();
     expect(screen.queryByText('Approve')).toBeNull();
     expect(screen.queryByText('Query editor')).toBeNull();

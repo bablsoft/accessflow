@@ -92,6 +92,11 @@ describe('matches', () => {
     expect(matches(press('Enter', { altKey: true, metaKey: true }), keys)).toBe(false);
   });
 
+  it('matches nothing for an event without a key, which browser autofill sends', () => {
+    const event = { ...press(''), key: undefined } as unknown as KeyboardEvent;
+    expect(matches(event, { key: 'a' })).toBe(false);
+  });
+
   it('never matches a sequence with one key press', () => {
     expect(matches(press('g'), { sequence: ['g', 'd'] })).toBe(false);
   });

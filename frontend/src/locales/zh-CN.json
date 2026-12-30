@@ -7871,7 +7871,8 @@
     "review_reject": "拒绝",
     "editor_submit": "提交查询",
     "editor_analyze": "运行 AI 分析",
-    "editor_dry_run": "试运行"
+    "editor_dry_run": "试运行",
+    "editor_format": "编辑时格式化 SQL"
   },
   "realtime_status": {
     "open": "实时更新已连接",

@@ -7871,7 +7871,8 @@
     "review_reject": "거부",
     "editor_submit": "쿼리 제출",
     "editor_analyze": "AI 분석 실행",
-    "editor_dry_run": "드라이 런 실행"
+    "editor_dry_run": "드라이 런 실행",
+    "editor_format": "편집 중인 SQL 포맷"
   },
   "realtime_status": {
     "open": "실시간 업데이트 연결됨",
