@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
@@ -10,6 +10,7 @@ import type { Permission } from '@/utils/permissions';
 import type { AuthUser } from '@/api/auth';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { usePreferencesStore } from '@/store/preferencesStore';
+import { NO_SWITCHED_OFF_WORK } from '@/hooks/useSwitchedOffSurfaceWork';
 
 // The brand's VersionBadge queries the update endpoint; keep it silent so the nav assertions
 // below never depend on the network or on a resolved snapshot.
@@ -23,6 +24,24 @@ vi.mock('@/api/updates', () => ({
     status: 'UNKNOWN',
   }),
   updateKeys: { all: ['updates'], status: () => ['updates', 'status'] },
+}));
+
+// Switched-off self-service surfaces probe their queues and the user's own erasure requests; keep
+// those probes off the network and empty unless a test says otherwise.
+const switchedOff = vi.hoisted(() => ({
+  accessQueue: vi.fn(),
+  erasureQueue: vi.fn(),
+  myErasures: vi.fn(),
+}));
+const emptyPage = { content: [], page: 0, size: 1, total_elements: 0, total_pages: 0 };
+vi.mock('@/api/accessRequests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/accessRequests')>()),
+  listPendingAccessRequests: switchedOff.accessQueue,
+}));
+vi.mock('@/api/lifecycle', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/lifecycle')>()),
+  listErasureQueue: switchedOff.erasureQueue,
+  listMyErasures: switchedOff.myErasures,
 }));
 
 function renderSidebar(user: AuthUser, collapsed = false, route = '/dashboard') {
@@ -122,6 +141,12 @@ function expandAll() {
 
 beforeEach(() => {
   usePreferencesStore.setState({ navExpandedSubgroups: [] });
+});
+
+beforeEach(() => {
+  switchedOff.accessQueue.mockReset().mockResolvedValue(emptyPage);
+  switchedOff.erasureQueue.mockReset().mockResolvedValue(emptyPage);
+  switchedOff.myErasures.mockReset().mockResolvedValue(emptyPage);
 });
 
 describe('Sidebar', () => {
@@ -701,6 +726,25 @@ describe('Sidebar — unified review queue (#772)', () => {
       return Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href') ?? '');
     }
 
+    it('brings a switched-off review page back while its queue holds requests', async () => {
+      expandAll();
+      switchedOff.erasureQueue.mockResolvedValue({ ...emptyPage, total_elements: 1, total_pages: 1 });
+      const { container } = renderSidebar({ ...adminUser, offers_erasure_requests: false });
+
+      await waitFor(() => expect(hrefs(container)).toContain('/lifecycle/erasure-reviews'));
+      expect(hrefs(container)).not.toContain('/lifecycle/erasure');
+      expect(switchedOff.erasureQueue).toHaveBeenCalledWith({ size: 1 });
+    });
+
+    it('keeps Request erasure while the user has erasure requests of their own', async () => {
+      expandAll();
+      switchedOff.myErasures.mockResolvedValue({ ...emptyPage, total_elements: 2, total_pages: 1 });
+      const { container } = renderSidebar({ ...adminUser, offers_erasure_requests: false });
+
+      await waitFor(() => expect(hrefs(container)).toContain('/lifecycle/erasure'));
+      expect(hrefs(container)).not.toContain('/lifecycle/erasure-reviews');
+    });
+
     it('offers all four entries for a session that predates the flags', () => {
       expandAll();
       const { container } = renderSidebar(adminUser);
@@ -830,7 +874,7 @@ describe('Network zones entry', () => {
     permissions: [permission],
   });
   const showsNetworkZones = (user: AuthUser) =>
-    flattenNav(visibleNavGroups(buildNavGroups(identity), user)).some(
+    flattenNav(visibleNavGroups(buildNavGroups(identity), user, NO_SWITCHED_OFF_WORK)).some(
       (e) => e.item.to === '/admin/network-zones',
     );
 

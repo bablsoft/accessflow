@@ -112,7 +112,8 @@ react immediately because the SPA patches its cached user.
 `offers_access_requests` / `offers_erasure_requests` echo the organization's **self-service
 surface** flags (`organizations.offers_access_requests` / `.offers_erasure_requests`, default
 `true`): whether the SPA offers the just-in-time **Request access** entry (`/access-requests`) and
-the **Request erasure** entry (`/lifecycle/erasure`) in its navigation and dashboard widgets. Same
+the **Request erasure** entry (`/lifecycle/erasure`) — navigation, plus the access-request dashboard
+widget and request shortcuts (erasure has neither). Same
 contract as the `governs_*` pair — visibility only, carried by the same four payloads, changed
 through the same `PUT /admin/governance-domains`, and the SPA fails open when one is absent.
 
@@ -4398,8 +4399,8 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `POST` | `/admin/slack-app-config/test` | Post a test message to the default channel via the bot token *(ADMIN only)* |
 | `GET` | `/admin/setup-progress` | Onboarding progress for the caller's organization *(ADMIN only)* |
 | `GET` | `/admin/configuration-checkup` | Read-only checks for broken or risky configuration (#1462) *(`SETUP_PROGRESS_VIEW`)* |
-| `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses (#926) *(ADMIN only)* |
-| `PUT` | `/admin/governance-domains` | Replace both governance-domain flags for the caller's organization (#926) *(ADMIN only)* |
+| `GET` | `/admin/governance-domains` | Which governance domains the caller's organization uses and which self-service surfaces it offers (#926) *(ADMIN only)* |
+| `PUT` | `/admin/governance-domains` | Replace the governance-domain flags and change the self-service surface flags for the caller's organization (#926) *(ADMIN only)* |
 | `GET` | `/admin/governance-presets` | Quick-start governance presets, previewed for the caller's organization (#1434) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
 | `POST` | `/admin/governance-presets/{key}/apply` | Create the objects of a governance preset that the caller's organization does not have yet (#1435) *(needs `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE` and `SQL_REVIEW_MANAGE`)* |
 | `GET` | `/admin/datasource-health` | Per-datasource pool gauges + 24h query volume / latency / errors *(ADMIN only)* |
@@ -9502,8 +9503,9 @@ is left unchanged; a quota of `0` sets the limit to unlimited. This is the **cro
 change the answer given in the first-run wizard; an org admin changes it for their own tenant at
 [`PUT /admin/governance-domains`](#put-admingovernance-domains), and both paths write the same four
 columns. The flags decide what the SPA *offers* — onboarding checklist steps, sidebar sub-sections,
-review-hub tabs, the **Request access** / **Request erasure** entries and dashboard widgets — and
-never what anyone may access (#926).
+review-hub tabs, dashboard widgets and the **Request access** / **Request erasure** entries — and
+never what anyone may access (#926). The `ORGANIZATION_UPDATED` audit row of this path lists the
+four resulting flags on every update, including a name-only or quota-only one.
 
 **Response 200:** The updated organization response object.
 **Response 404:** `ORGANIZATION_NOT_FOUND`.

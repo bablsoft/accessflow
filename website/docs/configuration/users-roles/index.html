@@ -410,15 +410,19 @@
               calls</em> and <em>Gate CI/CD deployments</em>. An org admin does not need a platform
               admin for this: the same two switches live at <code>/admin/governance-domains</code>,
               under <strong>System</strong> in the sidebar.</li>
-            <li><strong>Offer self-service requests or not.</strong> Two more switches on both screens
-              decide whether people see <em>Request access</em> (temporary, approved access to a
-              datasource) — in the menu, on the dashboard, in the query editor and on
-              <strong>My access</strong> — and <em>Request erasure</em> (right-to-erasure requests).
-              Requests can still arrive through the API, and some may be waiting when you flip the
-              switch, so the review queue (<em>Access requests</em>, <em>Erasure review</em>) comes
-              back into the menu whenever it has something to decide, and people keep seeing the
-              requests they already filed under <strong>My requests</strong>. Both start on; a
-              team that only wants "submit a query, a colleague approves it" can turn them off.</li>
+            <li><strong>Offer self-service requests or not.</strong> Two more switches on both screens,
+              <em>Offer access requests</em> and <em>Offer erasure requests</em> (on the platform
+              screen, <em>Offer self-service …</em>), decide whether people
+              see <em>Request access</em> (temporary, approved access to a datasource) — in the menu,
+              on the dashboard, in the query editor and on <strong>My access</strong> — and
+              <em>Request erasure</em> (right-to-erasure requests) in the menu. Requests can still
+              arrive through the API, and some may be waiting when you flip a switch, so what is
+              already in flight stays reachable: the review pages (<em>Access requests</em>,
+              <em>Erasure review</em>) come back into the menu while they have something to decide,
+              people keep seeing their access requests under <strong>My requests</strong>, and
+              <em>Request erasure</em> stays in the menu for anyone who has erasure requests of their
+              own. Both start on; a team that only wants "submit a query, a colleague approves it"
+              can turn them off.</li>
             <li><strong>Disable a tenant.</strong> Use <em>Disable</em> as a kill-switch — its users are
               blocked at login (local <em>and</em> SSO) and every in-flight session stops on its next
               request. The block is immediate (no cache, no waiting for token expiry). <em>Enable</em>
@@ -426,8 +430,10 @@
           </ol>
           <p>
             <strong>What these switches actually do.</strong> They decide what the app
-            <em>shows</em>, not what anyone is allowed to do. Turning one off removes its
-            sidebar entries, its tab on the review queue, and its dashboard widgets, so a
+            <em>shows</em>, not what anyone is allowed to do. Turning a governance domain off
+            removes its sidebar entries, its tab on the review queue, and its dashboard widgets; a
+            self-service switch removes its entries except where requests are still in flight (see
+            above). Either way, a
             team that only governs databases is not looking at menus it will never use. Nobody
             loses a permission, no page stops working, and a link someone already has — from a
             notification, a bookmark, or a colleague — still opens. Turn the switch back on and

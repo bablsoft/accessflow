@@ -360,7 +360,7 @@ Available to users holding `QUERY_REVIEW`:
 One newest-first table of the signed-in user's own queries, API requests, deployments, request groups and access requests, with status, age since creation and, for a request in review, who it is waiting on (#1457). Lazy-loaded, no route guard; the sidebar entry sits after *Dashboard* and needs `QUERY_SUBMIT_SELECT`. The full list page of each governed kind is linked under the table.
 
 - **No endpoint of its own.** `hooks/useMyRequests.ts` runs one `useInfiniteQuery` (pages of 50) per kind over the existing readers. Its keys (`infiniteList(filters)`, `accessRequestKeys.infiniteMine(filters)`) sit under each domain's existing list prefix, so every invalidation of those lists refreshes this page too. Infinite data has another shape than a single page, so it must never share the `list(filters)` key.
-- **`submitted_by` is always sent** on the four lists that some roles (admins, and reviewers for deployments) may read organization-wide; `GET /access-requests` is the caller's own by definition. A kind whose governance domain is off is neither fetched nor offered as a filter.
+- **`submitted_by` is always sent** on the four lists that some roles (admins, and reviewers for deployments) may read organization-wide; `GET /access-requests` is the caller's own by definition. A kind whose governance domain is off is neither fetched nor offered as a filter. The `access` kind is the exception: it is always fetched, and with the Request access surface off it is offered as a filter only while the user has access requests (see *Governance domains* below).
 - **`exclude_occurrences=true` is sent to `GET /queries`** (#1836). That list holds every run of a recurring series otherwise, and a series that runs every few minutes would fill the page of 50 within hours. The series itself stays; its runs are on its detail page. `GET /api-requests` always leaves the runs out.
 - **No `sort` is sent.** All five endpoints already return `created_at` descending with `id` as the tie-breaker. A `sort` on `GET /queries` would replace that order and drop the tie-breaker, so rows could repeat or go missing between pages.
 - **Watermark.** The kinds are paged separately, so below the oldest loaded row of a kind with more pages there may be rows not fetched yet. `mergeMyRequests` (`utils/myRequests.ts`) shows nothing older than the newest such point; **Load older requests** fetches the next page of every kind that has one. Without the watermark, loading more would insert rows above ones already read. Timestamps are compared as instants, because the server's fractional seconds vary in length.
@@ -1908,7 +1908,7 @@ for deployment recipes (Docker Compose, Helm).
 /admin/deployment-pipelines/:id     → DeploymentPipelineSettingsPage (lazy; tabs synced to ?tab=: general / environments / versions / metrics / permissions / freeze windows / routing policies / simulate / CI setup — #696, #743, #1066, #987)
 /admin/notifications                → NotificationsPage
 /admin/languages                    → LanguagesConfigPage
-/admin/governance-domains           → GovernanceDomainsPage (SETUP_PROGRESS_VIEW — the org's own API / deployment domain switches, #926)
+/admin/governance-domains           → GovernanceDomainsPage (SETUP_PROGRESS_VIEW — the org's own API / deployment domain switches and self-service surface switches, #926)
 /admin/governance-presets           → GovernancePresetsPage (lazy; REVIEW_PLAN_MANAGE on the route, all three preset permissions in the page — quick-start governance presets, #1436)
 /admin/drivers                      → CustomDriversPage (admin-uploaded JDBC drivers)
 /admin/saml                         → SamlConfigPage
@@ -2068,13 +2068,16 @@ administrator), on **My access** the **Request more** buttons and the *Available
 section, whose two queries are then not sent. Two deliberate exceptions keep switched-off work
 reachable:
 
-- **Reviewer queues come back while they hold work.** **Access requests** and **Erasure review**
-  carry `showWhilePending: true`. `usePendingSwitchedOffQueues` probes a queue (`size=1`, polled
-  every 30 s) only when its surface is off and the user may review it, and `visibleNavGroups`
-  offers the entry again while that queue is non-empty — so a request left pending when the switch
-  flipped, or filed through the API, is never stranded until its review timeout rejects it. Every
-  consumer of `visibleNavGroups` (sidebar, command palette, breadcrumbs, settings hub, checkup)
-  passes the same probe.
+- **Entries come back while work reaches them.** `NavItem.showWhile` names the kind of work:
+  **Access requests** and **Erasure review** carry `'reviewQueue'`, **Request erasure** carries
+  `'ownRequests'` (that page is the only one listing and cancelling a user's erasure requests).
+  `useSwitchedOffSurfaceWork(user)` probes (`size=1`) only a surface that is off and only what the
+  user could act on — a queue they may review (re-checked every 30 s), their own erasure requests —
+  and `visibleNavGroups` offers the entry while the answer is non-empty. A probe that fails counts
+  as work, so a failing check never hides an entry; one still loading counts as none. This brings
+  the entry back within about 30 s for someone who has the app open; it is not a notification.
+  `visibleNavGroups` takes the result as a required argument, so a consumer cannot omit it; every
+  one (sidebar, command palette, breadcrumbs, settings hub, checkup) passes the same probe.
 - **A user's own access requests stay on My requests.** `useMyRequests` always fetches the `access`
   kind; with the surface off it is offered as a filter only while the user has any.
 

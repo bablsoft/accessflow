@@ -8,6 +8,7 @@ import {
   visibleNavGroups,
   type NavGroup,
 } from '../navModel';
+import { NO_SWITCHED_OFF_WORK } from '@/hooks/useSwitchedOffSurfaceWork';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   id: 'u',
@@ -51,7 +52,7 @@ const groups: NavGroup[] = [
 
 describe('visibleNavGroups', () => {
   it('filters by permission and drops empty sub-sections and groups', () => {
-    const visible = visibleNavGroups(groups, user());
+    const visible = visibleNavGroups(groups, user(), NO_SWITCHED_OFF_WORK);
     expect(visible.map((g) => g.id)).toEqual(['general', 'work']);
     expect(flattenNav(visible).map((e) => e.item.id)).toEqual(['reviews', 'att', 'api']);
   });
@@ -60,6 +61,7 @@ describe('visibleNavGroups', () => {
     const visible = visibleNavGroups(
       groups,
       user({ platform_admin: true, governs_apis: false }),
+      NO_SWITCHED_OFF_WORK,
     );
     const ids = flattenNav(visible).map((e) => e.item.id);
     expect(ids).toContain('orgs');
@@ -91,11 +93,11 @@ describe('visibleNavGroups', () => {
         ],
       },
     ];
-    const ids = (u: AuthUser) => flattenNav(visibleNavGroups(lifecycle, u)).map((e) => e.item.id);
+    const ids = (u: AuthUser) => flattenNav(visibleNavGroups(lifecycle, u, NO_SWITCHED_OFF_WORK)).map((e) => e.item.id);
 
     expect(ids(user())).toEqual(['req', 'era', 'att', 'era2']);
     expect(ids(user({ offers_access_requests: false }))).toEqual(['era', 'att', 'era2']);
-    const noErasure = visibleNavGroups(lifecycle, user({ offers_erasure_requests: false }));
+    const noErasure = visibleNavGroups(lifecycle, user({ offers_erasure_requests: false }), NO_SWITCHED_OFF_WORK);
     expect(flattenNav(noErasure).map((e) => e.item.id)).toEqual(['req', 'att']);
     // A sub-section emptied by the item-level filter is dropped like any other empty one.
     expect(noErasure[0]?.subgroups.map((s) => s.id)).toEqual(['lifecycle']);
@@ -105,30 +107,34 @@ describe('visibleNavGroups', () => {
     const one: NavGroup[] = [
       { id: 'g', items: [{ id: 'adm', to: '/admin/access-requests', label: 'Access requests', icon: null, permissions: ['ACCESS_REQUEST_REVIEW'], domain: 'accessRequests' }] },
     ];
-    expect(visibleNavGroups(one, user({ offers_access_requests: true }))).toEqual([]);
+    expect(visibleNavGroups(one, user({ offers_access_requests: true }), NO_SWITCHED_OFF_WORK)).toEqual([]);
   });
 
-  it('brings a switched-off reviewer queue back only while it holds pending work', () => {
-    const queues: NavGroup[] = [
+  it('offers a switched-off entry again only while its own kind of work reaches it', () => {
+    const lifecycle: NavGroup[] = [
       {
         id: 'g',
         items: [
-          { id: 'queue', to: '/lifecycle/erasure-reviews', label: 'Erasure review', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhilePending: true },
-          { id: 'form', to: '/lifecycle/erasure', label: 'Request erasure', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests' },
+          { id: 'queue', to: '/lifecycle/erasure-reviews', label: 'Erasure review', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhile: 'reviewQueue' },
+          { id: 'form', to: '/lifecycle/erasure', label: 'Request erasure', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests', showWhile: 'ownRequests' },
+          { id: 'plain', to: '/x', label: 'Plain', icon: null, permissions: ['ERASURE_REVIEW'], domain: 'erasureRequests' },
         ],
       },
     ];
     const reviewer = user({ permissions: ['ERASURE_REVIEW'], offers_erasure_requests: false });
-    const ids = (pending: { erasureRequests?: boolean }) =>
-      flattenNav(visibleNavGroups(queues, reviewer, pending)).map((e) => e.item.id);
+    const ids = (work: Parameters<typeof visibleNavGroups>[2]) =>
+      flattenNav(visibleNavGroups(lifecycle, reviewer, work)).map((e) => e.item.id);
 
-    expect(ids({})).toEqual([]);
-    expect(ids({ erasureRequests: false })).toEqual([]);
-    // Pending work reveals the queue, never the request form beside it.
-    expect(ids({ erasureRequests: true })).toEqual(['queue']);
-    // Pending work grants nothing: the permission still decides.
+    expect(ids(NO_SWITCHED_OFF_WORK)).toEqual([]);
+    // A pending queue reveals the queue only; the user's own requests reveal their page only.
+    expect(ids({ reviewQueues: { erasureRequests: true }, ownRequests: {} })).toEqual(['queue']);
+    expect(ids({ reviewQueues: {}, ownRequests: { erasureRequests: true } })).toEqual(['form']);
+    // Work grants nothing: the permission still decides.
     expect(
-      visibleNavGroups(queues, user({ offers_erasure_requests: false }), { erasureRequests: true }),
+      visibleNavGroups(lifecycle, user({ offers_erasure_requests: false }), {
+        reviewQueues: { erasureRequests: true },
+        ownRequests: { erasureRequests: true },
+      }),
     ).toEqual([]);
   });
 });
@@ -140,7 +146,7 @@ describe('settings hub scope (#1465)', () => {
       { id: 'workflow', items: groups[0]!.items },
       { id: 'brand-new', items: groups[0]!.items },
     ];
-    const visible = visibleNavGroups(all, user({ platform_admin: true }));
+    const visible = visibleNavGroups(all, user({ platform_admin: true }), NO_SWITCHED_OFF_WORK);
     expect(hubGroups(visible).map((g) => g.id)).toEqual(['work', 'platform', 'brand-new']);
   });
 
@@ -170,17 +176,17 @@ describe('requireAllPermissions (#1436)', () => {
   ];
 
   it('hides the entry until the user holds every listed permission', () => {
-    expect(visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE'] }))).toEqual([]);
+    expect(visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE'] }), NO_SWITCHED_OFF_WORK)).toEqual([]);
     expect(
       flattenNav(
-        visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE'] })),
+        visibleNavGroups(allOf, user({ permissions: ['REVIEW_PLAN_MANAGE', 'SQL_REVIEW_MANAGE'] }), NO_SWITCHED_OFF_WORK),
       ).map((e) => e.item.id),
     ).toEqual(['presets']);
   });
 });
 
 describe('flattenNav / activeNavEntry', () => {
-  const entries = flattenNav(visibleNavGroups(groups, user()));
+  const entries = flattenNav(visibleNavGroups(groups, user(), NO_SWITCHED_OFF_WORK));
 
   it('carries the headings each destination sits under', () => {
     expect(entries[0]?.groupLabel).toBeUndefined();

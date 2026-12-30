@@ -684,6 +684,8 @@ accessflow.bootstrap.enabled                              → ACCESSFLOW_BOOTSTR
 accessflow.bootstrap.organization.name                    → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_NAME
 accessflow.bootstrap.organization.governs-apis            → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_GOVERNS_APIS
 accessflow.bootstrap.organization.governs-deployments     → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_GOVERNS_DEPLOYMENTS
+accessflow.bootstrap.organization.offers-access-requests  → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS
+accessflow.bootstrap.organization.offers-erasure-requests → ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ERASURE_REQUESTS
 accessflow.bootstrap.admin.display-name                   → ACCESSFLOW_BOOTSTRAP_ADMIN_DISPLAY_NAME
 accessflow.bootstrap.service-accounts[0].email            → ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_0_EMAIL
 accessflow.bootstrap.service-accounts[0].api-key          → ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_0_API_KEY
@@ -701,7 +703,7 @@ always on and has no flag. A bootstrapped install never runs the first-run wizar
 the organization keeps the provisioning default — **both off**, which since #926 means the SPA does
 not offer the API or Deployments navigation, review-hub tabs or dashboard widgets. Both are boxed
 booleans: unset leaves the stored value; a set one applies on create and when the declared spec
-changes. `..._OFFERS_ACCESS_REQUESTS` / `..._OFFERS_ERASURE_REQUESTS` (default on) do the same for
+changes. `ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS` / `..._OFFERS_ERASURE_REQUESTS` (default on) do the same for
 **Request access** / **Request erasure**. All are visibility hints only; an org admin can change
 them at `/admin/governance-domains`.
 

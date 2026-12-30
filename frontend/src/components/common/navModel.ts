@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { AuthUser } from '@/api/auth';
 import { hasAllPermissions, hasAnyPermission, type Permission } from '@/utils/permissions';
 import { governanceDomainsOf, type GovernanceDomain } from '@/hooks/useGovernanceDomains';
-import type { PendingSwitchedOffQueues } from '@/hooks/useSwitchedOffQueues';
+import type { SwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
 
 export interface NavItem {
   id: string;
@@ -23,10 +23,11 @@ export interface NavItem {
    */
   domain?: GovernanceDomain;
   /**
-   * A reviewer queue of a switchable surface: offered even with its `domain` switched off while
-   * the queue holds pending work, so nothing that still reaches it is stranded.
+   * Offered even with its `domain` switched off while work still reaches it: `reviewQueue` for a
+   * reviewer queue holding pending requests, `ownRequests` for a page that lists the user's own
+   * requests of that surface (see `useSwitchedOffSurfaceWork`).
    */
-  showWhilePending?: boolean;
+  showWhile?: 'reviewQueue' | 'ownRequests';
 }
 
 /** A collapsible sub-section inside a group (AF-837). `id` is what `preferencesStore` persists. */
@@ -72,13 +73,14 @@ export interface NavEntry {
 export function visibleNavGroups(
   groups: NavGroup[],
   user: AuthUser,
-  pendingQueues: PendingSwitchedOffQueues = {},
+  switchedOffWork: SwitchedOffSurfaceWork,
 ): VisibleNavGroup[] {
   const domains = governanceDomainsOf(user);
   const canSee = (it: NavItem) =>
     (it.domain === undefined
       || domains[it.domain]
-      || Boolean(it.showWhilePending && pendingQueues[it.domain]))
+      || (it.showWhile === 'reviewQueue' && Boolean(switchedOffWork.reviewQueues[it.domain]))
+      || (it.showWhile === 'ownRequests' && Boolean(switchedOffWork.ownRequests[it.domain])))
     && ((it.requireAllPermissions
       ? hasAllPermissions(user, it.permissions)
       : hasAnyPermission(user, it.permissions)) || Boolean(it.platformAdmin && user.platform_admin));

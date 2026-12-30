@@ -73,6 +73,7 @@ public class OrganizationReconciler {
     private void applyGovernanceDomains(UUID orgId, OrganizationSpec spec, String specFingerprint,
                                         Map<String, Object> specFields) {
         if (!declaresAnyFlag(spec)) {
+            followUndeclaredSpec(orgId, specFingerprint);
             return;
         }
         var storedFingerprint = stateTracker
@@ -97,6 +98,18 @@ public class OrganizationReconciler {
                         BootstrapChangeKind.UPDATE,
                         fingerprinter.diff(Map.of(), specFields),
                         Map.of("name", spec.name(), "slug", effectiveSlug(spec))));
+    }
+
+    /**
+     * Nothing is declared, so nothing is written — but the stored fingerprint still has to follow
+     * the spec. Otherwise declaring a flag, removing it, changing it in the UI and declaring the
+     * same value again would compare against the first declaration and be skipped as unchanged.
+     */
+    private void followUndeclaredSpec(UUID orgId, String specFingerprint) {
+        stateTracker.findFingerprint(orgId, BootstrapResourceType.ORGANIZATION, orgId)
+                .filter(stored -> !stored.equals(specFingerprint))
+                .ifPresent(stale -> stateTracker.recordFingerprint(
+                        orgId, BootstrapResourceType.ORGANIZATION, orgId, specFingerprint));
     }
 
     /** A null flag leaves the stored value alone; every other column is left untouched. */

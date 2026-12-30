@@ -1,6 +1,16 @@
 import { test, expect, request as pwRequest, type Page } from '@playwright/test';
 import { login, ADMIN_EMAIL, ADMIN_PASSWORD } from '../helpers/login';
-import { loginViaApi } from '../helpers/datasources';
+import { randomUUID } from 'node:crypto';
+import {
+  apiBase,
+  createPostgresDatasource,
+  createUserViaApi,
+  deleteDatasource,
+  grantPermissionViaApi,
+  loginViaApi,
+  submitErasureViaApi,
+  waitForErasureStatusViaApi,
+} from '../helpers/datasources';
 import { expandNavSection } from '../helpers/nav';
 import {
   ALL_GOVERNANCE_DOMAINS_ON,
@@ -181,6 +191,78 @@ test.describe.serial('/admin/governance-domains (#926)', () => {
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard-widget-recentQueries')).toBeVisible();
     await expect(page.getByTestId('dashboard-widget-myAccessRequests')).toHaveCount(0);
+  });
+
+  test('a switched-off erasure surface keeps an in-flight request reachable', async ({
+    page,
+    browser,
+    request,
+  }) => {
+    // Both surfaces are still off (previous test). Seed one pending erasure request of our own
+    // rather than rely on what earlier specs left behind.
+    const adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const datasource = await createPostgresDatasource(request, adminToken, {
+      name: `Postgres E2E self-service ${Date.now()}`,
+    });
+    const submitterEmail = `self-service-${randomUUID()}@e2e.local`;
+    const submitterPassword = 'Analyst-Pwd!123';
+    let erasureId: string | null = null;
+    let submitterToken = '';
+    try {
+      const submitter = await createUserViaApi(request, adminToken, {
+        email: submitterEmail,
+        password: submitterPassword,
+        display_name: 'Self-service submitter',
+        role: 'ANALYST',
+      });
+      await grantPermissionViaApi(request, adminToken, datasource.id, submitter.id, { canRead: true });
+      submitterToken = await loginViaApi(request, submitterEmail, submitterPassword);
+      const erasure = await submitErasureViaApi(
+        request,
+        submitterToken,
+        datasource.id,
+        `subject-${randomUUID()}@example.com`,
+      );
+      erasureId = erasure.id;
+      await waitForErasureStatusViaApi(request, submitterToken, erasure.id, 'PENDING_REVIEW');
+
+      // The reviewer: the queue holds work, so its entry is back; the form's entry is not.
+      await login(page);
+      await page.goto('/dashboard');
+      // Expanding is idempotent, and the synced nav preferences may land after the first click.
+      await expect(async () => {
+        await expandSelfServiceSections(page);
+        await expect(navLink(page, '/lifecycle/erasure-reviews')).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      await expect(navLink(page, '/lifecycle/erasure')).toHaveCount(0);
+      // Both reviewer pages open by deep link with their surfaces off.
+      await page.goto('/lifecycle/erasure-reviews');
+      await expect(page.getByRole('heading', { name: 'Erasure Review Queue', exact: true })).toBeVisible();
+      await page.goto('/admin/access-requests');
+      await expect(page.getByRole('heading', { name: 'Access requests', exact: true })).toBeVisible();
+
+      // The submitter keeps Request erasure: it is where they see and cancel their request.
+      const ctx = await browser.newContext();
+      try {
+        const own = await ctx.newPage();
+        await login(own, submitterEmail, submitterPassword);
+        await own.goto('/dashboard');
+        await expect(async () => {
+          await expandNavSection(own, 'Workflow', 'Access & lifecycle');
+          await expect(navLink(own, '/lifecycle/erasure')).toBeVisible({ timeout: 2_000 });
+        }).toPass({ timeout: 30_000 });
+        await expect(navLink(own, '/access-requests')).toHaveCount(0);
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      if (erasureId) {
+        await request.post(`${apiBase()}/api/v1/lifecycle/erasure-requests/${erasureId}/cancel`, {
+          headers: { Authorization: `Bearer ${submitterToken}` },
+        });
+      }
+      await deleteDatasource(request, adminToken, datasource.id);
+    }
   });
 
   test('turning the self-service surfaces back on restores their entries', async ({ page }) => {

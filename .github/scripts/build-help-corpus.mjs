@@ -34,8 +34,10 @@ const SCHEMA_VERSION = 1;
 // runtime TokenTextSplitter uses, so a chunk that fits here fits there.
 const MAX_CHUNK_TOKENS = 800;
 // Guard rails: a broken selector must fail loudly rather than silently emit three chunks.
+// Raised from 700 when the docs reached 699 and the self-service bootstrap variables (#1849)
+// would have hit the ceiling exactly; it guards against a runaway selector, not a size budget.
 const MIN_CHUNKS = 350;
-const MAX_CHUNKS = 700;
+const MAX_CHUNKS = 800;
 // Below this a "section" is a label and a date stamp, not an answer.
 const MIN_SECTION_TOKENS = 40;
 const MIN_QUICK_REF_TOKENS = 1500;

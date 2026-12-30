@@ -545,8 +545,9 @@ bootstrap:
     # Self-service surfaces this org offers its users: the just-in-time
     # "Request access" flow and the "Request erasure" flow. Omit (null) to leave
     # whatever the row already holds — both default to on. Set false to hide the
-    # navigation entries (reviewer queues included), the dashboard widget and the
-    # editor / My access shortcuts. Visibility only, like the two above.
+    # surface's navigation entries; its review page returns while requests are
+    # pending. offersAccessRequests also hides the dashboard widget and the editor /
+    # My access shortcuts. Visibility only, like the two above.
     offersAccessRequests: null
     offersErasureRequests: null
 

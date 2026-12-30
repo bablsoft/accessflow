@@ -185,8 +185,8 @@ class PlatformOrganizationControllerIntegrationTest {
         assertThat(metadata)
                 .contains("\"offers_access_requests\": false")
                 .contains("\"offers_erasure_requests\": true")
-                .contains("\"governs_apis\"")
-                .contains("\"governs_deployments\"");
+                .contains("\"governs_apis\": " + otherOrg.isGovernsApis())
+                .contains("\"governs_deployments\": " + otherOrg.isGovernsDeployments());
     }
 
     @Test

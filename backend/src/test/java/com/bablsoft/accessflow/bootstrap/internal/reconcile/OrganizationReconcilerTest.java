@@ -214,6 +214,67 @@ class OrganizationReconcilerTest {
     }
 
     @Test
+    void followsAnUndeclaredSpecWithTheStoredFingerprintWithoutWriting() {
+        var existingId = UUID.randomUUID();
+        when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
+        // What an earlier run stored when offers_erasure_requests was still declared.
+        var declared = fingerprintOf(false);
+        var undeclared = fingerprintOf(null);
+        when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
+                .thenReturn(Optional.of(declared));
+
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, null, null));
+
+        verify(organizationAdminService, never()).update(any(), any());
+        verify(stateTracker, never()).recordFingerprintAndPublish(any(), any(), any(), any(), any());
+        verify(stateTracker).recordFingerprint(existingId, BootstrapResourceType.ORGANIZATION,
+                existingId, undeclared);
+    }
+
+    @Test
+    void reappliesARedeclaredValueAfterTheFlagWasUndeclared() {
+        // Declared false, then removed (the stored fingerprint followed), then an admin changed it
+        // in the UI, then false is declared again: the write must happen, not be skipped.
+        var existingId = UUID.randomUUID();
+        when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
+        var undeclared = fingerprintOf(null);
+        when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
+                .thenReturn(Optional.of(undeclared));
+
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, null, false));
+
+        var command = ArgumentCaptor.forClass(UpdateOrganizationCommand.class);
+        verify(organizationAdminService).update(eq(existingId), command.capture());
+        assertThat(command.getValue().offersErasureRequests()).isFalse();
+    }
+
+    @Test
+    void leavesAnUnchangedUndeclaredSpecAlone() {
+        var existingId = UUID.randomUUID();
+        when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
+        var undeclared = fingerprintOf(null);
+        when(stateTracker.findFingerprint(existingId, BootstrapResourceType.ORGANIZATION, existingId))
+                .thenReturn(Optional.of(undeclared));
+
+        reconciler.reconcile(new OrganizationSpec("Acme", "acme", null, null, null, null));
+
+        verify(stateTracker, never()).recordFingerprint(any(), any(), any(), any());
+    }
+
+    /** The fingerprint of an "Acme" spec declaring only offers_erasure_requests (null = undeclared). */
+    private String fingerprintOf(Boolean offersErasureRequests) {
+        var fields = new java.util.LinkedHashMap<String, Object>();
+        fields.put("name", "Acme");
+        fields.put("slug", "acme");
+        fields.put("governs_apis", null);
+        fields.put("governs_deployments", null);
+        if (offersErasureRequests != null) {
+            fields.put("offers_erasure_requests", offersErasureRequests);
+        }
+        return fingerprinter.fingerprint(fields);
+    }
+
+    @Test
     void leavesGovernanceDomainsAloneWhenTheSpecSetsNeither() {
         var existingId = UUID.randomUUID();
         when(organizationProvisioningService.findBySlug("acme")).thenReturn(Optional.of(existingId));
