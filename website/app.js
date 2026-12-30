@@ -94,6 +94,7 @@
       steps.forEach(function (s, i) {
         s.classList.toggle('active', i === active);
         s.setAttribute('aria-selected', i === active ? 'true' : 'false');
+        s.setAttribute('tabindex', i === active ? '0' : '-1');
       });
       stages.forEach(function (st, i) {
         st.hidden = i !== active;
@@ -119,12 +120,30 @@
       }
     }
 
+    function select(i) {
+      active = i;
+      render();
+      stop();
+    }
+
     steps.forEach(function (s, i) {
-      s.addEventListener('click', function () {
-        active = i;
-        render();
-        stop();
-      });
+      s.addEventListener('click', function () { select(i); });
+    });
+
+    // Standard tablist keys: one tab stop, arrows move and select.
+    rail.setAttribute('aria-orientation', 'vertical');
+    rail.addEventListener('focusin', stop);
+    rail.addEventListener('keydown', function (e) {
+      var last = steps.length - 1;
+      var next;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = active === last ? 0 : active + 1;
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = active === 0 ? last : active - 1;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = last;
+      else return;
+      e.preventDefault();
+      select(next);
+      steps[next].focus();
     });
 
     render();
@@ -430,6 +449,36 @@
     if (dest) window.location.replace(dest + '#' + hash);
   }
 
+  // The page menu ships closed so phones reach the h1. On desktop styles.css shows it
+  // through ::details-content; browsers without that need the attribute instead.
+  function initSidebarFallback() {
+    var menu = document.querySelector('.docs-sidebar-mobile');
+    if (!menu || !window.matchMedia) return;
+    if (window.CSS && CSS.supports && CSS.supports('selector(::details-content)')) return;
+    var wide = window.matchMedia('(min-width: 1025px)');
+    var sync = function () { menu.open = wide.matches; };
+    sync();
+    if (wide.addEventListener) wide.addEventListener('change', sync);
+  }
+
+  // Screenshots are 1440px wide and unreadable at phone width. The href is set on use
+  // because the theme toggle swaps the image.
+  function initFigureLinks() {
+    document.querySelectorAll('.docs-figure').forEach(function (fig) {
+      var img = fig.querySelector('img');
+      var caption = fig.querySelector('figcaption');
+      if (!img || !caption) return;
+      var link = document.createElement('a');
+      link.className = 'figure-full';
+      link.textContent = 'View full size';
+      var refresh = function () { link.href = img.src; };
+      refresh();
+      ['pointerdown', 'focus', 'click'].forEach(function (type) { link.addEventListener(type, refresh); });
+      caption.appendChild(document.createTextNode(' '));
+      caption.appendChild(link);
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     forwardLegacyDocsAnchor();
     initInstallTabs();
@@ -437,5 +486,7 @@
     initFlowStepper();
     initChatBubble();
     initThemeToggle();
+    initSidebarFallback();
+    initFigureLinks();
   });
 })();

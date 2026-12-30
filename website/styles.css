@@ -86,7 +86,7 @@
   --fg:       light-dark(#0B0E17, #E9ECF5);
   --fg-dim:   light-dark(#2B3246, #B6BECF);
   --fg-mute:  light-dark(#535E79, #8792AA);
-  --fg-faint: light-dark(#8690A8, #5C6782);
+  --fg-faint: light-dark(#626C86, #76819A);   /* at least 4.5:1 on --bg, --bg-1 and --bg-2 */
   /* brand: cobalt, with cyan only for the headline / glow gradient */
   --accent:       light-dark(oklch(0.48 0.22 264), oklch(0.74 0.15 258));
   --accent-dim:   light-dark(oklch(0.62 0.16 262), oklch(0.52 0.16 262));
@@ -397,7 +397,7 @@ section {
 .nav-links a {
   font-size: 14px;
   color: var(--fg-dim);
-  padding: 7px 12px;
+  padding: 7px 10px;
   border-radius: var(--radius);
   transition: color 0.15s, background 0.15s;
   white-space: nowrap;
@@ -672,10 +672,18 @@ a.badge:hover { border-color: var(--accent-dim); color: var(--fg); }
   .hero-copy > :nth-child(3) { animation-delay: 0.14s; }
   .hero-copy > :nth-child(4) { animation-delay: 0.21s; }
   .hero-shot { animation-delay: 0.3s; animation-duration: 1.1s; }
+  /* The badge and h1 are the LCP candidates: move them, never fade them. */
+  .hero-copy > .badge,
+  .hero-copy > h1 { animation-name: rise-solid; animation-delay: 0s; }
 }
 @keyframes rise {
   from { opacity: 0; transform: translateY(18px); }
   to   { opacity: 1; transform: none; }
+}
+
+@keyframes rise-solid {
+  from { transform: translateY(18px); }
+  to   { transform: none; }
 }
 
 /* engine logo strip */
@@ -2100,7 +2108,7 @@ img, table, pre { max-width: 100%; }
 
 .docs-layout {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 260px minmax(0, 1fr);
   gap: 64px;
   align-items: start;
 }
@@ -2478,6 +2486,7 @@ img, table, pre { max-width: 100%; }
 
 /* long identifiers wrap instead of pushing the page wide; must follow the nowrap base rule */
 @media (max-width: 720px) {
+  .docs-content { overflow-wrap: break-word; }
   .docs-section li > code,
   .docs-section p > code { white-space: normal; }
   .docs-content :not(pre) > code { overflow-wrap: anywhere; }
@@ -2545,6 +2554,7 @@ img, table, pre { max-width: 100%; }
   border-top: 1px solid var(--line);
   line-height: 1.5;
 }
+.figure-full { white-space: nowrap; }
 .docs-figure figcaption code {
   color: var(--fg-dim);
   font-family: var(--mono);
@@ -2631,7 +2641,7 @@ img, table, pre { max-width: 100%; }
 
 @media (max-width: 1024px) {
   .docs-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
   .docs-sidebar {
@@ -2667,6 +2677,9 @@ img, table, pre { max-width: 100%; }
 
 @media (min-width: 1025px) {
   .docs-sidebar-mobile { display: block; }
+  /* Closed in the markup so phones reach the h1; always shown in the desktop column.
+     app.js opens it where ::details-content is unsupported. */
+  .docs-sidebar-mobile::details-content { content-visibility: visible; display: block; }
   .docs-sidebar-mobile > summary { display: none; }
   /* /roadmap/ hosts the homepage .rm-grid in the 820px docs column, where three
      tracks leave ~200px of text per cell. Scoped to the two-column layout only:

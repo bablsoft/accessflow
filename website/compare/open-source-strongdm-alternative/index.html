@@ -65,7 +65,7 @@
         "description": "AccessFlow as an open-source, self-hosted StrongDM alternative for the database slice — statement review, masking, row-level security, chained audit — and where StrongDM's managed platform wins.",
         "inLanguage": "en",
         "datePublished": "2026-09-16",
-        "dateModified": "2026-11-04",
+        "dateModified": "2026-12-30",
         "url": "https://accessflow.io/compare/open-source-strongdm-alternative/",
         "image": "https://accessflow.io/og-image.png",
         "isPartOf": {
@@ -112,11 +112,9 @@
         "alternateName": "bablsoft (maker of AccessFlow)",
         "url": "https://accessflow.io/",
         "logo": "https://accessflow.io/logo.png",
-        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses and outbound APIs.",
+        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
         "sameAs": [
-          "https://github.com/bablsoft",
-          "https://github.com/bablsoft/accessflow",
-          "https://x.com/AccessFlowIO"
+          "https://github.com/bablsoft"
         ]
       },
       {
@@ -128,7 +126,8 @@
           "bablsoft AccessFlow"
         ],
         "sameAs": [
-          "https://github.com/bablsoft/accessflow"
+          "https://github.com/bablsoft/accessflow",
+          "https://x.com/AccessFlowIO"
         ],
         "url": "https://accessflow.io/",
         "applicationCategory": "DeveloperApplication",
@@ -229,7 +228,7 @@
     <div class="wrap docs-layout">
 
       <aside class="docs-sidebar" aria-label="Page table of contents">
-        <details class="docs-sidebar-mobile" open>
+        <details class="docs-sidebar-mobile">
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">StrongDM alternative</p>
@@ -293,7 +292,7 @@
         <section class="docs-section scroll-pad" id="summary">
           <h2>The short version</h2>
           <p><strong>In one line:</strong> StrongDM is a managed, proprietary access plane for databases, servers, clusters and clouds; AccessFlow is an open-source proxy that reviews each database statement, and replaces only that slice.</p>
-          <p>StrongDM is a proprietary infrastructure access platform. A control plane hosted by StrongDM holds users, roles, policies and logs; nodes you run in your own network relay connections; and a client on each engineer's machine lets their normal tools reach any of more than sixty kinds of datasource, plus SSH servers, Kubernetes clusters, remote desktops and cloud consoles. Access is granted through workflows with approvals in Slack, Teams, Jira or ServiceNow, policies written in the Cedar language can require step-up authentication or block specific database actions, and every query and session is logged and, for shells and clusters, replayable. It is sold as a single per-user subscription that includes every feature, with no open-source edition and no documented option to run the control plane yourself.</p>
+          <p>StrongDM is a proprietary infrastructure access platform, and is now part of Delinea: strongdm.com redirects to delinea.com. A control plane hosted by StrongDM holds users, roles, policies and logs; nodes you run in your own network relay connections; and a client on each engineer's machine lets their normal tools reach any of more than sixty kinds of datasource, plus SSH servers, Kubernetes clusters, remote desktops and cloud consoles. Access is granted through workflows with approvals in Slack, Teams, Jira or ServiceNow, policies written in the Cedar language can require step-up authentication or block specific database actions, and every query and session is logged and, for shells and clusters, replayable. It is commercial software, with access workflows, policies and log streaming documented as part of its Enterprise plan, with no open-source edition and no documented option to run the control plane yourself.</p>
           <p>AccessFlow is an Apache 2.0 project that governs a narrower thing more deeply. It only knows about databases, outbound API calls and CI/CD deployments, and it does not relay connections at all: a statement is submitted to it, parsed, checked against written rules, scored by an AI analyzer, routed by policy to a multi-stage approval chain, and executed under column masking, row-level security and export controls, with the whole exchange recorded in a hash-chained, append-only audit log. Everything runs inside your infrastructure and, with a local model, without internet access. If you are replacing StrongDM's database slice with something you can read and run yourself, that is the comparison; if you are replacing StrongDM as your access plane, it is not.</p>
         </section>
 
@@ -305,11 +304,11 @@
                 <tr><th>Capability</th><th>AccessFlow</th><th>StrongDM</th></tr>
               </thead>
               <tbody>
-                <tr><td>Licence and source</td><td>Apache 2.0, one edition, full source</td><td>Proprietary; one per-user subscription that includes every feature; source not published</td></tr>
+                <tr><td>Licence and source</td><td>Apache 2.0, one edition, full source</td><td>Proprietary; access workflows, policies and log streaming are part of the Enterprise plan; source not published</td></tr>
                 <tr><td>Hosting</td><td>Self-hosted only; no hosted edition</td><td>Control plane hosted by StrongDM, which your proxy nodes connect out to; self-hosted control plane: Not documented</td></tr>
                 <tr><td>How people reach the database</td><td>AccessFlow's web editor, REST API or Model Context Protocol (MCP) server; no wire protocol or driver</td><td>Native tools through the StrongDM desktop client or CLI, which relay through nodes in your network</td></tr>
                 <tr><td>Engines</td><td>18 connectors across relational, warehouse, document, key-value, wide-column, search and graph engines</td><td>More than sixty datasource types, from PostgreSQL and Oracle to Snowflake, Neptune, Trino, Db2 and Teradata</td></tr>
-                <tr><td>Every statement reviewed before it runs</td><td><span class="cmp-mark cmp-yes" role="img" aria-label="Included">✓</span>Yes: parse, AI risk score, routing policy, approval, then execution, for reads and writes alike</td><td><span class="cmp-mark cmp-nd" role="img" aria-label="Not documented">?</span>Not documented: access is requested and approved at the resource level, and policies allow or deny actions inline; human review of an individual statement is not described</td></tr>
+                <tr><td>Every statement reviewed before it runs</td><td><span class="cmp-mark cmp-yes" role="img" aria-label="Included">✓</span>Yes: parse, AI risk score, routing policy, approval, then execution, for reads and writes alike</td><td><span class="cmp-mark cmp-partial" role="img" aria-label="With caveats or in a paid edition">◐</span>Partly: access is requested and approved at the resource level, and an Enterprise policy can require approval for chosen database actions; review of every statement is not described</td></tr>
                 <tr><td>AI risk review of the statement</td><td><span class="cmp-mark cmp-yes" role="img" aria-label="Included">✓</span>Yes, with Anthropic, OpenAI, Ollama, any OpenAI-compatible endpoint or Hugging Face, plus multi-model voting</td><td><span class="cmp-mark cmp-nd" role="img" aria-label="Not documented">?</span>Not documented; a "StrongDM AI" page exists but does not describe per-statement risk review</td></tr>
                 <tr><td>Approval chains and routing</td><td><span class="cmp-mark cmp-yes" role="img" aria-label="Included">✓</span>Multi-stage chains per datasource, plus ordered routing policies that auto-approve, auto-reject, require extra approvals or escalate</td><td><span class="cmp-mark cmp-partial" role="img" aria-label="With caveats or in a paid edition">◐</span>Access workflows with manual, automatic or manager approval and Slack, Teams, Jira or ServiceNow integration; ordered multi-stage chains: Not documented</td></tr>
                 <tr><td>Just-in-time, time-bound access</td><td><span class="cmp-mark cmp-yes" role="img" aria-label="Included">✓</span>Yes: self-service requests, automatic expiry, optional pre-approval of covered queries</td><td><span class="cmp-mark cmp-yes" role="img" aria-label="Included">✓</span>Yes: temporary access for a requester-chosen or fixed duration, with a documented default maximum of thirty days</td></tr>
@@ -338,9 +337,9 @@
 
         <section class="docs-section scroll-pad" id="architecture">
           <h2>Where each one sits in the path to the database</h2>
-          <p>StrongDM sits on the network. Its documentation describes three parts: an administrative web portal, a client installed on each user's workstation, and nodes that sit on servers within your infrastructure. When an engineer connects, their client reaches a proxy cluster or gateway you run, a worker checks that they are authorised, fetches the credentials for the resource, and relays the connection, so the engineer's own <code>psql</code>, IDE or <code>kubectl</code> works unchanged and never sees a password. Those proxy workers must be able to reach StrongDM's hosted control plane, which is where roles, workflows, policies and the logs live. Policies, written in Cedar, can inspect what is being attempted at a fine grain for PostgreSQL and SQL Server and can require a fresh authentication or a trusted device before allowing it. Access itself is granted through workflows: a person requests a resource for a period, a reason is recorded, and approvers respond in Slack, Teams, Jira, ServiceNow or the admin portal.</p>
+          <p>StrongDM sits on the network. Its documentation describes three parts: an administrative web portal, a client installed on each user's workstation, and nodes that sit on servers within your infrastructure. When an engineer connects, their client reaches a proxy cluster or gateway you run, a worker checks that they are authorised, fetches the credentials for the resource, and relays the connection, so the engineer's own <code>psql</code>, IDE or <code>kubectl</code> works unchanged and never sees a password. Those proxy workers must be able to reach StrongDM's hosted control plane, which is where roles, workflows, policies and the logs live. Policies, written in Cedar, can inspect what is being attempted at a fine grain for PostgreSQL and SQL Server and can require a fresh authentication, a trusted device or an approval before allowing it. Access itself is granted through workflows: a person requests a resource for a period, a reason is recorded, and approvers respond in Slack, Teams, Jira, ServiceNow or the admin portal.</p>
           <p>AccessFlow sits in front of the data rather than on the wire. Nothing connects through it; instead a statement arrives via its editor, its REST API or its MCP server, and is judged before it is run on the user's behalf. Parsing produces the statement type and the exact tables and columns involved, which are checked against the datasource's allow-list and, on the relational engines, against the written review rules; the AI analyzer returns a risk score and a list of issues; a routing policy decides whether the request is auto-approved, rejected, escalated or sent to a review plan with named stages; and when it executes, row-level security rewrites the predicate, masking rewrites the result, and export rules decide what may be downloaded. Each step is an audit entry chained to the previous one with a keyed hash, written by a database role that cannot update or delete, and streamable to a SIEM or to write-once storage where the segments are signed.</p>
-          <p>The difference in shape means the comparison is lopsided in both directions. StrongDM's proxy model gives engineers native tools across every kind of resource and gives you a managed control plane you never patch; AccessFlow cannot do either, and its roadmap lists a native wire-protocol gateway as unscheduled. AccessFlow's proxy model lets it read, score and rewrite the statement and prove the log has not been touched; StrongDM's documentation describes action-level policies and query logs but not masking, row rewriting, AI review or a tamper-evident chain.</p>
+          <p>The difference in shape means the comparison is lopsided in both directions. StrongDM's proxy model gives engineers native tools across every kind of resource and gives you a managed control plane you never patch; AccessFlow cannot do either, and its roadmap lists a native wire-protocol gateway as unscheduled. AccessFlow's proxy model lets it read, score and rewrite the statement and prove the log has not been touched; StrongDM's documentation describes action-level policies, approvals for chosen actions and query logs, but not masking, row rewriting, AI review or a tamper-evident chain.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="accessflow-fit">
@@ -369,7 +368,7 @@
 
         <section class="docs-section scroll-pad" id="licence">
           <h2>Licence and pricing</h2>
-          <p>StrongDM is commercial software. Its pricing page describes a single per-user subscription that includes every feature, so that the cost is predictable and there are no add-ons, and it does not publish a price; a conversation with sales or a demo is the route to a number. Its source is not published, there is no community edition, and the documentation we read describes no way to run the control plane on your own infrastructure: proxy nodes are expected to connect out to StrongDM's hosted service. A thirteen-month log retention window is included, with a shorter window visible in the portal on standard plans, and S3 log streaming is an Enterprise feature.</p>
+          <p>StrongDM is commercial software. Its former pricing page now redirects to Delinea's platform packages, which list no prices and do not mention StrongDM by name, so a conversation with sales is the route to a number. The documentation marks access workflows, policies and log streaming as part of the Enterprise plan. Its source is not published, there is no community edition, and the documentation we read describes no way to run the control plane on your own infrastructure: proxy nodes are expected to connect out to StrongDM's hosted service. A thirteen-month log retention window is included, with only thirty days visible in the portal and CLI without the Enterprise plan.</p>
           <p>AccessFlow is released under the Apache 2.0 licence in a single edition with no seat count and nothing withheld. The price is the operational one: you run it, you upgrade it, and support is the project's public issue tracker rather than a contract. Its audit retention is whatever your PostgreSQL and your SIEM keep. <a href="/roadmap/">What is available now and what is planned →</a></p>
         </section>
 
@@ -380,16 +379,17 @@
 
         <section class="docs-section scroll-pad" id="sources">
           <h2>Sources</h2>
-          <p>Updated on <time datetime="2026-11-04">4 November 2026</time>; StrongDM's documentation was last checked on 28 September 2026. AccessFlow's own claims come from its <a href="https://github.com/bablsoft/accessflow">source repository</a> and the pages of this site they link to. If a vendor's documentation has changed since, please <a href="https://github.com/bablsoft/accessflow/issues/new">open an issue</a> and we will correct the page.</p>
+          <p>Updated on <time datetime="2026-12-30">30 December 2026</time>, when StrongDM's documentation was last checked. AccessFlow's own claims come from its <a href="https://github.com/bablsoft/accessflow">source repository</a> and the pages of this site they link to. If a vendor's documentation has changed since, please <a href="https://github.com/bablsoft/accessflow/issues/new">open an issue</a> and we will correct the page.</p>
           <ul class="docs-link-list">
-            <li><a href="https://www.strongdm.com/pricing" rel="nofollow noopener">StrongDM pricing</a> — the single per-user subscription and the absence of a published price or open-source edition</li>
+            <li><a href="https://delinea.com/strongdm" rel="nofollow noopener">StrongDM at Delinea</a> — the statement that StrongDM is now part of Delinea, and where strongdm.com redirects</li>
+            <li><a href="https://delinea.com/products/delinea-platform-bundles" rel="nofollow noopener">Delinea platform packages</a> — where the StrongDM pricing page redirects; no published price</li>
             <li><a href="https://docs.strongdm.com/concepts/what-is-strongdm.md" rel="nofollow noopener">What is StrongDM</a> — the admin portal, client and node components</li>
             <li><a href="https://docs.strongdm.com/concepts/how-strongdm-works.md" rel="nofollow noopener">How StrongDM works</a> — where the client and nodes run</li>
             <li><a href="https://docs.strongdm.com/admin/networking/proxy-clusters.md" rel="nofollow noopener">Proxy clusters</a> — nodes in your infrastructure connecting out to the hosted control plane</li>
             <li><a href="https://docs.strongdm.com/admin/resources/datasources.md" rel="nofollow noopener">Datasources</a> — the datasource resource types, each with its own page</li>
             <li><a href="https://docs.strongdm.com/admin/resources/clusters.md" rel="nofollow noopener">Clusters</a> — Kubernetes access</li>
-            <li><a href="https://docs.strongdm.com/admin/access/access-workflows.md" rel="nofollow noopener">Access workflows</a> — approval types, channels, durations, the reason field and the self-approval setting</li>
-            <li><a href="https://docs.strongdm.com/admin/access/policies.md" rel="nofollow noopener">Policies</a> — Cedar policies, database action control, MFA on action and contextual conditions</li>
+            <li><a href="https://docs.strongdm.com/admin/access/access-workflows.md" rel="nofollow noopener">Access workflows</a> — the Enterprise plan requirement, approval types, channels, durations, the reason field and the self-approval setting</li>
+            <li><a href="https://docs.strongdm.com/admin/access/policies.md" rel="nofollow noopener">Policies</a> — the Enterprise plan requirement, Cedar policies, database action control, approval for an action, MFA on action and contextual conditions</li>
             <li><a href="https://docs.strongdm.com/admin/audit/logs.md" rel="nofollow noopener">Logs</a> — activity and query logs, session replay, log destinations, encryption and retention</li>
             <li><a href="https://docs.strongdm.com/admin/principals/sso.md" rel="nofollow noopener">SSO</a> — SAML and OIDC sign-in</li>
             <li><a href="https://docs.strongdm.com/admin/principals/provisioning.md" rel="nofollow noopener">Provisioning</a> — SCIM-based user provisioning</li>

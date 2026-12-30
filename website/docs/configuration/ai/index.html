@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-24",
+      "dateModified": "2026-12-30",
       "url": "https://accessflow.io/docs/configuration/ai/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/ai/",
       "image": "https://accessflow.io/og-image.png",
@@ -115,11 +115,9 @@
       "alternateName": "bablsoft (maker of AccessFlow)",
       "url": "https://accessflow.io/",
       "logo": "https://accessflow.io/logo.png",
-      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses and outbound APIs.",
+      "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
       "sameAs": [
-        "https://github.com/bablsoft",
-        "https://github.com/bablsoft/accessflow",
-        "https://x.com/AccessFlowIO"
+        "https://github.com/bablsoft"
       ]
     },
     {
@@ -127,7 +125,7 @@
       "@id": "https://accessflow.io/#software",
       "name": "AccessFlow",
       "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
-      "sameAs": ["https://github.com/bablsoft/accessflow"],
+      "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
       "url": "https://accessflow.io/",
       "applicationCategory": "DeveloperApplication",
       "publisher": { "@id": "https://accessflow.io/#org" }
@@ -223,7 +221,7 @@
     <div class="wrap docs-layout">
 
       <aside class="docs-sidebar" aria-label="Documentation table of contents">
-        <details class="docs-sidebar-mobile" open>
+        <details class="docs-sidebar-mobile">
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">AI</p>
@@ -276,7 +274,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>AI configuration.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-24">24 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-30">30 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -313,7 +311,7 @@
             <picture>
               <source srcset="/images/docs/ai-configs-create-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/ai-configs-create-dark.webp"
-                   alt="New AI configuration wizard, Connection step, with an empty model field to fill in with your provider's model ID, an empty API key field, and timeout / max prompt tokens / max completion tokens at their defaults."
+                   alt="New AI configuration wizard, Provider step, the first of three, with a tile for each provider: OpenAI, Anthropic, Ollama, Custom (OpenAI-compatible) and Hugging Face."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/admin/ai-configs/new</code> — three-step wizard: <em>Provider → Connection → Test</em>.</figcaption>
