@@ -199,6 +199,12 @@ class DefaultSavedViewServiceTest {
     }
 
     @Test
+    void aStateIsNestedAtMost32Levels() {
+        assertThat(service.create(userId, command("a", nested(32), false))).isNotNull();
+        refuses(command("a", nested(33), false), Reason.STATE_INVALID);
+    }
+
+    @Test
     void aStateHasAtMost8KiB() {
         int envelope = "{\"q\":\"\"}".length();
         assertThat(service.create(userId, command("a", Map.of("q", "x".repeat(8192 - envelope)), false))).isNotNull();
@@ -268,6 +274,14 @@ class DefaultSavedViewServiceTest {
         assertThatThrownBy(() -> service.update(userId, viewId, command)).isInstanceOfSatisfying(
                 SavedViewInvalidException.class, ex -> assertThat(ex.reason()).isEqualTo(reason));
         verifyNoInteractions(repository);
+    }
+
+    private static Map<String, Object> nested(int levels) {
+        Object value = 1;
+        for (int i = 1; i < levels; i++) {
+            value = List.of(value);
+        }
+        return Map.of("q", value);
     }
 
     private void owned(SavedViewEntity entity) {

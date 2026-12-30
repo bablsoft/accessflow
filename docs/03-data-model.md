@@ -103,9 +103,9 @@ flag, and is edited from several browsers.
 |--------|-------------|
 | `id` | UUID PK |
 | `user_id` | UUID NOT NULL, FK → `users` ON DELETE CASCADE — the owner, and the only user who can read or change the view |
-| `list_key` | VARCHAR(64) NOT NULL — `queries`, `audit_log` or `reviews_queries` (`core.api.SavedViewList`). Not a PostgreSQL enum, so a new list needs no migration. Never changes after the insert |
+| `list_key` | VARCHAR(64) NOT NULL — `queries`, `audit_log` or `reviews_queries`, the query review queue (`core.api.SavedViewList`). Not a PostgreSQL enum, so a new list needs no migration. Never changes after the insert |
 | `name` | VARCHAR(80) NOT NULL |
-| `state` | JSONB NOT NULL — an object of at most 8 KiB, enforced by the service |
+| `state` | JSONB NOT NULL — an object of at most 8 KiB and 32 nesting levels, enforced by the service |
 | `is_default` | BOOLEAN NOT NULL DEFAULT FALSE — the view the list opens with |
 | `created_at` / `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()`. Losing the default to another view does not change `updated_at` |
 
@@ -119,8 +119,8 @@ Indexes:
 nothing outside `/me/saved-views` reads the table: a view is never an input to a list query, so it
 cannot widen what a user may see. It must never hold a credential, a token, SQL text or result data.
 
-There is no version column. Every write takes a transaction-scoped advisory lock on the user, which
-also holds the cap of 20 views per user and list; the last write to a view wins.
+There is no version column. Every write takes a transaction-scoped advisory lock on the user, so
+concurrent requests cannot exceed the cap of 20 views per user and list. The last write to a view wins.
 
 ---
 

@@ -32,6 +32,11 @@ class DefaultSavedViewService implements SavedViewService {
     static final int MAX_VIEWS_PER_LIST = 20;
     static final int MAX_NAME_LENGTH = 80;
     static final int MAX_STATE_BYTES = 8 * 1024;
+    /**
+     * Far below the 500 levels Jackson reads and writes: a list of views nests a state one level deeper
+     * than the request that saved it, so a state at that limit could be stored but never listed.
+     */
+    static final int MAX_STATE_DEPTH = 32;
 
     private static final String NAME_UNIQUE_INDEX = "uq_saved_views_user_list_name";
 
@@ -140,7 +145,7 @@ class DefaultSavedViewService implements SavedViewService {
     }
 
     private void requireValidState(Map<String, Object> state) {
-        if (state == null || !OpaqueJson.isStorable(state)) {
+        if (state == null || OpaqueJson.isDeeperThan(MAX_STATE_DEPTH, state) || !OpaqueJson.isStorable(state)) {
             throw new SavedViewInvalidException(Reason.STATE_INVALID);
         }
         if (json.sizeOf(state) > MAX_STATE_BYTES) {

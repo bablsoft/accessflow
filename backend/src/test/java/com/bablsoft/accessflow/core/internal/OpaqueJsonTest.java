@@ -52,6 +52,17 @@ class OpaqueJsonTest {
         assertThat(OpaqueJson.isStorable(value)).isTrue();
     }
 
+    @Test
+    void countsNestedObjectsAndArrays() {
+        assertThat(OpaqueJson.isDeeperThan(0, null)).isFalse();
+        assertThat(OpaqueJson.isDeeperThan(0, "text")).isFalse();
+        assertThat(OpaqueJson.isDeeperThan(0, Map.of())).isTrue();
+        assertThat(OpaqueJson.isDeeperThan(1, List.of(1, "b"))).isFalse();
+        assertThat(OpaqueJson.isDeeperThan(1, Arrays.asList(null, List.of()))).isTrue();
+        assertThat(OpaqueJson.isDeeperThan(2, Map.of("a", 1, "b", List.of(1)))).isFalse();
+        assertThat(OpaqueJson.isDeeperThan(2, Map.of("a", 1, "b", List.of(Map.of())))).isTrue();
+    }
+
     static Stream<Object> notStorable() {
         return Stream.of("a\0b", "\uD83D", Double.POSITIVE_INFINITY, Double.NaN, Map.of("a\0", 1),
                 Map.of("a", Map.of("b", "\0")), Arrays.asList(null, List.of("\uDE00")));

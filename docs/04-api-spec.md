@@ -7898,11 +7898,11 @@ do. Never store a credential, a token, SQL text or result data in it.
 
 | Rule | Value |
 |---|---|
-| `list` | `queries`, `audit_log` or `reviews_queries` |
-| `name` | 1–80 characters; surrounding whitespace is removed; unique per user and list, ignoring case |
-| `state` | a JSON object of at most 8 KiB |
+| `list` | `queries` (the queries list), `audit_log` (the audit log) or `reviews_queries` (the query review queue) |
+| `name` | 1–80 characters as sent, counted in UTF-16 units; surrounding whitespace is then removed; unique per user and list, ignoring case |
+| `state` | a JSON object of at most 8 KiB, with objects and arrays nested at most 32 levels deep, the state itself included |
 | Views | at most 20 per user and list |
-| Default | at most one per user and list |
+| Default (`is_default`) | at most one per user and list: the view the client opens the list with. The server only stores the flag |
 
 The size of `state` is the UTF-8 bytes of the serialized JSON, with numbers written out in full. The
 caps are fixed; there is no setting for them.
@@ -7960,22 +7960,20 @@ created for: a `list` in the body is ignored.
 
 | Code | Status | Cause |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | A required field is missing, `null` or of the wrong type, `name` is blank or over 80 characters, `{id}` is not a UUID, or the body is not readable JSON |
+| `VALIDATION_ERROR` | 400 | A required field is missing or `null`, `list` in the body or `name` is blank, `name` is over 80 characters, `state` is not an object, `{id}` is not a UUID, the `list` parameter of a `GET` is missing, or the body cannot be read |
 | `SAVED_VIEW_INVALID` | 400 | The list, the name or the state was refused; see `reason` |
 | `SAVED_VIEW_NOT_FOUND` | 404 | `PUT` / `DELETE`: the caller has no view with this id. A view of another user gets the same answer |
 | `USER_NOT_FOUND` | 404 | `POST`: the caller's `users` row no longer exists |
 | `SAVED_VIEW_NAME_CONFLICT` | 409 | The caller already has a view with this name on the list |
 | `SAVED_VIEW_LIMIT_REACHED` | 409 | `POST`: the caller already has 20 views of the list. The body includes `limit` |
 
-A `GET` without the `list` parameter is a 400.
-
 `SAVED_VIEW_INVALID` carries a `reason`:
 
 | `reason` | Cause |
 |---|---|
-| `list_unknown` | `list` is not one of the known keys |
+| `list_unknown` | `list` is not one of the known keys, or is empty in a `GET` |
 | `name_invalid` | The name cannot be stored: it contains the character U+0000 or an unpaired surrogate |
-| `state_invalid` | The state cannot be stored: it contains the character U+0000, an unpaired surrogate, or a number out of range |
+| `state_invalid` | The state is nested more than 32 levels deep, or cannot be stored: it contains the character U+0000, an unpaired surrogate, or a number out of range |
 | `state_too_large` | The state is over 8 KiB |
 
 ### Me Profile (`/me`, `/me/profile`, `/me/password`, `/me/totp/*`)

@@ -69,4 +69,15 @@ class OpaqueJson {
             default -> true;
         };
     }
+
+    /** Whether objects and arrays are nested in each other more than {@code levels} deep. */
+    static boolean isDeeperThan(int levels, Object value) {
+        return switch (value) {
+            case Map<?, ?> members -> levels == 0
+                    || members.values().stream().anyMatch(member -> isDeeperThan(levels - 1, member));
+            case Collection<?> items -> levels == 0
+                    || items.stream().anyMatch(item -> isDeeperThan(levels - 1, item));
+            case null, default -> false;
+        };
+    }
 }

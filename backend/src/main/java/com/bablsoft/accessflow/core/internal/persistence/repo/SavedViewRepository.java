@@ -33,8 +33,9 @@ public interface SavedViewRepository extends JpaRepository<SavedViewEntity, UUID
                         @Param("name") String name, @Param("exceptId") UUID exceptId);
 
     /**
-     * Clears the default of the list, except on the view that is about to be saved as the default: its
-     * loaded entity would not notice the change, and the flag would be lost.
+     * Clears the default of the list, except on the view that is about to be saved as the default. Its
+     * entity is already loaded and would not see the change, so whether the flag survived would depend
+     * on the rest of the row being written again.
      */
     @Modifying
     @Query("""

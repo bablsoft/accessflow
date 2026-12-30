@@ -8,7 +8,7 @@ public final class SavedViewInvalidException extends RuntimeException {
         LIST_UNKNOWN,
         /** The name is blank, too long, or holds text the database cannot store. */
         NAME_INVALID,
-        /** The state is missing, or holds text or a number the database cannot store. */
+        /** The state is missing, nested too deep, or holds text or a number the database cannot store. */
         STATE_INVALID,
         STATE_TOO_LARGE
     }

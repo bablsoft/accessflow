@@ -192,6 +192,21 @@ class MeSavedViewIntegrationTest {
         assertThat(views(alice, "queries").get(0)).isEqualTo(foreign);
     }
 
+    // The list nests a state one level deeper than the request: at Jackson's own limit it could be saved
+    // but no longer be listed.
+    @Test
+    void aStateThatIsAcceptedCanAlwaysBeListed() {
+        var deepest = "{\"q\":" + "[".repeat(31) + "]".repeat(31) + "}";
+        assertThat(send(HttpMethod.POST, URI, alice, view("queries", "deep", false, deepest))).hasStatus(201);
+        for (int arrays : new int[] {32, 498}) {
+            var tooDeep = "{\"q\":" + "[".repeat(arrays) + "]".repeat(arrays) + "}";
+            assertThat(assertProblem(send(HttpMethod.POST, URI, alice, view("queries", "deeper", false, tooDeep)),
+                    400, "SAVED_VIEW_INVALID").get("reason").asString()).isEqualTo("state_invalid");
+        }
+
+        assertThat(views(alice, "queries").get(0).get("state")).isEqualTo(json(deepest));
+    }
+
     static Stream<Arguments> refusals() {
         return Stream.of(
                 arguments("{\"name\":\"a\",\"is_default\":false,\"state\":{\"q\":\"\\u0000\"}}", "state_invalid"),
