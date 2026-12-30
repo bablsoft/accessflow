@@ -2,6 +2,9 @@ import type { TFunction } from 'i18next';
 import type {
   ConfigurationCheckStatus,
   ConfigurationSeverity,
+  DataChangeAfterState,
+  DataChangeOperation,
+  DataChangeUnrecordedReason,
   GovernancePresetItemKind,
   GovernancePresetItemStatus,
   GovernancePresetKey,
@@ -1453,3 +1456,16 @@ export const configurationCheckStatusLabel = (
 /** Functional permission names have no exhaustive union on the wire, so an unknown one shows as is. */
 export const permissionLabel = (t: TFunction, name: string): string =>
   t(`enums.permission.${name}`, { defaultValue: name });
+
+// ── Data change ledger (#1656) ───────────────────────────────────────────────
+
+export const dataChangeOperationLabel = (t: TFunction, v: DataChangeOperation): string =>
+  t(`enums.data_change_operation.${v}` as const);
+
+export const dataChangeAfterStateLabel = (t: TFunction, v: DataChangeAfterState): string =>
+  t(`enums.data_change_after_state.${v}` as const);
+
+export const dataChangeUnrecordedReasonLabel = (
+  t: TFunction,
+  v: DataChangeUnrecordedReason,
+): string => t(`enums.data_change_unrecorded_reason.${v}` as const);
