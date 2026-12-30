@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,7 +15,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UUID> {
+public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UUID>,
+        JpaSpecificationExecutor<DatasourceEntity> {
 
     List<DatasourceEntity> findAllByOrganization_Id(UUID organizationId);
 
@@ -31,11 +33,6 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
             WHERE d.organization.id = :organizationId
             """)
     List<DatasourceScope> findScopesByOrganizationId(@Param("organizationId") UUID organizationId);
-
-    Page<DatasourceEntity> findAllByOrganization_Id(UUID organizationId, Pageable pageable);
-
-    Page<DatasourceEntity> findAllByOrganization_IdAndIdIn(UUID organizationId, Collection<UUID> ids,
-                                                           Pageable pageable);
 
     List<DatasourceEntity> findAllByOrganization_IdAndActiveTrue(UUID organizationId);
 
@@ -103,9 +100,11 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
             """)
     List<UUID> findActiveAiAnalysisAiConfigIdsByOrganization(@Param("orgId") UUID organizationId);
 
+    /** {@code pattern} is a {@code TextSearch.likePattern}, or {@code null} for no text filter. */
     @Query("""
             select d from DatasourceEntity d
              where d.organization.id = :orgId
+               and (:pattern is null or lower(d.name) like lower(cast(:pattern as string)) escape '\\')
                and (
                  exists (
                      select 1 from DatasourceUserPermissionEntity p
@@ -121,6 +120,7 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
             """)
     Page<DatasourceEntity> findAllVisibleToUser(@Param("orgId") UUID orgId,
                                                 @Param("userId") UUID userId,
+                                                @Param("pattern") String pattern,
                                                 @Param("now") Instant now,
                                                 Pageable pageable);
 
@@ -129,6 +129,7 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
             select d from DatasourceEntity d
              where d.organization.id = :orgId
                and d.id in :datasourceIds
+               and (:pattern is null or lower(d.name) like lower(cast(:pattern as string)) escape '\\')
                and (
                  exists (
                      select 1 from DatasourceUserPermissionEntity p
@@ -145,6 +146,7 @@ public interface DatasourceRepository extends JpaRepository<DatasourceEntity, UU
     Page<DatasourceEntity> findAllVisibleToUserAmong(@Param("orgId") UUID orgId,
                                                      @Param("userId") UUID userId,
                                                      @Param("datasourceIds") Collection<UUID> datasourceIds,
+                                                     @Param("pattern") String pattern,
                                                      @Param("now") Instant now,
                                                      Pageable pageable);
 

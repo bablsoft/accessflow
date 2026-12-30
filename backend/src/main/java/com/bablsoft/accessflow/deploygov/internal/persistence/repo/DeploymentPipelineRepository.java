@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentP
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -27,7 +29,14 @@ public interface DeploymentPipelineRepository extends JpaRepository<DeploymentPi
     List<DeploymentPipelineEntity> findByOrganizationIdAndNameIgnoreCaseOrderByNameAsc(
             UUID organizationId, String name);
 
-    Page<DeploymentPipelineEntity> findByOrganizationId(UUID organizationId, Pageable pageable);
+    /** {@code pattern} is a {@code TextSearch.likePattern}, or {@code null} for no text filter. */
+    @Query("""
+            select p from DeploymentPipelineEntity p
+             where p.organizationId = :organizationId
+               and (:pattern is null or lower(p.name) like lower(cast(:pattern as string)) escape '\\')
+            """)
+    Page<DeploymentPipelineEntity> findPage(@Param("organizationId") UUID organizationId,
+                                            @Param("pattern") String pattern, Pageable pageable);
 
     /** Review-reach resolution (#692): the whole catalog, inactive pipelines included. */
     List<DeploymentPipelineEntity> findAllByOrganizationId(UUID organizationId);

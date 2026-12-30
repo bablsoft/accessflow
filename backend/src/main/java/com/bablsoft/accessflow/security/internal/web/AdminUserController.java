@@ -16,9 +16,11 @@ import com.bablsoft.accessflow.security.internal.web.model.UpdateUserRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UserAttributesResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserPageResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -55,15 +57,21 @@ class AdminUserController {
     private final AuditLogService auditLogService;
 
     @GetMapping
-    @Operation(summary = "List users in the caller's organization (paginated), optionally filtered by principal type")
+    @Operation(summary = "List users in the caller's organization (paginated), "
+            + "optionally filtered by principal type and by email or display name")
     @ApiResponse(responseCode = "200", description = "Page of users")
+    @ApiResponse(responseCode = "400", description = "q is longer than 100 characters, or an unknown principal type")
     @ApiResponse(responseCode = "403", description = "Caller is not an ADMIN")
     UserPageResponse listUsers(Authentication authentication,
                                @RequestParam(name = "principal_type", required = false)
                                PrincipalType principalType,
+                               @Parameter(description = "Keep only users whose email or display name "
+                                       + "contains this text (case-insensitive)")
+                               @RequestParam(required = false)
+                               @Size(max = 100, message = "{validation.search_query_size}") String q,
                                Pageable pageable) {
         var caller = currentClaims(authentication);
-        var page = userAdminService.listUsers(caller.organizationId(), principalType,
+        var page = userAdminService.listUsers(caller.organizationId(), principalType, q,
                         SpringPageableAdapter.toPageRequest(pageable))
                 .map(AdminUserResponse::from);
         return UserPageResponse.from(page);

@@ -6,12 +6,12 @@ import java.util.UUID;
 
 public interface UserAdminService {
 
-    default PageResponse<UserView> listUsers(UUID organizationId, PageRequest pageRequest) {
-        return listUsers(organizationId, null, pageRequest);
-    }
-
-    /** Lists the organization's users, optionally only one {@link PrincipalType} (#875). */
-    PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType, PageRequest pageRequest);
+    /**
+     * Lists the organization's users, optionally only one {@link PrincipalType} (#875) and only
+     * those whose email or display name contains {@code q}, under the {@link TextSearch} rule.
+     */
+    PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType, String q,
+                                     PageRequest pageRequest);
 
     UserView createUser(CreateUserCommand command);
 

@@ -44,6 +44,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -52,6 +53,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Instant;
 import java.util.List;
@@ -64,8 +66,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -114,15 +118,15 @@ class DatasourceAdminServiceImplTest {
     @Test
     void listForAdminKeepsToTheGivenDatasourcesInTheQuery() {
         var allowed = Set.of(UUID.randomUUID());
-        when(datasourceRepository.findAllByOrganization_IdAndIdIn(eq(orgId), eq(allowed),
-                any(org.springframework.data.domain.Pageable.class)))
-                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(2), 0));
+        when(datasourceRepository.findAll(ArgumentMatchers.<Specification<DatasourceEntity>>any(), any(Pageable.class)))
+                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(1), 0));
 
-        var page = service.listForAdmin(orgId, allowed, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+        try (var specifications = mockStatic(DatasourceSpecifications.class)) {
+            var page = service.listForAdmin(orgId, allowed, "orders", PageRequest.of(0, 20));
 
-        assertThat(page.content()).isEmpty();
-        verify(datasourceRepository, never()).findAllByOrganization_Id(any(),
-                any(org.springframework.data.domain.Pageable.class));
+            assertThat(page.content()).isEmpty();
+            specifications.verify(() -> DatasourceSpecifications.forAdminList(orgId, allowed, "orders"));
+        }
     }
 
     @Test
@@ -137,26 +141,40 @@ class DatasourceAdminServiceImplTest {
     @Test
     void listForUserReadsEveryVisibleDatasourceWithoutARestriction() {
         var userId = UUID.randomUUID();
-        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), any(Instant.class),
+        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), isNull(), any(Instant.class),
                 any(org.springframework.data.domain.Pageable.class)))
-                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(3), 0));
+                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(4), 0));
 
         service.listForUser(orgId, userId, null, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
-        verify(datasourceRepository, never()).findAllVisibleToUserAmong(any(), any(), any(), any(), any());
+        verify(datasourceRepository, never()).findAllVisibleToUserAmong(any(), any(), any(), any(), any(), any());
     }
 
     @Test
     void listForUserKeepsToTheGivenDatasourcesInTheQuery() {
         var userId = UUID.randomUUID();
         var allowed = Set.of(UUID.randomUUID());
-        when(datasourceRepository.findAllVisibleToUserAmong(eq(orgId), eq(userId), eq(allowed), any(Instant.class),
-                any(org.springframework.data.domain.Pageable.class)))
-                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(4), 0));
+        when(datasourceRepository.findAllVisibleToUserAmong(eq(orgId), eq(userId), eq(allowed), eq("%Orders%"),
+                any(Instant.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenAnswer(inv -> new org.springframework.data.domain.PageImpl<DatasourceEntity>(List.of(), inv.getArgument(5), 0));
 
-        service.listForUser(orgId, userId, allowed, com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
+        service.listForUser(orgId, userId, allowed, "Orders", com.bablsoft.accessflow.core.api.PageRequest.of(0, 20));
 
-        verify(datasourceRepository, never()).findAllVisibleToUser(any(), any(), any(), any());
+        verify(datasourceRepository, never()).findAllVisibleToUser(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listForUserPassesTheEscapedSearchPatternAndNoneForBlankText() {
+        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), any(), any(Instant.class),
+                any(Pageable.class))).thenReturn(Page.empty(Pageable.ofSize(1)));
+
+        service.listForUser(orgId, userId, null, " 50%_A ", PageRequest.of(0, 20));
+        verify(datasourceRepository).findAllVisibleToUser(eq(orgId), eq(userId), eq("%50\\%\\_A%"),
+                any(Instant.class), any(Pageable.class));
+
+        service.listForUser(orgId, userId, null, "   ", PageRequest.of(0, 20));
+        verify(datasourceRepository).findAllVisibleToUser(eq(orgId), eq(userId), isNull(),
+                any(Instant.class), any(Pageable.class));
     }
 
     @Test
@@ -194,7 +212,7 @@ class DatasourceAdminServiceImplTest {
 
     private Sort sortUsedByListForAdmin(PageRequest pageRequest) {
         var pageable = ArgumentCaptor.forClass(Pageable.class);
-        when(datasourceRepository.findAllByOrganization_Id(eq(orgId), pageable.capture()))
+        when(datasourceRepository.findAll(ArgumentMatchers.<Specification<DatasourceEntity>>any(), pageable.capture()))
                 .thenReturn(Page.empty(Pageable.ofSize(1)));
         service.listForAdmin(orgId, null, pageRequest);
         return pageable.getValue().getSort();
@@ -203,7 +221,7 @@ class DatasourceAdminServiceImplTest {
     private Sort sortUsedByListForUser(PageRequest pageRequest) {
         var userId = UUID.randomUUID();
         var pageable = ArgumentCaptor.forClass(Pageable.class);
-        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), any(Instant.class),
+        when(datasourceRepository.findAllVisibleToUser(eq(orgId), eq(userId), isNull(), any(Instant.class),
                 pageable.capture())).thenReturn(Page.empty(Pageable.ofSize(1)));
         service.listForUser(orgId, userId, null, pageRequest);
         return pageable.getValue().getSort();

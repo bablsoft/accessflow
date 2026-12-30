@@ -57,10 +57,10 @@ class DeploymentPipelineControllerTest {
 
     @Test
     void listAdaptsPageableAndMapsPage() {
-        when(pipelineService.list(eq(orgId), any()))
+        when(pipelineService.list(eq(orgId), eq("pay"), any()))
                 .thenReturn(new PageResponse<>(List.of(pipelineView()), 0, 20, 1, 1));
 
-        var response = controller.list(auth(), Pageable.ofSize(20));
+        var response = controller.list(auth(), "pay", Pageable.ofSize(20));
 
         assertThat(response.content()).hasSize(1);
         assertThat(response.content().get(0).name()).isEqualTo("payments-api");

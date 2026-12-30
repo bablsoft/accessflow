@@ -91,7 +91,7 @@ final class NetworkZoneRules {
                                 "customDriverId"),
                         Set.of("id", "groupId", "aiConfigId", "reviewPlanId", "customDriverId")),
                 // Narrowed in the query to the datasources the zone reaches.
-                rule(Rule.LIST_FILTER, "listForAdmin", "listForUser"),
+                rule(Rule.LIST_FILTER, "listForAdmin/3", "listForAdmin/4", "listForUser/4", "listForUser/5"),
                 checked("getForAdmin", "getForUser", "isVisibleToUser",
                         "create", "update", "deactivate", "test", "testReplica", "introspectSchema",
                         "introspectSchemaForSystem", "listPermissions", "grantPermission",

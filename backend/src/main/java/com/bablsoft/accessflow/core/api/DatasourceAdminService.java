@@ -9,11 +9,20 @@ public interface DatasourceAdminService {
     /**
      * The organization's datasources. {@code datasourceIds}, when not {@code null}, keeps only
      * those; an empty set lists none. Network zones narrow it (#1541), so the page and its counts
-     * come from the query itself. Without a sort the order is newest first, then by id.
+     * come from the query itself. {@code q} keeps only the datasources whose name contains it,
+     * under the {@link TextSearch} rule. Without a sort the order is newest first, then by id.
      */
+    PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds, String q,
+                                              PageRequest pageRequest);
+
+    /** {@link #listForAdmin(UUID, Set, String, PageRequest)} without a text filter. */
     PageResponse<DatasourceView> listForAdmin(UUID organizationId, Set<UUID> datasourceIds, PageRequest pageRequest);
 
-    /** The datasources {@code userId} may see, narrowed and ordered like {@link #listForAdmin}. */
+    /** The datasources {@code userId} may see, narrowed, filtered and ordered like the admin list. */
+    PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds, String q,
+                                             PageRequest pageRequest);
+
+    /** {@link #listForUser(UUID, UUID, Set, String, PageRequest)} without a text filter. */
     PageResponse<DatasourceView> listForUser(UUID organizationId, UUID userId, Set<UUID> datasourceIds,
                                              PageRequest pageRequest);
 

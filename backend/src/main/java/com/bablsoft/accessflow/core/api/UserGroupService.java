@@ -7,8 +7,11 @@ import java.util.UUID;
 
 public interface UserGroupService {
 
-    /** The organization's groups. Without a sort the order is newest first, then by id. */
-    PageResponse<UserGroupView> listGroups(UUID organizationId, PageRequest pageRequest);
+    /**
+     * The organization's groups; {@code q} keeps only those whose name contains it, under the
+     * {@link TextSearch} rule. Without a sort the order is newest first, then by id.
+     */
+    PageResponse<UserGroupView> listGroups(UUID organizationId, String q, PageRequest pageRequest);
 
     List<UserGroupView> listAll(UUID organizationId);
 

@@ -4,9 +4,11 @@ import com.bablsoft.accessflow.deploygov.api.DeploymentPermissionService;
 import com.bablsoft.accessflow.deploygov.api.DeploymentPipelineAdminService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,11 +48,17 @@ class DeploymentPipelineController {
     private final Clock clock;
 
     @GetMapping
-    @Operation(summary = "List the organization's deployment pipelines")
+    @Operation(summary = "List the organization's deployment pipelines, optionally filtered by name")
     @ApiResponse(responseCode = "200", description = "Page of pipelines")
-    DeploymentPipelinePageResponse list(Authentication authentication, Pageable pageable) {
+    @ApiResponse(responseCode = "400", description = "q is longer than 100 characters")
+    DeploymentPipelinePageResponse list(
+            Authentication authentication,
+            @Parameter(description = "Keep only pipelines whose name contains this text (case-insensitive)")
+            @RequestParam(required = false)
+            @Size(max = 100, message = "{validation.search_query_size}") String q,
+            Pageable pageable) {
         var caller = claims(authentication);
-        var page = pipelineService.list(caller.organizationId(),
+        var page = pipelineService.list(caller.organizationId(), q,
                 SpringPageableAdapter.toPageRequest(pageable));
         return DeploymentPipelinePageResponse.from(page);
     }
