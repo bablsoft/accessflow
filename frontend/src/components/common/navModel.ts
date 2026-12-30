@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { AuthUser } from '@/api/auth';
 import { hasAllPermissions, hasAnyPermission, type Permission } from '@/utils/permissions';
 import { governanceDomainsOf, type GovernanceDomain } from '@/hooks/useGovernanceDomains';
+import type { SwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
 
 export interface NavItem {
   id: string;
@@ -15,6 +16,18 @@ export interface NavItem {
   /** When true, visible to platform admins regardless of role (AF-456). */
   platformAdmin?: boolean;
   badge?: 'pending';
+  /**
+   * The surface this single entry belongs to, when it differs from its sub-section's — e.g. the
+   * self-service Request access / Request erasure entries. Same contract as `NavSubGroup.domain`:
+   * switched off ⇒ not offered, route and permissions untouched.
+   */
+  domain?: GovernanceDomain;
+  /**
+   * Offered even with its `domain` switched off while work still reaches it: `reviewQueue` for a
+   * reviewer queue holding pending requests, `ownRequests` for a page that lists the user's own
+   * requests of that surface (see `useSwitchedOffSurfaceWork`).
+   */
+  showWhile?: 'reviewQueue' | 'ownRequests';
 }
 
 /** A collapsible sub-section inside a group (AF-837). `id` is what `preferencesStore` persists. */
@@ -53,15 +66,24 @@ export interface NavEntry {
 }
 
 /**
- * Drops items the user cannot see, then sub-sections left empty or switched off by governance
- * domain, then groups left with nothing. Visibility only — it grants nothing.
+ * Drops items the user cannot see or whose surface is switched off, then sub-sections left empty
+ * or switched off by governance domain, then groups left with nothing. Visibility only — it
+ * grants nothing.
  */
-export function visibleNavGroups(groups: NavGroup[], user: AuthUser): VisibleNavGroup[] {
+export function visibleNavGroups(
+  groups: NavGroup[],
+  user: AuthUser,
+  switchedOffWork: SwitchedOffSurfaceWork,
+): VisibleNavGroup[] {
   const domains = governanceDomainsOf(user);
   const canSee = (it: NavItem) =>
-    (it.requireAllPermissions
+    (it.domain === undefined
+      || domains[it.domain]
+      || (it.showWhile === 'reviewQueue' && Boolean(switchedOffWork.reviewQueues[it.domain]))
+      || (it.showWhile === 'ownRequests' && Boolean(switchedOffWork.ownRequests[it.domain])))
+    && ((it.requireAllPermissions
       ? hasAllPermissions(user, it.permissions)
-      : hasAnyPermission(user, it.permissions)) || Boolean(it.platformAdmin && user.platform_admin);
+      : hasAnyPermission(user, it.permissions)) || Boolean(it.platformAdmin && user.platform_admin));
   return groups
     .map((g) => ({
       ...g,

@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import { myAccessKeys } from '@/api/myAccess';
+import { useAuthStore } from '@/store/authStore';
 import { accessDetail, accessSource, datasourceAccess, hoursFromNow } from '@/mocks/myAccess';
 
 const getMyDatasourceAccess = vi.fn();
@@ -76,6 +77,40 @@ describe('MyAccessDetailDrawer', () => {
     );
     expect(getMyDatasourceAccess).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the link back to the request history with Request access switched off', async () => {
+    // It shows only on access a request already granted: history, never an invitation to ask.
+    const before = useAuthStore.getState().user;
+    useAuthStore.setState({
+      user: {
+        id: 'u-1',
+        email: 'dev@example.com',
+        display_name: 'Dev',
+        role: 'ANALYST',
+        role_id: null,
+        permissions: ['QUERY_SUBMIT_SELECT'],
+        auth_provider: 'LOCAL',
+        totp_enabled: false,
+        platform_admin: false,
+        preferred_language: null,
+        offers_access_requests: false,
+      },
+    });
+    try {
+      getMyDatasourceAccess.mockResolvedValue(
+        accessDetail({ sources: [accessSource({ access_request_id: 'req-1' })] }),
+      );
+      open();
+
+      const sources = await screen.findByTestId('my-access-sources');
+      expect(within(sources).getByRole('link', { name: 'View my requests' })).toHaveAttribute(
+        'href',
+        '/access-requests',
+      );
+    } finally {
+      useAuthStore.setState({ user: before });
+    }
   });
 
   it('lists each source with its own capabilities and expiry', async () => {

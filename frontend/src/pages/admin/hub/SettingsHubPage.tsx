@@ -32,6 +32,7 @@ import {
   HUB_DESCRIPTION_KEYS,
   type HubCardStatus,
 } from './settingsHub';
+import { useSwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
 import './settings-hub.css';
 
 const STATUS_TONES: Record<HubCardStatus, StatusTone> = {
@@ -47,9 +48,10 @@ export default function SettingsHubPage() {
   const [query, setQuery] = useState('');
   const checkup = useConfigurationCheckup();
 
+  const switchedOffWork = useSwitchedOffSurfaceWork(user);
   const groups = useMemo(
-    () => (user ? hubGroups(visibleNavGroups(buildNavGroups(t), user)) : []),
-    [t, user],
+    () => (user ? hubGroups(visibleNavGroups(buildNavGroups(t), user, switchedOffWork)) : []),
+    [t, user, switchedOffWork],
   );
   const describe = (item: NavItem) => {
     const key = HUB_DESCRIPTION_KEYS[item.id];

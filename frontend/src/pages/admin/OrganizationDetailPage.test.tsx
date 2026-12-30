@@ -50,6 +50,8 @@ function org(overrides: Partial<Organization> = {}): Organization {
     max_queries_per_day: 1000,
     governs_apis: false,
     governs_deployments: false,
+    offers_access_requests: true,
+    offers_erasure_requests: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -85,6 +87,34 @@ describe('OrganizationDetailPage', () => {
     await screen.findByLabelText('Govern outbound API calls');
     expect(screen.getByLabelText('Govern outbound API calls')).toBeChecked();
     expect(screen.getByLabelText('Gate CI/CD deployments')).not.toBeChecked();
+  });
+
+  it('seeds the self-service switches from the loaded organization', async () => {
+    getOrganization.mockResolvedValue(
+      org({ offers_access_requests: false, offers_erasure_requests: true }),
+    );
+
+    render(wrap(<OrganizationDetailPage />));
+
+    await screen.findByLabelText('Offer self-service access requests');
+    expect(screen.getByLabelText('Offer self-service access requests')).not.toBeChecked();
+    expect(screen.getByLabelText('Offer self-service erasure requests')).toBeChecked();
+  });
+
+  it('sends both self-service flags on save', async () => {
+    getOrganization.mockResolvedValue(org());
+
+    render(wrap(<OrganizationDetailPage />));
+    await screen.findByLabelText('Offer self-service erasure requests');
+
+    fireEvent.click(screen.getByLabelText('Offer self-service erasure requests'));
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(updateOrganization).toHaveBeenCalledTimes(1));
+    expect(updateOrganization.mock.calls[0]?.[1]).toMatchObject({
+      offers_access_requests: true,
+      offers_erasure_requests: false,
+    });
   });
 
   it('sends both governance flags on save — this is the change-it-later path', async () => {

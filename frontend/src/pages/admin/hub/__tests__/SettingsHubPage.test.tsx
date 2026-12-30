@@ -11,6 +11,7 @@ import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { useAuthStore } from '@/store/authStore';
 import type { ConfigurationCheckup } from '@/types/api';
 import type { Permission } from '@/utils/permissions';
+import { NO_SWITCHED_OFF_WORK } from '@/hooks/useSwitchedOffSurfaceWork';
 
 const { getConfigurationCheckup } = vi.hoisted(() => ({ getConfigurationCheckup: vi.fn() }));
 vi.mock('@/api/admin', async () => {
@@ -87,7 +88,11 @@ describe('SettingsHubPage (#1465)', () => {
     ['an auditor', userWith(SYSTEM_ROLE_PERMISSIONS.AUDITOR)],
     ['a reviewer', userWith(SYSTEM_ROLE_PERMISSIONS.REVIEWER)],
   ])('shows %s exactly the destinations their sidebar offers', (_, user) => {
-    const sidebar = visibleNavGroups(buildNavGroups(i18n.t.bind(i18n) as TFunction), user);
+    const sidebar = visibleNavGroups(
+      buildNavGroups(i18n.t.bind(i18n) as TFunction),
+      user,
+      NO_SWITCHED_OFF_WORK,
+    );
     const expected = flattenNav(sidebar.filter((g) => !['general', 'workflow'].includes(g.id)));
     const { container } = renderHub(user);
     expect(expected.length).toBeGreaterThan(0);

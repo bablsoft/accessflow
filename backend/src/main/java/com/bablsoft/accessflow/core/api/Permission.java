@@ -128,10 +128,10 @@ public enum Permission {
     LOCALIZATION_CONFIGURE(PermissionGroup.SETTINGS),
     /**
      * View the admin setup-progress checklist, and read <em>and change</em> the organization's
-     * governance-domain switches (#926) — the same two flags the checklist is built from. The
-     * write is deliberately on this permission rather than a new one, but it is a write: granting
-     * it lets the holder change which navigation, review tabs and dashboard widgets every user in
-     * the organization is offered. It still grants no access to any governed resource.
+     * governance-domain switches (#926) — the two flags the checklist is built from — and its two
+     * self-service surface switches. The write is deliberately on this permission rather than a new
+     * one, but it is a write: granting it lets the holder change which navigation, review tabs and
+     * dashboard widgets every user in the organization is offered. It still grants no access to any governed resource.
      *
      * <p>It also reads the configuration checkup (#1462), whose findings name objects of every
      * configuration area: datasources, review plans, notification channels, identity settings.

@@ -131,9 +131,9 @@ const WIDGET_PERMISSIONS: Record<DashboardWidgetId, Permission[]> = {
   configurationHealth: ['SETUP_PROGRESS_VIEW'],
 };
 
-// The governance domain each widget belongs to (#926); absent means the always-on database
-// domain. Visibility only — an enabled domain grants nothing, and a disabled one merely stops
-// offering a widget the permission check already allowed.
+// The governance domain (#926) or self-service surface each widget belongs to; absent means the
+// always-on database domain. Visibility only — an enabled domain grants nothing, and a disabled
+// one merely stops offering a widget the permission check already allowed.
 const WIDGET_DOMAIN: Partial<Record<DashboardWidgetId, GovernanceDomain>> = {
   recentApiRequests: 'apis',
   apiRequestTrends: 'apis',
@@ -141,6 +141,7 @@ const WIDGET_DOMAIN: Partial<Record<DashboardWidgetId, GovernanceDomain>> = {
   pendingDeploymentApprovals: 'deployments',
   myDeployments: 'deployments',
   deploymentVersions: 'deployments',
+  myAccessRequests: 'accessRequests',
 };
 
 function widgetAllowed(

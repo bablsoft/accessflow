@@ -105,6 +105,12 @@ ACCESSFLOW_BOOTSTRAP_ORGANIZATION_GOVERNS_APIS: {{ .Values.bootstrap.organizatio
 {{- if not (kindIs "invalid" .Values.bootstrap.organization.governsDeployments) }}
 ACCESSFLOW_BOOTSTRAP_ORGANIZATION_GOVERNS_DEPLOYMENTS: {{ .Values.bootstrap.organization.governsDeployments | quote }}
 {{- end }}
+{{- if not (kindIs "invalid" .Values.bootstrap.organization.offersAccessRequests) }}
+ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ACCESS_REQUESTS: {{ .Values.bootstrap.organization.offersAccessRequests | quote }}
+{{- end }}
+{{- if not (kindIs "invalid" .Values.bootstrap.organization.offersErasureRequests) }}
+ACCESSFLOW_BOOTSTRAP_ORGANIZATION_OFFERS_ERASURE_REQUESTS: {{ .Values.bootstrap.organization.offersErasureRequests | quote }}
+{{- end }}
 ACCESSFLOW_BOOTSTRAP_ADMIN_EMAIL: {{ .Values.bootstrap.admin.email | quote }}
 ACCESSFLOW_BOOTSTRAP_ADMIN_DISPLAY_NAME: {{ .Values.bootstrap.admin.displayName | quote }}
 {{- range $i, $sa := .Values.bootstrap.serviceAccounts }}

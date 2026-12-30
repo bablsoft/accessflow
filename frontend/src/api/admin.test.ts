@@ -551,15 +551,25 @@ describe('api/admin', () => {
 
   // ── Governance domains (#926) ───────────────────────────────────────────
   it('getGovernanceDomains GETs /admin/governance-domains', async () => {
-    const fixture = { governs_apis: true, governs_deployments: false };
+    const fixture = {
+      governs_apis: true,
+      governs_deployments: false,
+      offers_access_requests: true,
+      offers_erasure_requests: false,
+    };
     get.mockResolvedValueOnce({ data: fixture });
     const result = await adminApi.getGovernanceDomains();
     expect(get).toHaveBeenCalledWith('/api/v1/admin/governance-domains');
     expect(result).toEqual(fixture);
   });
 
-  it('updateGovernanceDomains PUTs both flags', async () => {
-    const body = { governs_apis: false, governs_deployments: true };
+  it('updateGovernanceDomains PUTs all four flags', async () => {
+    const body = {
+      governs_apis: false,
+      governs_deployments: true,
+      offers_access_requests: false,
+      offers_erasure_requests: true,
+    };
     put.mockResolvedValueOnce({ data: body });
     const result = await adminApi.updateGovernanceDomains(body);
     expect(put).toHaveBeenCalledWith('/api/v1/admin/governance-domains', body);

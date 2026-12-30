@@ -222,6 +222,6 @@ class DefaultQuerySuggestionAggregationServiceTest {
 
     private static OrganizationView org(UUID id, boolean disabled) {
         return new OrganizationView(id, "org-" + id, "slug-" + id, disabled, null, null,
-                null, false, false, null, null);
+                null, false, false, true, true, null, null);
     }
 }

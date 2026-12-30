@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.security.api.AuthResult;
 import com.bablsoft.accessflow.security.api.AuthenticationService;
 import com.bablsoft.accessflow.security.internal.saml.SamlExchangeCodeStore;
 import com.bablsoft.accessflow.core.api.OrganizationSetupLookupService;
+import com.bablsoft.accessflow.core.api.OrganizationSurfaces;
 import com.bablsoft.accessflow.security.internal.web.model.SamlExchangeRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,8 @@ class SamlExchangeControllerTest {
         var result = new AuthResult("ACCESS_TOKEN", "REFRESH_TOKEN", "Bearer", 900L,
                 view(userId, "alice@example.com"));
         when(authenticationService.issueForUser(userId)).thenReturn(result);
+        when(organizationSetupLookupService.surfaces(any()))
+                .thenReturn(new OrganizationSurfaces(false, false, true, false));
 
         var response201 = controller.exchange(new SamlExchangeRequest("good"), response);
 
@@ -68,6 +71,8 @@ class SamlExchangeControllerTest {
         // Absent domain hints default to false on the wire; the frontend fails open on a payload
         // that omits them entirely (an older session), not on an explicit false.
         assertThat(response201.getBody().user().governsApis()).isFalse();
+        assertThat(response201.getBody().user().offersAccessRequests()).isTrue();
+        assertThat(response201.getBody().user().offersErasureRequests()).isFalse();
         verify(refreshCookieWriter).write(eq(response), eq("REFRESH_TOKEN"), anyInt());
     }
 

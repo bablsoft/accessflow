@@ -113,6 +113,23 @@ describe('useMyRequests (#1457)', () => {
     expect(mocks.deployments).not.toHaveBeenCalled();
   });
 
+  it('keeps access requests the user already filed when the surface is switched off', async () => {
+    signIn({ offers_access_requests: false });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(mocks.access).toHaveBeenCalled();
+    expect(result.current.kinds).toContain('access');
+    expect(result.current.recentRows.map((r) => r.kind)).toContain('access');
+  });
+
+  it('offers no access filter when the surface is off and the user filed none', async () => {
+    mocks.access.mockResolvedValue(pageOf([]));
+    signIn({ offers_access_requests: false });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.kinds).not.toContain('access');
+  });
+
   it('keeps the other kinds when one fails, and retries that one', async () => {
     mocks.apis.mockRejectedValueOnce(new Error('down'));
     const { result } = setup();

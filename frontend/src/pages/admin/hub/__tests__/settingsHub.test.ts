@@ -18,6 +18,7 @@ import {
   hasCheckupArea,
   HUB_DESCRIPTION_KEYS,
 } from '../settingsHub';
+import { NO_SWITCHED_OFF_WORK } from '@/hooks/useSwitchedOffSurfaceWork';
 
 const everything = {
   permissions: [...PERMISSIONS],
@@ -27,7 +28,7 @@ const everything = {
 } as unknown as AuthUser;
 
 const t = i18n.t.bind(i18n) as TFunction;
-const groups = hubGroups(visibleNavGroups(buildNavGroups(t), everything));
+const groups = hubGroups(visibleNavGroups(buildNavGroups(t), everything, NO_SWITCHED_OFF_WORK));
 const ids = flattenNav(groups).map((e) => e.item.id);
 const describeItem = (item: NavItem) => t(HUB_DESCRIPTION_KEYS[item.id] ?? '');
 const search = (query: string) =>

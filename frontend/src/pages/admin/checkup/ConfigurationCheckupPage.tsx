@@ -31,6 +31,7 @@ import {
   summarise,
   uncheckedChecks,
 } from './configurationCheckup';
+import { useSwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
 import './configuration-checkup.css';
 
 /** Every configuration check with its result, what it means and where to fix it (#1466). */
@@ -106,9 +107,10 @@ function CheckupReport({ checkup }: { checkup: ConfigurationCheckup }) {
   const user = useAuthStore((s) => s.user);
   // A fix is linked only when the user's own menu offers it: the checkup covers areas its reader
   // may not be allowed to configure.
+  const switchedOffWork = useSwitchedOffSurfaceWork(user);
   const navEntries = useMemo(
-    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user)) : []),
-    [t, user],
+    () => (user ? flattenNav(visibleNavGroups(buildNavGroups(t), user, switchedOffWork)) : []),
+    [t, user, switchedOffWork],
   );
   const failed = failedChecks(checkup);
   const errored = uncheckedChecks(checkup);

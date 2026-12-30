@@ -174,6 +174,8 @@ function MyAccessSections({ detail }: { detail: MyDatasourceAccessDetail }) {
               {source.expires_at && (
                 <span className="muted u-text-xs">{fmtDate(source.expires_at)}</span>
               )}
+              {/* Not gated on the Request access surface: it appears only on access a request
+                  already granted, and points the user at their request history. */}
               {source.access_request_id && (
                 <Link to="/access-requests">{t('myAccess.view_requests')}</Link>
               )}

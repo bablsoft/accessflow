@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.security.internal.web;
 
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.OrganizationSetupLookupService;
+import com.bablsoft.accessflow.core.api.OrganizationSurfaces;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.core.api.UserRoleType;
@@ -32,8 +33,8 @@ class UserSummaryFactoryTest {
 
     @Test
     void carriesResolvedPermissionsSortedAndTheOrganizationsGovernanceDomains() {
-        when(lookup.governsApis(ORG)).thenReturn(true);
-        when(lookup.governsDeployments(ORG)).thenReturn(false);
+        when(lookup.surfaces(ORG)).thenReturn(
+                new OrganizationSurfaces(true, false, true, false));
 
         var summary = factory.of(view(UserRoleType.ANALYST));
 
@@ -46,12 +47,37 @@ class UserSummaryFactoryTest {
                         .map(Permission::name).sorted().toArray(String[]::new));
         assertThat(summary.governsApis()).isTrue();
         assertThat(summary.governsDeployments()).isFalse();
+        // Asymmetric on purpose — a transposed pair in the factory would pass if both were equal.
+        assertThat(summary.offersAccessRequests()).isTrue();
+        assertThat(summary.offersErasureRequests()).isFalse();
+    }
+
+    @Test
+    void reportsNeitherSelfServiceSurfaceWhenTheOrganizationOffersNone() {
+        when(lookup.surfaces(ORG)).thenReturn(
+                new OrganizationSurfaces(false, false, false, false));
+
+        var summary = factory.of(view(UserRoleType.ANALYST));
+
+        assertThat(summary.offersAccessRequests()).isFalse();
+        assertThat(summary.offersErasureRequests()).isFalse();
+    }
+
+    @Test
+    void reportsBothSelfServiceSurfacesWhenTheOrganizationOffersThem() {
+        when(lookup.surfaces(ORG)).thenReturn(
+                new OrganizationSurfaces(false, false, true, true));
+
+        var summary = factory.of(view(UserRoleType.ANALYST));
+
+        assertThat(summary.offersAccessRequests()).isTrue();
+        assertThat(summary.offersErasureRequests()).isTrue();
     }
 
     @Test
     void reportsBothDomainsWhenTheOrganizationGovernsThem() {
-        when(lookup.governsApis(ORG)).thenReturn(true);
-        when(lookup.governsDeployments(ORG)).thenReturn(true);
+        when(lookup.surfaces(ORG)).thenReturn(
+                new OrganizationSurfaces(true, true, false, false));
 
         var summary = factory.of(view(UserRoleType.ADMIN));
 
@@ -61,8 +87,8 @@ class UserSummaryFactoryTest {
 
     @Test
     void reportsNeitherDomainForADatabaseOnlyOrganization() {
-        when(lookup.governsApis(ORG)).thenReturn(false);
-        when(lookup.governsDeployments(ORG)).thenReturn(false);
+        when(lookup.surfaces(ORG)).thenReturn(
+                new OrganizationSurfaces(false, false, false, false));
 
         var summary = factory.of(view(UserRoleType.REVIEWER));
 

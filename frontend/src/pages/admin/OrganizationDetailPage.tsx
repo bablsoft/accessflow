@@ -36,6 +36,8 @@ interface EditFormValues {
   max_queries_per_day?: number | null;
   governs_apis: boolean;
   governs_deployments: boolean;
+  offers_access_requests: boolean;
+  offers_erasure_requests: boolean;
 }
 
 export function OrganizationDetailPage() {
@@ -68,6 +70,8 @@ export function OrganizationDetailPage() {
         max_queries_per_day: orgQuery.data.max_queries_per_day,
         governs_apis: orgQuery.data.governs_apis,
         governs_deployments: orgQuery.data.governs_deployments,
+        offers_access_requests: orgQuery.data.offers_access_requests,
+        offers_erasure_requests: orgQuery.data.offers_erasure_requests,
       });
     }
   }, [orgQuery.data, form]);
@@ -90,6 +94,8 @@ export function OrganizationDetailPage() {
       max_queries_per_day: values.max_queries_per_day ?? 0,
       governs_apis: values.governs_apis,
       governs_deployments: values.governs_deployments,
+      offers_access_requests: values.offers_access_requests,
+      offers_erasure_requests: values.offers_erasure_requests,
     });
   };
 
@@ -197,6 +203,21 @@ export function OrganizationDetailPage() {
             <Form.Item
               name="governs_deployments"
               label={t('admin.organizations.label_governs_deployments')}
+              valuePropName="checked"
+            >
+              <Switch />
+            </Form.Item>
+            <Form.Item
+              name="offers_access_requests"
+              label={t('admin.organizations.label_offers_access_requests')}
+              valuePropName="checked"
+              extra={t('admin.organizations.offers_help')}
+            >
+              <Switch />
+            </Form.Item>
+            <Form.Item
+              name="offers_erasure_requests"
+              label={t('admin.organizations.label_offers_erasure_requests')}
               valuePropName="checked"
             >
               <Switch />
