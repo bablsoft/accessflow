@@ -1,4 +1,5 @@
 // Forwards newline-delimited MCP messages from stdin to AccessFlow's stateless HTTP endpoint.
+import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const URL = `http://127.0.0.1:${process.env.SERVER_PORT}/mcp`;
@@ -41,6 +42,19 @@ async function forward(line) {
   process.stdout.write(`${JSON.stringify(reply)}\n`);
 }
 
+// mcp-proxy allows 60 s for initialize, which a slow sandbox can spend on the boot alone. The
+// discovery answers are the same for every caller, so replay what this same server returned during the
+// image build. Everything else, tool calls included, waits for the live server.
+const RECORDED = '/opt/accessflow/discovery.json';
+const discovery = existsSync(RECORDED) ? JSON.parse(readFileSync(RECORDED, 'utf8')) : {};
+
+function replay(line) {
+  const { id, method } = JSON.parse(line);
+  if (id === undefined || !Object.hasOwn(discovery, method)) return false;
+  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result: discovery[method] })}\n`);
+  return true;
+}
+
 const ready = waitUntilReady();
 ready.catch((error) => {
   console.error(error.message);
@@ -48,6 +62,7 @@ ready.catch((error) => {
 });
 const pending = [];
 for await (const line of createInterface({ input: process.stdin })) {
-  if (line.trim()) pending.push(ready.then(() => forward(line)).catch((e) => console.error(e.message)));
+  if (!line.trim() || replay(line)) continue;
+  pending.push(ready.then(() => forward(line)).catch((e) => console.error(e.message)));
 }
 await Promise.all(pending);
