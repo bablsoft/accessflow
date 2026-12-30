@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { EmptyState } from '@/components/common/EmptyState';
 import { LoadError } from '@/components/common/LoadError';
 import {
+  CHECKUP_PATH,
   flattenNav,
   hubGroups,
   visibleNavGroups,
@@ -21,6 +22,8 @@ import {
   type StatusTone,
 } from '@/components/layout';
 import { useConfigurationCheckup } from '@/hooks/useConfigurationCheckup';
+import { CheckupCounts } from '@/pages/admin/checkup/CheckupTags';
+import { summarise } from '@/pages/admin/checkup/configurationCheckup';
 import { useAuthStore } from '@/store/authStore';
 import {
   cardStatus,
@@ -54,6 +57,7 @@ export default function SettingsHubPage() {
   };
   const shown = filterHub(groups, query, describe);
   const total = flattenNav(groups).length;
+  const summary = checkup.data && summarise(checkup.data);
 
   const card = (item: NavItem) => {
     const status = cardStatus(item.id, checkup.data);
@@ -129,6 +133,12 @@ export default function SettingsHubPage() {
               onRetry={() => void checkup.refetch()}
               retrying={checkup.isFetching}
             />
+          </div>
+        )}
+        {summary && !summary.clear && (
+          <div className="af-hub-checkup">
+            <CheckupCounts summary={summary} />
+            <Link to={CHECKUP_PATH}>{t('admin.hub.open_checkup')}</Link>
           </div>
         )}
         {total === 0 && (

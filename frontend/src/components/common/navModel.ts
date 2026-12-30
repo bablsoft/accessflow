@@ -86,6 +86,9 @@ export function flattenNav(groups: VisibleNavGroup[]): NavEntry[] {
 /** The settings hub (#1465): every configuration page the user may open, as cards. */
 export const SETTINGS_HUB_PATH = '/admin';
 
+/** The configuration checkup (#1466): what is broken or risky, and where to fix it. */
+export const CHECKUP_PATH = '/admin/checkup';
+
 /** What a user works in rather than configures. By exclusion, so a new group joins the hub by itself. */
 const HUB_EXCLUDED_GROUPS: readonly string[] = ['general', 'workflow'];
 

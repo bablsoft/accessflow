@@ -541,6 +541,7 @@ const ROUTES = [
   ['/reset-password/:token', 'Set a new password from the link in that email.', 'the link in the password-reset email'],
   ['/invite/:token', 'Accept an invitation and choose a password.', 'the link in the invitation email'],
   ['/admin', 'Settings: every configuration page you may open, as searchable cards. Admins also see which areas are configured and which need attention.', 'the Settings link in the sidebar, or the command palette'],
+  ['/admin/checkup', 'Configuration checkup: what is broken or risky in the configuration, why it matters and where to fix it.'],
   ['/admin/users', 'Create, deactivate and re-invite users; assign roles and permissions.'],
   ['/admin/groups', 'User groups and the grants attached to them.'],
   ['/admin/groups/:id', 'One group: its members and the permissions it grants them.', 'open a row in Groups'],

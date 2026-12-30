@@ -144,7 +144,8 @@
     "pin": "Fijar {{page}}",
     "unpin": "Desfijar {{page}}",
     "apiCallTemplates": "Plantillas de llamadas",
-    "settings": "Configuración"
+    "settings": "Configuración",
+    "configuration_checkup": "Revisión de la configuración"
   },
   "auth": {
     "session_expired": "Sesión caducada",
@@ -1880,7 +1881,138 @@
         "langfuse": "Envía las trazas de IA a Langfuse y gestiona allí los prompts.",
         "help_agent": "Configura el asistente que responde a partir de la documentación.",
         "organizations": "Gestiona las organizaciones y sus cuotas.",
-        "jobs": "Comprueba que las tareas en segundo plano se ejecutan."
+        "jobs": "Comprueba que las tareas en segundo plano se ejecutan.",
+        "configuration_checkup": "Consulta qué falla o es arriesgado en tu configuración y dónde corregirlo."
+      },
+      "open_checkup": "Abrir la revisión de la configuración"
+    },
+    "checkup": {
+      "title": "Revisión de la configuración",
+      "subtitle": "Qué falla o es arriesgado en tu configuración y dónde corregirlo.",
+      "run_again": "Comprobar de nuevo",
+      "load_error": "No se pudo comprobar la configuración",
+      "evaluated_at": "Comprobado el {{time}}",
+      "count": "{{label}}: {{value}}",
+      "failed_heading": "Problemas encontrados",
+      "not_evaluated": "No se pudo comprobar",
+      "not_evaluated_description": "AccessFlow no pudo buscar estos problemas, así que no se sabe si existen. El motivo está en el registro del servidor.",
+      "passed_heading": "Comprobaciones superadas ({{value}})",
+      "passed_description": "AccessFlow buscó estos problemas y no los encontró.",
+      "all_clear": "No se encontraron problemas",
+      "all_clear_description": "Se ejecutaron todas las comprobaciones y ninguna encontró nada que corregir.",
+      "more_findings": "No aparecen aquí: {{value}} más",
+      "open_page": "Abrir {{page}}",
+      "open_datasource": "Abrir los ajustes de la fuente de datos",
+      "open_datasource_aria": "Abrir los ajustes de la fuente de datos: {{name}}",
+      "release_notes": "Notas de la versión",
+      "release_notes_aria": "Notas de la versión (se abre en una pestaña nueva)",
+      "details": {
+        "stage": "Etapa {{stage}}: {{eligible}} aptos, {{required}} necesarios",
+        "stage_datasource": "Etapa {{stage}} para la fuente de datos {{datasource_name}}: {{eligible}} aptos, {{required}} necesarios",
+        "connector": "Conector: {{connector}}",
+        "failed_requests": "Solicitudes fallidas: {{errors}} de {{queries}}",
+        "replica": "Réplica: {{replica}}",
+        "failed_deliveries": "Entregas fallidas: {{failures}}",
+        "failed_in_a_row": "Entregas fallidas seguidas: {{consecutive_failures}}",
+        "certificate_unreadable": "No se puede leer el certificado.",
+        "expired": "Caducó el {{date}}",
+        "expires": "Caduca el {{date}}",
+        "failed_analyses": "Análisis fallidos: {{failures}} de {{analyses}}",
+        "versions": "Instalada: {{current_version}}. Última: {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Se usa la clave de cifrado de demostración",
+          "explanation": "Las contraseñas y los secretos guardados están cifrados con la clave de demostración que publica AccessFlow, así que quien consiga la base de datos puede leerlos. Define tu propia ENCRYPTION_KEY en el entorno del servidor. Los secretos guardados con la clave anterior deben introducirse de nuevo."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Se usa la clave de inicio de sesión de demostración",
+          "explanation": "Las sesiones están firmadas con la clave de demostración que publica AccessFlow, así que cualquiera puede crear una sesión válida de cualquier usuario. Define tu propia JWT_PRIVATE_KEY en el entorno del servidor."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "La fuente de datos usa el plan de revisión de otra organización",
+          "explanation": "No se acepta a ningún revisor para estas fuentes de datos, así que una consulta que necesita aprobación espera hasta que caduca. Elige uno de tus planes de revisión en los ajustes de la fuente de datos."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Plan de revisión sin aprobadores",
+          "explanation": "Estos planes de revisión piden aprobación, pero no indican quién puede darla, así que sus consultas no se pueden aprobar. Añade un aprobador al plan."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Faltan aprobadores en una etapa de revisión",
+          "explanation": "Estas etapas necesitan más aprobaciones que personas que puedan aprobar, así que sus consultas nunca se podrán aprobar. Añade aprobadores o exige menos aprobaciones."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Controlador o motor de base de datos no disponible",
+          "explanation": "El controlador o motor que necesitan estas fuentes de datos no está instalado ni se puede descargar, así que sus consultas fallan. Comprueba el modo sin conexión y la caché de controladores del servidor y después instala el conector."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "El inicio de sesión SAML no tiene certificado",
+          "explanation": "SAML está activado, pero falta el certificado de firma del proveedor de identidad, así que nadie puede iniciar sesión con SAML. Añade el certificado."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Certificado del proveedor de identidad caducado",
+          "explanation": "El certificado que demuestra que los inicios de sesión SAML vienen de tu proveedor de identidad ha caducado o no se puede leer, así que el inicio de sesión SAML puede fallar. Añade el certificado actual del proveedor."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "Certificado de solicitudes SAML caducado",
+          "explanation": "El certificado con el que AccessFlow firma sus solicitudes SAML ha caducado o no se puede leer, así que tu proveedor de identidad puede rechazar los inicios de sesión. Sustituye el certificado y registra el nuevo en tu proveedor de identidad."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Fuente de datos sin plan de revisión",
+          "explanation": "Estas fuentes de datos no tienen plan de revisión, así que solo quien tenga el permiso para anular revisiones puede aprobar sus consultas. Una consulta que nadie aprueba caduca."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Los aprobadores no pueden obtener la aprobación de sus propias solicitudes",
+          "explanation": "Estas etapas tienen exactamente los aprobadores que necesitan. Nadie puede aprobar su propia solicitud, así que la de un aprobador nunca reunirá suficientes aprobaciones. Añade un aprobador más."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Solo pueden aprobar cuentas de servicio",
+          "explanation": "Todos los aprobadores de estas etapas son cuentas de servicio, así que ninguna persona puede aprobar una solicitud. Añade a una persona como aprobador."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Muchas consultas fallidas en una fuente de datos",
+          "explanation": "Al menos la mitad de las consultas de estas fuentes de datos falló en las últimas 24 horas. Comprueba los datos de conexión y si se puede acceder a la base de datos."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "La réplica de lectura no responde",
+          "explanation": "AccessFlow ha dejado de usar estas réplicas de lectura porque no responden, así que las lecturas van a la base de datos principal. Comprueba la réplica y sus datos de conexión."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "No hay forma de enviar notificaciones",
+          "explanation": "No hay ningún canal de notificación activo ni servidor de correo configurado, así que nadie recibe avisos de solicitudes por correo o chat. Las notificaciones dentro de AccessFlow y en el navegador siguen funcionando. Añade un canal."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Las notificaciones no se entregan",
+          "explanation": "Estos canales desistieron de enviar al menos una notificación en las últimas 24 horas, así que alguien puede no haberla recibido. Comprueba la dirección y las credenciales del canal y después envía una prueba."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "La exportación del registro de auditoría falla",
+          "explanation": "Las últimas entregas a estos sumideros de auditoría fallaron, así que a tu sistema de registro externo le faltan eventos recientes. Comprueba la dirección y las credenciales del sumidero."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "El certificado del proveedor de identidad caduca pronto",
+          "explanation": "Cuando caduque este certificado, el inicio de sesión SAML puede dejar de funcionar. Obtén el nuevo certificado de tu proveedor de identidad y añádelo antes de esa fecha."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "El certificado de solicitudes SAML caduca pronto",
+          "explanation": "Cuando caduque el certificado con el que AccessFlow firma sus solicitudes SAML, tu proveedor de identidad puede rechazar los inicios de sesión. Sustitúyelo antes de esa fecha y registra el nuevo en tu proveedor de identidad."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM no tiene ningún token activo",
+          "explanation": "El aprovisionamiento de usuarios por SCIM está activado, pero no hay ningún token activo, así que tu proveedor de identidad no puede crear ni actualizar usuarios. Crea un token e introdúcelo en tu proveedor de identidad."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "La configuración de IA no se puede usar",
+          "explanation": "Estas configuraciones de IA no pueden analizar consultas, normalmente porque falta la clave de API. Las solicitudes que dependen de ellas llegan al revisor sin valoración de riesgo de IA. Completa la configuración."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Muchos análisis de IA fallidos",
+          "explanation": "Al menos la mitad de los análisis de consultas con IA falló en las últimas 24 horas, así que los revisores deciden a menudo sin valoración de riesgo. Comprueba la clave de API, el nombre del modelo y el presupuesto de tokens."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "Nueva versión de AccessFlow disponible",
+          "explanation": "Se ha publicado una versión más reciente. Lee las notas de la versión antes de actualizar."
+        }
       }
     },
     "organizations": {
@@ -1943,7 +2075,8 @@
       "step_status_skipped": "Omitido",
       "progress_aria": "Progreso de configuración",
       "expand": "Mostrar lista de configuración",
-      "collapse": "Ocultar lista de configuración"
+      "collapse": "Ocultar lista de configuración",
+      "check_configuration": "Revisar la configuración"
     },
     "users": {
       "title": "Usuarios",
@@ -4560,6 +4693,16 @@
       "PERMISSION_LOST": "El remitente ya no tiene acceso a esta llamada",
       "BUDGET_EXHAUSTED": "El presupuesto mensual del conector está agotado",
       "RULE_INVALID": "La regla de recurrencia ya no se puede leer"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Crítico",
+      "WARNING": "Advertencia",
+      "INFO": "Información"
+    },
+    "configuration_check_status": {
+      "PASSED": "Superada",
+      "FAILED": "Problema encontrado",
+      "ERROR": "No se pudo comprobar"
     }
   },
   "resubmission": {
@@ -5096,7 +5239,8 @@
       "activityHeatmap": "Mapa de actividad",
       "pendingDeploymentApprovals": "Aprobaciones de despliegue pendientes",
       "myDeployments": "Mis despliegues recientes",
-      "deploymentVersions": "Versiones por entorno"
+      "deploymentVersions": "Versiones por entorno",
+      "configurationHealth": "Estado de la configuración"
     },
     "needs_attention": {
       "declined": "Rechazadas o fallidas",

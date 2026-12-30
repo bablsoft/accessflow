@@ -117,6 +117,7 @@ Where things are in the app
     Compliance reports · /admin/auditor · needs COMPLIANCE_REPORT_VIEW — Compliance reports and signed PDF / CSV exports.
 
   System
+    Configuration checkup · /admin/checkup · needs SETUP_PROGRESS_VIEW — Configuration checkup: what is broken or risky in the configuration, why it matters and where to fix it.
     Datasource health · /admin/datasource-health · needs DATASOURCE_MANAGE — Connection health across every registered datasource.
     Anomalies · /admin/anomalies · needs ANOMALY_MANAGE — User-behaviour anomalies the AI flagged.
     Notifications · /admin/notifications · needs NOTIFICATION_CHANNEL_MANAGE — Notification channels: email, Slack, webhooks, Discord, Telegram, Microsoft Teams, PagerDuty, ServiceNow and Jira.

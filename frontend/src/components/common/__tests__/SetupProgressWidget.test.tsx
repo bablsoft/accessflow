@@ -163,6 +163,19 @@ describe('SetupProgressWidget', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('links the configuration checkup, also while folded', async () => {
+    useAuthStore.setState({ user: adminUser, accessToken: 'tok' });
+    usePreferencesStore.setState({ setupProgressCollapsed: true });
+    getSetupProgressMock.mockResolvedValue(inProgress);
+
+    render(wrap(<SetupProgressWidget />));
+
+    expect(await screen.findByText('Check configuration')).toHaveAttribute(
+      'href',
+      '/admin/checkup',
+    );
+  });
+
   it('lists steps with review plan first, then AI, then datasource', async () => {
     useAuthStore.setState({ user: adminUser, accessToken: 'tok' });
     getSetupProgressMock.mockResolvedValue(inProgress);

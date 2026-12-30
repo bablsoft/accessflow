@@ -144,7 +144,8 @@
     "pin": "{{page}} anheften",
     "unpin": "{{page}} lösen",
     "apiCallTemplates": "Aufrufvorlagen",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "configuration_checkup": "Konfigurationsprüfung"
   },
   "auth": {
     "session_expired": "Sitzung abgelaufen",
@@ -1880,7 +1881,138 @@
         "langfuse": "KI-Traces an Langfuse senden und Prompts dort verwalten.",
         "help_agent": "Den Assistenten einrichten, der anhand der Dokumentation antwortet.",
         "organizations": "Organisationen und ihre Kontingente verwalten.",
-        "jobs": "Prüfen, ob die Hintergrundjobs laufen."
+        "jobs": "Prüfen, ob die Hintergrundjobs laufen.",
+        "configuration_checkup": "Sehen, was in Ihrer Konfiguration fehlerhaft oder riskant ist und wo Sie es beheben."
+      },
+      "open_checkup": "Konfigurationsprüfung öffnen"
+    },
+    "checkup": {
+      "title": "Konfigurationsprüfung",
+      "subtitle": "Was in Ihrer Konfiguration fehlerhaft oder riskant ist und wo Sie es beheben.",
+      "run_again": "Erneut prüfen",
+      "load_error": "Die Konfiguration konnte nicht geprüft werden",
+      "evaluated_at": "Geprüft am {{time}}",
+      "count": "{{label}}: {{value}}",
+      "failed_heading": "Gefundene Probleme",
+      "not_evaluated": "Nicht prüfbar",
+      "not_evaluated_description": "AccessFlow konnte nach diesen Problemen nicht suchen. Es ist also unklar, ob sie bestehen. Der Grund steht im Serverprotokoll.",
+      "passed_heading": "Bestandene Prüfungen ({{value}})",
+      "passed_description": "AccessFlow hat nach diesen Problemen gesucht und sie nicht gefunden.",
+      "all_clear": "Keine Probleme gefunden",
+      "all_clear_description": "Alle Prüfungen wurden ausgeführt, und keine hat etwas gefunden, das behoben werden muss.",
+      "more_findings": "Hier nicht aufgeführt: {{value}} weitere",
+      "open_page": "{{page}} öffnen",
+      "open_datasource": "Einstellungen der Datenquelle öffnen",
+      "open_datasource_aria": "Einstellungen der Datenquelle öffnen: {{name}}",
+      "release_notes": "Versionshinweise",
+      "release_notes_aria": "Versionshinweise (öffnet in neuem Tab)",
+      "details": {
+        "stage": "Stufe {{stage}}: {{eligible}} berechtigt, {{required}} erforderlich",
+        "stage_datasource": "Stufe {{stage}} für Datenquelle {{datasource_name}}: {{eligible}} berechtigt, {{required}} erforderlich",
+        "connector": "Connector: {{connector}}",
+        "failed_requests": "Fehlgeschlagene Anfragen: {{errors}} von {{queries}}",
+        "replica": "Replikat: {{replica}}",
+        "failed_deliveries": "Fehlgeschlagene Zustellungen: {{failures}}",
+        "failed_in_a_row": "Fehlgeschlagene Zustellungen in Folge: {{consecutive_failures}}",
+        "certificate_unreadable": "Das Zertifikat kann nicht gelesen werden.",
+        "expired": "Abgelaufen am {{date}}",
+        "expires": "Läuft ab am {{date}}",
+        "failed_analyses": "Fehlgeschlagene Analysen: {{failures}} von {{analyses}}",
+        "versions": "Installiert: {{current_version}}. Neueste: {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Demo-Verschlüsselungsschlüssel in Verwendung",
+          "explanation": "Gespeicherte Passwörter und Geheimnisse sind mit dem von AccessFlow veröffentlichten Demo-Schlüssel verschlüsselt. Wer an die Datenbank gelangt, kann sie lesen. Legen Sie in der Serverumgebung einen eigenen ENCRYPTION_KEY fest. Mit dem alten Schlüssel gespeicherte Geheimnisse müssen neu eingegeben werden."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Demo-Anmeldeschlüssel in Verwendung",
+          "explanation": "Anmeldesitzungen sind mit dem von AccessFlow veröffentlichten Demo-Schlüssel signiert. Jeder kann damit eine gültige Sitzung für jeden Benutzer erzeugen. Legen Sie in der Serverumgebung einen eigenen JWT_PRIVATE_KEY fest."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "Datenquelle verwendet den Prüfplan einer anderen Organisation",
+          "explanation": "Für diese Datenquellen wird kein Prüfer akzeptiert. Eine Abfrage, die eine Freigabe braucht, wartet daher bis zum Zeitablauf. Wählen Sie in den Einstellungen der Datenquelle einen eigenen Prüfplan."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Prüfplan ohne Genehmiger",
+          "explanation": "Diese Prüfpläne verlangen eine Freigabe, nennen aber niemanden, der sie erteilen kann. Ihre Abfragen können daher nicht freigegeben werden. Fügen Sie dem Plan einen Genehmiger hinzu."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Zu wenige Genehmiger in einer Prüfstufe",
+          "explanation": "Diese Stufen brauchen mehr Freigaben, als es Personen gibt, die freigeben können. Ihre Abfragen können daher nie freigegeben werden. Fügen Sie Genehmiger hinzu oder verlangen Sie weniger Freigaben."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Datenbanktreiber oder Engine nicht verfügbar",
+          "explanation": "Der Treiber oder die Engine für diese Datenquellen ist nicht installiert und kann nicht heruntergeladen werden. Ihre Abfragen schlagen daher fehl. Prüfen Sie den Offline-Modus und den Treiber-Cache auf dem Server und installieren Sie dann den Connector."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML-Anmeldung ohne Zertifikat",
+          "explanation": "SAML ist eingeschaltet, aber das Signaturzertifikat des Identitätsanbieters fehlt. Niemand kann sich mit SAML anmelden. Fügen Sie das Zertifikat hinzu."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Zertifikat des Identitätsanbieters abgelaufen",
+          "explanation": "Das Zertifikat, das SAML-Anmeldungen Ihres Identitätsanbieters bestätigt, ist abgelaufen oder nicht lesbar. Die SAML-Anmeldung kann daher fehlschlagen. Fügen Sie das aktuelle Zertifikat des Anbieters hinzu."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "Zertifikat für SAML-Anfragen abgelaufen",
+          "explanation": "Das Zertifikat, mit dem AccessFlow seine SAML-Anfragen signiert, ist abgelaufen oder nicht lesbar. Ihr Identitätsanbieter lehnt Anmeldungen daher möglicherweise ab. Ersetzen Sie das Zertifikat und hinterlegen Sie das neue bei Ihrem Identitätsanbieter."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Datenquelle ohne Prüfplan",
+          "explanation": "Diese Datenquellen haben keinen Prüfplan. Nur wer die Berechtigung zum Übersteuern von Prüfungen hat, kann ihre Abfragen freigeben. Eine Abfrage, die niemand freigibt, läuft ab."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Genehmiger können keine eigenen Anfragen freigegeben bekommen",
+          "explanation": "Diese Stufen haben genau so viele Genehmiger wie nötig. Niemand kann die eigene Anfrage freigeben, daher erhält die Anfrage eines Genehmigers nie genug Freigaben. Fügen Sie einen weiteren Genehmiger hinzu."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Nur Dienstkonten können freigeben",
+          "explanation": "Alle Genehmiger in diesen Stufen sind Dienstkonten. Keine Person kann eine Anfrage freigeben. Fügen Sie eine Person als Genehmiger hinzu."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Viele fehlgeschlagene Abfragen auf einer Datenquelle",
+          "explanation": "Mindestens die Hälfte der Abfragen auf diesen Datenquellen ist in den letzten 24 Stunden fehlgeschlagen. Prüfen Sie die Verbindungsdaten und ob die Datenbank erreichbar ist."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "Lesereplikat antwortet nicht",
+          "explanation": "AccessFlow verwendet diese Lesereplikate nicht mehr, weil sie nicht antworten. Lesezugriffe gehen daher an die primäre Datenbank. Prüfen Sie das Replikat und seine Verbindungsdaten."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "Benachrichtigungen können nicht gesendet werden",
+          "explanation": "Es ist kein Benachrichtigungskanal aktiv und kein E-Mail-Server eingerichtet. Niemand erfährt per E-Mail oder Chat von Anfragen. Benachrichtigungen in AccessFlow und im Browser funktionieren weiterhin. Fügen Sie einen Kanal hinzu."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Benachrichtigungen werden nicht zugestellt",
+          "explanation": "Diese Kanäle haben in den letzten 24 Stunden mindestens eine Benachrichtigung aufgegeben, die jemandem fehlen kann. Prüfen Sie Adresse und Zugangsdaten des Kanals und senden Sie dann einen Test."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "Export des Audit-Protokolls schlägt fehl",
+          "explanation": "Die letzten Zustellungen an diese Audit-Sinks sind alle fehlgeschlagen. In Ihrem externen Protokollsystem fehlen daher aktuelle Ereignisse. Prüfen Sie Adresse und Zugangsdaten des Audit-Sinks."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "Zertifikat des Identitätsanbieters läuft bald ab",
+          "explanation": "Wenn dieses Zertifikat abläuft, funktioniert die SAML-Anmeldung möglicherweise nicht mehr. Holen Sie das neue Zertifikat von Ihrem Identitätsanbieter und fügen Sie es vor diesem Datum hinzu."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "Zertifikat für SAML-Anfragen läuft bald ab",
+          "explanation": "Wenn das Zertifikat abläuft, mit dem AccessFlow seine SAML-Anfragen signiert, lehnt Ihr Identitätsanbieter Anmeldungen möglicherweise ab. Ersetzen Sie es vor diesem Datum und hinterlegen Sie das neue bei Ihrem Identitätsanbieter."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM hat kein aktives Token",
+          "explanation": "Die Benutzerbereitstellung über SCIM ist eingeschaltet, aber es gibt kein aktives Token. Ihr Identitätsanbieter kann daher keine Benutzer anlegen oder ändern. Erstellen Sie ein Token und hinterlegen Sie es bei Ihrem Identitätsanbieter."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "KI-Konfiguration kann nicht verwendet werden",
+          "explanation": "Diese KI-Konfigurationen können keine Abfragen analysieren, meist weil der API-Schlüssel fehlt. Anfragen, die darauf angewiesen sind, gehen ohne KI-Risikobewertung an einen Prüfer. Vervollständigen Sie die Konfiguration."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Viele fehlgeschlagene KI-Analysen",
+          "explanation": "Mindestens die Hälfte der KI-Abfrageanalysen ist in den letzten 24 Stunden fehlgeschlagen. Prüfer entscheiden daher oft ohne Risikobewertung. Prüfen Sie den API-Schlüssel, den Modellnamen und das Token-Budget."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "Neue AccessFlow-Version verfügbar",
+          "explanation": "Eine neuere Version wurde veröffentlicht. Lesen Sie vor dem Update die Versionshinweise."
+        }
       }
     },
     "organizations": {
@@ -1943,7 +2075,8 @@
       "step_status_skipped": "Übersprungen",
       "progress_aria": "Einrichtungsfortschritt",
       "expand": "Einrichtungs-Checkliste anzeigen",
-      "collapse": "Einrichtungs-Checkliste ausblenden"
+      "collapse": "Einrichtungs-Checkliste ausblenden",
+      "check_configuration": "Konfiguration prüfen"
     },
     "users": {
       "title": "Benutzer",
@@ -4560,6 +4693,16 @@
       "PERMISSION_LOST": "Der Einreicher hat keinen Zugriff mehr auf diesen Aufruf",
       "BUDGET_EXHAUSTED": "Das Monatsbudget des Konnektors ist aufgebraucht",
       "RULE_INVALID": "Die Wiederholungsregel kann nicht mehr gelesen werden"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Kritisch",
+      "WARNING": "Warnung",
+      "INFO": "Hinweis"
+    },
+    "configuration_check_status": {
+      "PASSED": "Bestanden",
+      "FAILED": "Problem gefunden",
+      "ERROR": "Nicht prüfbar"
     }
   },
   "resubmission": {
@@ -5096,7 +5239,8 @@
       "activityHeatmap": "Aktivitäts-Heatmap",
       "pendingDeploymentApprovals": "Offene Deployment-Freigaben",
       "myDeployments": "Meine letzten Deployments",
-      "deploymentVersions": "Umgebungsversionen"
+      "deploymentVersions": "Umgebungsversionen",
+      "configurationHealth": "Zustand der Konfiguration"
     },
     "needs_attention": {
       "declined": "Abgelehnt oder fehlgeschlagen",

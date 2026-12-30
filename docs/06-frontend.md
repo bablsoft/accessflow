@@ -135,7 +135,7 @@ accessflow-ui/
 │   │   ├── useWebSocket.ts         # Typed `subscribe` wrapper for components
 │   │   ├── useSchemaIntrospect.ts  # Fetch and cache datasource schema
 │   │   ├── useAiAnalysis.ts        # Debounced AI analysis calls from editor
-│   │   ├── useConfigurationCheckup.ts # Configuration checkup, sent only with SETUP_PROGRESS_VIEW (#1465)
+│   │   ├── useConfigurationCheckup.ts # Configuration checkup, sent only with SETUP_PROGRESS_VIEW (#1465, #1466)
 │   │   ├── useDebouncedValue.ts    # Trailing-edge debounce of a value (#865)
 │   │   ├── useSqlReviewLint.ts     # Debounced live SQL review evaluation for the editor (#865)
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
@@ -206,6 +206,7 @@ accessflow-ui/
 │   │       ├── SamlConfigPage.tsx    # SAML 2.0 SSO configuration
 │   │       ├── ScimConfigPage.tsx    # SCIM 2.0 provisioning config + bearer tokens (#621)
 │   │       ├── hub/                  # SettingsHubPage at /admin + settingsHub.ts (descriptions, status, search) — #1465
+│   │       ├── checkup/              # ConfigurationCheckupPage at /admin/checkup + configurationCheckup.ts (texts, details, fixes) — #1466
 │   │       ├── service-accounts/     # ServiceAccountsPage (list + create) and ServiceAccountSettingsPage (six tabs) — #875
 │   │       ├── LangfuseConfigPage.tsx # Langfuse tracing + prompt management
 │   │       ├── HelpAgentConfigPage.tsx # In-app help chat agent settings + corpus status (AF-906)
@@ -690,8 +691,38 @@ that keeps its own `AuthGuard`.
   nothing by itself, so a reported area keeps its state. The cards render at once; only the pills
   wait. Opening the page always asks again (`refetchOnMount: 'always'`) and shows the previous
   answer meanwhile, so an admin returning from the page they just fixed sees the new state. A failed request keeps the cards and shows `LoadError` above them.
+- **Checkup strip** (#1466): above the cards, the counts of the same answer (`CheckupCounts`) and a link
+  to `/admin/checkup`. It is hidden while there is no finding and every check ran.
 - **Search** (`filterHub`) matches label, description, group and sub-section label; a heading match
   keeps everything under it.
+
+### ConfigurationCheckupPage *(SETUP_PROGRESS_VIEW)* — #1466
+
+`/admin/checkup` (`pages/admin/checkup/ConfigurationCheckupPage.tsx`, lazy-loaded; **System** group,
+*Configuration checkup*): every check of `GET /admin/configuration-checkup`, what a problem means, and
+where to fix it. It has three sections: the failed checks, most severe first, one card each; the checks that
+ended in `ERROR`, about which nothing is known; and the passed checks, folded.
+
+- **Texts** live under `admin.checkup.*`. `CHECK_TEXT` in the pure `configurationCheckup.ts` is a
+  `Record` over `ConfigurationCheckCode`, so a new backend check is a type error until it has a title
+  and an explanation; `FIX` in the same file does the same for its fix. A code the app does not know,
+  which a cached app can meet during an upgrade, shows as is.
+- **One explanation per check, one line per finding.** `findingDetail` builds that line from the
+  finding's `args`. The server lists at most 25 findings per check; the rest are counted from
+  `finding_count`.
+- **Fix links.** `fixTarget` returns the settings of the affected datasource (one link per finding), a
+  page (one link per card), the release notes (a new tab), or nothing for the two demo keys, which are
+  environment variables. An internal link is shown only when `activeNavEntry` finds its page in the
+  user's own menu, so a reader without the permission sees the problem but no link to a page they cannot open.
+- **Counts are findings**, taken from the response's `summary`, plus the number of `ERROR` checks.
+  `summarise` is `clear` only when there is no finding **and** every check ran; only then does a
+  surface say *No problems found*.
+- **Run again** invalidates `configurationCheckupKeys.all`. A failed run keeps the last result and shows
+  `LoadError` above it.
+
+The page and the settings hub ask again every time they open. The dashboard widget passes
+`useConfigurationCheckup({ reuseRecent: true })` and accepts an answer up to 60 s old, because every
+visit to the dashboard would otherwise run all checks on the server.
 
 ### DashboardPage *(any authenticated user)* — AF-498
 
@@ -751,7 +782,9 @@ versions** (`DEPLOYMENT_PIPELINE_MANAGE` / `DEPLOYMENT_REVIEW` / `QUERY_ADMIN`, 
 / `recent_deployments`; **Environment versions** is the only deployment widget with its own query —
 it asks the #742 org-wide inventory for the **drifted** rows only (`drifted: true, size: 5`), so an
 up-to-date fleet is its empty state and the full matrix is one **View all** click away on
-`/deployment-versions`. Row lists share `components/dashboard/ActivityList` (aligned pill/primary/meta
+`/deployment-versions`. **Configuration health** (`ConfigurationHealthWidget`,
+`SETUP_PROGRESS_VIEW`, #1466) shows the counts of the configuration checkup and its three most severe
+problems, all linking to `/admin/checkup`. Row lists share `components/dashboard/ActivityList` (aligned pill/primary/meta
 columns, single-line truncation with tooltip, ≤5 rows, a **View all** footer link to the full page,
 pinned to the bottom of the card);
 every widget has a `Skeleton` (or the Bklit loading chrome) while loading, a compact
@@ -856,6 +889,8 @@ One further row is appended, last, per governance domain the organization opted 
 Rows are numbered by rendered position, so with only `governs_deployments` on, the pipeline step is row 4.
 
 The permission half of each condition is the widget's own: the payload is identical for every `SETUP_PROGRESS_VIEW` holder, and a step that links to a 403 is worse than no step. The domain half is the same visibility signal the sidebar, review-hub tabs and dashboard widgets read since #926 (see [§ Governance domains](#governance-domains--the-discovery-model-926)) — it decides what is *offered*, and never gates the `/api-connectors` or `/admin/deployment-pipelines` routes themselves, which stay registered and reachable.
+
+The header links to the configuration checkup (**Check configuration** → `/admin/checkup`, #1466), also while the checklist is collapsed. Both need `SETUP_PROGRESS_VIEW`.
 
 The pending review-plan step also offers **Use a preset** → `/admin/governance-presets` as its primary action when `canManageGovernancePresets(user)` holds (#1436); "Set up" then becomes the secondary button. Applying a preset creates a review plan, which completes the step.
 
@@ -1732,6 +1767,7 @@ for deployment recipes (Docker Compose, Helm).
 /datasources/:id/settings           → DatasourceSettingsPage
 
 /admin                              → SettingsHubPage (lazy; any authenticated — cards for every configuration page the user's own menu offers, #1465)
+/admin/checkup                      → ConfigurationCheckupPage (lazy; SETUP_PROGRESS_VIEW — every configuration check, what it means and where to fix it, #1466)
 /admin/users                        → UsersPage
 /admin/roles                        → RolesPage (lazy; custom roles + permission-matrix editor — AF-522)
 /admin/groups                       → GroupsListPage (lazy; user groups — AF-353)
@@ -1823,7 +1859,7 @@ still gates each entry.
 | | **Access control** | `/admin/access-requests`, `/admin/review-plans`, `/admin/routing-policies`, `/admin/decision-hooks`, `/admin/sql-review`, `/admin/network-zones`, `/admin/over-provisioned-access`, `/admin/privileged-access`, `/admin/access-simulations`, `/admin/break-glass` |
 | `GOVERNANCE & AUDIT` | **Data governance** | `/admin/data-classifications`, `/admin/lifecycle/policies`, `/admin/attestation` |
 | | **Audit & compliance** | `/admin/audit-log`, `/admin/audit-sinks`, `/admin/auditor` |
-| `SYSTEM` | *(none)* | `/admin/datasource-health`, `/admin/anomalies`, `/admin/notifications`, `/admin/slack`, `/admin/languages`, `/admin/governance-domains`, `/admin/governance-presets` |
+| `SYSTEM` | *(none)* | `/admin/checkup`, `/admin/datasource-health`, `/admin/anomalies`, `/admin/notifications`, `/admin/slack`, `/admin/languages`, `/admin/governance-domains`, `/admin/governance-presets` |
 | | **AI** | `/admin/ai-configs`, `/admin/ai-analyses`, `/admin/langfuse`, `/admin/help-agent` |
 | `PLATFORM` | *(none)* | `/admin/organizations`, `/admin/jobs` |
 

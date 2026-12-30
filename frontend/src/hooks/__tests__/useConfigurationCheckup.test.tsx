@@ -70,4 +70,19 @@ describe('useConfigurationCheckup (#1465)', () => {
     expect(second.result.current.isLoading).toBe(false);
     await waitFor(() => expect(second.result.current.data).toEqual(fixed));
   });
+
+  it('can reuse an answer less than a minute old', async () => {
+    signIn(['SETUP_PROGRESS_VIEW']);
+    const shared = wrapper();
+    const first = renderHook(() => useConfigurationCheckup(), { wrapper: shared });
+    await waitFor(() => expect(first.result.current.data).toEqual(checkup));
+    first.unmount();
+
+    const second = renderHook(() => useConfigurationCheckup({ reuseRecent: true }), {
+      wrapper: shared,
+    });
+    expect(second.result.current.data).toEqual(checkup);
+    expect(second.result.current.fetchStatus).toBe('idle');
+    expect(getConfigurationCheckup).toHaveBeenCalledTimes(1);
+  });
 });

@@ -167,4 +167,22 @@ describe('SettingsHubPage (#1465)', () => {
     expect(screen.getByText('Nothing to configure')).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Search settings')).toBeNull();
   });
+
+  it('sums up the problems and links the checkup, and is silent when all is well', async () => {
+    const strip = '.af-hub-checkup';
+    const first = renderHub(userWith(SYSTEM_ROLE_PERMISSIONS.ADMIN));
+    await waitFor(() => expect(first.container.querySelector(strip)).not.toBeNull());
+    expect(first.container.querySelector(strip)).toHaveTextContent('Critical: 1');
+    expect(first.container.querySelector(`${strip} a`)).toHaveAttribute('href', '/admin/checkup');
+    first.unmount();
+
+    getConfigurationCheckup.mockResolvedValue({
+      ...checkup,
+      summary: { critical: 0, warning: 0, info: 0 },
+      checks: [],
+    });
+    const { container } = renderHub(userWith(SYSTEM_ROLE_PERMISSIONS.ADMIN));
+    await waitFor(() => expect(card(container, '/datasources')).toHaveTextContent('Configured'));
+    expect(container.querySelector(strip)).toBeNull();
+  });
 });

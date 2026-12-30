@@ -1,3 +1,11 @@
+.af-hub-checkup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-5);
+  font-size: var(--text-sm);
+}
 .af-hub-group {
   margin-bottom: var(--sp-8);
 }

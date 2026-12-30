@@ -68,6 +68,7 @@ import {
   SnippetsOutlined,
   PushpinFilled,
   SettingOutlined,
+  MedicineBoxOutlined,
 } from '@ant-design/icons';
 import { Tooltip } from 'antd';
 import type { TFunction } from 'i18next';
@@ -264,6 +265,7 @@ export function buildNavGroups(t: TFunction): NavGroup[] {
       id: 'system',
       label: t('nav.group_system'),
       items: [
+        { id: 'configuration-checkup', to: '/admin/checkup', label: t('nav.configuration_checkup'), icon: <MedicineBoxOutlined />, permissions: ['SETUP_PROGRESS_VIEW'] },
         { id: 'datasource-health', to: '/admin/datasource-health', label: t('nav.datasource_health'), icon: <DashboardOutlined />, permissions: ['DATASOURCE_MANAGE'] },
         { id: 'anomalies', to: '/admin/anomalies', label: t('nav.anomalies'), icon: <WarningOutlined />, permissions: ['ANOMALY_MANAGE'] },
         { id: 'channels', to: '/admin/notifications', label: t('nav.notifications'), icon: <BellOutlined />, permissions: ['NOTIFICATION_CHANNEL_MANAGE'] },

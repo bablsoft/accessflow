@@ -51,6 +51,7 @@ import { PendingApiApprovalsWidget } from '@/components/dashboard/PendingApiAppr
 import { PendingDeploymentApprovalsWidget } from '@/components/dashboard/PendingDeploymentApprovalsWidget';
 import { MyDeploymentsWidget } from '@/components/dashboard/MyDeploymentsWidget';
 import { DeploymentVersionsWidget } from '@/components/dashboard/DeploymentVersionsWidget';
+import { ConfigurationHealthWidget } from '@/components/dashboard/ConfigurationHealthWidget';
 import { AttestationsDueWidget } from '@/components/dashboard/AttestationsDueWidget';
 import { MyAccessRequestsWidget } from '@/components/dashboard/MyAccessRequestsWidget';
 import { MyRequestGroupsWidget } from '@/components/dashboard/MyRequestGroupsWidget';
@@ -75,6 +76,7 @@ import {
   type DashboardTier,
 } from '@/utils/dashboardLayout';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { configurationCheckupKeys } from '@/api/admin';
 import { anomalyKeys } from '@/api/anomalies';
 import { deploymentVersionKeys } from '@/api/deploymentVersions';
 import { attestationKeys } from '@/api/attestation';
@@ -126,6 +128,7 @@ const WIDGET_PERMISSIONS: Record<DashboardWidgetId, Permission[]> = {
   pendingDeploymentApprovals: ['DEPLOYMENT_REVIEW'],
   myDeployments: ['QUERY_SUBMIT_SELECT'],
   deploymentVersions: ['DEPLOYMENT_PIPELINE_MANAGE', 'DEPLOYMENT_REVIEW', 'QUERY_ADMIN'],
+  configurationHealth: ['SETUP_PROGRESS_VIEW'],
 };
 
 // The governance domain each widget belongs to (#926); absent means the always-on database
@@ -307,6 +310,7 @@ export default function DashboardPage() {
     void queryClient.invalidateQueries({ queryKey: apiRequestKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: deploymentKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: deploymentVersionKeys.lists() });
+    void queryClient.invalidateQueries({ queryKey: configurationCheckupKeys.all });
   };
 
   // The suggestions stat tile has no dedicated page: it reveals the widget instead.
@@ -570,6 +574,8 @@ function renderWidget(id: DashboardWidgetId, summaryQuery: SummaryQueryLike) {
       );
     case 'deploymentVersions':
       return <DeploymentVersionsWidget />;
+    case 'configurationHealth':
+      return <ConfigurationHealthWidget />;
     default:
       return null;
   }
