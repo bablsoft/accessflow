@@ -1,28 +1,31 @@
 # Notification fan-out
 
 **When to use:** Adding a `NotificationEventType` (or `NotificationChannelType`) value.
-**Canonical example:** `backend/src/main/java/com/bablsoft/accessflow/notifications/api/NotificationEventType.java:3` (23 values)
+**Canonical example:** `backend/src/main/java/com/bablsoft/accessflow/notifications/api/NotificationEventType.java:3` (44 values)
 **Tests:** `backend/src/test/java/com/bablsoft/accessflow/notifications/internal/strategy/**`
 **Related:** [engine-fanout.md](engine-fanout.md), [backend-i18n.md](backend-i18n.md), `docs/08-notifications.md`
 
 ## Shape
 
-One enum value reaches nine Java switches, a Thymeleaf template, sixteen message files, and the
-frontend. **Verified 2026-08-12** (#625) — re-derive rather than trust these line numbers:
+One enum value reaches thirteen Java switches, a Thymeleaf template, sixteen message files, and the
+frontend. **Verified 2026-12-31** (#1482) — re-derive rather than trust this list:
 `grep -rln NotificationEventType backend/src/main`, then check each switch for a `default`.
 
-| Site | File | Line | On a new value |
+| Site | File | Method | On a new value |
 |---|---|---|---|
-| Context assembly | `notifications/internal/NotificationContextBuilder.java` | 137 | **compile error** |
-| Slack Block Kit | `notifications/internal/strategy/SlackBlockKitFactory.java` | 182 | **compile error** |
-| Discord | `notifications/internal/strategy/DiscordPayloadFactory.java` | 131 | **compile error** |
-| MS Teams | `notifications/internal/strategy/MsTeamsPayloadFactory.java` | 179 | **compile error** |
-| Telegram | `notifications/internal/strategy/TelegramMessageFactory.java` | 103 | **compile error** |
-| Email — subject key | `notifications/internal/strategy/EmailNotificationStrategy.java` | 248 | **compile error** |
-| **PagerDuty** | `notifications/internal/strategy/PagerDutyPayloadFactory.java` | 139 | ⚠️ **silent** — has a `default` |
-| **Email — template** | `notifications/internal/strategy/EmailNotificationStrategy.java` | 207 | ⚠️ **silent** — has a `default` |
-| **Email — subject args** | `notifications/internal/strategy/EmailNotificationStrategy.java` | 235 | ⚠️ **silent** — has a `default` |
-| **Ticket body** | `notifications/internal/strategy/TicketDescriptionBuilder.java` | 21 | ⚠️ **silent** — has a `default` |
+| Context assembly | `notifications/internal/NotificationContextBuilder.java` | `resolveRecipients` | **compile error** |
+| Slack Block Kit | `notifications/internal/strategy/SlackBlockKitFactory.java` | `headerLabel` | **compile error** |
+| Discord | `notifications/internal/strategy/DiscordPayloadFactory.java` | `headerLabel` | **compile error** |
+| MS Teams | `notifications/internal/strategy/MsTeamsPayloadFactory.java` | `headerLabel` | **compile error** |
+| Telegram | `notifications/internal/strategy/TelegramMessageFactory.java` | `headerLabel` | **compile error** |
+| Email — subject key | `notifications/internal/strategy/EmailNotificationStrategy.java` | `subjectKey` | **compile error** |
+| Email — template | `notifications/internal/strategy/EmailNotificationStrategy.java` | `templateName` | **compile error** — `null` means the event sends no email |
+| Preference category | `notifications/internal/NotificationCategories.java` | `of` | **compile error** — pick the category a user would look for the event in, and add it to `NotificationCategoriesTest` and to the table in `docs/03-data-model.md`. An event that must always arrive belongs in `SECURITY_ALERTS`, the one category a user cannot mute (`MandatoryNotifications`) |
+| **PagerDuty** | `notifications/internal/strategy/PagerDutyPayloadFactory.java` | `summaryLine` | ⚠️ **silent** — has a `default` |
+| **Deployment recipients** | `notifications/internal/NotificationContextBuilder.java` | `deploymentRecipients` | ⚠️ **silent** — the `default` sends the event to the submitter |
+| **Email — subject args** | `notifications/internal/strategy/EmailNotificationStrategy.java` | `subject` | ⚠️ **silent** — has a `default` |
+| **Ticket body** | `notifications/internal/strategy/TicketDescriptionBuilder.java` | `headline` | ⚠️ **silent** — has a `default` |
+| **API-connector detail label** | `notifications/internal/strategy/ApiConnectorText.java` | `detailLabel` | ⚠️ **silent** — the `default` label is "Detail" |
 | Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly, and so must an in-app-only one (`ERASURE_APPROVED`) |
 | PagerDuty / ticketing triggers | `internal/codec/{PagerDutyTrigger,TicketingTrigger}.java` | | absent ⇒ never pages / never opens a ticket (usually right). A `TicketingTrigger` may map **several** event types — `DEPLOYMENT_SUBMITTED` (#991) opens on `DEPLOYMENT_SUBMITTED` *or* `DEPLOYMENT_APPROVED` — so check every trigger's event set, not just its name. The ticket headline in `strategy/TicketDescriptionBuilder.java` has explicit deployment cases and a `default` that drops the "on <datasource>" suffix when the context has none (deployment-aware) — a new event that can open a ticket still wants its own case |
 | Thymeleaf template | `backend/src/main/resources/templates/email/<event>.html` | | silent |
@@ -30,8 +33,9 @@ frontend. **Verified 2026-08-12** (#625) — re-derive rather than trust these l
 | **Frontend — in-app label** | `frontend/src/components/common/NotificationBell.tsx` (`renderMessage` switch + `routeForNotification`) | | ⚠️ **silent** — has a `default` returning `notifications.events.fallback` |
 | Frontend — union + locales | `frontend/src/types/api.ts` (`UserNotificationEventType`) + `locales/*.json` | | silent |
 
-**Six of the ten Java switches are exhaustive**, so the compiler finds those. **PagerDuty, both
-remaining Email switches, and the ticket body are not.**
+**Eight of the thirteen Java switches are exhaustive**, so the compiler finds those. **Deployment
+recipients, PagerDuty, the email subject args, the ticket body and the API-connector detail label are
+not.**
 
 ⚠️ **The frontend bell is the one most often missed** (#625 shipped the locale key and the union but
 not the `case`, so every admin would have seen a contentless "New notification"). The backend
@@ -41,10 +45,11 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
 
 ## Required (acceptance checklist)
 
-- [ ] All ten Java switch sites handled — **verify PagerDuty, both silent Email switches and
-      `TicketDescriptionBuilder` by hand**, the compiler will not flag them.
+- [ ] All thirteen Java switch sites handled — **verify the five with a `default` by hand**
+      (`deploymentRecipients`, PagerDuty, the email subject args, `TicketDescriptionBuilder`,
+      `ApiConnectorText`), the compiler will not flag them.
 - [ ] `EmailNotificationStrategy` covered at **all three** sites: the template selector, the
-      subject-args switch, and the subject-key switch (only the last is exhaustive).
+      subject-args switch, and the subject-key switch (the subject-args switch is not exhaustive).
 - [ ] `NotificationBell`'s `renderMessage` has a `case` — otherwise the in-app entry silently renders
       "New notification" — and `routeForNotification` sends it somewhere useful.
 - [ ] `NotificationDispatcher.resolveChannels` lists the event if it fans out org-wide rather than
@@ -86,7 +91,7 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
 
 ## Anti-patterns
 
-- **Trusting the compiler** → PagerDuty and Email have `default` branches. Green build, silently
+- **Trusting the compiler** → five of the switches have `default` branches. Green build, silently
   wrong notification.
 - **Adding the template selector case but not the subject-args case** → the email renders with an
   untranslated or mis-parameterized subject. Both switches are in the same file, ~24 lines apart.
