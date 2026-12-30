@@ -462,6 +462,97 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** What a statement computes for one row can change what its WHERE reads for the next. */
+    private Connection connectWithNotes(DbType type, boolean primaryKey) throws SQLException {
+        var connection = connect(type);
+        execute(connection, "DROP TABLE IF EXISTS notes",
+                "CREATE TABLE notes (id INT" + (primaryKey ? " PRIMARY KEY" : "")
+                        + ", grp INT, note VARCHAR(40))",
+                "INSERT INTO notes VALUES (1, 1, 'a'), (2, 1, 'a'), (3, 2, 'a')",
+                type == DbType.POSTGRESQL ? "SELECT set_config('ledger.grp', '1', false)" : "SET @grp = 1");
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    private static String movingUpdate(DbType type) {
+        return type == DbType.POSTGRESQL
+                ? "UPDATE notes SET note = set_config('ledger.grp', '2', false) "
+                        + "WHERE grp = CAST(current_setting('ledger.grp') AS INT)"
+                : "UPDATE notes SET note = (@grp := 2) WHERE grp = @grp";
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aSetThatMovesWhatTheWhereReadsStillChangesTheRowsThatWereRead(DbType type) throws SQLException {
+        try (var connection = connectWithNotes(type, true)) {
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql(movingUpdate(type)), 0)).isEqualTo(2);
+            capture.commit(connection);
+
+            assertThat(count(connection, "notes WHERE note = '2' AND id IN (1, 2)")).isEqualTo(2);
+            assertThat(count(connection, "notes WHERE note = '2'")).isEqualTo(2);
+            assertThat(recorded().rows()).extracting(row -> row.before().getFirst())
+                    .containsExactlyInAnyOrder("1", "2");
+            assertThat(recorded().rows()).allSatisfy(row -> assertThat(row.changed()).containsExactly(2));
+        }
+    }
+
+    @Test
+    void whatIsReturnedCanMoveTheWhereAsWell() throws SQLException {
+        try (var connection = connectWithNotes(DbType.POSTGRESQL, true)) {
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("DELETE FROM notes WHERE grp = CAST(current_setting('ledger.grp') AS INT) "
+                    + "RETURNING set_config('ledger.grp', '2', false)"), 0)).isEqualTo(2);
+            capture.commit(connection);
+
+            assertThat(count(connection, "notes WHERE id = 3")).isEqualTo(1);
+            assertThat(count(connection, "notes")).isEqualTo(1);
+            assertThat(recorded().rows()).extracting(row -> row.before().getFirst())
+                    .containsExactlyInAnyOrder("1", "2");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void withoutAPrimaryKeySuchASetIsNotRecorded(DbType type) throws SQLException {
+        try (var connection = connectWithNotes(type, false)) {
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql(movingUpdate(type)), 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+            assertThat(count(connection, "notes WHERE note = 'a'")).isEqualTo(3);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aSetThatOnlyReadsNeedsNoPrimaryKey(DbType type) throws SQLException {
+        try (var connection = connectWithNotes(type, false)) {
+            var random = type == DbType.POSTGRESQL ? "md5(random()::text)" : "MD5(RAND())";
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE notes SET note = " + random
+                    + ", id = (SELECT MAX(n.id) FROM (SELECT id FROM notes) n) WHERE grp = 1"), 0))
+                    .isEqualTo(2);
+            capture.commit(connection);
+
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.NO_PRIMARY_KEY);
+            assertThat(recorded().rows()).hasSize(2);
+        }
+    }
+
+    @Test
+    void aFunctionOfTheCustomersOwnInASetCountsAsOneThatCanMoveTheWhere() throws SQLException {
+        try (var connection = connectWithNotes(DbType.POSTGRESQL, false)) {
+            connection.setAutoCommit(true);
+            execute(connection,
+                    "CREATE OR REPLACE FUNCTION label() RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'b' $$");
+            connection.setAutoCommit(false);
+
+            assertThatThrownBy(() -> capture(10, true).run(connection,
+                    sql("UPDATE notes SET note = label() WHERE grp = 1"), 0))
+                    .hasMessage("error.data_change.unstable_rows");
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
     void withoutAPrimaryKeySuchAWhereIsNotRecorded(DbType type) throws SQLException {

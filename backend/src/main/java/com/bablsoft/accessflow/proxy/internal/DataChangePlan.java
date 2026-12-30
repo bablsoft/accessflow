@@ -13,6 +13,7 @@ import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionLi
 import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.schema.Table;
 import net.sf.jsqlparser.statement.ExplainStatement;
+import net.sf.jsqlparser.statement.ReturningClause;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.Statements;
 import net.sf.jsqlparser.statement.delete.Delete;
@@ -20,10 +21,12 @@ import net.sf.jsqlparser.statement.delete.ParenthesedDelete;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.insert.ParenthesedInsert;
 import net.sf.jsqlparser.statement.merge.Merge;
+import net.sf.jsqlparser.statement.select.OrderByElement;
 import net.sf.jsqlparser.statement.update.ParenthesedUpdate;
 import net.sf.jsqlparser.statement.update.Update;
 import net.sf.jsqlparser.statement.upsert.Upsert;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -57,9 +60,14 @@ sealed interface DataChangePlan {
      *                       functions aside
      * @param whereFunctions the functions its WHERE calls: whether the result of one can change is
      *                       up to the database
+     * @param quietValues    whether nothing it computes per row (SET, RETURNING, ORDER BY) assigns
+     *                       a variable or advances a sequence, functions aside
+     * @param valueFunctions the functions those call: one with a side effect can change what the
+     *                       WHERE reads for the next row, which is up to the database as well
      */
     record Recordable(DataChangeOperation operation, Table table, List<String> updatedColumns,
                       String lockingRead, boolean stableWhere, Set<String> whereFunctions,
+                      boolean quietValues, Set<String> valueFunctions,
                       Statement statement) implements DataChangePlan {
 
         /** The table as written, without its alias. */
@@ -170,8 +178,12 @@ sealed interface DataChangePlan {
                 .flatMap(set -> set.getColumns().stream())
                 .map(Column::getColumnName)
                 .toList();
+        var computed = new ArrayList<Expression>();
+        update.getUpdateSets().forEach(set -> computed.add(set.getValues()));
+        addReturned(computed, update.getReturningClause());
+        addOrdering(computed, update.getOrderByElements());
         return ofWhere(DataChangeOperation.UPDATE, update.getTable(), columns, update.getWhere(),
-                update);
+                computed, update);
     }
 
     private static DataChangePlan ofDelete(Delete delete) {
@@ -180,18 +192,34 @@ sealed interface DataChangePlan {
                 || delete.getLimit() != null) {
             return unsupported(DataChangeOperation.DELETE, delete.getTable());
         }
+        var computed = new ArrayList<Expression>();
+        addReturned(computed, delete.getReturningClause());
+        addOrdering(computed, delete.getOrderByElements());
         return ofWhere(DataChangeOperation.DELETE, delete.getTable(), List.of(), delete.getWhere(),
-                delete);
+                computed, delete);
     }
 
     private static DataChangePlan ofWhere(DataChangeOperation operation, Table table,
                                           List<String> updatedColumns, Expression where,
-                                          Statement statement) {
+                                          List<Expression> computed, Statement statement) {
         var stability = RowSelectionStability.of(where);
+        var values = RowSelectionStability.ofComputed(computed);
         var read = "SELECT * FROM " + table + (where == null ? "" : " WHERE " + where)
                 + " FOR UPDATE";
         return new Recordable(operation, table, updatedColumns, read, stability.stable(),
-                stability.functions(), statement);
+                stability.functions(), values.stable(), values.functions(), statement);
+    }
+
+    private static void addReturned(List<Expression> computed, ReturningClause returning) {
+        if (returning != null) {
+            returning.forEach(item -> computed.add(item.getExpression()));
+        }
+    }
+
+    private static void addOrdering(List<Expression> computed, List<OrderByElement> ordering) {
+        if (ordering != null) {
+            ordering.forEach(element -> computed.add(element.getExpression()));
+        }
     }
 
     private static Unrecordable unsupported(DataChangeOperation operation, Table table) {

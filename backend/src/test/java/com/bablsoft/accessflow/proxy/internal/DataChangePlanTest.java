@@ -123,10 +123,48 @@ class DataChangePlanTest {
     }
 
     @Test
-    void functionsAreCollectedFromTheWhereOnly() {
-        assertThat(recordable("UPDATE a SET x = random() WHERE Lower(b) = 'c' AND id IN "
-                + "(SELECT app.\"Pick\"(id) FROM generate_series(1, floor(2.5)) id)").whereFunctions())
+    void functionsOfTheWhereAreKeptApartFromThoseOfWhatIsComputed() {
+        var plan = recordable("UPDATE a SET x = random(), y = (SELECT Max(z) FROM c) "
+                + "WHERE Lower(b) = 'c' AND id IN "
+                + "(SELECT app.\"Pick\"(id) FROM generate_series(1, floor(2.5)) id)");
+
+        assertThat(plan.whereFunctions())
                 .containsExactlyInAnyOrder("lower", "pick", "generate_series", "floor");
+        assertThat(plan.valueFunctions()).containsExactlyInAnyOrder("random", "max");
+    }
+
+    @Test
+    void whatIsReturnedAndWhatOrdersTheRowsIsComputedToo() {
+        assertThat(recordable("DELETE FROM a WHERE b = current_setting('k') "
+                + "RETURNING set_config('k', 'v', false)").valueFunctions()).containsExactly("set_config");
+        assertThat(recordable("UPDATE a SET x = 1 WHERE b = @grp ORDER BY bump()").valueFunctions())
+                .containsExactly("bump");
+        assertThat(recordable("DELETE FROM a WHERE b = @grp ORDER BY bump()").valueFunctions())
+                .containsExactly("bump");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "UPDATE a SET x = 1 WHERE id = 5",
+            "UPDATE a SET x = (SELECT MAX(y) FROM b), z = NOW(), w = CURRENT_TIMESTAMP, v = @grp WHERE id = 5",
+            "DELETE FROM a WHERE id = 5 RETURNING (SELECT COUNT(*) FROM b)"
+    })
+    void aReadInWhatIsComputedChangesNothingForTheNextRow(String sql) {
+        var plan = recordable(sql);
+
+        assertThat(plan.quietValues()).isTrue();
+        assertThat(plan.stableWhere()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "UPDATE a SET x = NEXT VALUE FOR seq WHERE id = 5",
+            "UPDATE a SET x = @grp := 2 WHERE b = @grp",
+            "UPDATE a SET x = (@grp := 2) WHERE b = @grp",
+            "DELETE FROM a WHERE id = 5 RETURNING NEXT VALUE FOR seq"
+    })
+    void aVariableOrASequenceInWhatIsComputedCanMoveTheNextRow(String sql) {
+        assertThat(recordable(sql).quietValues()).isFalse();
     }
 
     @ParameterizedTest

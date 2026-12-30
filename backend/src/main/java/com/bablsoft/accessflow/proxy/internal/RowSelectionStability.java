@@ -12,6 +12,7 @@ import net.sf.jsqlparser.statement.select.TableFunction;
 import net.sf.jsqlparser.statement.select.TableStatement;
 import net.sf.jsqlparser.util.TablesNamesFinder;
 
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -22,6 +23,10 @@ import java.util.Set;
  * statement runs. One that reads other rows (any subquery), advances a sequence or assigns a
  * variable may pick others. Functions are only collected: whether the result of one can change is
  * up to the database.
+ *
+ * <p>What a statement computes for each row it changes ({@link #ofComputed}: SET, RETURNING,
+ * ORDER BY) is looked at for one thing only: whether it can change what the WHERE reads for the next
+ * row. A read cannot; a variable assignment, a sequence and a function with a side effect can.
  */
 final class RowSelectionStability extends TablesNamesFinder<Void> {
 
@@ -31,22 +36,36 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
             "localtimestamp");
 
     private final Set<String> functions = new LinkedHashSet<>();
+    private final boolean readsCount;
     private boolean stable = true;
 
-    private RowSelectionStability() {
+    private RowSelectionStability(boolean readsCount) {
+        this.readsCount = readsCount;
     }
 
     static RowSelectionStability of(Expression where) {
-        var walker = new RowSelectionStability();
-        if (where != null) {
-            try {
-                walker.getTables(where);
-            } catch (RuntimeException ex) {
-                // JSqlParser cannot walk a few exotic shapes: what was not seen is not vouched for.
-                walker.stable = false;
-            }
-        }
+        var walker = new RowSelectionStability(true);
+        walker.walk(where);
         return walker;
+    }
+
+    /** {@code stable()} here means: nothing in these assigns a variable or advances a sequence. */
+    static RowSelectionStability ofComputed(Collection<? extends Expression> expressions) {
+        var walker = new RowSelectionStability(false);
+        expressions.forEach(walker::walk);
+        return walker;
+    }
+
+    private void walk(Expression expression) {
+        if (expression == null) {
+            return;
+        }
+        try {
+            getTables(expression);
+        } catch (RuntimeException ex) {
+            // JSqlParser cannot walk a few exotic shapes: what was not seen is not vouched for.
+            stable = false;
+        }
     }
 
     boolean stable() {
@@ -60,13 +79,13 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
 
     @Override
     public <S> Void visit(PlainSelect select, S context) {
-        stable &= select.getFromItem() == null;
+        stable &= !readsCount || select.getFromItem() == null;
         return super.visit(select, context);
     }
 
     @Override
     public <S> Void visit(TableStatement table, S context) {
-        stable = false;
+        stable &= !readsCount;
         return super.visit(table, context);
     }
 
@@ -91,7 +110,7 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
     @Override
     public <S> Void visit(Column column, S context) {
         var name = column.getColumnName().toLowerCase(Locale.ROOT);
-        if (column.getTable() == null && CLOCK_KEYWORDS.contains(name)) {
+        if (readsCount && column.getTable() == null && CLOCK_KEYWORDS.contains(name)) {
             functions.add(name);
         }
         return super.visit(column, context);
@@ -100,7 +119,7 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
     @Override
     public <S> Void visit(UserVariable variable, S context) {
         // @@timestamp is the clock; what a session variable holds only a statement changes.
-        stable &= !variable.isDoubleAdd();
+        stable &= !readsCount || !variable.isDoubleAdd();
         return super.visit(variable, context);
     }
 

@@ -4134,10 +4134,16 @@ looked at statement by statement, whatever it starts with:
    for row security and soft delete, with the same binds. The rows it returns are locked, so nobody
    else changes them before the commit.
 2. The statement runs, and its affected-row count must match what was read. The locked rows still meet
-   a condition on their own columns, so for such a `WHERE` an equal count means equal rows. A `WHERE`
-   that could pick other rows by now is a different matter: a subquery (another transaction can change
-   what it reads), a sequence, a variable assignment, or a function whose result can change. There the
-   statement runs with the primary keys that were read in place of its `WHERE`
+   a condition on their own columns, so for such a `WHERE` an equal count means equal rows — unless
+   the statement itself moves what the `WHERE` reads. Two things can make it pick other rows than
+   were read:
+   - the `WHERE`: a subquery (another transaction can change what it reads), a sequence, a variable
+     assignment, or a function whose result can change;
+   - what is computed for each row (`SET`, `RETURNING`, `ORDER BY`): a variable assignment, a
+     sequence, or a function with a side effect. `SET note = set_config('my.v', '2', false) WHERE grp
+     = current_setting('my.v')` changes, with its first row, what the `WHERE` reads for the next.
+
+   There the statement runs with the primary keys that were read in place of its `WHERE`
    (`DataChangePlan.Recordable.onKeys`), so it changes exactly the rows that are recorded. If it does
    not change all of them it is `ROWS_DIFFER`. Without a primary key such a statement is
    `UNSTABLE_ROWS`.
@@ -4158,7 +4164,7 @@ failed read from failing the transaction (`READ_FAILED`).
 | `unrecorded_reason` | When |
 |---|---|
 | `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; on MySQL and MariaDB a view, because the storage engine behind it is not known; a statement the ledger cannot parse; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
-| `UNSTABLE_ROWS` | the `WHERE` can pick other rows the second time it is evaluated (step 2), and the table has no primary key |
+| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key |
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
@@ -4172,6 +4178,13 @@ plus every function of the customer's own (`information_schema.routines`), which
 whether or not it is declared deterministic. A stable function of the customer's own on PostgreSQL
 counts for the same reason. `NOW()` is fixed for the transaction on PostgreSQL, but for one statement
 only on MySQL and MariaDB, so there the clock functions count as well.
+
+Whether a function in a `SET`, `RETURNING` or `ORDER BY` has a side effect is asked the same way. On
+PostgreSQL that is every volatile function, except a few built-in ones that are volatile for their
+result alone (`random`, `random_normal`, `gen_random_uuid`, `uuidv4`, `uuidv7`, `clock_timestamp`,
+`timeofday`), and every function of the customer's own, whatever it is declared. On MySQL and
+MariaDB it is every function of the customer's own. A read there — a subquery, the clock, a session
+variable — changes nothing for the next row and does not count.
 
 **What a record holds.** Values as the database's own text; binary as `base64:…`, like query results.
 The PostgreSQL driver is kept on text results for these reads, because after a few runs of a statement
