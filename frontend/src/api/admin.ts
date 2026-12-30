@@ -7,6 +7,7 @@ import type {
   AuditChainResult,
   AuditLogFilters,
   AuditLogPage,
+  ConfigurationCheckup,
   CreateAiConfigInput,
   CreateKnowledgeDocumentInput,
   CreateNotificationChannelInput,
@@ -59,6 +60,7 @@ const SCIM_TOKENS_BASE = '/api/v1/admin/scim/tokens';
 const LANGFUSE_CONFIG_BASE = '/api/v1/admin/langfuse-config';
 const OAUTH2_CONFIG_BASE = '/api/v1/admin/oauth2-config';
 const SETUP_PROGRESS_BASE = '/api/v1/admin/setup-progress';
+const CONFIGURATION_CHECKUP_BASE = '/api/v1/admin/configuration-checkup';
 const GOVERNANCE_DOMAINS_BASE = '/api/v1/admin/governance-domains';
 const SYSTEM_SMTP_BASE = '/api/v1/admin/system-smtp';
 const INVITATIONS_BASE = '/api/v1/admin/users/invitations';
@@ -129,6 +131,11 @@ export const oauth2ConfigKeys = {
 export const setupProgressKeys = {
   all: ['setupProgress'] as const,
   current: () => ['setupProgress', 'current'] as const,
+};
+
+export const configurationCheckupKeys = {
+  all: ['configurationCheckup'] as const,
+  current: () => ['configurationCheckup', 'current'] as const,
 };
 
 export const governanceDomainKeys = {
@@ -456,6 +463,13 @@ export async function deleteOAuth2Config(provider: OAuth2Provider): Promise<void
 
 export async function getSetupProgress(): Promise<SetupProgress> {
   const { data } = await apiClient.get<SetupProgress>(SETUP_PROGRESS_BASE);
+  return data;
+}
+
+// ── Configuration checkup ────────────────────────────────────────────────────
+
+export async function getConfigurationCheckup(): Promise<ConfigurationCheckup> {
+  const { data } = await apiClient.get<ConfigurationCheckup>(CONFIGURATION_CHECKUP_BASE);
   return data;
 }
 

@@ -529,6 +529,8 @@ const ROUTES = [
   ['/deployment-versions/:pipelineId', 'The same matrix for one pipeline, plus per-environment history.', 'open a pipeline from Version Matrix'],
   ['/deployment-metrics', 'DORA metrics and approval SLA per environment: deployment frequency, lead time, change failure rate, time to restore, approval latency, timeouts, break-glass.'],
   ['/deployment-metrics/:pipelineId', 'The same metrics for one pipeline.', 'the Metrics button on Deployments, or the Metrics tab of a pipeline'],
+  ['/my-requests', 'All of the user\'s own queries, API requests, deployments, request groups and access requests in one newest-first list, with status. Shows who a request in review is waiting on, except for access requests.'],
+  ['/my-access', 'Own access: what the user can do on each datasource, where it comes from, when it ends, and which other datasources they can request.'],
   ['/access-requests', 'Ask for access to a datasource, or track a request already made.'],
   ['/lifecycle/erasure', 'Right-to-erasure requests over personal data.'],
   ['/lifecycle/erasure-reviews', 'Review queue for erasure requests.'],
@@ -538,6 +540,8 @@ const ROUTES = [
   ['/forgot-password', 'Ask for a password-reset email.', 'the forgotten-password link on the sign-in screen'],
   ['/reset-password/:token', 'Set a new password from the link in that email.', 'the link in the password-reset email'],
   ['/invite/:token', 'Accept an invitation and choose a password.', 'the link in the invitation email'],
+  ['/admin', 'Settings: every configuration page you may open, as searchable cards. Admins also see which areas are configured and which need attention.', 'the Settings link in the sidebar, or the command palette'],
+  ['/admin/checkup', 'Configuration checkup: what is broken or risky in the configuration, why it matters and where to fix it.'],
   ['/admin/users', 'Create, deactivate and re-invite users; assign roles and permissions.'],
   ['/admin/groups', 'User groups and the grants attached to them.'],
   ['/admin/groups/:id', 'One group: its members and the permissions it grants them.', 'open a row in Groups'],
@@ -1040,9 +1044,9 @@ const uiVocabularyChunks = addPage({
     },
     {
       anchor: '',
-      title: 'Screens with no menu entry',
-      body: 'These screens are real but have no sidebar entry, so say how they are reached rather'
-        + ` than naming a menu item for them.\n${offMenuLines.join('\n')}`,
+      title: 'Screens outside the menu sections',
+      body: 'These screens are real but sit in no section of the sidebar menu, so say how each one'
+        + ` is reached, as given beside it, rather than giving a menu path.\n${offMenuLines.join('\n')}`,
     },
   ],
 });
@@ -1081,7 +1085,7 @@ const quickReference = [
   'Buttons and fields on the main screens (quote these labels verbatim)',
   ...controlLines,
   '',
-  'Screens with no menu entry',
+  'Screens outside the menu sections',
   ...offMenuLines,
   '',
   // Titles only, no URLs: the model emits [n] citation indices and the server resolves them to

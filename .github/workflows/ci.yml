@@ -44,6 +44,9 @@ jobs:
               - 'connectors/**'
               # AuditRoleProvisioningIntegrationTest runs the shipped init scripts.
               - 'deploy/postgres-init/**'
+              # The demo-key checks compare digests with the keys in the root compose file
+              # (EncryptionKeyHealthContributorTest, JwtKeyHealthContributorTest).
+              - 'docker-compose.yml'
               - 'help-corpus/**'
               - '.github/workflows/ci.yml'
             # website/** is included because the guards that protect website/ live in the

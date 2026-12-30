@@ -59,6 +59,7 @@ import com.bablsoft.accessflow.workflow.api.QueryLifecycleService;
 import com.bablsoft.accessflow.workflow.api.QueryNotCancellableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotExecutableException;
 import com.bablsoft.accessflow.workflow.api.QueryNotReanalyzableException;
+import com.bablsoft.accessflow.workflow.api.QueryReadAccessService;
 import com.bablsoft.accessflow.core.events.AiReanalysisRequestedEvent;
 import com.bablsoft.accessflow.workflow.events.QueryCancelledEvent;
 import com.bablsoft.accessflow.workflow.events.QueryExecutedEvent;
@@ -123,6 +124,7 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
     private final WorkflowProperties workflowProperties;
     private final BreakGlassEventRepository breakGlassEventRepository;
     private final RecurrenceRuleService recurrenceRuleService;
+    private final QueryReadAccessService queryReadAccessService;
 
     private String msg(String key) {
         return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());
@@ -162,6 +164,21 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
             queryRequestPersistenceService.clearRecurrenceNextRun(query.id(), null);
         }
         eventPublisher.publishEvent(new QueryCancelledEvent(query.id(), command.callerUserId()));
+    }
+
+    // Not transactional: in one persistence context the state service's locked re-read would conflict
+    // with the entity read here, and the later of two simultaneous nudges would get a 500, not a 429.
+    @Override
+    public void nudge(NudgeQueryCommand command) {
+        var query = loadOrThrow(command.queryRequestId(), command.callerOrganizationId());
+        if (!queryReadAccessService.isReadableBy(query.submittedByUserId(), command.callerUserId(),
+                command.callerPermissions())) {
+            throw new QueryRequestNotFoundException(query.id());
+        }
+        if (!query.submittedByUserId().equals(command.callerUserId())) {
+            throw new AccessDeniedException(msg("error.query_not_owned_by_caller"));
+        }
+        queryRequestStateService.markNudgedBySubmitter(query.id(), clock.instant()).orThrow();
     }
 
     @Override
@@ -900,6 +917,14 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         // (user, datasource) from audit_log alone.
         failureMetadata.put("datasource_id", query.datasourceId().toString());
         failureMetadata.put("query_type", query.queryType().name());
+        if (outcomeUnknown(ex)) {
+            failureMetadata.put("outcome_unknown", true);
+            // An audit entry takes no null values, and a driver may give no message.
+            var driverError = ((QueryExecutionFailedException) ex).detail();
+            if (driverError != null) {
+                failureMetadata.put("driver_error", driverError);
+            }
+        }
         if (ex instanceof QueryExecutionFailedException qef && qef.sqlState() != null) {
             failureMetadata.put("sql_state", qef.sqlState());
             failureMetadata.put("vendor_code", qef.vendorCode());
@@ -915,8 +940,13 @@ class DefaultQueryLifecycleService implements QueryLifecycleService {
         return new ExecutionOutcome(query.id(), QueryStatus.FAILED, null, durationMs);
     }
 
+    private static boolean outcomeUnknown(RuntimeException ex) {
+        return ex instanceof QueryExecutionFailedException qef && qef.outcomeUnknown();
+    }
+
     private static String resolveFailureDetail(RuntimeException ex) {
-        if (ex instanceof QueryExecutionFailedException qef
+        // The message already says what to do; the driver's text alone reads as "nothing ran".
+        if (!outcomeUnknown(ex) && ex instanceof QueryExecutionFailedException qef
                 && qef.detail() != null && !qef.detail().isBlank()) {
             return qef.detail();
         }

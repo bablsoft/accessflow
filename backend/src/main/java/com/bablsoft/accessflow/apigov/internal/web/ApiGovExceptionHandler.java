@@ -38,6 +38,7 @@ import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorMtlsMaterialExcepti
 import com.bablsoft.accessflow.apigov.api.ApiConnectorRotationEmptyException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorSecretRequiredException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiConnectorVariableException;
+import com.bablsoft.accessflow.apigov.api.ApiRequestCompositionSessionRequiredException;
 import com.bablsoft.accessflow.apigov.api.ApiRequestExecutionInProgressException;
 import com.bablsoft.accessflow.apigov.api.IllegalApiRequestStateException;
 import com.bablsoft.accessflow.apigov.api.InvalidApiPaginationConfigException;
@@ -163,6 +164,12 @@ class ApiGovExceptionHandler {
     @ExceptionHandler(ApiRequestNotFoundException.class)
     ProblemDetail handleRequestNotFound(ApiRequestNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, msg("error.api_request_not_found"), "API_REQUEST_NOT_FOUND");
+    }
+
+    @ExceptionHandler(ApiRequestCompositionSessionRequiredException.class)
+    ProblemDetail handleCompositionSessionRequired(ApiRequestCompositionSessionRequiredException ex) {
+        return problem(HttpStatus.FORBIDDEN, msg("error.api_request_composition_session_required"),
+                "API_REQUEST_COMPOSITION_SESSION_REQUIRED");
     }
 
     @ExceptionHandler(IllegalApiRequestStateException.class)

@@ -15,8 +15,8 @@ public enum NotificationEventType {
      */
     REVIEW_ESCALATED,
     /**
-     * #622: a periodic reminder to reviewers who have not yet decided, on the plan's
-     * {@code nudge_interval_hours} cadence.
+     * #622: a reminder to reviewers who have not yet decided, on the plan's
+     * {@code nudge_interval_hours} cadence or sent by the submitter (#1455).
      */
     REVIEW_NUDGE,
     /**

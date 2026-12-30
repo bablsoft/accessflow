@@ -112,6 +112,13 @@ describe('preferencesStore dashboard widgets', () => {
     expect(dashboardTrendsRange).toBe('30d');
   });
 
+  it('puts "Needs your attention" first, at half width, in a fresh layout (#1459)', () => {
+    usePreferencesStore.getState().resetDashboardWidgets();
+    const { dashboardWidgets } = usePreferencesStore.getState();
+    expect(dashboardWidgets.order[0]).toBe('needsAttention');
+    expect(widgetSize(dashboardWidgets, 'needsAttention')).toBe('half');
+  });
+
   it('toggleWidgetVisibility hides then re-shows a widget', () => {
     usePreferencesStore.getState().toggleWidgetVisibility('trends');
     expect(usePreferencesStore.getState().dashboardWidgets.hidden).toContain('trends');
@@ -263,6 +270,16 @@ describe('migratePreferences', () => {
   it('passes v3 state and non-object payloads through unchanged', () => {
     const v3 = { dashboardWidgets: { hidden: [], order: [], collapsed: {}, size: {} } };
     expect(migratePreferences(v3, 3)).toBe(v3);
+    // A layout stored before a widget shipped stays as it is; DashboardPage appends the new widget.
+    const older = {
+      dashboardWidgets: {
+        hidden: ['trends'],
+        order: DASHBOARD_WIDGET_IDS.filter((id) => id !== 'needsAttention'),
+        collapsed: { riskMix: true },
+        size: { trends: 'full' },
+      },
+    };
+    expect(migratePreferences(older, 3)).toBe(older);
     expect(migratePreferences(null, 0)).toBeNull();
   });
 

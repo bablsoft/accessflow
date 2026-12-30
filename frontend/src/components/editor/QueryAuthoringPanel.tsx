@@ -85,7 +85,13 @@ export function QueryAuthoringPanel({
       className={`af-editor-grid${variant === 'drawer' ? ' af-editor-grid--drawer' : ''}`}
       style={gridStyle}
     >
-      <SchemaTree ds={ds} datasources={datasources} onChangeDs={onChangeDs} />
+      <SchemaTree
+        ds={ds}
+        datasources={datasources}
+        onChangeDs={onChangeDs}
+        // The group builder's drawer holds an unsaved draft that the link would abandon.
+        showRequestAccess={variant !== 'drawer'}
+      />
       <div className="af-editor-center">
         <div className="af-editor-toolbar">
           {narrow && variant !== 'drawer' && (

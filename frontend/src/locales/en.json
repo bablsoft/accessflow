@@ -15,6 +15,11 @@
     "approve": "Approve",
     "reject": "Reject",
     "duplicate": "Duplicate",
+    "nudge_reviewers": "Nudge reviewers",
+    "nudge_reviewers_aria": "Nudge reviewers: {{name}}",
+    "nudge_reviewers_available_in": "Available in {{duration}}",
+    "nudge_reviewers_success": "The reviewers have been reminded",
+    "nudge_reviewers_error": "The reviewers could not be reminded",
     "add": "Add",
     "create": "Create",
     "remove": "Remove",
@@ -100,6 +105,7 @@
     "update_available": "v{{version}} is available — view the changelog",
     "datasource_health": "Datasource health",
     "slack": "Slack",
+    "my_access": "My access",
     "request_access": "Request access",
     "access_requests": "Access requests",
     "routing_policies": "Routing policies",
@@ -108,6 +114,7 @@
     "anomalies": "Anomalies",
     "break_glass": "Break-glass log",
     "dashboard": "Dashboard",
+    "myRequests": "My requests",
     "attestation": "Attestation",
     "attestation_reviews": "Attestation reviews",
     "apiConnectors": "API Connectors",
@@ -136,7 +143,9 @@
     "decision_hooks": "Decision hooks",
     "pin": "Pin {{page}}",
     "unpin": "Unpin {{page}}",
-    "apiCallTemplates": "Call templates"
+    "apiCallTemplates": "Call templates",
+    "settings": "Settings",
+    "configuration_checkup": "Configuration checkup"
   },
   "auth": {
     "session_expired": "Session expired",
@@ -679,6 +688,10 @@
     "submit_blocking_findings_tooltip_one": "{{count}} blocking rule finding — this query will require human approval.",
     "submit_blocking_findings_tooltip_other": "{{count}} blocking rule findings — this query will require human approval.",
     "no_datasource_title": "No datasource to query",
+    "no_datasource_description": "You do not have access to any datasource yet. Request access to one to start querying.",
+    "request_access": "Request access",
+    "access_denied_ask_admin": "An access request cannot fix this. Ask an administrator to change your permission.",
+    "schema_request_access": "Missing a table? Request access",
     "draft_restored": "Draft restored from your last visit.",
     "draft_discard": "Discard draft"
   },
@@ -957,6 +970,47 @@
       "decision_hook_body": "Reason: {{reason}}",
       "decision_hook_failed_body": "The hook failed ({{failure}}), so this query was sent to human review.",
       "handling_title": "How this request was handled",
+      "outcome": {
+        "title": "Why this outcome",
+        "policy_reason": "Policy reason: {{reason}}",
+        "link_sql_review": "Show the findings",
+        "link_my_access": "See my access",
+        "headline": {
+          "policy_approved_named": "Routing policy \"{{policy}}\" approved this query automatically.",
+          "policy_rejected_named": "Routing policy \"{{policy}}\" rejected this query automatically.",
+          "policy_required_review_named": "Routing policy \"{{policy}}\" requires a reviewer for this query.",
+          "policy_held_back": "A routing policy would have approved this query automatically, but that was held back.",
+          "policy_held_back_named": "Routing policy \"{{policy}}\" would have approved this query automatically, but that was held back.",
+          "plan_requires_review_named": "The review plan \"{{plan}}\" requires a reviewer's approval for this query.",
+          "reviewer_rejected": "A reviewer rejected this query.",
+          "reviewer_approved": "This query was approved by review.",
+          "rejected_automatically": "This query was rejected automatically.",
+          "timed_out": "Review was not finished within the approval window.",
+          "timed_out_hours": "Review was not finished within the {{hours}}-hour approval window."
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "A routing policy approved this query automatically.",
+          "ROUTING_POLICY_REJECTED": "A routing policy rejected this query automatically.",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "A routing policy requires a reviewer for this query.",
+          "DECISION_HOOK_REJECTED": "An external policy check rejected this query.",
+          "DECISION_HOOK_REQUIRED_REVIEW": "An external policy check asked for a reviewer.",
+          "GRANT_PRE_APPROVED": "The submitter's pre-approved access covered this query, so it needed no reviewer.",
+          "REVIEW_PLAN_APPROVED": "The review plan approved this query without a reviewer.",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "This query needs a reviewer's approval.",
+          "AI_ANALYSIS_FAILED": "The AI analysis failed when this query was submitted, so a reviewer has to decide.",
+          "BYTES_SCANNED_CAP_REJECTED": "This query was rejected by the limit on how much data a query may scan.",
+          "DATA_BUDGET_REJECTED": "The submitter's data budget was used up, so this query was rejected."
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "A blocking SQL review finding prevented automatic approval.",
+          "BYTES_ESTIMATE_MISSING": "The amount of data this query would scan could not be estimated, so it could not be approved automatically.",
+          "DATA_BUDGET_EXHAUSTED": "The submitter's data budget was used up, so this query could not be approved automatically.",
+          "DECISION_HOOK_FAILED": "An external policy check gave no usable answer, so this query could not be approved automatically.",
+          "PRE_APPROVAL_WITHHELD": "The submitter's pre-approved access was not applied to this query, so it needs a reviewer.",
+          "PRE_APPROVAL_NOT_COVERING": "The submitter's pre-approved access does not cover this query's tables or statement type.",
+          "NO_REVIEW_PLAN": "This datasource had no review plan when the query was submitted, so it went to an administrator for review."
+        }
+      },
       "ships_in_title_one": "Ships in {{count}} deployment",
       "ships_in_title_other": "Ships in {{count}} deployments",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
@@ -1821,6 +1875,193 @@
     }
   },
   "admin": {
+    "hub": {
+      "title": "Settings",
+      "subtitle": "Every configuration page you can open, in one place.",
+      "search_placeholder": "Search settings",
+      "shown_count": "{{shown}} of {{total}}",
+      "empty": "No settings match your search",
+      "no_access_title": "Nothing to configure",
+      "no_access_description": "Your role does not include any configuration pages.",
+      "status_configured": "Configured",
+      "status_not_configured": "Not configured",
+      "status_attention": "Needs attention",
+      "status_load_error": "Could not check which settings are configured",
+      "descriptions": {
+        "datasources": "Register databases and set who can use them, and how.",
+        "connectors": "Browse the supported engines and install their drivers.",
+        "drivers": "Upload JDBC drivers for databases outside the catalog.",
+        "api_connectors": "Connect the external APIs that people call through review.",
+        "deployment_pipelines": "Put CI/CD deployments behind approval, per environment.",
+        "users": "Create, invite and deactivate users, and assign their roles.",
+        "groups": "Group users so access and reviews can be assigned together.",
+        "roles": "Define what each role may do.",
+        "service_accounts": "Give pipelines, AI agents and integrations their own API keys.",
+        "saml": "Let users sign in through your SAML identity provider.",
+        "oauth2": "Let users sign in with Google, GitHub, Microsoft and other providers.",
+        "scim": "Let your identity provider create, update and deactivate users.",
+        "access_requests": "Decide on requests for temporary access.",
+        "review_plans": "Set who approves requests, in which stages, and how long they have.",
+        "routing_policies": "Approve, reject or escalate queries automatically by rule.",
+        "decision_hooks": "Ask your own policy service about queries no routing policy matched.",
+        "sql_review": "Set which SQL patterns warn or block, per environment.",
+        "network_zones": "Limit datasources by the network a user connects from.",
+        "over_provisioned_access": "Find access that nobody has used and can be revoked.",
+        "privileged_access": "See who can bypass the usual access checks, and how often they do.",
+        "access_simulation": "Check what would happen to a query before anyone runs it.",
+        "break_glass": "Review every use of emergency access.",
+        "data_classifications": "See every classification tag across your datasources.",
+        "lifecycle": "Set how long data is kept and how it is erased.",
+        "attestation": "Run campaigns that ask reviewers to confirm or revoke access.",
+        "audit": "Search the record of every action in the system.",
+        "audit_sinks": "Send audit events to your SIEM or long-term storage.",
+        "auditor": "Create compliance reports and signed exports.",
+        "datasource_health": "Watch connections, latency and errors for each datasource.",
+        "anomalies": "Review unusual user activity.",
+        "channels": "Choose where alerts and review requests are sent.",
+        "slack": "Connect a Slack app so reviewers can decide in Slack.",
+        "languages": "Choose the interface languages and the default.",
+        "governance_domains": "Choose whether you govern API calls and deployments.",
+        "governance_presets": "Set up a review plan, routing policies and SQL rules in one step.",
+        "ai": "Connect the AI providers that analyze queries.",
+        "ai_analyses": "See risk trends and token use across AI analyses.",
+        "langfuse": "Send AI traces to Langfuse and manage prompts there.",
+        "help_agent": "Set up the in-app assistant that answers from the documentation.",
+        "organizations": "Manage organizations and their quotas.",
+        "jobs": "Check that background jobs are running.",
+        "configuration_checkup": "See what is broken or risky in your configuration, and where to fix it."
+      },
+      "open_checkup": "Open the configuration checkup"
+    },
+    "checkup": {
+      "title": "Configuration checkup",
+      "subtitle": "What is broken or risky in your configuration, and where to fix it.",
+      "run_again": "Run again",
+      "load_error": "The configuration could not be checked",
+      "evaluated_at": "Checked on {{time}}",
+      "count": "{{label}}: {{value}}",
+      "failed_heading": "Problems found",
+      "not_evaluated": "Could not be checked",
+      "not_evaluated_description": "AccessFlow could not look for these problems, so it does not know whether there are any. The server log has the reason.",
+      "passed_heading": "Passed checks ({{value}})",
+      "passed_description": "AccessFlow looked for these problems and did not find them.",
+      "all_clear": "No problems found",
+      "all_clear_description": "Every check ran, and none of them found anything to fix.",
+      "more_findings": "Not listed here: {{value}} more",
+      "open_page": "Open {{page}}",
+      "open_datasource": "Open datasource settings",
+      "open_datasource_aria": "Open datasource settings: {{name}}",
+      "release_notes": "Release notes",
+      "release_notes_aria": "Release notes (opens in a new tab)",
+      "details": {
+        "stage": "Stage {{stage}}: {{eligible}} eligible, {{required}} required",
+        "stage_datasource": "Stage {{stage}}, counting only the reviewers assigned to datasource {{datasource_name}}: {{eligible}} eligible, {{required}} required",
+        "connector": "Connector: {{connector}}",
+        "failed_requests": "Failed queries: {{errors}} of {{queries}}",
+        "replica": "Replica: {{replica}}",
+        "failed_deliveries": "Failed deliveries: {{failures}}",
+        "failed_in_a_row": "Failed deliveries in a row: {{consecutive_failures}}",
+        "certificate_unreadable": "The certificate cannot be read.",
+        "expired": "Expired on {{date}}",
+        "expires": "Expires on {{date}}",
+        "failed_analyses": "Failed analyses: {{failures}} of {{analyses}}",
+        "versions": "Installed: {{current_version}}. Latest: {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Demo encryption key in use",
+          "explanation": "Stored passwords and secrets are encrypted with the demo key that AccessFlow publishes, so anyone who gets hold of the database can read them. Set your own ENCRYPTION_KEY in the server environment. Secrets saved with the old key have to be entered again. Before you change it, have everyone who uses two-factor sign-in turn it off, or they can no longer sign in. If AUDIT_HMAC_KEY is not set, the integrity check of the audit log then fails too, although no entry was changed."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Demo sign-in key in use",
+          "explanation": "Sign-in sessions are signed with the demo key that AccessFlow publishes, so anyone can create a valid session for any user. Set your own JWT_PRIVATE_KEY in the server environment."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "Datasource uses another organization's review plan",
+          "explanation": "No reviewer is accepted for these datasources, so a query that needs approval waits until it times out. Choose one of your own review plans in the datasource settings."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Review plan without approvers",
+          "explanation": "These review plans ask for approval but name nobody who can give it, so their queries cannot be approved. Add an approver to the plan."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Too few approvers in a review stage",
+          "explanation": "These stages need more approvals than there are people who can approve, so their queries can never be approved. Add approvers or require fewer approvals. If a datasource is named, the approver must also be one of its assigned reviewers."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Database driver or engine not available",
+          "explanation": "The driver or engine these datasources need is not installed and cannot be downloaded, so their queries fail. Check offline mode and the driver cache on the server, then install the connector."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML sign-in has no certificate",
+          "explanation": "SAML is switched on but the identity provider's signing certificate is missing, so nobody can sign in with SAML. Add the certificate."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Identity provider certificate expired",
+          "explanation": "The certificate that proves SAML sign-ins come from your identity provider has expired or cannot be read, so SAML sign-in may fail. Add the provider's current certificate."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "SAML request certificate expired",
+          "explanation": "The certificate AccessFlow signs its SAML requests with has expired or cannot be read, so your identity provider may refuse sign-ins. Set a new key and certificate in the server environment (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM and ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), then register the new certificate with your identity provider."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Datasource without a review plan",
+          "explanation": "These datasources have no review plan, so only someone who may override review decisions can approve their queries. A query nobody approves times out."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Approvers cannot get their own requests approved",
+          "explanation": "These stages have exactly as many approvers as they need. Nobody can approve their own request, so a request from one of the approvers can never collect enough approvals. Add one more approver. If a datasource is named, the approver must also be one of its assigned reviewers."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Only service accounts can approve",
+          "explanation": "Every approver in these stages is a service account, so no person can approve a request. Add a person as an approver. If a datasource is named, the approver must also be one of its assigned reviewers."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Many failing queries on a datasource",
+          "explanation": "At least half of the queries on these datasources failed in the last 24 hours. Check the connection details and whether the database is reachable. After you fix it, this can stay on the list for up to 24 hours."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "Read replica not responding",
+          "explanation": "AccessFlow has stopped using these read replicas because they do not respond. Reads go to another replica or to the primary database. Check the replica and its connection details."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "No way to send notifications",
+          "explanation": "No notification channel is active and no email server is set up, so nobody is told about requests by email or chat. Notifications inside AccessFlow and in the browser still work. Add a channel."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Webhook, PagerDuty or ticket notifications are not delivered",
+          "explanation": "These channels gave up on at least one notification in the last 24 hours, so somebody may have missed it. Check the channel's address and credentials, then send a test. After you fix it, this can stay on the list for up to 24 hours."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "Audit log export is failing",
+          "explanation": "The last deliveries to these audit sinks all failed, so your external log system is missing recent events. Check the sink's address and credentials."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "Identity provider certificate expires soon",
+          "explanation": "When this certificate expires, SAML sign-in may stop working. Get the new certificate from your identity provider and add it before that date."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "SAML request certificate expires soon",
+          "explanation": "When the certificate AccessFlow signs its SAML requests with expires, your identity provider may refuse sign-ins. Before that date, set a new key and certificate in the server environment (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM and ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), then register the new certificate with your identity provider."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM has no active token",
+          "explanation": "User provisioning over SCIM is switched on, but there is no active token, so your identity provider cannot create or update users. Create a token and enter it at your identity provider."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "AI configuration cannot be used",
+          "explanation": "These AI configurations cannot analyze queries, usually because the API key is missing. Requests that rely on them go to a reviewer without an AI risk rating. Complete the configuration."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Many failing AI analyses",
+          "explanation": "At least half of the AI query analyses failed in the last 24 hours, so reviewers often decide without a risk rating. Check the API key, the model name and the token budget. After you fix it, this can stay on the list for up to 24 hours."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "New AccessFlow version available",
+          "explanation": "A newer version has been released. Read the release notes before you update."
+        }
+      }
+    },
     "organizations": {
       "title": "Organizations",
       "subtitle": "Manage tenant organizations and their per-org quotas.",
@@ -1881,7 +2122,8 @@
       "step_status_skipped": "Skipped",
       "progress_aria": "Setup progress",
       "expand": "Show setup checklist",
-      "collapse": "Hide setup checklist"
+      "collapse": "Hide setup checklist",
+      "check_configuration": "Check configuration"
     },
     "groups": {
       "title": "User groups",
@@ -4157,7 +4399,7 @@
       "NETWORK_ZONE_MANAGE": "Manage network zones",
       "SMTP_CONFIGURE": "Configure SMTP",
       "LOCALIZATION_CONFIGURE": "Configure localization",
-      "SETUP_PROGRESS_VIEW": "View & change setup progress and governance domains",
+      "SETUP_PROGRESS_VIEW": "View & change setup progress and governance domains; view the configuration checkup",
       "EXPORT_POLICY_MANAGE": "Manage export policies",
       "ROW_LIMIT_POLICY_MANAGE": "Manage row-limit policies",
       "DEPLOYMENT_PIPELINE_MANAGE": "Manage deployment pipelines",
@@ -4557,12 +4799,144 @@
       "TOO_LARGE": "The changed values were too large",
       "ROWS_DIFFER": "The changed rows did not match the rows read before the change",
       "READ_FAILED": "The database refused to read the rows"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Critical",
+      "WARNING": "Warning",
+      "INFO": "Info"
+    },
+    "configuration_check_status": {
+      "PASSED": "Passed",
+      "FAILED": "Problem found",
+      "ERROR": "Could not be checked"
     }
+  },
+  "resubmission": {
+    "edit_and_resubmit": "Edit and resubmit",
+    "edit_and_resubmit_aria": "Edit and resubmit: {{name}}",
+    "cancel_and_edit": "Cancel and edit",
+    "cancel_and_edit_confirm_title": "Cancel this query and edit it?",
+    "cancel_and_edit_confirm_body": "The query leaves the review queue. The editor then opens with a copy of it for you to change and submit again.",
+    "loading": "Loading the earlier request…",
+    "banner_title": "You are resubmitting an earlier request",
+    "banner_hint": "The new request will link to it. Close this notice to submit without the link.",
+    "view_original": "View the original",
+    "view_original_aria": "View the original (opens in a new tab)",
+    "dismiss": "Remove the link to the original",
+    "datasource_unavailable": "The original datasource, {{name}}, is no longer available to you. Check which one is selected before you submit.",
+    "connector_unavailable": "The original connector, {{name}}, is no longer available to you, so nothing was filled in.",
+    "unavailable_title": "That request was not loaded for resubmission",
+    "unavailable_body": "Only the person who submitted a request can resubmit it, and only after it was rejected, cancelled, timed out or failed.",
+    "load_failed": "The earlier request could not be loaded.",
+    "link_of": "Resubmission of",
+    "link_as": "Resubmitted as"
+  },
+  "myRequests": {
+    "title": "My requests",
+    "subtitle": "Your queries, API requests, deployments, request groups and access requests, newest first",
+    "col_kind": "Type",
+    "col_request": "Request",
+    "col_status": "Status",
+    "col_waiting_on": "Waiting on",
+    "col_created": "Created",
+    "col_actions": "Actions",
+    "resubmitted": "Resubmitted",
+    "kind": {
+      "query": "Query",
+      "api": "API request",
+      "deployment": "Deployment",
+      "group": "Request group",
+      "access": "Access request"
+    },
+    "filter_kind": "Filter by type",
+    "filter_kind_all": "All types",
+    "filter_status": "Filter by status",
+    "filter_status_all": "All statuses",
+    "status_group": {
+      "in_review": "In review",
+      "approved": "Approved",
+      "done": "Done",
+      "declined": "Declined or failed",
+      "cancelled": "Cancelled",
+      "draft": "Draft"
+    },
+    "count_one": "{{count}} request",
+    "count_other": "{{count}} requests",
+    "count_so_far": "Found so far: {{count}}",
+    "load_older": "Load older requests",
+    "empty_title": "You have not submitted anything yet",
+    "empty_description": "Your queries, API calls, deployments, request groups and access requests appear here.",
+    "empty_action": "Open the SQL editor",
+    "empty_loaded_title": "No matches among the requests loaded so far",
+    "empty_loaded_description": "There are older requests. Load them to keep looking.",
+    "empty_filtered_title": "No requests match these filters",
+    "empty_partial_title": "No requests to show",
+    "waiting_on_failed": "Could not be loaded",
+    "changes_requested": "Changes requested",
+    "load_failed": {
+      "query": "Your queries could not be loaded.",
+      "api": "Your API requests could not be loaded.",
+      "deployment": "Your deployments could not be loaded.",
+      "group": "Your request groups could not be loaded.",
+      "access": "Your access requests could not be loaded."
+    },
+    "full_lists": "Full lists:",
+    "all_of": {
+      "query": "All queries",
+      "api": "All API requests",
+      "deployment": "All deployments",
+      "group": "All request groups",
+      "access": "All access requests"
+    }
+  },
+  "myAccess": {
+    "title": "My access",
+    "subtitle": "What you can do on each datasource, where that access comes from and when it ends",
+    "held_heading": "Your access",
+    "available_heading": "Available to request",
+    "available_hint": "Other datasources in your organization. Only their names are shown until you have access.",
+    "col_engine": "Engine",
+    "col_sources": "Source",
+    "source_direct": "Direct",
+    "source_temporary": "Temporary",
+    "source_group": "Group: {{name}}",
+    "no_expiry": "No expiry",
+    "ends_sooner": "Some access ends sooner",
+    "details": "Details",
+    "row_action": "{{label}}: {{name}}",
+    "request_more": "Request more",
+    "request_pending": "Request pending",
+    "query_admin": "Your role can query every datasource, including ones not listed here. What the grants below allow or deny does not restrict the queries you submit.",
+    "empty_title": "You have no datasource access yet",
+    "empty_description": "Access an administrator gives you, directly or through a group, appears here.",
+    "empty_admin_title": "You have no grants of your own",
+    "empty_admin_description": "You can query without one. A grant given to you, directly or through a group, appears here.",
+    "see_available": "See what you can request",
+    "load_failed": "Your access could not be loaded.",
+    "available_load_failed": "The datasources you can request could not be loaded.",
+    "pending_unknown": "Your pending requests could not be checked, so a datasource you already asked for may not be marked.",
+    "filter_label": "Filter by name",
+    "available_empty": "There is no other datasource to request",
+    "available_no_match": "No datasource matches this name",
+    "drawer_title": "Your access — {{name}}",
+    "detail_load_failed": "The details could not be loaded.",
+    "section_sources": "Where your access comes from",
+    "view_requests": "View my requests",
+    "section_scope": "Tables you can use",
+    "every_table": "Every table",
+    "every_table_except_denied": "Every table except those denied below",
+    "scope_hint": "A table is allowed when an entry in either list covers it.",
+    "restricted_hint": "You can query these columns, but their values come back as ***.",
+    "masked_hint": "Values in these columns are hidden or changed in your results.",
+    "section_row_filter": "Row-filtered tables",
+    "row_filter_hint": "You see only some of the rows in these tables.",
+    "bytes_hint": "The limit set by your grants. The datasource can have a lower one."
   },
   "access": {
     "request": {
       "title": "Request access",
       "subtitle": "Request temporary, scoped access to a datasource or API connection",
+      "see_my_access": "See my access",
       "datasource": "Datasource",
       "datasource_placeholder": "Select a datasource",
       "capabilities": "Capabilities",
@@ -4578,7 +4952,7 @@
       "justification_placeholder": "Why do you need this access?",
       "submit": "Submit request",
       "submit_success": "Access request submitted",
-      "my_requests": "My requests",
+      "my_requests": "My access requests",
       "new_heading": "New access request",
       "active_title": "Your current request",
       "awaiting_approval": "Awaiting approval",
@@ -4605,6 +4979,14 @@
       "pre_approve_label": "Pre-approve queries under this grant",
       "pre_approve_hint": "Queries covered by this grant (capability and table scope) skip human review while the grant is active. High-risk queries and routing policies still apply.",
       "pre_approve_tag": "Pre-approves queries",
+      "replaces_current": "You already have temporary access to this datasource. An approved request replaces it, so what you have now is included below. Remove an item only if you no longer need it. The new access lasts for the duration you choose here, even if your current access would have run longer.",
+      "replaces_current_all_tables": "Your access to this datasource already covers every table. An approved request replaces your temporary grant, so leave Schemas and Tables empty to be sure you keep that. The new access lasts for the duration you choose here, even if your current access would have run longer.",
+      "resources_load_failed": "The list could not be loaded, so there is nothing to choose from yet.",
+      "standing_grant": "You have a permanent permission on this datasource, so a reviewer cannot approve an access request for it. Ask an administrator to change your permission instead.",
+      "current_access_unknown": "Your current access to this datasource could not be checked. If you already have temporary access, an approved request replaces it, so include what you still need.",
+      "stub_denied": "A query I submitted was refused. Missing capability: {{capabilities}}.",
+      "stub_denied_tables": "A query I submitted was refused. Missing capability: {{capabilities}}. Tables: {{tables}}.",
+      "stub_browse": "I need access to tables on this datasource that my current permission does not cover.",
       "resource": "Resource",
       "resource_type": "Resource type",
       "connector": "API Connection",
@@ -4909,6 +5291,7 @@
       "pending_deployment_approvals": "Pending deployment approvals"
     },
     "widgets": {
+      "needsAttention": "Needs your attention",
       "pendingApprovals": "Pending approvals",
       "recentQueries": "My recent queries",
       "trends": "Query trends",
@@ -4924,7 +5307,18 @@
       "activityHeatmap": "Activity heatmap",
       "pendingDeploymentApprovals": "Pending deployment approvals",
       "myDeployments": "My recent deployments",
-      "deploymentVersions": "Environment versions"
+      "deploymentVersions": "Environment versions",
+      "configurationHealth": "Configuration health"
+    },
+    "needs_attention": {
+      "declined": "Declined or failed",
+      "readyToRun": "Ready to run",
+      "waitingLong": "Waiting more than a day",
+      "empty": "Nothing needs you right now",
+      "empty_description": "Based on your recent requests.",
+      "footer": "From your recent requests:",
+      "view_declined": "All declined or failed",
+      "view_all": "My requests"
     },
     "pending": {
       "empty": "Nothing awaiting your review",

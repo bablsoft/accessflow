@@ -139,8 +139,9 @@ something changed, not authoritative data. Re-fetch via REST after invalidating:
 `query.status_changed` → `['queries', id]` + `['queries','list']`;
 `review.new_request` → `['reviews','queue']`; `ai.analysis_complete` → `['queries', id]`.
 
-Global `QueryClient` defaults live in `src/main.tsx` (`staleTime: 30_000`, `gcTime: 5*60_000`,
-`refetchOnWindowFocus: false`, `retry: 1`). Overriding one per-call needs a comment saying why.
+Global `QueryClient` defaults live in `src/api/queryClient.ts` (`staleTime: 30_000`,
+`refetchOnWindowFocus: false`). Overriding one per-call needs a comment saying why. Each signed-in
+user has their own client (`SessionQueryProvider`), so take it from `useQueryClient()` only.
 
 Adding a pure-logic module under `src/utils/` means adding it to the coverage `include` list in
 `vite.config.ts` and shipping tests with it.

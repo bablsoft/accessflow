@@ -19,6 +19,8 @@ test.describe('sidebar navigation', () => {
     // AntD folds the icon's aria-label into the accessible name, and Playwright matches `name`
     // as a substring, so "Dashboard" would also pick up "dashboard Datasource health".
     await expect(page.locator('a.af-sidebar-item[href="/dashboard"]')).toBeVisible();
+    // So does the settings hub (#1465), the one configuration link that needs no expanding.
+    await expect(page.locator('a.af-sidebar-item[href="/admin"]')).toBeVisible();
   });
 
   test('expanding a sub-section reveals its links and survives a reload', async ({ page }) => {
@@ -55,5 +57,27 @@ test.describe('sidebar navigation', () => {
     await page.waitForURL('**/api-call-templates', { timeout: 15_000 });
     await expect(page.getByRole('heading', { name: 'API call templates' })).toBeVisible();
     await expect(page.locator('a.af-sidebar-item[href="/api-call-templates"]')).toHaveClass(/active/);
+  });
+
+  test('the Access & lifecycle sub-section leads to My access (#1451)', async ({ page }) => {
+    await login(page);
+    await expandNavSection(page, 'Workflow', 'Access & lifecycle');
+    await page.locator('a.af-sidebar-item[href="/my-access"]').click();
+    await page.waitForURL('**/my-access', { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'My access', exact: true })).toBeVisible();
+    await expect(page.locator('a.af-sidebar-item[href="/my-access"]')).toHaveClass(/active/);
+    await expect(page.locator('a.af-sidebar-item[href="/access-requests"]')).not.toHaveClass(
+      /active/,
+    );
+  });
+
+  test('My requests sits in the top group, open without expanding anything (#1457)', async ({
+    page,
+  }) => {
+    await login(page);
+    await page.locator('a.af-sidebar-item[href="/my-requests"]').click();
+    await page.waitForURL('**/my-requests', { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'My requests', exact: true })).toBeVisible();
+    await expect(page.locator('a.af-sidebar-item[href="/my-requests"]')).toHaveClass(/active/);
   });
 });

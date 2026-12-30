@@ -205,6 +205,113 @@ describe('api/client interceptors', () => {
     expect(useAuthStore.getState().accessToken).toBeNull();
   });
 
+  describe('when the signed-in user changes while a request is out', () => {
+    const alice = { ...sessionPayload, access_token: 'alice-token' };
+    const bob = {
+      ...sessionPayload,
+      access_token: 'bob-token',
+      user: { ...sessionPayload.user, id: 'u-2', email: 'b@b.com' },
+    };
+    const toast = vi.fn();
+    const navigate = vi.fn();
+    const session = () => {
+      const { user, accessToken } = useAuthStore.getState();
+      return { userId: user?.id, accessToken };
+    };
+
+    /** Alice's approval meets a 401 whose refresh stays open until the test settles it. */
+    const approveWithPendingRefresh = async () => {
+      let answer: (payload: typeof sessionPayload) => void = () => {};
+      let fail: (error: Error) => void = () => {};
+      refresh.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          fail = reject;
+        }),
+      );
+      adapterResponses.push({ status: 401 });
+      const outcome = apiClient.post('/api/v1/reviews/q-1/approve').then(
+        (response) => ({ sent: response.data as unknown }),
+        (error: { message: string; response?: { status: number } }) => ({ error }),
+      );
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+      return { answer, fail, outcome };
+    };
+
+    beforeEach(() => {
+      toast.mockReset();
+      navigate.mockReset();
+      getMessageApi.mockReturnValue({ error: toast });
+      getNavigate.mockReturnValue(navigate);
+      useAuthStore.getState().setSession(alice);
+    });
+
+    it('does not resend the request when the refresh answers with a different user', async () => {
+      const { answer, outcome } = await approveWithPendingRefresh();
+      adapterResponses.push({ status: 200, data: 'approved' });
+      answer(bob);
+
+      expect(await outcome).toMatchObject({ error: { response: { status: 401 } } });
+      expect(recorded).toHaveLength(1);
+      expect(session()).toEqual({ userId: 'u-2', accessToken: 'bob-token' });
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another user signed in', () => useAuthStore.getState().setSession(bob), 'u-2', 'bob-token'],
+      ['the user signed out', () => useAuthStore.getState().clear(), undefined, null],
+    ])('neither refreshes nor resends when the 401 arrives after %s', async (_c, change, id, token) => {
+      refresh.mockResolvedValue(id ? bob : alice);
+      adapterResponses.push(() => {
+        change();
+        return { status: 401 };
+      });
+      adapterResponses.push({ status: 200, data: 'approved' });
+
+      await expect(apiClient.post('/api/v1/reviews/q-1/approve')).rejects.toMatchObject({
+        response: { status: 401 },
+      });
+      expect(recorded).toHaveLength(1);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(session()).toEqual({ userId: id, accessToken: token });
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('ignores a refresh that answers after the user signed out', async () => {
+      const { answer, outcome } = await approveWithPendingRefresh();
+      adapterResponses.push({ status: 200, data: 'approved' });
+      await useAuthStore.getState().logout();
+      answer({ ...alice, access_token: 'alice-token-2' });
+
+      expect(await outcome).toMatchObject({ error: { response: { status: 401 } } });
+      expect(recorded).toHaveLength(1);
+      expect(session()).toEqual({ userId: undefined, accessToken: null });
+    });
+
+    it('leaves the next user signed in when the previous refresh fails late', async () => {
+      const { fail, outcome } = await approveWithPendingRefresh();
+      useAuthStore.getState().setSession(bob);
+      fail(new Error('refresh-failed'));
+
+      expect(await outcome).toMatchObject({ error: { message: 'refresh-failed' } });
+      expect(session()).toEqual({ userId: 'u-2', accessToken: 'bob-token' });
+      expect(toast).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the newer token when the same user signed in again meanwhile', async () => {
+      const { answer, outcome } = await approveWithPendingRefresh();
+      adapterResponses.push({ status: 200, data: 'approved' });
+      useAuthStore.getState().clear();
+      useAuthStore.getState().setSession({ ...alice, access_token: 'alice-token-3' });
+      answer({ ...alice, access_token: 'alice-token-2' });
+
+      expect(await outcome).toEqual({ sent: 'approved' });
+      expect(session()).toEqual({ userId: 'u-1', accessToken: 'alice-token-3' });
+      expect(recorded[1]!.headers!['Authorization']).toBe('Bearer alice-token-3');
+    });
+  });
+
   it('does not loop refresh when the refresh URL itself returns 401', async () => {
     adapterResponses.push({ status: 401 });
     await expect(apiClient.post('/api/v1/auth/refresh')).rejects.toMatchObject({

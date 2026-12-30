@@ -6,6 +6,9 @@ import type {
   ConnectionFailureReason,
   ConnectionTestFailure,
   Datasource,
+  DatasourceAccessCapability,
+  DatasourceAccessDenial,
+  DatasourceAccessDenialReason,
 } from '@/types/api';
 import { CONNECTION_FAILURE_REASONS } from './enumLabels';
 
@@ -63,6 +66,39 @@ export function apiQuotaExceededBody(err: unknown): ApiQuotaExceededBody | null 
   const body = (err as AxiosError<Partial<ApiQuotaExceededBody>>).response?.data;
   if (body?.error !== 'API_CONNECTOR_QUOTA_EXCEEDED') return null;
   return body as ApiQuotaExceededBody;
+}
+
+const DENIAL_CAPABILITIES: readonly DatasourceAccessCapability[] = ['READ', 'WRITE', 'DDL'];
+const DENIAL_REASONS: readonly DatasourceAccessDenialReason[] = [
+  'NO_ACTIVE_GRANT',
+  'GRANT_EXPIRED',
+  'MISSING_CAPABILITY',
+  'TABLE_NOT_ALLOWED',
+  'TABLE_DENIED',
+  'COLUMN_DENIED',
+  'SHAPE_DENIED',
+];
+
+/**
+ * The 403 a query submission returns when the caller's permission does not cover the statement
+ * (#1447). Returns the ProblemDetail body for that code, otherwise null. `requestable` is the
+ * server's verdict on whether an access request could cure it — never infer it client-side.
+ */
+export function datasourceAccessDenial(err: unknown): DatasourceAccessDenial | null {
+  if (!axios.isAxiosError(err)) return null;
+  const body = (err as AxiosError<Partial<DatasourceAccessDenial>>).response?.data;
+  if (body?.error !== 'DATASOURCE_ACCESS_DENIED' || !body.datasource_id) return null;
+  const capability = DENIAL_CAPABILITIES.find((c) => c === body.capability);
+  if (!capability) return null;
+  return {
+    error: 'DATASOURCE_ACCESS_DENIED',
+    detail: body.detail,
+    reason: DENIAL_REASONS.find((r) => r === body.reason),
+    datasource_id: body.datasource_id,
+    capability,
+    objects: Array.isArray(body.objects) ? body.objects.filter((o) => typeof o === 'string') : [],
+    requestable: body.requestable === true,
+  };
 }
 
 /** Execute-error text: the localized quota `detail` (or a queued fallback), else the generic path. */

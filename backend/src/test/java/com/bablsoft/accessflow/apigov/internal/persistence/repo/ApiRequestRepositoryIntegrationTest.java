@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiRequestEntity;
 import com.bablsoft.accessflow.core.api.QueryStatus;
@@ -216,5 +217,30 @@ class ApiRequestRepositoryIntegrationTest {
         assertThat(previous).map(ApiRequestEntity::getId).contains(freeForm.getId());
         assertThat(repository.findPreviousRunByVerbAndPath(org, connector, "GET", "/v1/things",
                 now.minusSeconds(300), freeForm.getId(), null)).isEmpty();
+    }
+
+    /** #1456: the link is stored, read both ways, and cleared when the original is deleted. */
+    @Test
+    void resubmissionLinkIsReadBothWaysAndClearedWithTheOriginal() {
+        var now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        var original = newRequest(QueryStatus.REJECTED);
+        repository.save(original);
+        var newest = newRequest(QueryStatus.PENDING_AI);
+        newest.setCreatedAt(now);
+        newest.setResubmissionOfId(original.getId());
+        var older = newRequest(QueryStatus.CANCELLED);
+        older.setCreatedAt(now.minus(1, ChronoUnit.MINUTES));
+        older.setResubmissionOfId(original.getId());
+        repository.saveAll(java.util.List.of(newest, older));
+
+        assertThat(repository.findResubmissionSource(original.getId()))
+                .contains(new ResubmissionSource(original.getId(), QueryStatus.REJECTED));
+        assertThat(repository.findNewestResubmissionId(original.getId())).contains(newest.getId());
+        assertThat(repository.findNewestResubmissionId(newest.getId())).isEmpty();
+
+        repository.deleteById(original.getId());
+
+        assertThat(repository.findById(newest.getId()).orElseThrow().getResubmissionOfId()).isNull();
+        assertThat(repository.findById(older.getId()).orElseThrow().getResubmissionOfId()).isNull();
     }
 }

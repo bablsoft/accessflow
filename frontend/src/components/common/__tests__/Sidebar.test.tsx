@@ -152,6 +152,48 @@ describe('Sidebar', () => {
     expect(screen.getByText('AI configurations')).toBeInTheDocument();
   });
 
+  describe('settings link (#1465)', () => {
+    const settings = (container: HTMLElement) =>
+      container.querySelector<HTMLAnchorElement>('a[href="/admin"]');
+
+    it('sits above the first group the hub covers and cannot be pinned', () => {
+      const { container } = renderSidebar(adminUser);
+      const row = settings(container)?.closest('.af-sidebar-settings');
+      expect(row).toHaveTextContent('Settings');
+      expect(row?.nextElementSibling).toBe(group('Connections'));
+      expect(row?.querySelector('button')).toBeNull();
+    });
+
+    it('is hidden when the hub would be empty', () => {
+      const { container } = renderSidebar(readonlyUser);
+      expect(settings(container)).toBeNull();
+    });
+
+    it('is shown to a user with a single configuration page', () => {
+      const { container } = renderSidebar({ ...readonlyUser, permissions: ['AUDIT_LOG_VIEW'] });
+      expect(settings(container)).not.toBeNull();
+    });
+
+    it('is active on the hub only, not on the pages below it', () => {
+      const { container, unmount } = renderSidebar(adminUser, false, '/admin');
+      expect(settings(container)).toHaveClass('active');
+      expect(container.querySelectorAll('a.active')).toHaveLength(1);
+      unmount();
+
+      expandAll();
+      const below = renderSidebar(adminUser, false, '/admin/users');
+      expect(settings(below.container)).not.toHaveClass('active');
+      // Assistive tech is told the same: one current page, and it is not the hub.
+      const current = [...below.container.querySelectorAll('a[aria-current="page"]')];
+      expect(current.map((a) => a.getAttribute('href'))).toEqual(['/admin/users']);
+    });
+
+    it('stays reachable by name on the icon rail', () => {
+      const { container } = renderSidebar(adminUser, true);
+      expect(settings(container)).toHaveAttribute('aria-label', 'Settings');
+    });
+  });
+
   it('hides admin groups for a READONLY user', () => {
     renderSidebar(readonlyUser);
     expect(screen.queryByRole('group', { name: 'Connections' })).not.toBeInTheDocument();
@@ -180,11 +222,14 @@ describe('Sidebar', () => {
 });
 
 describe('Sidebar — top generic group (AF-837)', () => {
-  it('puts Dashboard and Review queue in an unlabelled group above Workflow', () => {
+  it('puts Dashboard, My requests and Review queue in an unlabelled group above Workflow', () => {
     const { container } = renderSidebar(adminUser);
     const first = container.querySelectorAll('.af-sidebar-group')[0] as HTMLElement;
-    expect(link(within(first), 'Dashboard')).toBeInTheDocument();
-    expect(link(within(first), 'Review queue')).toBeInTheDocument();
+    expect([...first.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/dashboard',
+      '/my-requests',
+      '/reviews',
+    ]);
     // No divider heading, and no sub-sections — the generic entries stay ungrouped.
     expect(first.querySelector('.af-sidebar-divider')).toBeNull();
     expect(first.querySelector('.af-sidebar-subgroup')).toBeNull();
@@ -330,6 +375,18 @@ describe('Sidebar — sub-sections (AF-837)', () => {
     ]);
   });
 
+  it('lists My access right before Request access (#1451)', () => {
+    expandAll();
+    const { container } = renderSidebar(readonlyUser);
+    const access = subgroupItems(container, 'workflow-access-lifecycle')!;
+    const labels = [...access.children].map((item) => item.textContent);
+    expect(labels.slice(0, 2)).toEqual(['My access', 'Request access']);
+    expect(within(access).getByRole('link', { name: /My access/ })).toHaveAttribute(
+      'href',
+      '/my-access',
+    );
+  });
+
   it('keeps the header of a sub-section a role has whittled down to one item', () => {
     expandAll();
     const { container } = renderSidebar(readonlyUser);
@@ -407,9 +464,9 @@ describe('Sidebar — icon rail (AF-837)', () => {
 
   it('separates each block with a divider line (one fewer than the block count)', () => {
     const { container } = renderSidebar(adminUser, true);
-    // general + 6 workflow + 3 connections + 4 security + system items + system AI = 16.
-    expect(container.querySelectorAll('.af-sidebar-group').length).toBe(16);
-    expect(container.querySelectorAll('.af-sidebar-divider-line').length).toBe(15);
+    // general + 6 workflow + settings + 3 connections + 4 security + system items + system AI = 17.
+    expect(container.querySelectorAll('.af-sidebar-group').length).toBe(17);
+    expect(container.querySelectorAll('.af-sidebar-divider-line').length).toBe(16);
   });
 
   it('ignores the collapsed sub-section preference — the rail never hides items', () => {

@@ -76,4 +76,20 @@ public interface DeploymentRequestService {
      * @throws IllegalDeploymentRequestStateException the request is in no cancellable state
      */
     void cancel(UUID id, UUID organizationId, UUID userId);
+
+    /**
+     * Sends the reviewers of a request in review the usual reminder, at the submitter's request and
+     * at most once per cooldown (#1455), and audits it. A caller who may not {@link #get} the request
+     * gets {@link DeploymentRequestNotFoundException}; any other non-submitter is refused as in
+     * {@link #cancel}.
+     *
+     * @throws DeploymentRequestPermissionException the caller is not the submitter
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException not in review
+     * @throws com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException    cooldown not over
+     */
+    void nudge(NudgeCommand command);
+
+    record NudgeCommand(UUID id, UUID organizationId, UUID userId, Set<Permission> callerPermissions,
+                        String ipAddress, String userAgent) {
+    }
 }

@@ -441,6 +441,48 @@
   font-weight: 500;
 }
 
+/* Up to three short lists in one card: tighter rows than a list that has the body to itself. */
+.af-attention {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.af-attention-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-1);
+}
+
+.af-attention-title {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+
+.af-attention .af-activity-rows {
+  margin-top: 0;
+}
+
+.af-attention .af-activity-row {
+  height: 28px;
+}
+
+/* Other lists drop this column when space is short. Here the age is the point. */
+.af-attention .af-activity-meta {
+  display: block;
+}
+
+.af-attention-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-1) var(--sp-3);
+}
+
 /* AntD lists (suggestions, anomalies) share the activity rhythm. */
 .af-widget-body .ant-list-item {
   padding: var(--sp-2) 0;
@@ -474,6 +516,12 @@
 
   .af-activity-meta {
     display: none;
+  }
+
+  /* These rows have no trailing link, so one line is enough. */
+  .af-attention .af-activity-row {
+    flex-wrap: nowrap;
+    min-height: 28px;
   }
 
   .af-widget-body .ant-list-item-action .ant-btn > span:not(.ant-btn-icon) {

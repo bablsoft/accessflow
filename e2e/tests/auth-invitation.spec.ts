@@ -1,81 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { waitForInviteToken } from '../helpers/datasources';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
 
-// Mailcrab HTTP/JSON API is published to the host by docker-compose.e2e.yml so
-// Playwright can poll it directly. SMTP (1025) stays internal to the compose
-// network and is only reached by the backend.
-const MAILCRAB_BASE = 'http://localhost:1080';
-
-// Matches the URL DefaultUserInvitationService.buildAcceptUrl renders into the
-// invitation email body: `${publicBaseUrl}/invite/{token}`.
-const INVITE_URL_REGEX = /\/invite\/([A-Za-z0-9_-]+)/;
-
 const INVITEE_PASSWORD = 'Invitee-Pwd!123';
-
-interface MailcrabSummary {
-  id: string;
-  time?: number;
-  to?: Array<{ email?: string } | string>;
-  subject?: string;
-}
-
-interface MailcrabMessage extends MailcrabSummary {
-  text?: string;
-  html?: string;
-}
-
-function recipientMatches(summary: MailcrabSummary, recipient: string): boolean {
-  if (!summary.to) return false;
-  return summary.to.some((entry) => {
-    if (typeof entry === 'string') {
-      return entry.toLowerCase().includes(recipient.toLowerCase());
-    }
-    return entry.email?.toLowerCase() === recipient.toLowerCase();
-  });
-}
-
-// Poll Mailcrab until a message addressed to `recipient` shows up, then extract
-// the one-time token from the invite URL embedded in the body.
-async function waitForInviteToken(
-  request: APIRequestContext,
-  recipient: string,
-  timeoutMs = 15_000,
-): Promise<string> {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = '';
-  while (Date.now() < deadline) {
-    const listRes = await request.get(`${MAILCRAB_BASE}/api/messages`);
-    if (listRes.ok()) {
-      const summaries = (await listRes.json()) as MailcrabSummary[];
-      const match = [...summaries]
-        .reverse()
-        .find((m) => recipientMatches(m, recipient));
-      if (match) {
-        const detailRes = await request.get(`${MAILCRAB_BASE}/api/message/${match.id}`);
-        if (detailRes.ok()) {
-          const detail = (await detailRes.json()) as MailcrabMessage;
-          const body = `${detail.text ?? ''}\n${detail.html ?? ''}`;
-          const m = body.match(INVITE_URL_REGEX);
-          if (m) {
-            return m[1];
-          }
-          lastError = `Email found for ${recipient} but no invite token URL in body`;
-        } else {
-          lastError = `Mailcrab GET /api/message/${match.id} returned ${detailRes.status()}`;
-        }
-      } else {
-        lastError = `No Mailcrab message addressed to ${recipient} yet (${summaries.length} total)`;
-      }
-    } else {
-      lastError = `Mailcrab GET /api/messages returned ${listRes.status()}`;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`Timed out waiting for invitation email: ${lastError}`);
-}
 
 // Drive the seeded admin through the login form. Same shape as the helper in
 // datasource-create-wizard.spec.ts — kept inline so each spec is self-contained.

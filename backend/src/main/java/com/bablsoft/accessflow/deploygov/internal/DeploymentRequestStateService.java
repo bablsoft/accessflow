@@ -2,6 +2,8 @@ package com.bablsoft.accessflow.deploygov.internal;
 
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.deploygov.api.DeploymentRequestNotFoundException;
 import com.bablsoft.accessflow.deploygov.api.IllegalDeploymentRequestStateException;
@@ -55,6 +57,7 @@ public class DeploymentRequestStateService {
     private final ApplicationEventPublisher eventPublisher;
     private final DeploymentVersionTrackerService versionTracker;
     private final Clock clock;
+    private final ManualNudgePolicy manualNudgePolicy;
 
     private static Map<QueryStatus, Set<QueryStatus>> allowedTransitions() {
         var allowed = new EnumMap<QueryStatus, Set<QueryStatus>>(QueryStatus.class);
@@ -153,23 +156,51 @@ public class DeploymentRequestStateService {
         }
         entity.setEscalatedAt(at);
         repository.save(entity);
-        recordReminder(AuditAction.DEPLOYMENT_REVIEW_ESCALATED, entity, "escalation");
+        recordReminder(AuditAction.DEPLOYMENT_REVIEW_ESCALATED, entity, "escalation", null, null, null);
         eventPublisher.publishEvent(new DeploymentReviewEscalatedEvent(id));
         return true;
     }
 
-    /** Stamps {@code last_nudged_at} (#985); a no-op once the request has left review. */
+    /** Stamps {@code last_nudged_at} (#985); a no-op after a decision or a later manual nudge. */
     @Transactional
     public boolean markNudged(UUID id, Instant at) {
         var entity = repository.findByIdForUpdate(id).orElse(null);
         if (entity == null || entity.getStatus() != QueryStatus.PENDING_REVIEW) {
             return false;
         }
+        // The submitter nudged after this scan started (#1455): the next interval runs from then.
+        if (entity.getLastNudgedAt() != null && entity.getLastNudgedAt().isAfter(at)) {
+            return false;
+        }
+        stampNudge(entity, at);
+        recordReminder(AuditAction.DEPLOYMENT_REVIEW_NUDGED, entity, "nudge", null, null, null);
+        return true;
+    }
+
+    /**
+     * {@link #markNudged} at the submitter's request (#1455): same stamp, same event, once
+     * {@link ManualNudgePolicy} allows it, audited with the submitter as the actor. Decided under
+     * the row lock, so two simultaneous calls send one reminder.
+     */
+    @Transactional
+    public ManualNudgeResult markNudgedBySubmitter(UUID id, Instant at, String ipAddress,
+                                                   String userAgent) {
+        var entity = repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new DeploymentRequestNotFoundException(id));
+        var result = manualNudgePolicy.evaluate(entity.getStatus(), entity.getCreatedAt(),
+                entity.getLastNudgedAt(), at);
+        if (result.wasNudged()) {
+            stampNudge(entity, at);
+            recordReminder(AuditAction.DEPLOYMENT_REVIEW_NUDGED, entity, "manual",
+                    entity.getSubmittedBy(), ipAddress, userAgent);
+        }
+        return result;
+    }
+
+    private void stampNudge(DeploymentRequestEntity entity, Instant at) {
         entity.setLastNudgedAt(at);
         repository.save(entity);
-        recordReminder(AuditAction.DEPLOYMENT_REVIEW_NUDGED, entity, "nudge");
-        eventPublisher.publishEvent(new DeploymentReviewNudgedEvent(id));
-        return true;
+        eventPublisher.publishEvent(new DeploymentReviewNudgedEvent(entity.getId()));
     }
 
     /**
@@ -238,10 +269,12 @@ public class DeploymentRequestStateService {
                 && entity.getVerificationStatus() == VerificationStatus.RUNNING;
     }
 
-    private void recordReminder(AuditAction action, DeploymentRequestEntity entity, String trigger) {
+    /** A job's reminder has no actor; a manual nudge names the submitter who sent it. */
+    private void recordReminder(AuditAction action, DeploymentRequestEntity entity, String trigger,
+                                UUID actorId, String ipAddress, String userAgent) {
         auditWriter.record(action, AuditResourceType.DEPLOYMENT_REQUEST, entity.getId(),
-                entity.getOrganizationId(), null,
+                entity.getOrganizationId(), actorId,
                 Map.of("trigger", trigger, "pipeline_id", entity.getPipelineId().toString()),
-                null);
+                ipAddress, userAgent);
     }
 }

@@ -75,9 +75,14 @@
 
 .af-setup-progress-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
+}
+
+.af-setup-progress-checkup {
+  font-size: var(--text-sm);
 }
 
 .af-setup-progress-bar {
@@ -228,6 +233,13 @@
 }
 
 @media (max-width: 640px) {
+  .af-setup-progress-title-block,
+  .af-setup-progress-meta {
+    flex-basis: 100%;
+  }
+  .af-setup-progress-checkup {
+    margin-right: auto;
+  }
   .af-setup-progress-bar {
     width: 100px;
   }

@@ -31,8 +31,26 @@ describe('routeLabel', () => {
     expect(routeLabelKey('/admin/lifecycle/policies')).toBe('nav.lifecycle');
   });
 
+  it('maps the configuration checkup to its sidebar label (#1466)', () => {
+    expect(routeLabelKey('/admin/checkup')).toBe('nav.configuration_checkup');
+  });
+
   it('maps the privileged-access report to its sidebar label (#968)', () => {
     expect(routeLabelKey('/admin/privileged-access')).toBe('nav.privileged_access');
+  });
+
+  it('maps the self-service access page to its sidebar label (#1451)', () => {
+    expect(routeLabelKey('/my-access')).toBe('nav.my_access');
+  });
+
+  it('maps the unified request list to its sidebar label (#1457)', () => {
+    expect(routeLabelKey('/my-requests')).toBe('nav.myRequests');
+  });
+
+  it('names the settings hub without naming every unlisted admin page after it (#1465)', () => {
+    expect(routeLabelKey('/admin')).toBe('nav.settings');
+    expect(routeLabelKey('/admin/')).toBe('nav.settings');
+    expect(routeLabelKey('/admin/network-zones')).toBeNull();
   });
 
   it('does not match a route that merely starts with the same characters', () => {

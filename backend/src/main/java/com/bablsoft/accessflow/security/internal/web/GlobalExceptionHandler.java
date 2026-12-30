@@ -61,6 +61,10 @@ import com.bablsoft.accessflow.core.api.RoleInUseException;
 import com.bablsoft.accessflow.core.api.RoleNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.RoleNotFoundException;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeNotPendingException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceInvalidException;
+import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
+import com.bablsoft.accessflow.core.api.ReviewNudgeTooSoonException;
 import com.bablsoft.accessflow.core.api.ReviewPlanInUseException;
 import com.bablsoft.accessflow.core.api.ReviewPlanNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.IllegalReviewDelegationException;
@@ -73,6 +77,7 @@ import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
 import com.bablsoft.accessflow.core.api.UnsupportedLanguageException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
@@ -110,6 +115,7 @@ import org.apache.coyote.BadRequestException;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -136,6 +142,7 @@ import java.io.EOFException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.IllegalCharsetNameException;
+import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.time.Instant;
 import java.util.Locale;
@@ -837,6 +844,48 @@ class GlobalExceptionHandler {
         return pd;
     }
 
+    // One mapping for a resubmitted query or API request (#1456).
+    @ExceptionHandler(ResubmissionSourceNotFoundException.class)
+    ProblemDetail handleResubmissionSourceNotFound(ResubmissionSourceNotFoundException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                msg("error.resubmission_source_not_found"));
+        pd.setProperty("error", "RESUBMISSION_SOURCE_NOT_FOUND");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(ResubmissionSourceInvalidException.class)
+    ProblemDetail handleResubmissionSourceInvalid(ResubmissionSourceInvalidException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT,
+                msg("error.resubmission_source_invalid"));
+        pd.setProperty("error", "RESUBMISSION_SOURCE_INVALID");
+        pd.setProperty("reason", ex.reason());
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    // One mapping for the manual nudge of queries, API requests and deployments (#1455).
+    @ExceptionHandler(ReviewNudgeNotPendingException.class)
+    ProblemDetail handleReviewNudgeNotPending(ReviewNudgeNotPendingException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                msg("error.review_nudge_not_pending"));
+        pd.setProperty("error", "REVIEW_NUDGE_NOT_PENDING");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(ReviewNudgeTooSoonException.class)
+    ResponseEntity<ProblemDetail> handleReviewNudgeTooSoon(ReviewNudgeTooSoonException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
+                msg("error.review_nudge_too_soon"));
+        pd.setProperty("error", "REVIEW_NUDGE_TOO_SOON");
+        pd.setProperty("nudge_available_at", ex.availableAt().toString());
+        pd.setProperty("timestamp", Instant.now().toString());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfterSeconds()))
+                .body(pd);
+    }
+
     @ExceptionHandler(IllegalQueryStatusTransitionException.class)
     ProblemDetail handleIllegalQueryStatusTransition(IllegalQueryStatusTransitionException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, msg("error.illegal_status_transition"));
@@ -867,6 +916,28 @@ class GlobalExceptionHandler {
         pd.setProperty("timestamp", Instant.now().toString());
         if (ex.code() != null) {
             pd.setProperty("language", ex.code());
+        }
+        return pd;
+    }
+
+    @ExceptionHandler(UserPreferenceInvalidException.class)
+    ProblemDetail handleUserPreferenceInvalid(UserPreferenceInvalidException ex) {
+        var detailKey = switch (ex.reason()) {
+            case KEY_INVALID -> "error.user_preference.key_invalid";
+            case NAMESPACE_UNKNOWN -> "error.user_preference.namespace_unknown";
+            case VALUE_INVALID -> "error.user_preference.value_invalid";
+            case VALUE_TOO_LARGE -> "error.user_preference.value_too_large";
+            case DOCUMENT_TOO_LARGE -> "error.user_preference.document_too_large";
+        };
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, msg(detailKey));
+        pd.setProperty("error", "USER_PREFERENCE_INVALID");
+        pd.setProperty("reason", ex.reason().name().toLowerCase(Locale.ROOT));
+        pd.setProperty("timestamp", Instant.now().toString());
+        if (ex.key() != null) {
+            // A refused key can be any text of any length. The round trip replaces an unpaired
+            // surrogate, which the JSON writer would fail on.
+            var key = ex.key().substring(0, Math.min(ex.key().length(), 100));
+            pd.setProperty("key", new String(key.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
         }
         return pd;
     }

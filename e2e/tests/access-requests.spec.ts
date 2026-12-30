@@ -75,7 +75,7 @@ test.describe.serial('access requests (AF-378)', () => {
     // 1. Requester submits a scoped access request.
     await login(page, requesterEmail, REQUESTER_PASSWORD);
     await submitAccessRequest(page, dsName);
-    // "My requests" shows the new PENDING row.
+    // "My access requests" shows the new PENDING row.
     await expect(page.getByText('Pending', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
 
     // 2. Admin approves it in the access-request queue.

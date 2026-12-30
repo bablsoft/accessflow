@@ -42,6 +42,14 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     List<UserEntity> findAllByOrganization_IdAndPrincipalTypeAndActiveTrue(
             UUID organizationId, PrincipalType principalType);
 
+    /** With the role row fetched, so reading {@link UserEntity#roleName()} costs no query per role. */
+    @Query("""
+            select u from UserEntity u left join fetch u.roleRef
+            where u.organization.id = :organizationId
+              and u.active = true
+            """)
+    List<UserEntity> findAllActiveWithRoleByOrganization(@Param("organizationId") UUID organizationId);
+
     List<UserEntity> findAllByOrganization_IdAndRole(UUID organizationId, UserRoleType role);
 
     List<UserEntity> findAllByOrganization_IdAndIdIn(UUID organizationId, Collection<UUID> ids);

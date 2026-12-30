@@ -1,5 +1,10 @@
 package com.bablsoft.accessflow.core.internal;
 
+import java.time.Duration;
+import org.mockito.Spy;
+import com.bablsoft.accessflow.core.internal.config.ManualNudgeProperties;
+import com.bablsoft.accessflow.core.api.ManualNudgeResult.Outcome;
+import com.bablsoft.accessflow.core.api.ManualNudgePolicy;
 import com.bablsoft.accessflow.core.events.QueryReviewStageAdvancedEvent;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import com.bablsoft.accessflow.core.api.IllegalQueryStatusTransitionException;
@@ -46,6 +51,8 @@ class DefaultQueryRequestStateServiceTest {
     @Mock ReviewDecisionRepository reviewDecisionRepository;
     @Mock UserRepository userRepository;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Spy ManualNudgePolicy manualNudgePolicy = new DefaultManualNudgePolicy(
+            new ManualNudgeProperties(Duration.ofHours(4)));
     @InjectMocks DefaultQueryRequestStateService service;
 
     private static final java.time.Instant ESCALATED_AT =
@@ -765,6 +772,19 @@ class DefaultQueryRequestStateServiceTest {
     }
 
     @Test
+    void markNudgedSkipsAQueryTheSubmitterNudgedAfterTheScanStarted() {
+        var manual = ESCALATED_AT.plusSeconds(1);
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        query.setLastNudgedAt(manual);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
+
+        assertThat(service.markNudged(queryId, ESCALATED_AT)).isFalse();
+
+        assertThat(query.getLastNudgedAt()).isEqualTo(manual);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
     void markNudgedIsANoOpWhenTheQueryLeftReview() {
         query.setStatus(QueryStatus.REJECTED);
         when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
@@ -865,5 +885,55 @@ class DefaultQueryRequestStateServiceTest {
                 queryId, reviewerId, 1, 1, false, "ok"));
 
         verify(eventPublisher, never()).publishEvent(any(QueryReviewStageAdvancedEvent.class));
+    }
+
+    @Test
+    void aManualNudgeAfterTheCooldownStampsAndPublishesOnce() {
+        pendingSince(ESCALATED_AT.minus(Duration.ofHours(4)), null);
+
+        assertThat(service.markNudgedBySubmitter(queryId, ESCALATED_AT).outcome())
+                .isEqualTo(Outcome.NUDGED);
+
+        assertThat(query.getLastNudgedAt()).isEqualTo(ESCALATED_AT);
+        verify(queryRequestRepository).save(query);
+        verify(eventPublisher).publishEvent(new QueryReviewNudgedEvent(queryId));
+        // The row now carries the stamp, so a second click is refused by the same rule.
+        assertThat(service.markNudgedBySubmitter(queryId, ESCALATED_AT.plusSeconds(1)).outcome())
+                .isEqualTo(Outcome.TOO_SOON);
+        verify(eventPublisher).publishEvent(any(QueryReviewNudgedEvent.class));
+    }
+
+    @Test
+    void aScheduledReminderInsideTheCooldownBlocksAManualNudge() {
+        var reminded = ESCALATED_AT.minus(Duration.ofHours(1));
+        pendingSince(ESCALATED_AT.minus(Duration.ofDays(3)), reminded);
+
+        var result = service.markNudgedBySubmitter(queryId, ESCALATED_AT);
+
+        assertThat(result.outcome()).isEqualTo(Outcome.TOO_SOON);
+        assertThat(result.availableAt()).isEqualTo(reminded.plus(Duration.ofHours(4)));
+        assertThat(query.getLastNudgedAt()).isEqualTo(reminded);
+        verify(queryRequestRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void aManualNudgeOutsideReviewDoesNothing() {
+        pendingSince(ESCALATED_AT.minus(Duration.ofDays(3)), null);
+        query.setStatus(QueryStatus.APPROVED);
+
+        assertThat(service.markNudgedBySubmitter(queryId, ESCALATED_AT).outcome())
+                .isEqualTo(Outcome.NOT_PENDING);
+
+        assertThat(query.getLastNudgedAt()).isNull();
+        verify(queryRequestRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    private void pendingSince(java.time.Instant createdAt, java.time.Instant lastNudgedAt) {
+        query.setStatus(QueryStatus.PENDING_REVIEW);
+        query.setCreatedAt(createdAt);
+        query.setLastNudgedAt(lastNudgedAt);
+        when(queryRequestRepository.findByIdForUpdate(queryId)).thenReturn(Optional.of(query));
     }
 }

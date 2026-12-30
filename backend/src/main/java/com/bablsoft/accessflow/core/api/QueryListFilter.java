@@ -12,6 +12,8 @@ import java.util.UUID;
  * {@code datasourceIds} (#1423), when not {@code null}, keeps only queries against those
  * datasources; an empty set matches nothing. Network zones narrow it, so a hidden datasource never
  * contributes to a page or a count.
+ * {@code excludeOccurrences} (#1836) leaves out the runs of recurring series, which would otherwise bury a
+ * submitter's other queries; the series itself stays.
  */
 public record QueryListFilter(
         UUID organizationId,
@@ -22,23 +24,25 @@ public record QueryListFilter(
         Instant from,
         Instant to,
         String applicationName,
-        Set<UUID> datasourceIds) {
+        Set<UUID> datasourceIds,
+        boolean excludeOccurrences) {
 
     public QueryListFilter {
         datasourceIds = datasourceIds == null ? null : Set.copyOf(datasourceIds);
     }
 
-    /** Constructor without the #1423 datasource restriction. */
+    /** Constructor without the #1423 datasource restriction; keeps the runs of recurring series. */
     public QueryListFilter(UUID organizationId, UUID submittedByUserId, UUID datasourceId,
                            QueryStatus status, QueryType queryType, Instant from, Instant to,
                            String applicationName) {
-        this(organizationId, submittedByUserId, datasourceId, status, queryType, from, to, applicationName, null);
+        this(organizationId, submittedByUserId, datasourceId, status, queryType, from, to, applicationName, null,
+                false);
     }
 
     /** Backward-compatible constructor without the #938 application filter. */
     public QueryListFilter(UUID organizationId, UUID submittedByUserId, UUID datasourceId,
                            QueryStatus status, QueryType queryType, Instant from, Instant to) {
-        this(organizationId, submittedByUserId, datasourceId, status, queryType, from, to, null, null);
+        this(organizationId, submittedByUserId, datasourceId, status, queryType, from, to, null, null, false);
     }
 
     /** This filter, further restricted to the given datasources. */
@@ -51,6 +55,6 @@ public record QueryListFilter(
             narrowed.retainAll(allowed);
         }
         return new QueryListFilter(organizationId, submittedByUserId, datasourceId, status, queryType, from, to,
-                applicationName, narrowed);
+                applicationName, narrowed, excludeOccurrences);
     }
 }

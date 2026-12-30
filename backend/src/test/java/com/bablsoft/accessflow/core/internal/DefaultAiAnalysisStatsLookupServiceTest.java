@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal;
 
+import com.bablsoft.accessflow.core.api.AiAnalysisFailureCounts;
 import com.bablsoft.accessflow.core.api.HelpChatTokenLookupService;
 import com.bablsoft.accessflow.core.internal.persistence.repo.AiAnalysisStatsRepository;
 import org.junit.jupiter.api.Test;
@@ -127,6 +128,19 @@ class DefaultAiAnalysisStatsLookupServiceTest {
 
         assertThat(service.sumHelpChatTokensSince(orgId, since)).isEqualTo(4_242L);
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void failureCountsComeFromTheRepository() {
+        var orgId = UUID.randomUUID();
+        var since = Instant.parse("2026-06-01T00:00:00Z");
+        when(repository.countFailuresSince(orgId, since)).thenReturn(
+                new AiAnalysisStatsRepository.FailureCountRow() {
+                    @Override public long getTotalCount() { return 7; }
+                    @Override public long getFailedCount() { return 4; }
+                });
+
+        assertThat(service.failureCountsSince(orgId, since)).isEqualTo(new AiAnalysisFailureCounts(7, 4));
     }
 
     private static org.assertj.core.groups.Tuple tuple(Object... values) {

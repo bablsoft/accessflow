@@ -329,6 +329,9 @@ class WebSocketManager {
         this.queryClient.invalidateQueries({ queryKey: ['request-groups', 'reviews'] });
         break;
       }
+      case 'access_request.status_changed':
+        this.queryClient.invalidateQueries({ queryKey: ['access-requests'] });
+        break;
       case 'schema_change_promotion.status_changed': {
         // The promoter's ladder, history and the list's ladder strips all hang off the set (#883).
         const changeSetId = (envelope.data as { change_set_id?: string }).change_set_id;

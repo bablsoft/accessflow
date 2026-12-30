@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
+  ConfigurationCheckStatus,
+  ConfigurationSeverity,
   DataChangeAfterState,
   DataChangeOperation,
   DataChangeUnrecordedReason,
@@ -8,6 +10,7 @@ import type {
   GovernancePresetKey,
   GovernancePresetSkipReason,
   AccessGrantStatus,
+  MyAccessSource,
   SqlReviewTestDialect,
   SqlRuleConditionOperand,
   SqlRuleQueryType,
@@ -117,6 +120,8 @@ import type {
   DecisionStepOutcome,
   DeploymentDecisionStepKind,
   EffectiveAccessTableScope,
+  QueryDecisionCause,
+  QueryDecisionFactor,
   QueryDecisionStepKind,
   DecisionHookOutcome,
   DecisionHookFailure,
@@ -516,6 +521,12 @@ export const QUERY_SHAPES: readonly QueryShape[] = [
   'WINDOW_FUNCTION',
 ] as const;
 
+/** Where a grant comes from, in the caller's own terms: an approved request is "Temporary". */
+export const myAccessSourceLabel = (t: TFunction, source: MyAccessSource): string => {
+  if (source.kind === 'GROUP') return t('myAccess.source_group', { name: source.group_name ?? '' });
+  return source.access_request_id ? t('myAccess.source_temporary') : t('myAccess.source_direct');
+};
+
 export const queryShapeLabel = (t: TFunction, v: QueryShape): string =>
   t(`enums.query_shape.${v}` as const);
 
@@ -674,6 +685,78 @@ export const QUERY_DECISION_STEP_KINDS: readonly QueryDecisionStepKind[] = [
 
 export const queryDecisionStepLabel = (t: TFunction, v: QueryDecisionStepKind): string =>
   t(`enums.query_decision_step.${v}` as const);
+
+// --- Decision explanation (#1449, #1452) ---
+// Whole sentences, not labels: a new backend value is a compile error in the switch.
+export const QUERY_DECISION_CAUSES: readonly QueryDecisionCause[] = [
+  'ROUTING_POLICY_APPROVED',
+  'ROUTING_POLICY_REJECTED',
+  'ROUTING_POLICY_REQUIRED_REVIEW',
+  'DECISION_HOOK_REJECTED',
+  'DECISION_HOOK_REQUIRED_REVIEW',
+  'GRANT_PRE_APPROVED',
+  'REVIEW_PLAN_APPROVED',
+  'REVIEW_PLAN_REQUIRES_REVIEW',
+  'AI_ANALYSIS_FAILED',
+  'BYTES_SCANNED_CAP_REJECTED',
+  'DATA_BUDGET_REJECTED',
+] as const;
+
+export const queryDecisionCauseLabel = (t: TFunction, v: QueryDecisionCause): string => {
+  switch (v) {
+    case 'ROUTING_POLICY_APPROVED':
+      return t('queries.detail.outcome.cause.ROUTING_POLICY_APPROVED');
+    case 'ROUTING_POLICY_REJECTED':
+      return t('queries.detail.outcome.cause.ROUTING_POLICY_REJECTED');
+    case 'ROUTING_POLICY_REQUIRED_REVIEW':
+      return t('queries.detail.outcome.cause.ROUTING_POLICY_REQUIRED_REVIEW');
+    case 'DECISION_HOOK_REJECTED':
+      return t('queries.detail.outcome.cause.DECISION_HOOK_REJECTED');
+    case 'DECISION_HOOK_REQUIRED_REVIEW':
+      return t('queries.detail.outcome.cause.DECISION_HOOK_REQUIRED_REVIEW');
+    case 'GRANT_PRE_APPROVED':
+      return t('queries.detail.outcome.cause.GRANT_PRE_APPROVED');
+    case 'REVIEW_PLAN_APPROVED':
+      return t('queries.detail.outcome.cause.REVIEW_PLAN_APPROVED');
+    case 'REVIEW_PLAN_REQUIRES_REVIEW':
+      return t('queries.detail.outcome.cause.REVIEW_PLAN_REQUIRES_REVIEW');
+    case 'AI_ANALYSIS_FAILED':
+      return t('queries.detail.outcome.cause.AI_ANALYSIS_FAILED');
+    case 'BYTES_SCANNED_CAP_REJECTED':
+      return t('queries.detail.outcome.cause.BYTES_SCANNED_CAP_REJECTED');
+    case 'DATA_BUDGET_REJECTED':
+      return t('queries.detail.outcome.cause.DATA_BUDGET_REJECTED');
+  }
+};
+
+export const QUERY_DECISION_FACTORS: readonly QueryDecisionFactor[] = [
+  'SQL_REVIEW_BLOCK',
+  'BYTES_ESTIMATE_MISSING',
+  'DATA_BUDGET_EXHAUSTED',
+  'DECISION_HOOK_FAILED',
+  'PRE_APPROVAL_WITHHELD',
+  'PRE_APPROVAL_NOT_COVERING',
+  'NO_REVIEW_PLAN',
+] as const;
+
+export const queryDecisionFactorLabel = (t: TFunction, v: QueryDecisionFactor): string => {
+  switch (v) {
+    case 'SQL_REVIEW_BLOCK':
+      return t('queries.detail.outcome.factor.SQL_REVIEW_BLOCK');
+    case 'BYTES_ESTIMATE_MISSING':
+      return t('queries.detail.outcome.factor.BYTES_ESTIMATE_MISSING');
+    case 'DATA_BUDGET_EXHAUSTED':
+      return t('queries.detail.outcome.factor.DATA_BUDGET_EXHAUSTED');
+    case 'DECISION_HOOK_FAILED':
+      return t('queries.detail.outcome.factor.DECISION_HOOK_FAILED');
+    case 'PRE_APPROVAL_WITHHELD':
+      return t('queries.detail.outcome.factor.PRE_APPROVAL_WITHHELD');
+    case 'PRE_APPROVAL_NOT_COVERING':
+      return t('queries.detail.outcome.factor.PRE_APPROVAL_NOT_COVERING');
+    case 'NO_REVIEW_PLAN':
+      return t('queries.detail.outcome.factor.NO_REVIEW_PLAN');
+  }
+};
 
 // --- External policy decision hook (#945) ---
 
@@ -1360,6 +1443,15 @@ export const governancePresetSkipReasonLabel = (
   t: TFunction,
   v: GovernancePresetSkipReason,
 ): string => t(`admin.governance_presets.skip_reason.${v}` as const);
+
+/** A cached app can meet a newer server, so an unknown severity shows as is. */
+export const configurationSeverityLabel = (t: TFunction, v: ConfigurationSeverity): string =>
+  t(`enums.configuration_severity.${v}` as const, { defaultValue: v });
+
+export const configurationCheckStatusLabel = (
+  t: TFunction,
+  v: ConfigurationCheckStatus,
+): string => t(`enums.configuration_check_status.${v}` as const);
 
 /** Functional permission names have no exhaustive union on the wire, so an unknown one shows as is. */
 export const permissionLabel = (t: TFunction, name: string): string =>

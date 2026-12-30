@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-27",
+      "dateModified": "2026-12-30",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/audit-compliance/",
       "image": "https://accessflow.io/og-image.png",
@@ -275,7 +275,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Audit & compliance.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-27">27 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-30">30 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -500,10 +500,14 @@
 <h2 id="cfg-dashboard">Personalized dashboard &amp; weekly digest</h2>
           <p>
             The default post-login home (<code>/dashboard</code>) is self-scoped — every user sees
-            only their own data, no admin role required: pending approvals as a reviewer, their recent
-            queries with status/risk trend sparklines, an AI optimization-suggestion backlog they can
+            only their own data, no admin role required. The <strong>Needs your attention</strong>
+            widget lists their recent requests that need a next step: those from the last
+            week that were declined or failed, those approved and ready to run, and those waiting for
+            review for more than a day. The other widgets show pending approvals as a reviewer, their
+            recent queries with status/risk trend sparklines, an AI optimization-suggestion backlog they can
             dismiss or open in the editor, and their own behavioural-anomaly alerts. Widgets are
-            customizable (show/hide, collapse, drag-and-drop reorder) and persist per browser. Users can
+            customizable (show/hide, collapse, resize, drag-and-drop reorder), and the layout follows the
+            user to any browser they sign in from. Users can
             export the week's summary as a <strong>digitally signed</strong> PDF/CSV on demand, and opt
             in to a <strong>weekly digest</strong> delivered only to them — by email and in their in-app
             notifications, never to a shared chat channel or webhook. The digest job is clustered-safe; tune it with

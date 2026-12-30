@@ -524,6 +524,25 @@ describe('api/admin', () => {
     expect(result).toEqual(fixture);
   });
 
+  // ── Configuration checkup (#1465) ───────────────────────────────────────
+  it('getConfigurationCheckup GETs /admin/configuration-checkup', async () => {
+    const fixture = {
+      evaluated_at: '2026-12-29T09:14:00Z',
+      summary: { critical: 0, warning: 0, info: 0 },
+      areas: [{ area: 'SAML', configured: false }],
+      checks: [],
+    };
+    get.mockResolvedValueOnce({ data: fixture });
+    const result = await adminApi.getConfigurationCheckup();
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/configuration-checkup');
+    expect(result).toEqual(fixture);
+  });
+
+  it('configurationCheckupKeys produce stable factory output', () => {
+    expect(adminApi.configurationCheckupKeys.all).toEqual(['configurationCheckup']);
+    expect(adminApi.configurationCheckupKeys.current()).toEqual(['configurationCheckup', 'current']);
+  });
+
   // ── Governance domains (#926) ───────────────────────────────────────────
   it('getGovernanceDomains GETs /admin/governance-domains', async () => {
     const fixture = { governs_apis: true, governs_deployments: false };

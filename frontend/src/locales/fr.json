@@ -15,6 +15,11 @@
     "approve": "Approuver",
     "reject": "Rejeter",
     "duplicate": "Dupliquer",
+    "nudge_reviewers": "Relancer les réviseurs",
+    "nudge_reviewers_aria": "Relancer les réviseurs : {{name}}",
+    "nudge_reviewers_available_in": "Disponible dans {{duration}}",
+    "nudge_reviewers_success": "Les réviseurs ont été relancés",
+    "nudge_reviewers_error": "Les réviseurs n'ont pas pu être relancés",
     "add": "Ajouter",
     "invite": "Inviter un utilisateur",
     "sign_out": "Se déconnecter",
@@ -97,6 +102,7 @@
     "groups": "Groups",
     "datasource_health": "Santé des sources",
     "slack": "Slack",
+    "my_access": "Mon accès",
     "request_access": "Demander l'accès",
     "access_requests": "Demandes d'accès",
     "routing_policies": "Politiques de routage",
@@ -108,6 +114,7 @@
     "anomalies": "Anomalies",
     "break_glass": "Journal break-glass",
     "dashboard": "Tableau de bord",
+    "myRequests": "Mes demandes",
     "attestation": "Attestation",
     "attestation_reviews": "Revues d’attestation",
     "apiConnectors": "API Connectors",
@@ -136,7 +143,9 @@
     "decision_hooks": "Hooks de décision",
     "pin": "Épingler {{page}}",
     "unpin": "Désépingler {{page}}",
-    "apiCallTemplates": "Modèles d’appel"
+    "apiCallTemplates": "Modèles d’appel",
+    "settings": "Paramètres",
+    "configuration_checkup": "Vérification de la configuration"
   },
   "auth": {
     "session_expired": "Session expirée",
@@ -679,6 +688,10 @@
     "submit_blocking_findings_tooltip_one": "{{count}} constat de règle bloquant — cette requête nécessitera une approbation humaine.",
     "submit_blocking_findings_tooltip_other": "{{count}} constats de règle bloquants — cette requête nécessitera une approbation humaine.",
     "no_datasource_title": "Aucune source de données à interroger",
+    "no_datasource_description": "Tu n'as encore accès à aucune source de données. Demande l'accès à l'une d'elles pour commencer.",
+    "request_access": "Demander l'accès",
+    "access_denied_ask_admin": "Une demande d'accès ne peut pas résoudre ce refus. Demande à un administrateur de modifier ton autorisation.",
+    "schema_request_access": "Il manque une table ? Demander l'accès",
     "draft_restored": "Brouillon restauré depuis votre dernière visite.",
     "draft_discard": "Supprimer le brouillon"
   },
@@ -957,6 +970,47 @@
       "decision_hook_body": "Motif : {{reason}}",
       "decision_hook_failed_body": "Le hook a échoué ({{failure}}), cette requête est donc partie en revue humaine.",
       "handling_title": "Traitement de cette demande",
+      "outcome": {
+        "title": "Pourquoi ce résultat",
+        "policy_reason": "Motif de la politique : {{reason}}",
+        "link_sql_review": "Afficher les constats",
+        "link_my_access": "Voir mon accès",
+        "headline": {
+          "policy_approved_named": "La politique de routage « {{policy}} » a approuvé cette requête automatiquement.",
+          "policy_rejected_named": "La politique de routage « {{policy}} » a rejeté cette requête automatiquement.",
+          "policy_required_review_named": "La politique de routage « {{policy}} » exige un réviseur pour cette requête.",
+          "policy_held_back": "Une politique de routage aurait approuvé cette requête automatiquement, mais cette approbation a été retenue.",
+          "policy_held_back_named": "La politique de routage « {{policy}} » aurait approuvé cette requête automatiquement, mais cette approbation a été retenue.",
+          "plan_requires_review_named": "Le plan de revue « {{plan}} » exige l’approbation d’un réviseur pour cette requête.",
+          "reviewer_rejected": "Un réviseur a rejeté cette requête.",
+          "reviewer_approved": "Cette requête a été approuvée après une revue.",
+          "rejected_automatically": "Cette requête a été rejetée automatiquement.",
+          "timed_out": "La revue ne s’est pas terminée dans le délai d’approbation.",
+          "timed_out_hours": "La revue ne s’est pas terminée dans le délai d’approbation de {{hours}} h."
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "Une politique de routage a approuvé cette requête automatiquement.",
+          "ROUTING_POLICY_REJECTED": "Une politique de routage a rejeté cette requête automatiquement.",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "Une politique de routage exige un réviseur pour cette requête.",
+          "DECISION_HOOK_REJECTED": "Un contrôle de politique externe a rejeté cette requête.",
+          "DECISION_HOOK_REQUIRED_REVIEW": "Un contrôle de politique externe a demandé un réviseur.",
+          "GRANT_PRE_APPROVED": "L’accès pré-approuvé du demandeur couvrait cette requête ; aucun réviseur n’était donc nécessaire.",
+          "REVIEW_PLAN_APPROVED": "Le plan de revue a approuvé cette requête sans réviseur.",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "Cette requête nécessite l’approbation d’un réviseur.",
+          "AI_ANALYSIS_FAILED": "L’analyse IA a échoué lors de la soumission de cette requête ; un réviseur doit donc statuer.",
+          "BYTES_SCANNED_CAP_REJECTED": "Cette requête a été rejetée en raison de la limite de données qu’une requête peut analyser.",
+          "DATA_BUDGET_REJECTED": "Le budget de données du demandeur était épuisé ; cette requête a donc été rejetée."
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "Un constat bloquant de la revue SQL a empêché l’approbation automatique.",
+          "BYTES_ESTIMATE_MISSING": "Le volume de données que cette requête analyserait n’a pas pu être estimé ; elle n’a donc pas pu être approuvée automatiquement.",
+          "DATA_BUDGET_EXHAUSTED": "Le budget de données du demandeur était épuisé ; cette requête n’a donc pas pu être approuvée automatiquement.",
+          "DECISION_HOOK_FAILED": "Un contrôle de politique externe n’a pas donné de réponse exploitable ; cette requête n’a donc pas pu être approuvée automatiquement.",
+          "PRE_APPROVAL_WITHHELD": "L’accès pré-approuvé du demandeur n’a pas été appliqué à cette requête ; elle nécessite donc un réviseur.",
+          "PRE_APPROVAL_NOT_COVERING": "L’accès pré-approuvé du demandeur ne couvre pas les tables ou le type d’instruction de cette requête.",
+          "NO_REVIEW_PLAN": "Cette source de données n’avait pas de plan de revue lors de la soumission de la requête ; celle-ci a donc été transmise à un administrateur pour revue."
+        }
+      },
       "ships_in_title_one": "Livrée dans {{count}} déploiement",
       "ships_in_title_other": "Livrée dans {{count}} déploiements",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
@@ -1821,6 +1875,193 @@
     }
   },
   "admin": {
+    "hub": {
+      "title": "Paramètres",
+      "subtitle": "Toutes les pages de configuration auxquelles vous avez accès, au même endroit.",
+      "search_placeholder": "Rechercher dans les paramètres",
+      "shown_count": "{{shown}} sur {{total}}",
+      "empty": "Aucun paramètre ne correspond à votre recherche",
+      "no_access_title": "Rien à configurer",
+      "no_access_description": "Votre rôle ne comprend aucune page de configuration.",
+      "status_configured": "Configuré",
+      "status_not_configured": "Non configuré",
+      "status_attention": "À vérifier",
+      "status_load_error": "Impossible de vérifier quels paramètres sont configurés",
+      "descriptions": {
+        "datasources": "Enregistrez des bases de données et définissez qui peut les utiliser, et comment.",
+        "connectors": "Parcourez les moteurs pris en charge et installez leurs pilotes.",
+        "drivers": "Importez des pilotes JDBC pour les bases de données hors catalogue.",
+        "api_connectors": "Connectez les API externes dont les appels passent par une revue.",
+        "deployment_pipelines": "Soumettez les déploiements CI/CD à approbation, par environnement.",
+        "users": "Créez, invitez et désactivez des utilisateurs, et attribuez leurs rôles.",
+        "groups": "Regroupez des utilisateurs pour attribuer accès et revues ensemble.",
+        "roles": "Définissez ce que chaque rôle peut faire.",
+        "service_accounts": "Donnez leurs propres clés API aux pipelines, agents IA et intégrations.",
+        "saml": "Permettez la connexion via votre fournisseur d’identité SAML.",
+        "oauth2": "Permettez la connexion avec Google, GitHub, Microsoft et d’autres fournisseurs.",
+        "scim": "Laissez votre fournisseur d’identité créer, modifier et désactiver les utilisateurs.",
+        "access_requests": "Statuez sur les demandes d’accès temporaire.",
+        "review_plans": "Définissez qui approuve les demandes, à quelles étapes et dans quel délai.",
+        "routing_policies": "Approuvez, rejetez ou escaladez les requêtes automatiquement selon des règles.",
+        "decision_hooks": "Interrogez votre propre service de politiques quand aucune politique de routage ne correspond.",
+        "sql_review": "Définissez quels motifs SQL avertissent ou bloquent, par environnement.",
+        "network_zones": "Limitez les sources de données selon le réseau de connexion de l’utilisateur.",
+        "over_provisioned_access": "Trouvez les accès que personne n’utilise et qui peuvent être révoqués.",
+        "privileged_access": "Voyez qui peut contourner les contrôles d’accès habituels, et à quelle fréquence.",
+        "access_simulation": "Vérifiez ce qui arriverait à une requête avant que quelqu’un l’exécute.",
+        "break_glass": "Examinez chaque utilisation de l’accès d’urgence.",
+        "data_classifications": "Consultez toutes les étiquettes de classification de vos sources de données.",
+        "lifecycle": "Définissez la durée de conservation des données et leur mode d’effacement.",
+        "attestation": "Lancez des campagnes où les réviseurs confirment ou révoquent les accès.",
+        "audit": "Recherchez dans le journal de toutes les actions du système.",
+        "audit_sinks": "Envoyez les événements d’audit à votre SIEM ou à un stockage à long terme.",
+        "auditor": "Créez des rapports de conformité et des exports signés.",
+        "datasource_health": "Surveillez les connexions, la latence et les erreurs de chaque source de données.",
+        "anomalies": "Examinez les activités inhabituelles des utilisateurs.",
+        "channels": "Choisissez où sont envoyées les alertes et les demandes de revue.",
+        "slack": "Connectez une application Slack pour que les réviseurs décident dans Slack.",
+        "languages": "Choisissez les langues de l’interface et la langue par défaut.",
+        "governance_domains": "Choisissez si vous gouvernez les appels d’API et les déploiements.",
+        "governance_presets": "Créez un plan de revue, des politiques de routage et des règles SQL en une étape.",
+        "ai": "Connectez les fournisseurs d’IA qui analysent les requêtes.",
+        "ai_analyses": "Consultez l’évolution des risques et l’usage de jetons des analyses IA.",
+        "langfuse": "Envoyez les traces d’IA à Langfuse et gérez-y les prompts.",
+        "help_agent": "Configurez l’assistant qui répond à partir de la documentation.",
+        "organizations": "Gérez les organisations et leurs quotas.",
+        "jobs": "Vérifiez que les tâches d’arrière-plan s’exécutent.",
+        "configuration_checkup": "Voyez ce qui est défaillant ou risqué dans votre configuration, et où le corriger."
+      },
+      "open_checkup": "Ouvrir la vérification de la configuration"
+    },
+    "checkup": {
+      "title": "Vérification de la configuration",
+      "subtitle": "Ce qui est défaillant ou risqué dans votre configuration, et où le corriger.",
+      "run_again": "Relancer",
+      "load_error": "La configuration n'a pas pu être vérifiée",
+      "evaluated_at": "Vérifié le {{time}}",
+      "count": "{{label}} : {{value}}",
+      "failed_heading": "Problèmes détectés",
+      "not_evaluated": "N'a pas pu être vérifié",
+      "not_evaluated_description": "AccessFlow n'a pas pu rechercher ces problèmes : on ignore donc s'ils existent. La raison figure dans le journal du serveur.",
+      "passed_heading": "Vérifications réussies ({{value}})",
+      "passed_description": "AccessFlow a recherché ces problèmes et ne les a pas trouvés.",
+      "all_clear": "Aucun problème détecté",
+      "all_clear_description": "Toutes les vérifications ont été effectuées et aucune n'a trouvé d'élément à corriger.",
+      "more_findings": "Non affichés ici : {{value}} de plus",
+      "open_page": "Ouvrir {{page}}",
+      "open_datasource": "Ouvrir les paramètres de la source de données",
+      "open_datasource_aria": "Ouvrir les paramètres de la source de données : {{name}}",
+      "release_notes": "Notes de version",
+      "release_notes_aria": "Notes de version (s'ouvre dans un nouvel onglet)",
+      "details": {
+        "stage": "Étape {{stage}} : {{eligible}} éligibles, {{required}} requis",
+        "stage_datasource": "Étape {{stage}}, en ne comptant que les réviseurs affectés à la source de données {{datasource_name}} : {{eligible}} éligibles, {{required}} requis",
+        "connector": "Connecteur : {{connector}}",
+        "failed_requests": "Requêtes échouées : {{errors}} sur {{queries}}",
+        "replica": "Réplica : {{replica}}",
+        "failed_deliveries": "Envois échoués : {{failures}}",
+        "failed_in_a_row": "Envois échoués d'affilée : {{consecutive_failures}}",
+        "certificate_unreadable": "Le certificat est illisible.",
+        "expired": "Expiré le {{date}}",
+        "expires": "Expire le {{date}}",
+        "failed_analyses": "Analyses échouées : {{failures}} sur {{analyses}}",
+        "versions": "Installée : {{current_version}}. Dernière : {{latest_version}}."
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "Clé de chiffrement de démonstration utilisée",
+          "explanation": "Les mots de passe et secrets enregistrés sont chiffrés avec la clé de démonstration publiée par AccessFlow : quiconque obtient la base de données peut les lire. Définissez votre propre ENCRYPTION_KEY dans l'environnement du serveur. Les secrets enregistrés avec l'ancienne clé devront être saisis à nouveau. Avant de la changer, demandez à tous ceux qui utilisent la connexion à deux facteurs de la désactiver, sinon ils ne pourront plus se connecter. Si AUDIT_HMAC_KEY n'est pas définie, le contrôle d'intégrité du journal d'audit échouera aussi, bien qu'aucune entrée n'ait été modifiée."
+        },
+        "JWT_KEY_DEMO": {
+          "title": "Clé de connexion de démonstration utilisée",
+          "explanation": "Les sessions sont signées avec la clé de démonstration publiée par AccessFlow : n'importe qui peut créer une session valide pour n'importe quel utilisateur. Définissez votre propre JWT_PRIVATE_KEY dans l'environnement du serveur."
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "Source de données utilisant le plan de revue d'une autre organisation",
+          "explanation": "Aucun réviseur n'est accepté pour ces sources de données : une requête à approuver attend jusqu'à son expiration. Choisissez l'un de vos plans de revue dans les paramètres de la source de données."
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "Plan de revue sans approbateur",
+          "explanation": "Ces plans de revue exigent une approbation mais ne désignent personne pour la donner : leurs requêtes ne peuvent pas être approuvées. Ajoutez un approbateur au plan."
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "Trop peu d'approbateurs dans une étape de revue",
+          "explanation": "Ces étapes exigent plus d'approbations qu'il n'y a de personnes pouvant approuver : leurs requêtes ne pourront jamais être approuvées. Ajoutez des approbateurs ou exigez moins d'approbations. Si une source de données est indiquée, l'approbateur doit aussi faire partie de ses réviseurs affectés."
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "Pilote ou moteur de base de données indisponible",
+          "explanation": "Le pilote ou le moteur nécessaire à ces sources de données n'est pas installé et ne peut pas être téléchargé : leurs requêtes échouent. Vérifiez le mode hors ligne et le cache des pilotes sur le serveur, puis installez le connecteur."
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "Connexion SAML sans certificat",
+          "explanation": "SAML est activé, mais le certificat de signature du fournisseur d'identité est absent : personne ne peut se connecter avec SAML. Ajoutez le certificat."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "Certificat du fournisseur d'identité expiré",
+          "explanation": "Le certificat qui prouve que les connexions SAML viennent de votre fournisseur d'identité a expiré ou est illisible : la connexion SAML peut échouer. Ajoutez le certificat actuel du fournisseur."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "Certificat des requêtes SAML expiré",
+          "explanation": "Le certificat avec lequel AccessFlow signe ses requêtes SAML a expiré ou est illisible : votre fournisseur d'identité peut refuser les connexions. Définissez une nouvelle clé et un nouveau certificat dans l'environnement du serveur (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM et ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), puis enregistrez le nouveau certificat auprès de votre fournisseur d'identité."
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "Source de données sans plan de revue",
+          "explanation": "Ces sources de données n'ont pas de plan de revue : seule une personne pouvant outrepasser les décisions de revue peut approuver leurs requêtes. Une requête que personne n'approuve expire."
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "Les approbateurs ne peuvent pas faire approuver leurs propres demandes",
+          "explanation": "Ces étapes ont exactement le nombre d'approbateurs requis. Personne ne peut approuver sa propre demande : celle d'un approbateur n'obtiendra donc jamais assez d'approbations. Ajoutez un approbateur. Si une source de données est indiquée, l'approbateur doit aussi faire partie de ses réviseurs affectés."
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "Seuls des comptes de service peuvent approuver",
+          "explanation": "Tous les approbateurs de ces étapes sont des comptes de service : aucune personne ne peut approuver une demande. Ajoutez une personne comme approbateur. Si une source de données est indiquée, l'approbateur doit aussi faire partie de ses réviseurs affectés."
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "Nombreuses requêtes échouées sur une source de données",
+          "explanation": "Au moins la moitié des requêtes sur ces sources de données ont échoué au cours des dernières 24 heures. Vérifiez les informations de connexion et l'accessibilité de la base de données. Une fois corrigé, ce problème peut rester dans la liste jusqu'à 24 heures."
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "Réplica de lecture sans réponse",
+          "explanation": "AccessFlow n'utilise plus ces réplicas de lecture car ils ne répondent pas. Les lectures vont vers un autre réplica ou vers la base de données principale. Vérifiez le réplica et ses informations de connexion."
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "Aucun moyen d'envoyer des notifications",
+          "explanation": "Aucun canal de notification n'est actif et aucun serveur de messagerie n'est configuré : personne n'est averti des demandes par e-mail ou messagerie instantanée. Les notifications dans AccessFlow et dans le navigateur fonctionnent toujours. Ajoutez un canal."
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Notifications par webhook, PagerDuty ou ticket non distribuées",
+          "explanation": "Ces canaux ont abandonné l'envoi d'au moins une notification au cours des dernières 24 heures : quelqu'un a pu la manquer. Vérifiez l'adresse et les identifiants du canal, puis envoyez un test. Une fois corrigé, ce problème peut rester dans la liste jusqu'à 24 heures."
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "L'export du journal d'audit échoue",
+          "explanation": "Les derniers envois vers ces puits d'audit ont tous échoué : il manque des événements récents dans votre système de journalisation externe. Vérifiez l'adresse et les identifiants du puits d'audit."
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "Certificat du fournisseur d'identité bientôt expiré",
+          "explanation": "À l'expiration de ce certificat, la connexion SAML pourrait cesser de fonctionner. Obtenez le nouveau certificat auprès de votre fournisseur d'identité et ajoutez-le avant cette date."
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "Certificat des requêtes SAML bientôt expiré",
+          "explanation": "À l'expiration du certificat avec lequel AccessFlow signe ses requêtes SAML, votre fournisseur d'identité pourrait refuser les connexions. Avant cette date, définissez une nouvelle clé et un nouveau certificat dans l'environnement du serveur (ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM et ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM), puis enregistrez le nouveau certificat auprès de votre fournisseur d'identité."
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM sans jeton actif",
+          "explanation": "Le provisionnement des utilisateurs par SCIM est activé, mais il n'y a aucun jeton actif : votre fournisseur d'identité ne peut ni créer ni modifier des utilisateurs. Créez un jeton et saisissez-le chez votre fournisseur d'identité."
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "Configuration d'IA inutilisable",
+          "explanation": "Ces configurations d'IA ne peuvent pas analyser les requêtes, le plus souvent parce que la clé d'API est absente. Les demandes qui en dépendent arrivent chez un réviseur sans évaluation du risque par l'IA. Complétez la configuration."
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "Nombreuses analyses d'IA échouées",
+          "explanation": "Au moins la moitié des analyses de requêtes par l'IA ont échoué au cours des dernières 24 heures : les réviseurs décident souvent sans évaluation du risque. Vérifiez la clé d'API, le nom du modèle et le budget de jetons. Une fois corrigé, ce problème peut rester dans la liste jusqu'à 24 heures."
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "Nouvelle version d'AccessFlow disponible",
+          "explanation": "Une version plus récente a été publiée. Lisez les notes de version avant de mettre à jour."
+        }
+      }
+    },
     "organizations": {
       "title": "Organisations",
       "subtitle": "Gérez les organisations locataires et leurs quotas par organisation.",
@@ -1881,7 +2122,8 @@
       "step_status_skipped": "Ignoré",
       "progress_aria": "Progression de la configuration",
       "expand": "Afficher la liste de configuration",
-      "collapse": "Masquer la liste de configuration"
+      "collapse": "Masquer la liste de configuration",
+      "check_configuration": "Vérifier la configuration"
     },
     "users": {
       "title": "Utilisateurs",
@@ -4119,7 +4361,7 @@
       "NETWORK_ZONE_MANAGE": "Gérer les zones réseau",
       "SMTP_CONFIGURE": "Configurer le SMTP",
       "LOCALIZATION_CONFIGURE": "Configurer la localisation",
-      "SETUP_PROGRESS_VIEW": "Voir et modifier la progression de la configuration et les domaines de gouvernance",
+      "SETUP_PROGRESS_VIEW": "Voir et modifier la progression de la configuration et les domaines de gouvernance ; voir le contrôle de la configuration",
       "EXPORT_POLICY_MANAGE": "Gérer les politiques d'export",
       "ROW_LIMIT_POLICY_MANAGE": "Gérer les politiques de limite de lignes",
       "DEPLOYMENT_PIPELINE_MANAGE": "Gérer les pipelines de déploiement",
@@ -4519,12 +4761,144 @@
       "TOO_LARGE": "Les valeurs modifiées étaient trop volumineuses",
       "ROWS_DIFFER": "Les lignes modifiées ne correspondaient pas aux lignes lues avant la modification",
       "READ_FAILED": "La base de données a refusé la lecture des lignes"
+    },
+    "configuration_severity": {
+      "CRITICAL": "Critique",
+      "WARNING": "Avertissement",
+      "INFO": "Information"
+    },
+    "configuration_check_status": {
+      "PASSED": "Réussie",
+      "FAILED": "Problème détecté",
+      "ERROR": "N'a pas pu être vérifié"
     }
+  },
+  "resubmission": {
+    "edit_and_resubmit": "Modifier et soumettre à nouveau",
+    "edit_and_resubmit_aria": "Modifier et soumettre à nouveau : {{name}}",
+    "cancel_and_edit": "Annuler et modifier",
+    "cancel_and_edit_confirm_title": "Annuler cette requête et la modifier ?",
+    "cancel_and_edit_confirm_body": "La requête quitte la file de revue. L'éditeur s'ouvre ensuite avec une copie que vous pouvez modifier et soumettre à nouveau.",
+    "loading": "Chargement de la demande précédente…",
+    "banner_title": "Vous soumettez à nouveau une demande précédente",
+    "banner_hint": "La nouvelle demande y sera liée. Fermez cet avis pour la soumettre sans ce lien.",
+    "view_original": "Voir l'original",
+    "view_original_aria": "Voir l'original (s'ouvre dans un nouvel onglet)",
+    "dismiss": "Supprimer le lien vers l'original",
+    "datasource_unavailable": "La source de données d'origine, {{name}}, n'est plus à votre disposition. Vérifiez celle qui est sélectionnée avant de soumettre.",
+    "connector_unavailable": "Le connecteur d'origine, {{name}}, n'est plus à votre disposition ; rien n'a donc été prérempli.",
+    "unavailable_title": "Cette demande n'a pas été chargée pour une nouvelle soumission",
+    "unavailable_body": "Seule la personne qui a soumis une demande peut la soumettre à nouveau, et seulement après son rejet, son annulation, son expiration ou son échec.",
+    "load_failed": "La demande précédente n'a pas pu être chargée.",
+    "link_of": "Nouvelle soumission de",
+    "link_as": "Soumise à nouveau sous"
+  },
+  "myRequests": {
+    "title": "Mes demandes",
+    "subtitle": "Tes requêtes, demandes d'API, déploiements, groupes de demandes et demandes d'accès, du plus récent au plus ancien",
+    "col_kind": "Type",
+    "col_request": "Demande",
+    "col_status": "Statut",
+    "col_waiting_on": "En attente de",
+    "col_created": "Créée",
+    "col_actions": "Actions",
+    "resubmitted": "Soumise à nouveau",
+    "kind": {
+      "query": "Requête",
+      "api": "Demande d'API",
+      "deployment": "Déploiement",
+      "group": "Groupe de demandes",
+      "access": "Demande d'accès"
+    },
+    "filter_kind": "Filtrer par type",
+    "filter_kind_all": "Tous les types",
+    "filter_status": "Filtrer par statut",
+    "filter_status_all": "Tous les statuts",
+    "status_group": {
+      "in_review": "En revue",
+      "approved": "Approuvée",
+      "done": "Terminée",
+      "declined": "Refusée ou échouée",
+      "cancelled": "Annulée",
+      "draft": "Brouillon"
+    },
+    "count_one": "{{count}} demande",
+    "count_other": "{{count}} demandes",
+    "count_so_far": "Trouvées jusqu'ici : {{count}}",
+    "load_older": "Charger les demandes plus anciennes",
+    "empty_title": "Tu n'as encore rien soumis",
+    "empty_description": "Tes requêtes, appels d'API, déploiements, groupes de demandes et demandes d'accès apparaissent ici.",
+    "empty_action": "Ouvrir l'éditeur SQL",
+    "empty_loaded_title": "Aucun résultat parmi les demandes chargées jusqu'ici",
+    "empty_loaded_description": "Il existe des demandes plus anciennes. Charge-les pour continuer la recherche.",
+    "empty_filtered_title": "Aucune demande ne correspond à ces filtres",
+    "empty_partial_title": "Aucune demande à afficher",
+    "waiting_on_failed": "Chargement impossible",
+    "changes_requested": "Modifications demandées",
+    "load_failed": {
+      "query": "Tes requêtes n'ont pas pu être chargées.",
+      "api": "Tes demandes d'API n'ont pas pu être chargées.",
+      "deployment": "Tes déploiements n'ont pas pu être chargés.",
+      "group": "Tes groupes de demandes n'ont pas pu être chargés.",
+      "access": "Tes demandes d'accès n'ont pas pu être chargées."
+    },
+    "full_lists": "Listes complètes :",
+    "all_of": {
+      "query": "Toutes les requêtes",
+      "api": "Toutes les demandes d'API",
+      "deployment": "Tous les déploiements",
+      "group": "Tous les groupes de demandes",
+      "access": "Toutes les demandes d'accès"
+    }
+  },
+  "myAccess": {
+    "title": "Mon accès",
+    "subtitle": "Ce que tu peux faire sur chaque source de données, d'où vient cet accès et quand il se termine",
+    "held_heading": "Ton accès",
+    "available_heading": "Disponible sur demande",
+    "available_hint": "Autres sources de données de ton organisation. Seul leur nom est affiché tant que tu n'y as pas accès.",
+    "col_engine": "Moteur",
+    "col_sources": "Origine",
+    "source_direct": "Direct",
+    "source_temporary": "Temporaire",
+    "source_group": "Groupe : {{name}}",
+    "no_expiry": "Sans expiration",
+    "ends_sooner": "Une partie de l'accès se termine plus tôt",
+    "details": "Détails",
+    "row_action": "{{label}} : {{name}}",
+    "request_more": "Demander plus",
+    "request_pending": "Demande en attente",
+    "query_admin": "Ton rôle peut interroger toutes les sources de données, y compris celles qui ne figurent pas ici. Ce que les autorisations ci-dessous permettent ou refusent ne restreint pas les requêtes que tu soumets.",
+    "empty_title": "Tu n'as encore accès à aucune source de données",
+    "empty_description": "L'accès qu'un administrateur te donne, directement ou par un groupe, apparaît ici.",
+    "empty_admin_title": "Tu n'as aucune autorisation propre",
+    "empty_admin_description": "Tu peux interroger sans autorisation. Une autorisation reçue, directement ou par un groupe, apparaît ici.",
+    "see_available": "Voir ce que tu peux demander",
+    "load_failed": "Ton accès n'a pas pu être chargé.",
+    "available_load_failed": "Les sources de données que tu peux demander n'ont pas pu être chargées.",
+    "pending_unknown": "Tes demandes en attente n'ont pas pu être vérifiées : une source de données déjà demandée peut ne pas être signalée.",
+    "filter_label": "Filtrer par nom",
+    "available_empty": "Il n'y a pas d'autre source de données à demander",
+    "available_no_match": "Aucune source de données ne correspond à ce nom",
+    "drawer_title": "Ton accès — {{name}}",
+    "detail_load_failed": "Les détails n'ont pas pu être chargés.",
+    "section_sources": "D'où vient ton accès",
+    "view_requests": "Voir mes demandes",
+    "section_scope": "Tables que tu peux utiliser",
+    "every_table": "Toutes les tables",
+    "every_table_except_denied": "Toutes les tables sauf celles refusées ci-dessous",
+    "scope_hint": "Une table est autorisée lorsqu'une entrée de l'une des deux listes la couvre.",
+    "restricted_hint": "Tu peux interroger ces colonnes, mais leurs valeurs sont renvoyées sous la forme ***.",
+    "masked_hint": "Les valeurs de ces colonnes sont masquées ou modifiées dans tes résultats.",
+    "section_row_filter": "Tables à lignes filtrées",
+    "row_filter_hint": "Tu ne vois qu'une partie des lignes de ces tables.",
+    "bytes_hint": "La limite fixée par tes autorisations. La source de données peut en avoir une plus basse."
   },
   "access": {
     "request": {
       "title": "Demander l'accès",
       "subtitle": "Demandez un accès temporaire et limité à une source de données ou une connexion d'API",
+      "see_my_access": "Voir mon accès",
       "datasource": "Source de données",
       "datasource_placeholder": "Sélectionner une source de données",
       "capabilities": "Capacités",
@@ -4540,7 +4914,7 @@
       "justification_placeholder": "Pourquoi avez-vous besoin de cet accès ?",
       "submit": "Envoyer la demande",
       "submit_success": "Demande d'accès envoyée",
-      "my_requests": "Mes demandes",
+      "my_requests": "Mes demandes d'accès",
       "new_heading": "Nouvelle demande d'accès",
       "active_title": "Votre demande actuelle",
       "awaiting_approval": "En attente d'approbation",
@@ -4567,6 +4941,14 @@
       "pre_approve_label": "Pré-approuver les requêtes sous cet octroi",
       "pre_approve_hint": "Les requêtes couvertes par cet octroi (capacité et périmètre de tables) sautent la revue humaine tant que l’octroi est actif. Les requêtes à haut risque et les politiques de routage s’appliquent toujours.",
       "pre_approve_tag": "Pré-approuve les requêtes",
+      "replaces_current": "Tu as déjà un accès temporaire à cette source de données. Une demande approuvée le remplace, donc ce que tu as aujourd'hui est déjà inclus ci-dessous. Ne retire un élément que si tu n'en as plus besoin. Le nouvel accès dure le temps choisi ici, même si ton accès actuel aurait duré plus longtemps.",
+      "replaces_current_all_tables": "Ton accès à cette source de données couvre déjà toutes les tables. Une demande approuvée remplace ton octroi temporaire : laisse donc Schémas et Tables vides pour être sûr de le conserver. Le nouvel accès dure le temps choisi ici, même si ton accès actuel aurait duré plus longtemps.",
+      "resources_load_failed": "La liste n'a pas pu être chargée : il n'y a donc encore rien à choisir.",
+      "standing_grant": "Tu as une autorisation permanente sur cette source de données, donc une demande d'accès ne peut pas être approuvée pour elle. Demande plutôt à un administrateur de modifier ton autorisation.",
+      "current_access_unknown": "Ton accès actuel à cette source de données n'a pas pu être vérifié. Si tu as déjà un accès temporaire, une demande approuvée le remplace : inclus donc ce dont tu as encore besoin.",
+      "stub_denied": "Une requête que j'ai soumise a été refusée. Capacité manquante : {{capabilities}}.",
+      "stub_denied_tables": "Une requête que j'ai soumise a été refusée. Capacité manquante : {{capabilities}}. Tables : {{tables}}.",
+      "stub_browse": "J'ai besoin d'accéder à des tables de cette source de données que mon autorisation actuelle ne couvre pas.",
       "resource": "Ressource",
       "resource_type": "Type de ressource",
       "connector": "Connexion d'API",
@@ -4909,6 +5291,7 @@
       "pending_deployment_approvals": "Approbations de déploiement en attente"
     },
     "widgets": {
+      "needsAttention": "Requiert ton attention",
       "pendingApprovals": "Approbations en attente",
       "recentQueries": "Mes requêtes récentes",
       "trends": "Tendances des requêtes",
@@ -4924,7 +5307,18 @@
       "activityHeatmap": "Carte d'activité",
       "pendingDeploymentApprovals": "Approbations de déploiement en attente",
       "myDeployments": "Mes déploiements récents",
-      "deploymentVersions": "Versions par environnement"
+      "deploymentVersions": "Versions par environnement",
+      "configurationHealth": "État de la configuration"
+    },
+    "needs_attention": {
+      "declined": "Refusées ou échouées",
+      "readyToRun": "Prêtes à exécuter",
+      "waitingLong": "En attente depuis plus d'un jour",
+      "empty": "Rien ne requiert ton attention pour le moment",
+      "empty_description": "D'après tes demandes récentes.",
+      "footer": "Parmi tes demandes récentes :",
+      "view_declined": "Toutes les refusées ou échouées",
+      "view_all": "Mes demandes"
     },
     "pending": {
       "empty": "Rien n'attend votre examen",

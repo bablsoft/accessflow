@@ -15,6 +15,11 @@
     "approve": "批准",
     "reject": "拒绝",
     "duplicate": "复制",
+    "nudge_reviewers": "提醒审核人",
+    "nudge_reviewers_aria": "提醒审核人：{{name}}",
+    "nudge_reviewers_available_in": "{{duration}} 后可用",
+    "nudge_reviewers_success": "已提醒审核人",
+    "nudge_reviewers_error": "无法提醒审核人",
     "add": "添加",
     "invite": "邀请用户",
     "sign_out": "退出登录",
@@ -97,6 +102,7 @@
     "groups": "Groups",
     "datasource_health": "数据源健康",
     "slack": "Slack",
+    "my_access": "我的访问权限",
     "request_access": "申请访问",
     "access_requests": "访问申请",
     "routing_policies": "路由策略",
@@ -108,6 +114,7 @@
     "anomalies": "异常",
     "break_glass": "Break-glass 日志",
     "dashboard": "仪表板",
+    "myRequests": "我的请求",
     "attestation": "认证",
     "attestation_reviews": "认证审核",
     "apiConnectors": "API Connectors",
@@ -136,7 +143,9 @@
     "decision_hooks": "决策钩子",
     "pin": "固定{{page}}",
     "unpin": "取消固定{{page}}",
-    "apiCallTemplates": "调用模板"
+    "apiCallTemplates": "调用模板",
+    "settings": "设置",
+    "configuration_checkup": "配置检查"
   },
   "auth": {
     "session_expired": "会话已过期",
@@ -679,6 +688,10 @@
     "submit_blocking_findings_tooltip_one": "{{count}} 项阻断性规则发现——该查询将需要人工审批。",
     "submit_blocking_findings_tooltip_other": "{{count}} 项阻断性规则发现——该查询将需要人工审批。",
     "no_datasource_title": "没有可查询的数据源",
+    "no_datasource_description": "你还没有任何数据源的访问权限。申请访问后即可开始查询。",
+    "request_access": "申请访问",
+    "access_denied_ask_admin": "访问申请无法解决此问题。请联系管理员修改你的权限。",
+    "schema_request_access": "缺少某张表？申请访问",
     "draft_restored": "已恢复您上次访问时的草稿。",
     "draft_discard": "放弃草稿"
   },
@@ -957,6 +970,47 @@
       "decision_hook_body": "原因：{{reason}}",
       "decision_hook_failed_body": "钩子失败（{{failure}}），因此该查询已转入人工审核。",
       "handling_title": "此请求的处理方式",
+      "outcome": {
+        "title": "为何是此结果",
+        "policy_reason": "策略原因：{{reason}}",
+        "link_sql_review": "查看审查发现",
+        "link_my_access": "查看我的访问权限",
+        "headline": {
+          "policy_approved_named": "路由策略“{{policy}}”自动批准了此查询。",
+          "policy_rejected_named": "路由策略“{{policy}}”自动拒绝了此查询。",
+          "policy_required_review_named": "路由策略“{{policy}}”要求由审核人审查此查询。",
+          "policy_held_back": "路由策略本可自动批准此查询，但该批准被暂缓。",
+          "policy_held_back_named": "路由策略“{{policy}}”本可自动批准此查询，但该批准被暂缓。",
+          "plan_requires_review_named": "审核计划“{{plan}}”要求此查询须经审核人批准。",
+          "reviewer_rejected": "审核人拒绝了此查询。",
+          "reviewer_approved": "此查询经审查后获得批准。",
+          "rejected_automatically": "此查询被自动拒绝。",
+          "timed_out": "审查未在审批时限内完成。",
+          "timed_out_hours": "审查未在 {{hours}} 小时的审批时限内完成。"
+        },
+        "cause": {
+          "ROUTING_POLICY_APPROVED": "路由策略自动批准了此查询。",
+          "ROUTING_POLICY_REJECTED": "路由策略自动拒绝了此查询。",
+          "ROUTING_POLICY_REQUIRED_REVIEW": "路由策略要求由审核人审查此查询。",
+          "DECISION_HOOK_REJECTED": "外部策略检查拒绝了此查询。",
+          "DECISION_HOOK_REQUIRED_REVIEW": "外部策略检查要求由审核人审查。",
+          "GRANT_PRE_APPROVED": "提交者的预先批准访问权限涵盖此查询，因此无需审核人。",
+          "REVIEW_PLAN_APPROVED": "审核计划在无需审核人的情况下批准了此查询。",
+          "REVIEW_PLAN_REQUIRES_REVIEW": "此查询需要审核人批准。",
+          "AI_ANALYSIS_FAILED": "提交此查询时 AI 分析失败，因此须由审核人决定。",
+          "BYTES_SCANNED_CAP_REJECTED": "此查询因单个查询可扫描数据量的限制而被拒绝。",
+          "DATA_BUDGET_REJECTED": "提交者的数据预算当时已用尽，因此此查询被拒绝。"
+        },
+        "factor": {
+          "SQL_REVIEW_BLOCK": "一项阻断性 SQL 审查发现阻止了自动批准。",
+          "BYTES_ESTIMATE_MISSING": "无法估算此查询将扫描的数据量，因此无法自动批准。",
+          "DATA_BUDGET_EXHAUSTED": "提交者的数据预算当时已用尽，因此无法自动批准此查询。",
+          "DECISION_HOOK_FAILED": "外部策略检查未给出可用的答复，因此无法自动批准此查询。",
+          "PRE_APPROVAL_WITHHELD": "提交者的预先批准访问权限未应用于此查询，因此需要审核人。",
+          "PRE_APPROVAL_NOT_COVERING": "提交者的预先批准访问权限未涵盖此查询的表或语句类型。",
+          "NO_REVIEW_PLAN": "提交查询时此数据源没有审核计划，因此已交由管理员审核。"
+        }
+      },
       "ships_in_title_one": "随 {{count}} 个部署发布",
       "ships_in_title_other": "随 {{count}} 个部署发布",
       "ships_in_line": "{{pipeline}} · {{environment}} · {{version}}"
@@ -1821,6 +1875,193 @@
     }
   },
   "admin": {
+    "hub": {
+      "title": "设置",
+      "subtitle": "您可以打开的所有配置页面，集中在一处。",
+      "search_placeholder": "搜索设置",
+      "shown_count": "{{shown}} / {{total}}",
+      "empty": "没有符合搜索条件的设置",
+      "no_access_title": "没有可配置的内容",
+      "no_access_description": "您的角色不包含任何配置页面。",
+      "status_configured": "已配置",
+      "status_not_configured": "未配置",
+      "status_attention": "需要关注",
+      "status_load_error": "无法检查哪些设置已配置",
+      "descriptions": {
+        "datasources": "注册数据库，并设置谁可以使用以及如何使用。",
+        "connectors": "浏览支持的引擎并安装其驱动。",
+        "drivers": "为目录之外的数据库上传 JDBC 驱动。",
+        "api_connectors": "连接需经审核才能调用的外部 API。",
+        "deployment_pipelines": "按环境要求 CI/CD 部署先获得批准。",
+        "users": "创建、邀请和停用用户，并分配角色。",
+        "groups": "将用户分组，以便统一分配访问权限和审核。",
+        "roles": "定义每个角色可以做什么。",
+        "service_accounts": "为流水线、AI 代理和集成提供各自的 API 密钥。",
+        "saml": "允许用户通过您的 SAML 身份提供商登录。",
+        "oauth2": "允许用户使用 Google、GitHub、Microsoft 等服务商登录。",
+        "scim": "让您的身份提供商创建、更新和停用用户。",
+        "access_requests": "处理临时访问申请。",
+        "review_plans": "设置由谁审批请求、分几个阶段以及时限。",
+        "routing_policies": "按规则自动批准、拒绝或升级查询。",
+        "decision_hooks": "当没有路由策略匹配时，询问您自己的策略服务。",
+        "sql_review": "按环境设置哪些 SQL 模式会警告或阻止。",
+        "network_zones": "按用户连接时所在的网络限制数据源。",
+        "over_provisioned_access": "查找无人使用、可以撤销的访问权限。",
+        "privileged_access": "查看谁可以绕过常规访问检查，以及绕过的频率。",
+        "access_simulation": "在执行之前检查查询会得到怎样的处理。",
+        "break_glass": "审核每一次紧急访问的使用。",
+        "data_classifications": "查看所有数据源中的分类标签。",
+        "lifecycle": "设置数据的保留时长和删除方式。",
+        "attestation": "开展认证活动，由审核人确认或撤销访问权限。",
+        "audit": "搜索系统中所有操作的记录。",
+        "audit_sinks": "将审计事件发送到您的 SIEM 或长期存储。",
+        "auditor": "生成合规报告和已签名的导出文件。",
+        "datasource_health": "查看每个数据源的连接、延迟和错误。",
+        "anomalies": "审核异常的用户活动。",
+        "channels": "选择警报和审核请求发送到哪里。",
+        "slack": "连接 Slack 应用，让审核人在 Slack 中做决定。",
+        "languages": "选择界面语言和默认语言。",
+        "governance_domains": "选择是否治理 API 调用和部署。",
+        "governance_presets": "一步完成审核计划、路由策略和 SQL 规则的设置。",
+        "ai": "连接用于分析查询的 AI 服务商。",
+        "ai_analyses": "查看 AI 分析的风险趋势和令牌用量。",
+        "langfuse": "将 AI 追踪发送到 Langfuse，并在那里管理提示词。",
+        "help_agent": "设置根据文档回答问题的应用内助手。",
+        "organizations": "管理组织及其配额。",
+        "jobs": "检查后台任务是否正常运行。",
+        "configuration_checkup": "查看配置中有哪些故障或风险，以及在哪里修复。"
+      },
+      "open_checkup": "打开配置检查"
+    },
+    "checkup": {
+      "title": "配置检查",
+      "subtitle": "配置中有哪些故障或风险，以及在哪里修复。",
+      "run_again": "重新检查",
+      "load_error": "无法检查配置",
+      "evaluated_at": "检查时间：{{time}}",
+      "count": "{{label}}：{{value}}",
+      "failed_heading": "发现的问题",
+      "not_evaluated": "无法检查",
+      "not_evaluated_description": "AccessFlow 无法检查以下问题，因此不确定它们是否存在。原因见服务器日志。",
+      "passed_heading": "已通过的检查（{{value}}）",
+      "passed_description": "AccessFlow 检查了以下问题，均未发现。",
+      "all_clear": "未发现问题",
+      "all_clear_description": "所有检查均已运行，没有发现需要修复的内容。",
+      "more_findings": "此处未列出：另有 {{value}} 项",
+      "open_page": "打开{{page}}",
+      "open_datasource": "打开数据源设置",
+      "open_datasource_aria": "打开数据源设置：{{name}}",
+      "release_notes": "版本说明",
+      "release_notes_aria": "版本说明（在新标签页中打开）",
+      "details": {
+        "stage": "第 {{stage}} 阶段：可审批 {{eligible}} 人，需要 {{required}} 人",
+        "stage_datasource": "第 {{stage}} 阶段，仅计算分配给数据源 {{datasource_name}} 的审核人：可审批 {{eligible}} 人，需要 {{required}} 人",
+        "connector": "连接器：{{connector}}",
+        "failed_requests": "失败的查询：{{queries}} 个中有 {{errors}} 个",
+        "replica": "副本：{{replica}}",
+        "failed_deliveries": "失败的投递：{{failures}}",
+        "failed_in_a_row": "连续失败的投递：{{consecutive_failures}}",
+        "certificate_unreadable": "无法读取该证书。",
+        "expired": "已于 {{date}} 过期",
+        "expires": "将于 {{date}} 过期",
+        "failed_analyses": "失败的分析：{{analyses}} 次中有 {{failures}} 次",
+        "versions": "已安装：{{current_version}}。最新：{{latest_version}}。"
+      },
+      "checks": {
+        "ENCRYPTION_KEY_DEMO": {
+          "title": "正在使用演示加密密钥",
+          "explanation": "已保存的密码和机密使用 AccessFlow 公开的演示密钥加密，任何拿到数据库的人都能读取它们。请在服务器环境中设置您自己的 ENCRYPTION_KEY。用旧密钥保存的机密需要重新输入。更改密钥之前，请让所有使用双因素登录的用户先将其关闭，否则他们将无法再登录。如果未设置 AUDIT_HMAC_KEY，即使没有任何记录被更改，审计日志的完整性检查随后也会失败。"
+        },
+        "JWT_KEY_DEMO": {
+          "title": "正在使用演示登录密钥",
+          "explanation": "登录会话使用 AccessFlow 公开的演示密钥签名，任何人都可以为任意用户创建有效会话。请在服务器环境中设置您自己的 JWT_PRIVATE_KEY。"
+        },
+        "DATASOURCE_FOREIGN_REVIEW_PLAN": {
+          "title": "数据源使用了其他组织的审核计划",
+          "explanation": "这些数据源不接受任何审核人，因此需要审批的查询会一直等到超时。请在数据源设置中选择您自己的审核计划。"
+        },
+        "REVIEW_PLAN_NO_APPROVER_RULES": {
+          "title": "审核计划没有审批人",
+          "explanation": "这些审核计划要求审批，但没有指定任何可以审批的人，因此其查询无法获批。请为计划添加审批人。"
+        },
+        "REVIEW_STAGE_APPROVER_SHORTFALL": {
+          "title": "审核阶段的审批人不足",
+          "explanation": "这些阶段所需的审批数多于可以审批的人数，因此其查询永远无法获批。请添加审批人或减少所需的审批数。如果列出了数据源，审批人还必须是分配给该数据源的审核人之一。"
+        },
+        "DATASOURCE_ENGINE_UNAVAILABLE": {
+          "title": "数据库驱动或引擎不可用",
+          "explanation": "这些数据源所需的驱动或引擎未安装，也无法下载，因此其查询会失败。请检查服务器上的离线模式和驱动缓存，然后安装连接器。"
+        },
+        "SAML_ACTIVE_WITHOUT_CERTIFICATE": {
+          "title": "SAML 登录没有证书",
+          "explanation": "SAML 已开启，但缺少身份提供商的签名证书，因此没有人能通过 SAML 登录。请添加证书。"
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRED": {
+          "title": "身份提供商证书已过期",
+          "explanation": "用于证明 SAML 登录来自您的身份提供商的证书已过期或无法读取，因此 SAML 登录可能失败。请添加提供商当前的证书。"
+        },
+        "SAML_SP_CERTIFICATE_EXPIRED": {
+          "title": "SAML 请求证书已过期",
+          "explanation": "AccessFlow 用来签名 SAML 请求的证书已过期或无法读取，因此您的身份提供商可能拒绝登录。请在服务器环境中设置新的密钥和证书（ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM 和 ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM），然后在身份提供商处登记新证书。"
+        },
+        "DATASOURCE_NO_REVIEW_PLAN": {
+          "title": "数据源没有审核计划",
+          "explanation": "这些数据源没有审核计划，因此只有可以覆盖审核决定的人才能审批其查询。无人审批的查询会超时。"
+        },
+        "REVIEW_STAGE_SELF_APPROVAL_GAP": {
+          "title": "审批人自己的请求无法获批",
+          "explanation": "这些阶段的审批人数恰好等于所需人数。任何人都不能审批自己的请求，因此审批人提交的请求永远得不到足够的审批。请再添加一名审批人。如果列出了数据源，审批人还必须是分配给该数据源的审核人之一。"
+        },
+        "REVIEW_STAGE_SERVICE_ACCOUNTS_ONLY": {
+          "title": "只有服务账号可以审批",
+          "explanation": "这些阶段的审批人全部是服务账号，因此没有真人可以审批请求。请添加一名真人作为审批人。如果列出了数据源，审批人还必须是分配给该数据源的审核人之一。"
+        },
+        "DATASOURCE_HIGH_ERROR_RATE": {
+          "title": "数据源上有大量失败的查询",
+          "explanation": "过去 24 小时内，这些数据源上至少一半的查询失败。请检查连接信息以及数据库是否可以访问。修复后，该问题最多可能在列表中保留 24 小时。"
+        },
+        "DATASOURCE_REPLICA_DOWN": {
+          "title": "只读副本没有响应",
+          "explanation": "由于没有响应，AccessFlow 已停止使用这些只读副本。读取会转到其他副本或主数据库。请检查副本及其连接信息。"
+        },
+        "NOTIFICATION_NO_ACTIVE_CHANNEL": {
+          "title": "无法发送通知",
+          "explanation": "没有启用的通知渠道，也没有设置邮件服务器，因此没有人会通过邮件或聊天收到请求提醒。AccessFlow 内和浏览器中的通知仍然有效。请添加渠道。"
+        },
+        "NOTIFICATION_DELIVERY_FAILING": {
+          "title": "Webhook、PagerDuty 或工单通知未送达",
+          "explanation": "过去 24 小时内，这些渠道至少放弃了一条通知，可能有人因此错过。请检查渠道的地址和凭据，然后发送测试。修复后，该问题最多可能在列表中保留 24 小时。"
+        },
+        "AUDIT_SINK_FAILING": {
+          "title": "审计日志导出失败",
+          "explanation": "最近向这些审计接收器的投递全部失败，因此您的外部日志系统缺少最近的事件。请检查接收器的地址和凭据。"
+        },
+        "SAML_IDP_CERTIFICATE_EXPIRING": {
+          "title": "身份提供商证书即将过期",
+          "explanation": "该证书过期后，SAML 登录可能停止工作。请从您的身份提供商获取新证书，并在该日期之前添加。"
+        },
+        "SAML_SP_CERTIFICATE_EXPIRING": {
+          "title": "SAML 请求证书即将过期",
+          "explanation": "AccessFlow 用来签名 SAML 请求的证书过期后，您的身份提供商可能拒绝登录。请在该日期之前在服务器环境中设置新的密钥和证书（ACCESSFLOW_SAML_SP_SIGNING_KEY_PEM 和 ACCESSFLOW_SAML_SP_SIGNING_CERT_PEM），然后在身份提供商处登记新证书。"
+        },
+        "SCIM_ENABLED_WITHOUT_TOKEN": {
+          "title": "SCIM 没有有效令牌",
+          "explanation": "已开启通过 SCIM 预配用户，但没有有效令牌，因此您的身份提供商无法创建或更新用户。请创建令牌，并在身份提供商处填写。"
+        },
+        "AI_CONFIG_UNUSABLE": {
+          "title": "AI 配置无法使用",
+          "explanation": "这些 AI 配置无法分析查询，通常是因为缺少 API 密钥。依赖它们的请求会在没有 AI 风险评级的情况下交给审核人。请完善配置。"
+        },
+        "AI_ANALYSIS_FAILING": {
+          "title": "大量 AI 分析失败",
+          "explanation": "过去 24 小时内至少一半的 AI 查询分析失败，因此审核人经常在没有风险评级的情况下做决定。请检查 API 密钥、模型名称和令牌预算。修复后，该问题最多可能在列表中保留 24 小时。"
+        },
+        "UPDATE_AVAILABLE": {
+          "title": "有新的 AccessFlow 版本",
+          "explanation": "已发布更新的版本。更新前请阅读版本说明。"
+        }
+      }
+    },
     "organizations": {
       "title": "组织",
       "subtitle": "管理租户组织及其各组织的配额。",
@@ -1881,7 +2122,8 @@
       "step_status_skipped": "已跳过",
       "progress_aria": "设置进度",
       "expand": "显示设置清单",
-      "collapse": "隐藏设置清单"
+      "collapse": "隐藏设置清单",
+      "check_configuration": "检查配置"
     },
     "users": {
       "title": "用户",
@@ -4119,7 +4361,7 @@
       "NETWORK_ZONE_MANAGE": "管理网络区域",
       "SMTP_CONFIGURE": "配置 SMTP",
       "LOCALIZATION_CONFIGURE": "配置本地化",
-      "SETUP_PROGRESS_VIEW": "查看并修改设置进度和治理域",
+      "SETUP_PROGRESS_VIEW": "查看并修改设置进度和治理域；查看配置检查",
       "EXPORT_POLICY_MANAGE": "管理导出策略",
       "ROW_LIMIT_POLICY_MANAGE": "管理行数限制策略",
       "DEPLOYMENT_PIPELINE_MANAGE": "管理部署流水线",
@@ -4519,12 +4761,144 @@
       "TOO_LARGE": "更改的值过大",
       "ROWS_DIFFER": "被更改的行与变更前读取的行不一致",
       "READ_FAILED": "数据库拒绝读取这些行"
+    },
+    "configuration_severity": {
+      "CRITICAL": "严重",
+      "WARNING": "警告",
+      "INFO": "信息"
+    },
+    "configuration_check_status": {
+      "PASSED": "通过",
+      "FAILED": "发现问题",
+      "ERROR": "无法检查"
     }
+  },
+  "resubmission": {
+    "edit_and_resubmit": "编辑并重新提交",
+    "edit_and_resubmit_aria": "编辑并重新提交：{{name}}",
+    "cancel_and_edit": "取消并编辑",
+    "cancel_and_edit_confirm_title": "取消此查询并进行编辑？",
+    "cancel_and_edit_confirm_body": "该查询将离开审核队列。随后编辑器会打开它的副本，供您修改并重新提交。",
+    "loading": "正在加载先前的请求…",
+    "banner_title": "您正在重新提交先前的请求",
+    "banner_hint": "新请求将与其关联。关闭此提示即可在不关联的情况下提交。",
+    "view_original": "查看原始请求",
+    "view_original_aria": "查看原始请求（在新标签页中打开）",
+    "dismiss": "移除与原始请求的关联",
+    "datasource_unavailable": "您已无法使用原始数据源 {{name}}。提交前请确认当前选择的数据源。",
+    "connector_unavailable": "您已无法使用原始连接器 {{name}}，因此未填充任何内容。",
+    "unavailable_title": "未加载该请求以重新提交",
+    "unavailable_body": "只有提交人本人可以重新提交请求，且仅限于请求被拒绝、已取消、已超时或失败之后。",
+    "load_failed": "无法加载先前的请求。",
+    "link_of": "重新提交自",
+    "link_as": "已重新提交为"
+  },
+  "myRequests": {
+    "title": "我的请求",
+    "subtitle": "你的查询、API 请求、部署、请求组和访问申请，按时间从新到旧排列",
+    "col_kind": "类型",
+    "col_request": "请求",
+    "col_status": "状态",
+    "col_waiting_on": "等待",
+    "col_created": "创建时间",
+    "col_actions": "操作",
+    "resubmitted": "已重新提交",
+    "kind": {
+      "query": "查询",
+      "api": "API 请求",
+      "deployment": "部署",
+      "group": "请求组",
+      "access": "访问申请"
+    },
+    "filter_kind": "按类型筛选",
+    "filter_kind_all": "所有类型",
+    "filter_status": "按状态筛选",
+    "filter_status_all": "所有状态",
+    "status_group": {
+      "in_review": "审核中",
+      "approved": "已批准",
+      "done": "已完成",
+      "declined": "已拒绝或失败",
+      "cancelled": "已取消",
+      "draft": "草稿"
+    },
+    "count_one": "{{count}} 个请求",
+    "count_other": "{{count}} 个请求",
+    "count_so_far": "目前已找到：{{count}}",
+    "load_older": "加载更早的请求",
+    "empty_title": "你还没有提交任何内容",
+    "empty_description": "你的查询、API 调用、部署、请求组和访问申请会显示在这里。",
+    "empty_action": "打开 SQL 编辑器",
+    "empty_loaded_title": "目前已加载的请求中没有匹配项",
+    "empty_loaded_description": "还有更早的请求。加载它们以继续查找。",
+    "empty_filtered_title": "没有符合这些筛选条件的请求",
+    "empty_partial_title": "没有可显示的请求",
+    "waiting_on_failed": "无法加载",
+    "changes_requested": "已请求修改",
+    "load_failed": {
+      "query": "无法加载你的查询。",
+      "api": "无法加载你的 API 请求。",
+      "deployment": "无法加载你的部署。",
+      "group": "无法加载你的请求组。",
+      "access": "无法加载你的访问申请。"
+    },
+    "full_lists": "完整列表：",
+    "all_of": {
+      "query": "所有查询",
+      "api": "所有 API 请求",
+      "deployment": "所有部署",
+      "group": "所有请求组",
+      "access": "所有访问申请"
+    }
+  },
+  "myAccess": {
+    "title": "我的访问权限",
+    "subtitle": "你在每个数据源上可以执行的操作、权限来源以及到期时间",
+    "held_heading": "你的访问权限",
+    "available_heading": "可申请",
+    "available_hint": "你所在组织的其他数据源。在获得访问权限之前，仅显示名称。",
+    "col_engine": "引擎",
+    "col_sources": "来源",
+    "source_direct": "直接",
+    "source_temporary": "临时",
+    "source_group": "用户组：{{name}}",
+    "no_expiry": "永不过期",
+    "ends_sooner": "部分权限会更早到期",
+    "details": "详情",
+    "row_action": "{{label}}：{{name}}",
+    "request_more": "申请更多",
+    "request_pending": "申请待处理",
+    "query_admin": "你的角色可以查询所有数据源，包括此处未列出的数据源。下方授权允许或拒绝的内容不会限制你提交的查询。",
+    "empty_title": "你还没有任何数据源的访问权限",
+    "empty_description": "管理员直接或通过用户组授予你的访问权限会显示在这里。",
+    "empty_admin_title": "你没有自己的授权",
+    "empty_admin_description": "没有授权也可以查询。直接或通过用户组授予你的授权会显示在这里。",
+    "see_available": "查看可申请的内容",
+    "load_failed": "无法加载你的访问权限。",
+    "available_load_failed": "无法加载你可以申请的数据源。",
+    "pending_unknown": "无法检查你的待处理申请，因此你已申请过的数据源可能未被标记。",
+    "filter_label": "按名称筛选",
+    "available_empty": "没有其他可申请的数据源",
+    "available_no_match": "没有与此名称匹配的数据源",
+    "drawer_title": "你的访问权限 — {{name}}",
+    "detail_load_failed": "无法加载详情。",
+    "section_sources": "你的访问权限来源",
+    "view_requests": "查看我的申请",
+    "section_scope": "你可以使用的表",
+    "every_table": "所有表",
+    "every_table_except_denied": "除下方拒绝项外的所有表",
+    "scope_hint": "只要任一列表中的条目涵盖某个表，该表即被允许。",
+    "restricted_hint": "你可以查询这些列，但其值会显示为 ***。",
+    "masked_hint": "这些列的值在你的结果中会被隐藏或更改。",
+    "section_row_filter": "按行过滤的表",
+    "row_filter_hint": "在这些表中，你只能看到部分行。",
+    "bytes_hint": "由你的授权设定的限制。数据源可能有更低的限制。"
   },
   "access": {
     "request": {
       "title": "申请访问",
       "subtitle": "申请对数据源或 API 连接的临时受限访问",
+      "see_my_access": "查看我的访问权限",
       "datasource": "数据源",
       "datasource_placeholder": "选择数据源",
       "capabilities": "权限",
@@ -4540,7 +4914,7 @@
       "justification_placeholder": "您为何需要此访问权限？",
       "submit": "提交申请",
       "submit_success": "访问申请已提交",
-      "my_requests": "我的申请",
+      "my_requests": "我的访问申请",
       "new_heading": "新建访问请求",
       "active_title": "您当前的请求",
       "awaiting_approval": "等待批准",
@@ -4567,6 +4941,14 @@
       "pre_approve_label": "预先批准此授权下的查询",
       "pre_approve_hint": "在授权有效期内，此授权覆盖的查询（能力和表范围）将跳过人工审核。高风险查询和路由策略仍然适用。",
       "pre_approve_tag": "预批准查询",
+      "replaces_current": "你已拥有此数据源的临时访问权限。申请获批后会替换它，因此你当前拥有的权限已包含在下方。仅在不再需要时才移除某一项。新的访问权限只在此处选择的时长内有效，即使你当前的访问权限本可持续更久。",
+      "replaces_current_all_tables": "你对此数据源的访问权限已覆盖所有表。申请获批后会替换你的临时授权，因此请将“模式”和“表”留空，以确保保留这一范围。新的访问权限只在此处选择的时长内有效，即使你当前的访问权限本可持续更久。",
+      "resources_load_failed": "无法加载列表，因此暂时没有可选项。",
+      "standing_grant": "你对此数据源拥有永久权限，因此无法批准针对它的访问申请。请改为联系管理员修改你的权限。",
+      "current_access_unknown": "无法检查你对此数据源的当前访问权限。如果你已有临时访问权限，申请获批后会替换它，因此请包含你仍然需要的内容。",
+      "stub_denied": "我提交的查询被拒绝。缺少的能力：{{capabilities}}。",
+      "stub_denied_tables": "我提交的查询被拒绝。缺少的能力：{{capabilities}}。表：{{tables}}。",
+      "stub_browse": "我需要访问此数据源中当前权限未覆盖的表。",
       "resource": "资源",
       "resource_type": "资源类型",
       "connector": "API 连接",
@@ -4909,6 +5291,7 @@
       "pending_deployment_approvals": "待审批的部署"
     },
     "widgets": {
+      "needsAttention": "需要你处理",
       "pendingApprovals": "待批准",
       "recentQueries": "我最近的查询",
       "trends": "查询趋势",
@@ -4924,7 +5307,18 @@
       "activityHeatmap": "活动热图",
       "pendingDeploymentApprovals": "待审批的部署",
       "myDeployments": "我最近的部署",
-      "deploymentVersions": "环境版本"
+      "deploymentVersions": "环境版本",
+      "configurationHealth": "配置状况"
+    },
+    "needs_attention": {
+      "declined": "已拒绝或失败",
+      "readyToRun": "可以执行",
+      "waitingLong": "等待超过一天",
+      "empty": "目前没有需要你处理的请求",
+      "empty_description": "基于你最近的请求。",
+      "footer": "来自你最近的请求：",
+      "view_declined": "全部已拒绝或失败",
+      "view_all": "我的请求"
     },
     "pending": {
       "empty": "没有等待您审核的内容",

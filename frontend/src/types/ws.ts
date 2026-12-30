@@ -1,4 +1,5 @@
 import type {
+  AccessGrantStatus,
   QueryStatus,
   RequestGroupItemStatus,
   RequestGroupStatus,
@@ -26,6 +27,7 @@ export type WsEventName =
   | 'request_group.status_changed'
   | 'request_group.item_executed'
   | 'deployment.status_changed'
+  | 'access_request.status_changed'
   | 'schema_change_promotion.status_changed';
 
 /** A schema change promotion's lifecycle (#880) — mirrors the backend enum. */
@@ -161,6 +163,12 @@ export interface WsEventPayloadMap {
     old_status: QueryStatus;
     new_status: QueryStatus;
   };
+  // Fired when an access request is decided, expires, is revoked or cancelled — pushed to the requester.
+  'access_request.status_changed': {
+    access_request_id: string;
+    old_status: AccessGrantStatus;
+    new_status: AccessGrantStatus;
+  };
   // Fired on every schema change promotion transition (#882) — pushed to the promoter.
   // old_status is null on submission. Invalidates the change set's ladder and history (#883).
   'schema_change_promotion.status_changed': {
@@ -210,5 +218,6 @@ export const WS_EVENT_NAMES: ReadonlyArray<WsEventName> = [
   'request_group.status_changed',
   'request_group.item_executed',
   'deployment.status_changed',
+  'access_request.status_changed',
   'schema_change_promotion.status_changed',
 ];

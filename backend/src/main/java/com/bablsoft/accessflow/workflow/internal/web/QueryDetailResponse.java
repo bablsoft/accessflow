@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.QueryDetailView;
 import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryTicketView;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.ResubmissionSource;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.workflow.api.DecisionHookFailure;
 import com.bablsoft.accessflow.workflow.api.DecisionHookOutcome;
@@ -81,7 +82,13 @@ public record QueryDetailResponse(
         /** What the external decision hook answered (#945); null when none was consulted. */
         DecisionHookDetail decisionHook,
         /** Why the query was approved, rejected or sent to review (#1449); null when unrecorded. */
-        DecisionExplanationDetail decisionExplanation) {
+        DecisionExplanationDetail decisionExplanation,
+        /** When the submitter may next nudge the reviewers (#1455); null for anyone else. */
+        Instant nudgeAvailableAt,
+        /** The declined query this one replaces (#1456); null when none. */
+        ResubmissionOf resubmissionOf,
+        /** The newest query that replaces this one (#1456); null when none. */
+        UUID resubmittedAsId) {
 
     public static QueryDetailResponse from(QueryDetailView view) {
         return from(view, null, null);
@@ -161,10 +168,13 @@ public record QueryDetailResponse(
                                            DecisionHookResultView decisionHook,
                                            ReviewProgress reviewProgress) {
         return from(view, matched, grant, tickets, includeApprovalPrediction, sqlReviewFindings,
-                effectiveSql, decisionHook, reviewProgress, null);
+                effectiveSql, decisionHook, reviewProgress, null, null);
     }
 
-    /** @param explanation why the query was decided as it was (#1449), or null when unrecorded */
+    /**
+     * @param explanation      why the query was decided as it was (#1449), or null when unrecorded
+     * @param nudgeAvailableAt when this caller may next nudge the reviewers (#1455), or null
+     */
     public static QueryDetailResponse from(QueryDetailView view, MatchedRoutingPolicyView matched,
                                            AccessGrantView grant, List<QueryTicketView> tickets,
                                            boolean includeApprovalPrediction,
@@ -172,7 +182,8 @@ public record QueryDetailResponse(
                                            String effectiveSql,
                                            DecisionHookResultView decisionHook,
                                            ReviewProgress reviewProgress,
-                                           QueryDecisionExplanation explanation) {
+                                           QueryDecisionExplanation explanation,
+                                           Instant nudgeAvailableAt) {
         return new QueryDetailResponse(
                 view.id(),
                 new QueryListItem.DatasourceRef(view.datasourceId(), view.datasourceName()),
@@ -219,7 +230,18 @@ public record QueryDetailResponse(
                 view.applicationNameSource(),
                 BytesScannedCapDetail.from(view.bytesScannedCap()),
                 DecisionHookDetail.from(decisionHook),
-                DecisionExplanationDetail.from(explanation));
+                DecisionExplanationDetail.from(explanation),
+                nudgeAvailableAt,
+                ResubmissionOf.from(view.resubmissionOf()),
+                view.resubmittedAsId());
+    }
+
+    /** The query this one was resubmitted from (#1456), shown to whoever may read this query. */
+    public record ResubmissionOf(UUID id, QueryStatus status) {
+
+        static ResubmissionOf from(ResubmissionSource src) {
+            return src == null ? null : new ResubmissionOf(src.id(), src.status());
+        }
     }
 
     /**
