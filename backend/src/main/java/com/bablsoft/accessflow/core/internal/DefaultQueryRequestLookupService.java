@@ -42,6 +42,9 @@ import java.util.function.Consumer;
 @RequiredArgsConstructor
 class DefaultQueryRequestLookupService implements QueryRequestLookupService {
 
+    /** The SQL is not here: {@code QUERY_ADMIN} without {@code QUERY_VIEW_ALL} lists queries it cannot open. */
+    private static final Set<String> SORTABLE_PROPERTIES = Set.of("createdAt", "id");
+
     private final QueryRequestRepository queryRequestRepository;
     private final AiAnalysisRepository aiAnalysisRepository;
     private final ReviewDecisionRepository reviewDecisionRepository;
@@ -147,7 +150,7 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
             return new PageResponse<>(List.of(), pageRequest.page(), pageRequest.size(), 0, 0);
         }
         var roleNames = lowerRoleNames.isEmpty() ? List.of("") : lowerRoleNames;
-        var pageable = PageAdapter.toSpringPageable(pageRequest, PageAdapter.NEWEST_FIRST);
+        var pageable = PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES);
         var page = datasourceIds == null
                 ? queryRequestRepository.findPendingForReviewer(organizationId, reviewerUserId, principalIds,
                         roleNames, includePlanless, QueryStatus.PENDING_REVIEW, pageable)
@@ -162,7 +165,8 @@ class DefaultQueryRequestLookupService implements QueryRequestLookupService {
     public PageResponse<QueryListItemView> findForOrganization(QueryListFilter filter,
                                                                PageRequest pageRequest) {
         var spec = QueryRequestSpecifications.forFilter(filter);
-        var page = queryRequestRepository.findAll(spec, PageAdapter.toSpringPageable(pageRequest));
+        var page = queryRequestRepository.findAll(spec,
+                PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES));
         return PageAdapter.toPageResponse(page.map(this::toListItemView));
     }
 

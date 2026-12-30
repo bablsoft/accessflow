@@ -218,9 +218,9 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     // ── Status filter → Pending review. ──────────────────────────────────
     // QueryListPage builds dropdown labels via queryStatusLabel(t, status) which
     // resolves to `enums.query_status.PENDING_REVIEW` = "Pending review". The
-    // filter strip's first combobox is the status Select. q1/q2 settled into
+    // Select is named after the column. q1/q2 settled into
     // PENDING_REVIEW in beforeAll (AF-307: skip path advances out of PENDING_AI).
-    const statusSelect = page.getByRole('combobox').nth(0);
+    const statusSelect = page.getByRole('combobox', { name: 'Status' });
     await statusSelect.click();
     await waitForListReady(page, () =>
       page
@@ -240,12 +240,11 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     ).toHaveCount(0);
 
     // ── Datasource filter → datasource A. ────────────────────────────────
-    // Fourth combobox in the strip (status, type, risk, datasource).
     // beforeAll assigns datasourceA, but it is declared module-level as
     // nullable for cleanup, so narrow it explicitly rather than asserting.
     expect(datasourceA).not.toBeNull();
     const dsAName = datasourceA!.name;
-    const datasourceSelect = page.getByRole('combobox').nth(3);
+    const datasourceSelect = page.getByRole('combobox', { name: 'Datasource' });
     // The list holds every datasource, more than Ant Design keeps in the DOM: search for ours.
     await datasourceSelect.click();
     await datasourceSelect.fill(dsAName);
@@ -350,8 +349,10 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     await page.reload();
     await expect(rowA).toBeVisible({ timeout: 15_000 });
     await expect(cancelled).toHaveCount(0);
-    await expect(page.locator('.ant-select').nth(0)).toContainText('Pending review');
-    await expect(page.locator('.ant-select').nth(3)).toContainText(datasourceA.name);
+    const filter = (name: string) =>
+      page.locator('.ant-select').filter({ has: page.getByRole('combobox', { name }) });
+    await expect(filter('Status')).toContainText('Pending review');
+    await expect(filter('Datasource')).toContainText(datasourceA.name);
     await expect(submitter).toHaveCount(0);
   });
 

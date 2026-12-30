@@ -110,7 +110,7 @@ accessflow-ui/
 │   │   │   ├── AuditLogTable.tsx   # Searchable audit event table
 │   │   │   └── AuditDetailDrawer.tsx # Slide-in detail for single event
 │   │   │
-│   │   ├── layout/                  # Page, PageBody, FilterBar, FilterInput, ColumnChooser (#1506), DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
+│   │   ├── layout/                  # Page, PageBody, FilterBar, FilterInput, ColumnChooser (#1506), SavedViewsPicker (#1507), DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
 │   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user; SessionConfirmCloser — closes open confirms when that user changes
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree
 │   │   │
@@ -142,6 +142,7 @@ accessflow-ui/
 │   │   ├── useListUrlState.ts      # A list's filters, sort and page in the URL (#1506)
 │   │   ├── useLastPageFallback.ts  # Moves a page past the end to the last one (#1506)
 │   │   ├── useColumnVisibility.ts  # A list's visible columns + the chooser's options (#1506)
+│   │   ├── useSavedViews.ts        # A list's saved views, applying one, and the default view (#1507)
 │   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
 │   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
@@ -233,6 +234,7 @@ accessflow-ui/
 │   │   ├── statusColors.ts          # Query status → color map
 │   │   ├── dateFormat.ts            # Consistent date/time formatting
 │   │   ├── listUrlParams.ts         # Pure: parsers and writer behind useListUrlState (#1506)
+│   │   ├── savedViewState.ts        # Pure: writes, reads and compares a saved view's state (#1507)
 │   │   ├── createdSort.ts           # Newest / oldest sorter for a Created column (#1506)
 │   │   ├── downloadBlob.ts          # Saves an export blob to disk (shared by every CSV/PDF export)
 │   │   └── sqlFormat.ts             # sql-formatter wrapper
@@ -326,7 +328,8 @@ Features:
 - `/api-reviews` and `/deployment-reviews[?tab=rollbacks]` are kept as `<Navigate replace>`
   redirects (`pages/reviews/legacyReviewRedirects.tsx`) so notification and docs deep links keep
   resolving.
-- The Queries tab keeps its `sort` and `page` in the same URL (#1506). The redirect above fires only
+- The Queries tab keeps its `sort` and `page` in the same URL (#1506), and `sort` and the hidden
+  columns can be kept as a [saved view](#saved-views-1507). The redirect above fires only
   for a wrong `tab`, so a link with list parameters is left alone; switching tabs drops them.
 
 #### Queries tab (`QueryReviewsTab`)
@@ -555,6 +558,7 @@ immediately.
 - Filterable table of all audit events, newest first; the **When** header switches to oldest first
 - Filters, sort and page live in the URL (#1506, see [List state](#list-state-and-column-chooser-1506)): `action`, `resource_type`, `actor_id`, `on_behalf_of_user_id`, `application_name`, `resource_id`, `from`, `to`, `sort`, `page`. Text that is not a UUID in one of the id filters is flagged on the input and not applied
 - The column chooser hides any column except **When**
+- `SavedViewsPicker` saves the filters, sort and hidden columns under a name (#1507, see [Saved views](#saved-views-1507)). A link such as `?actor_id=…` wins over the default view
 - Row click opens `AuditDetailDrawer` with full metadata JSON
 - The action filter includes the data-budget actions (#942): `QUERY_DATA_BUDGET_ENFORCED` and `DATA_BUDGET_CREATED` / `_UPDATED` / `_DELETED`
 - **Verify chain** button in the page header calls `GET /api/v1/admin/audit-log/verify` and renders an inline dismissible alert with the outcome (`Chain valid` + rows-checked count on success; `Chain invalid` with `first_bad_row_id` / `first_bad_reason` when tampering is detected)
@@ -1103,8 +1107,8 @@ light/dark theme toggle, the
   still takes them but keeps the shortcut off the cheat sheet. A handler that returns `false` leaves
   the key alone; `editor.format` always does, because CodeMirror binds that key itself.
   - **Plain keys** are handled in the bubble phase, so an open menu or a tab list that used the key
-    comes first. They are ignored while typing, in the column chooser and while an Ant Design modal
-    is open.
+    comes first. They are ignored while typing, in the column chooser and the saved-views picker, and
+    while an Ant Design modal is open.
   - **Chords** are handled in the capture phase, ahead of CodeMirror, and work while typing. Only
     `⌘K` works over a modal.
   - **`g`, then a letter within a second**, opens a main destination: `d` dashboard, `r` review
@@ -1615,7 +1619,8 @@ The queries list (filters, page), the audit log (filters, sort, page) and the Qu
 review hub (sort, page) keep their state in the URL, so a reload, back navigation and a pasted link
 restore it.
 
-- **`useListUrlState(spec)`** returns `{ values, set, reset }`. `spec` is a constant outside the
+- **`useListUrlState(spec)`** returns `{ values, set, reset, spec, freshEntry }`; the last two are for
+  [saved views](#saved-views-1507). `spec` is a constant outside the
   component that maps each query parameter to a parser from `utils/listUrlParams.ts` (`enumParam`,
   `uuidParam`, `instantParam`, `textParam`, `createdSortParam`, `pageParam`). The names are
   snake_case and match the filter object of the API module, which translates them where the endpoint
@@ -1650,7 +1655,33 @@ shows, and a stored key this version does not know is ignored but kept, since a 
 another device may use it. The choice follows the user (see [Preference sync](#preference-sync-1504)).
 
 To add a list: a value in `ListKey` (`types/api.ts`), a `listColumnsKey('…')` entry in `SYNCED_KEYS`,
-a spec, and a `key` on each column.
+a spec, and a `key` on each column. For saved views, the backend must accept the list key too.
+
+#### Saved views (#1507)
+
+`<SavedViewsPicker listKey listState columns onApply? />` is the first control of the three lists. It
+saves the current state under a name and applies, updates, renames, deletes and marks a view as the
+default, through `/me/saved-views` (`api/savedViews.ts`). Views are private to the user.
+
+- **State.** `utils/savedViewState.ts` writes `{ v: 1, filters, sort?, hidden_columns }`. `filters`
+  uses the names and formats of the URL and leaves out defaults. `from`, `to` and `page` are never
+  part of a view: applying one keeps the date range, *All* clears it, and a range alone never makes a
+  view *Modified*. A stored state is trusted no more than a pasted link: each value goes through its
+  parser, and a bad one counts as the default. *Rename* and *Set as default* send `state` back as it
+  came, so keys written by a newer client survive.
+- **The view in use** is derived: it is the view that matches the list. The picker keeps the last match
+  in component state only, so a changed view can still be updated, or restored by picking it again.
+  After a reload with changed filters no view is active.
+- **Default view.** `useDefaultView(listKey, listState)` applies it on a fresh visit and returns whether
+  the list query may run (`enabled`), so the list never loads twice. A visit is fresh when the URL has
+  none of the list's parameters, valid or not, and the list has not written to the history entry yet;
+  every write marks the entry (`listStateWritten` in `location.state`). A link therefore wins over the
+  default, and *All* survives a reload and *Back*.
+- **Failure.** The first failed attempt lets the list load, without the default. Once the query has used
+  up its retries, the picker shows a short message with **Retry**.
+- The actions menu renders inside `.af-saved-views`, where `ShortcutProvider` ignores plain keys
+  ([shortcut registry](#keyboard-shortcuts)). Otherwise `A` in it would approve the selected request.
+  The view list and the dialogs are covered by the provider's general rules for comboboxes and dialogs.
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 
@@ -1819,7 +1850,7 @@ for deployment recipes (Docker Compose, Helm).
 /editor                             → QueryEditorPage
 /my-requests                        → MyRequestsPage (lazy; everything the caller submitted, across the five request kinds — #1457)
 /my-access                          → MyAccessPage (lazy; own access per datasource + what else can be requested — #1451)
-/queries                            → QueryListPage  (filters and page live in the URL and columns can be hidden, see [List state](#list-state-and-column-chooser-1506); header **Export CSV** button hits `GET /queries/export.csv` with the active server-side filters — `status`, `datasource_id`, `application_name`, `from`, `to`, `query_type`. Client-only filters on the page, namely the free-text search and risk-level select, are sent neither to the export nor to the list. The page's search box matches the id, submitter and datasource name of the rows already loaded; it is not the `q` of `GET /queries`, which matches the start of the id and the SQL text (#1477) and which the export does not take. The mutation downloads via a temporary `<a>` element and shows a warning toast when the response carries `X-AccessFlow-Export-Truncated: true`.)
+/queries                            → QueryListPage  (filters and page live in the URL and columns can be hidden, see [List state](#list-state-and-column-chooser-1506), and both can be kept as a [saved view](#saved-views-1507); header **Export CSV** button hits `GET /queries/export.csv` with the active server-side filters — `status`, `datasource_id`, `application_name`, `from`, `to`, `query_type`. Client-only filters on the page, namely the free-text search and risk-level select, are sent neither to the export nor to the list. The page's search box matches the id, submitter and datasource name of the rows already loaded; it is not the `q` of `GET /queries`, which matches the start of the id and the SQL text (#1477) and which the export does not take. The mutation downloads via a temporary `<a>` element and shows a warning toast when the response carries `X-AccessFlow-Export-Truncated: true`.)
 /queries/:id                        → QueryDetailPage
 /reviews                            → ReviewHubPage (unified review queue — one permission-gated tab per request kind synced to `?tab=queries|api|deployments|rollbacks`; the Queries tab's header carries the **Enable push approvals** toggle — AF-444; #772)
 /api-reviews                        → redirect → /reviews?tab=api (#772)

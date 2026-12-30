@@ -47,6 +47,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -56,6 +57,9 @@ class DefaultUserInvitationService implements UserInvitationService {
 
     private static final int TOKEN_BYTES = 32;
     private static final SecureRandom RANDOM = new SecureRandom();
+    /** The entity also holds the hash of the invitation token. */
+    private static final Set<String> SORTABLE_PROPERTIES =
+            Set.of("email", "displayName", "status", "expiresAt", "createdAt", "id");
 
     private final UserInvitationRepository repository;
     private final SystemSmtpService systemSmtpService;
@@ -115,11 +119,8 @@ class DefaultUserInvitationService implements UserInvitationService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<UserInvitationView> list(UUID organizationId, PageRequest pageRequest) {
-        var sort = pageRequest.sort().isEmpty()
-                ? Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"))
-                : Sort.by(pageRequest.sort().stream().map(this::toSpringOrder).toList());
         var pageable = org.springframework.data.domain.PageRequest.of(
-                pageRequest.page(), pageRequest.size(), sort);
+                pageRequest.page(), pageRequest.size(), toSpringSort(pageRequest));
         var page = repository.findAllByOrganizationId(organizationId, pageable);
         var content = page.getContent().stream().map(this::toView).toList();
         return new PageResponse<>(content, page.getNumber(), page.getSize(),
@@ -260,7 +261,16 @@ class DefaultUserInvitationService implements UserInvitationService {
         return trimmed + "/invite/" + token;
     }
 
-    private Sort.Order toSpringOrder(SortOrder order) {
+    private static Sort toSpringSort(PageRequest pageRequest) {
+        var orders = pageRequest.sort().stream()
+                .filter(order -> SORTABLE_PROPERTIES.contains(order.property()))
+                .map(DefaultUserInvitationService::toSpringOrder)
+                .toList();
+        var sort = orders.isEmpty() ? Sort.by(Direction.DESC, "createdAt") : Sort.by(orders);
+        return sort.getOrderFor("id") == null ? sort.and(Sort.by("id")) : sort;
+    }
+
+    private static Sort.Order toSpringOrder(SortOrder order) {
         var dir = order.direction() == SortOrder.Direction.ASC ? Direction.ASC : Direction.DESC;
         return new Sort.Order(dir, order.property());
     }

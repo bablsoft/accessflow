@@ -29,6 +29,10 @@ vi.mock('@/api/apiRequests', async () => {
   const actual = await vi.importActual<typeof import('@/api/apiRequests')>('@/api/apiRequests');
   return { ...actual, listPendingApiReviews: listPendingApiReviewsMock };
 });
+vi.mock('@/api/savedViews', async () => ({
+  ...(await vi.importActual<typeof import('@/api/savedViews')>('@/api/savedViews')),
+  listSavedViews: () => Promise.resolve([]),
+}));
 vi.mock('@/api/apiConnectors', async () => {
   const actual =
     await vi.importActual<typeof import('@/api/apiConnectors')>('@/api/apiConnectors');

@@ -716,6 +716,12 @@ login / `GET /me` user object exposes a `platform_admin` boolean.
   their home org with whatever role that org assigns. Modelling it as a role would have forced an
   artificial choice between "org admin" and "platform admin".
 
+**Sorting lists** (`sort`; [rules](04-api-spec.md#general)). The order of the rows can reveal a column
+that the response leaves out: a caller who can add rows of their own can narrow down the hidden value
+by where those rows land. Lists whose rows hold or join such a column — query SQL, password and token
+hashes, encrypted credentials — therefore sort only by a fixed set of properties, checked in the
+service, and ignore every other one.
+
 **CSV export of query history** (`GET /queries/export.csv`) reuses the same org-scoping and
 submitter rules as `GET /queries`: non-admin callers receive only their own queries; admins may
 override `submitted_by` to scope to a specific user. No additional role is required, and the

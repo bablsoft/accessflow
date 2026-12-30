@@ -19,6 +19,7 @@ import {
   FilterInput,
   Page,
   PageBody,
+  SavedViewsPicker,
 } from '@/components/layout';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -30,6 +31,7 @@ import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useDefaultView } from '@/hooks/useSavedViews';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import {
   enumOptions,
@@ -83,7 +85,9 @@ export function QueryListPage() {
   const navigate = useNavigate();
   const { message } = App.useApp();
 
-  const { values, set } = useListUrlState(URL_PARAMS);
+  const listState = useListUrlState(URL_PARAMS);
+  const ready = useDefaultView('queries', listState);
+  const { values, set } = listState;
   const { status, query_type: type, risk, datasource_id: datasource, q, from, to, page } = values;
 
   const filters = useMemo(
@@ -103,6 +107,7 @@ export function QueryListPage() {
   const listQuery = useQuery({
     queryKey: queryKeys.list(filters),
     queryFn: () => listQueries(filters),
+    enabled: ready,
   });
   const { data } = listQuery;
   const failure = useLoadFailure(listQuery);
@@ -275,6 +280,7 @@ export function QueryListPage() {
         }
       />
       <FilterBar>
+        <SavedViewsPicker listKey="queries" listState={listState} columns={columnOptions} />
         <FilterInput
           search
           placeholder={t('queries.list.search_placeholder')}

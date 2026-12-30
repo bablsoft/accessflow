@@ -7892,6 +7892,28 @@
     },
     "filters": {
       "invalid_id": "ID 无效，未应用此筛选条件"
+    },
+    "views": {
+      "label": "已保存的视图",
+      "actions": "视图操作",
+      "all": "全部",
+      "save_as": "另存为新视图",
+      "update": "更新“{{name}}”",
+      "rename": "重命名视图",
+      "set_default": "设为默认",
+      "remove_default": "取消默认",
+      "delete_confirm_title": "删除此视图？",
+      "delete_confirm_body": "“{{name}}”将从您登录的所有浏览器中删除。列表会保留当前的筛选条件。",
+      "default_badge": "默认",
+      "modified_hint": "已修改",
+      "name_label": "名称",
+      "name_required": "请输入名称",
+      "name_max": "名称最多 {{max}} 个字符",
+      "make_default": "设为我的默认视图",
+      "saved": "视图已保存",
+      "deleted": "视图已删除",
+      "load_error": "无法加载已保存的视图",
+      "save_error": "无法更改视图"
     }
   }
 }

@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
-import type { PendingReviewsPage } from '@/types/api';
+import type { PendingReviewsPage, SavedView } from '@/types/api';
 
 const {
   listPendingReviewsMock,
@@ -33,6 +33,14 @@ vi.mock('@/api/reviews', () => ({
     pending: () => ['reviews', 'pending'] as const,
     pendingFor: (filters: unknown) => ['reviews', 'pending', filters] as const,
   },
+}));
+
+const { listSavedViewsMock } = vi.hoisted(() => ({
+  listSavedViewsMock: vi.fn(() => Promise.resolve([] as SavedView[])),
+}));
+vi.mock('@/api/savedViews', async () => ({
+  ...(await vi.importActual<typeof import('@/api/savedViews')>('@/api/savedViews')),
+  listSavedViews: listSavedViewsMock,
 }));
 
 const { QueryReviewsTab } = await import('./QueryReviewsTab');
@@ -674,6 +682,40 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/reviews$/);
     await waitFor(() =>
       expect(listPendingReviewsMock).toHaveBeenLastCalledWith({ page: 0, size: 20 }),
+    );
+  });
+
+  it('applies a saved view: its sort and columns, without the ticked rows (#1507)', async () => {
+    usePreferencesStore.setState({ listColumns: {} });
+    listPendingReviewsMock.mockResolvedValue(rows(2, 0, 2));
+    listSavedViewsMock.mockResolvedValueOnce([
+      {
+        id: 'v-1',
+        list: 'reviews_queries',
+        name: 'Oldest first',
+        is_default: false,
+        state: { v: 1, filters: {}, sort: 'createdAt,asc', hidden_columns: ['datasource'] },
+        created_at: '',
+        updated_at: '',
+      },
+    ]);
+    const { container } = render(wrap(<QueryReviewsTab />, '/reviews?tab=queries'));
+    await screen.findByText('00000000');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    expect(screen.getByRole('toolbar')).toBeTruthy();
+
+    fireEvent.mouseDown(screen.getByLabelText('Saved views'));
+    fireEvent.click(await screen.findByTitle('Oldest first'));
+    await waitFor(() =>
+      expect(listPendingReviewsMock).toHaveBeenLastCalledWith({
+        page: 0,
+        size: 20,
+        sort: 'createdAt,id,asc',
+      }),
+    );
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    await waitFor(() =>
+      expect(container.querySelector('thead')!.textContent).not.toContain('Datasource'),
     );
   });
 

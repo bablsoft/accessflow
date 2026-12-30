@@ -9,6 +9,8 @@ export interface ConfirmDangerOptions {
   /** Label of the destructive button; defaults to "Delete". */
   okText?: string;
   onOk: () => void | Promise<unknown>;
+  /** For the focus, when the control that opened the dialog cannot take it back. */
+  afterClose?: () => void;
 }
 
 /** The one confirmation for destructive actions: a modal with a red confirm button. */
@@ -16,7 +18,7 @@ export function useConfirm() {
   const { modal } = App.useApp();
   const { t } = useTranslation();
   return useCallback(
-    ({ title, content, okText, onOk }: ConfirmDangerOptions) =>
+    ({ title, content, okText, onOk, afterClose }: ConfirmDangerOptions) =>
       modal.confirm({
         title,
         content,
@@ -24,6 +26,7 @@ export function useConfirm() {
         cancelText: t('common.cancel'),
         okButtonProps: { danger: true },
         onOk,
+        afterClose,
       }),
     [modal, t],
   );

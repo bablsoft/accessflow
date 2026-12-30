@@ -7892,6 +7892,28 @@
     },
     "filters": {
       "invalid_id": "Not a valid ID, so this filter is not applied"
+    },
+    "views": {
+      "label": "Saved views",
+      "actions": "View actions",
+      "all": "All",
+      "save_as": "Save as new view",
+      "update": "Update “{{name}}”",
+      "rename": "Rename view",
+      "set_default": "Set as default",
+      "remove_default": "Remove default",
+      "delete_confirm_title": "Delete this view?",
+      "delete_confirm_body": "“{{name}}” is removed from every browser you sign in from. The list keeps its current filters.",
+      "default_badge": "Default",
+      "modified_hint": "Modified",
+      "name_label": "Name",
+      "name_required": "Enter a name",
+      "name_max": "The name can have at most {{max}} characters",
+      "make_default": "Make this my default",
+      "saved": "View saved",
+      "deleted": "View deleted",
+      "load_error": "Your saved views could not be loaded",
+      "save_error": "The view could not be changed"
     }
   }
 }

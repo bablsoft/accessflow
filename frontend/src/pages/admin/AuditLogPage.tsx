@@ -16,6 +16,7 @@ import {
   FilterInput,
   Page,
   PageBody,
+  SavedViewsPicker,
 } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -32,6 +33,7 @@ import {
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
+import { useDefaultView } from '@/hooks/useSavedViews';
 import { adminErrorMessage, apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { createdSortColumn, onCreatedSort } from '@/utils/createdSort';
@@ -168,7 +170,9 @@ const actionColor = (a: string): string => {
 
 export function AuditLogPage() {
   const { t } = useTranslation();
-  const { values, set } = useListUrlState(URL_PARAMS);
+  const listState = useListUrlState(URL_PARAMS);
+  const ready = useDefaultView('audit_log', listState);
+  const { values, set } = listState;
   const { page, sort } = values;
   const [detail, setDetail] = useState<AuditEvent | null>(null);
   const [chainResult, setChainResult] = useState<AuditChainResult | null>(null);
@@ -221,6 +225,7 @@ export function AuditLogPage() {
   const auditQuery = useQuery({
     queryKey: auditKeys.list(filters),
     queryFn: () => listAuditEvents(filters),
+    enabled: ready,
     // The table stays mounted while another order or page loads, so its header keeps the focus.
     placeholderData: keepPreviousData,
   });
@@ -233,7 +238,7 @@ export function AuditLogPage() {
     setPage,
   );
   const showSkeleton =
-    auditQuery.isLoading || pastEnd || (auditQuery.isPlaceholderData && events.length === 0);
+    auditQuery.isPending || pastEnd || (auditQuery.isPlaceholderData && events.length === 0);
 
   const columns: TableColumnsType<AuditEvent> = useMemo(
     () => [
@@ -382,6 +387,7 @@ export function AuditLogPage() {
         }
       />
       <FilterBar>
+        <SavedViewsPicker listKey="audit_log" listState={listState} columns={columnOptions} />
         <Select
           aria-label={t('admin.audit.col_action')}
           value={values.action ?? 'all'}
