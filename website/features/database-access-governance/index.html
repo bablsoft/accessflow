@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Database access governance — AccessFlow</title>
+  <title>Open-source database access governance — AccessFlow</title>
   <meta name="description" content="How AccessFlow governs database access: every query parsed and risk-scored, routed through approval, masked and row-filtered, then snapshotted for replay." />
 
   <link rel="canonical" href="https://accessflow.io/features/database-access-governance/" />
@@ -27,7 +27,7 @@
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="AccessFlow" />
   <meta property="og:locale" content="en_US" />
-  <meta property="og:title" content="Database access governance — AccessFlow" />
+  <meta property="og:title" content="Open-source database access governance — AccessFlow" />
   <meta property="og:description" content="The full path a query takes through AccessFlow — parsed at the proxy, scored by AI, routed to a reviewer, then executed under masking and row-level security." />
   <meta property="og:url" content="https://accessflow.io/features/database-access-governance/" />
   <meta property="og:image" content="https://accessflow.io/og-image.png" />
@@ -37,7 +37,7 @@
   <meta property="og:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
 
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Database access governance — AccessFlow" />
+  <meta name="twitter:title" content="Open-source database access governance — AccessFlow" />
   <meta name="twitter:description" content="The full path a query takes through AccessFlow — parsed at the proxy, scored by AI, routed to a reviewer, then executed under masking and row-level security." />
   <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
   <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -59,12 +59,12 @@
         "@id": "https://accessflow.io/features/database-access-governance/#article",
         "breadcrumb": { "@id": "https://accessflow.io/features/database-access-governance/#breadcrumb" },
         "headline": "Database access governance — every query reviewed before it runs",
-        "name": "Database access governance — AccessFlow",
+        "name": "Open-source database access governance — AccessFlow",
         "description": "The full path a query takes through AccessFlow — parsed at the proxy, scored by AI, routed to a reviewer, then executed under masking and row-level security.",
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-26",
+        "dateModified": "2026-12-30",
         "url": "https://accessflow.io/features/database-access-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/database-access-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -89,11 +89,9 @@
         "alternateName": "bablsoft (maker of AccessFlow)",
         "url": "https://accessflow.io/",
         "logo": "https://accessflow.io/logo.png",
-        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses and outbound APIs.",
+        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
         "sameAs": [
-          "https://github.com/bablsoft",
-          "https://github.com/bablsoft/accessflow",
-          "https://x.com/AccessFlowIO"
+          "https://github.com/bablsoft"
         ]
       },
       {
@@ -101,7 +99,7 @@
         "@id": "https://accessflow.io/#software",
         "name": "AccessFlow",
         "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
-        "sameAs": ["https://github.com/bablsoft/accessflow"],
+        "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
         "url": "https://accessflow.io/",
         "applicationCategory": "DeveloperApplication",
         "publisher": { "@id": "https://accessflow.io/#org" }
@@ -197,13 +195,15 @@
     <div class="wrap docs-layout">
 
       <aside class="docs-sidebar" aria-label="Page table of contents">
-        <details class="docs-sidebar-mobile" open>
+        <details class="docs-sidebar-mobile">
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">Database access governance</p>
+            <a href="#definition">What it is</a>
             <a href="#proxy">The proxy</a>
             <a href="#ai">AI analysis</a>
             <a href="#review">Review and approval</a>
+            <a href="#access-reviews">Access reviews</a>
             <a href="#grouping">Grouped requests</a>
             <a href="#lifecycle">Data lifecycle</a>
             <a href="#teams">Which team is this for</a>
@@ -248,6 +248,11 @@
             <a href="/features/" class="btn btn-ghost">All 12 capabilities</a>
           </div>
         </header>
+
+        <section class="docs-section scroll-pad" id="definition">
+          <h2>What is database access governance?</h2>
+          <p><strong>Database access governance</strong> is the set of controls that decide who may run what against a database, who has to approve it, what data comes back, and how all of that is proved later. It goes further than granting a login: it covers each query, its approval, masking of sensitive data, regular reviews of standing access, and the audit trail.</p>
+        </section>
 
         <section class="docs-section scroll-pad" id="proxy">
           <h2>Every query is parsed before it runs</h2>
@@ -311,6 +316,12 @@
           <p>Notifications go out over email, Slack, Discord, Telegram, Teams, PagerDuty or webhook. ServiceNow and Jira ticketing opens an incident when a query is rejected, escalated, or times out, and a ticket resolution can sync back as the decision. Reviewers can approve straight from Slack, or with one tap on a mobile push behind a step-up check. While a query waits, the reviewer and the submitter can co-author it live — and any edit re-enters review, so an approval is never inherited by different SQL.</p>
           <h3>Emergencies</h3>
           <p>Break-glass exists because the alternative is a shared credential in a password manager. It is gated by a per-user, per-datasource permission that everyone needs including admins; it runs the query immediately, still through the allow-list, masking, row security and row caps; and it pays for that with an instant fan-out to every org admin, a prominent audit entry, and a mandatory retro-review that an admin — never the submitter — must acknowledge. <a href="/docs/configuration/review-workflows/#cfg-review-plans">Review workflow docs →</a> <a href="/docs/configuration/notifications/#cfg-notification-channels">Notification docs →</a></p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="access-reviews">
+          <h2>Reviewing who still needs access</h2>
+          <p>Access that was right in January is often wrong by June. Recertification campaigns make someone look: an admin schedules one for a single datasource or for all of them, and when it opens AccessFlow lists every standing grant and notifies the people who should review it. For each grant a reviewer either certifies that it is still needed or revokes it, and nobody can certify their own. Revoking removes the access.</p>
+          <p>Grants nobody got to by the deadline are kept or revoked, whichever the campaign was set to do. A finished campaign exports as a CSV showing who reviewed what, what they decided and when, which is the evidence SOC 2 and ISO 27001 auditors ask for. API connector access is reviewed the same way, in its own campaigns. <a href="/docs/configuration/review-workflows/#cfg-attestation">Access recertification docs →</a></p>
         </section>
 
         <section class="docs-section scroll-pad" id="grouping">

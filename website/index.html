@@ -63,15 +63,15 @@
         "@id": "https://accessflow.io/#software",
         "name": "AccessFlow",
         "alternateName": ["AccessFlow by bablsoft", "bablsoft AccessFlow"],
-        "sameAs": ["https://github.com/bablsoft/accessflow"],
+        "sameAs": ["https://github.com/bablsoft/accessflow", "https://x.com/AccessFlowIO"],
         "url": "https://accessflow.io/",
-        "description": "Open-source access proxy for SQL and NoSQL databases and cloud data warehouses — PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, ClickHouse, MongoDB, Couchbase, Redis, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB, Neo4j, Snowflake, BigQuery, and Databricks — plus outbound REST, SOAP, GraphQL, and gRPC APIs. AI-reviewed queries and API calls, configurable approval workflows, and a tamper-evident audit log.",
+        "description": "Open-source access proxy for SQL and NoSQL databases and cloud data warehouses — PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, ClickHouse, MongoDB, Couchbase, Redis, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB, Neo4j, Snowflake, BigQuery, and Databricks — plus outbound REST, SOAP, GraphQL, and gRPC APIs and CI/CD deployment approval gates. AI-reviewed queries, API calls and deployment plans, configurable approval workflows, and a tamper-evident audit log.",
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Database & API access governance",
         "operatingSystem": "Linux, macOS, Windows (Docker)",
         "softwareVersion": "2.10.0",
         "datePublished": "2026-04-30",
-        "dateModified": "2026-12-22",
+        "dateModified": "2026-12-30",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "image": "https://accessflow.io/og-image.png",
         "screenshot": "https://accessflow.io/images/docs/dashboard-light.webp",
@@ -101,8 +101,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "publisher": { "@id": "https://accessflow.io/#org" },
-        "codeRepository": "https://github.com/bablsoft/accessflow"
+        "publisher": { "@id": "https://accessflow.io/#org" }
       },
       {
         "@type": "Organization",
@@ -111,11 +110,9 @@
         "alternateName": "bablsoft (maker of AccessFlow)",
         "url": "https://accessflow.io/",
         "logo": "https://accessflow.io/logo.png",
-        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses and outbound APIs.",
+        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
         "sameAs": [
-          "https://github.com/bablsoft",
-          "https://github.com/bablsoft/accessflow",
-          "https://x.com/AccessFlowIO"
+          "https://github.com/bablsoft"
         ]
       },
       {
@@ -136,7 +133,7 @@
         "primaryImageOfPage": "https://accessflow.io/og-image.png",
         "inLanguage": "en",
         "datePublished": "2026-05-14",
-        "dateModified": "2026-12-22"
+        "dateModified": "2026-12-30"
       }
     ]
   }
@@ -254,7 +251,7 @@
             <picture>
               <source srcset="/images/docs/dashboard-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/dashboard-dark.webp"
-                   alt="The AccessFlow dashboard on a demo instance. Four counters show what is waiting on the signed-in reviewer: six query approvals, three API approvals, two deployment approvals and three open anomalies. Four more show their own activity: eight open queries with a trend line and a status bar, three open API requests, two deployments in progress and three AI suggestions. Below, a list of five queries awaiting approval, each badged with its type and an AI risk level from low to critical, sits beside the reviewer's five most recent queries, badged pending review, approved, rejected, failed and executed, above the top of a query-trends chart and a risk-mix ring."
+                   alt="The AccessFlow dashboard on a demo instance. Four counters show what is waiting on the signed-in reviewer: six query approvals, three API approvals, two deployment approvals and three open anomalies. Four more show their own activity: eleven open queries with a trend line and a status bar, three open API requests, three deployments in progress and three AI suggestions. Below, a list of five queries awaiting approval, each badged with its type and an AI risk level from low to critical, sits beside the reviewer's five most recent queries, badged pending review, approved, rejected, failed and executed, above the top of a query-trends chart and a risk-mix ring."
                    fetchpriority="high" width="1440" height="900" />
             </picture>
           </div>
@@ -365,7 +362,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
             </div>
             <h3>Databases</h3>
-            <p>Every SQL and NoSQL query is parsed, classified, checked against your own SQL review rules, AI risk-scored, and routed through human review before it reaches production — with dynamic masking, row-level security, and data-classification tags applied to what comes back. <a class="prose-link" href="/features/database-access-governance/">Database access governance →</a></p>
+            <p>Every query is parsed and classified, and SQL is checked against your own review rules. Your review plan decides which need AI risk scoring, human approval or both — with masking, row-level security and data-classification tags applied to what comes back. <a class="prose-link" href="/features/database-access-governance/">Database access governance →</a></p>
             <div class="feat-visual" aria-hidden="true">
               <span class="chip">SQL review rules</span>
               <span class="chip">AI risk score</span>
@@ -380,12 +377,12 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/><circle cx="8" cy="7" r="1.6" fill="currentColor"/><circle cx="16" cy="17" r="1.6" fill="currentColor"/></svg>
             </div>
             <h3>APIs</h3>
-            <p>Outbound REST, SOAP, GraphQL and gRPC calls flow through the same submit → AI review → approve → execute pipeline, with schema-ingested operation catalogs and connector-level response masking. <a class="prose-link" href="/features/api-access-governance/">API access governance →</a></p>
+            <p>Outbound REST, SOAP and GraphQL calls take the same submit → AI review → approve → execute path, with response masking. gRPC calls can be reviewed but not executed yet. <a class="prose-link" href="/features/api-access-governance/">API access governance →</a></p>
             <div class="feat-visual" aria-hidden="true">
               <span class="chip">REST</span>
               <span class="chip">SOAP</span>
               <span class="chip">GraphQL</span>
-              <span class="chip">gRPC</span>
+              <span class="chip">gRPC (review only)</span>
             </div>
           </div>
 
@@ -423,7 +420,7 @@
         <div class="section-head">
           <span class="eyebrow">Request flow</span>
           <h2>How approval works — from submission to execution, observable at every step.</h2>
-          <p>Every request follows the same predictable path — submitted, AI-analyzed, approved, executed, audited — whether it is a SQL query, an outbound API call, a grouped request, or a CI/CD deployment waiting on its gate.</p>
+          <p>Queries, API calls, grouped requests and CI/CD deployments follow one path: submitted, AI-analyzed, approved, executed, audited. Your review plan decides which checks apply.</p>
         </div>
 
         <div class="flow-grid">
@@ -770,6 +767,10 @@
             <span class="conn-name">Neo4j</span>
             <span class="conn-tag">1-click install</span>
           </div>
+
+        </div>
+        <p class="eyebrow conn-group-label">Data warehouses</p>
+        <div class="conn-grid">
 
           <div class="conn-card">
             <span class="conn-logo"><img src="/db-icons/snowflake.svg" alt="" width="40" height="40" loading="lazy" /></span>

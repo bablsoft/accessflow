@@ -4,7 +4,7 @@ description: Database & API access governance platform — SQL, NoSQL, and API p
 type: application
 version: 0.1.0
 appVersion: 0.1.0
-home: https://github.com/bablsoft/accessflow
+home: https://accessflow.io/
 sources:
   - https://github.com/bablsoft/accessflow
 maintainers:
