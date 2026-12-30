@@ -52,6 +52,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -85,6 +87,7 @@ class DefaultQueryExecutorTest {
             mock(com.bablsoft.accessflow.core.api.QueryEngineCatalog.class);
     private final DryRunPlanner dryRunPlanner = mock(DryRunPlanner.class);
     private final SelectResultCache resultCache = mock(SelectResultCache.class);
+    private final DataChangeCaptureFactory captureFactory = mock(DataChangeCaptureFactory.class);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final ObservationRegistry observationRegistry = ObservationRegistry.create();
 
@@ -118,7 +121,7 @@ class DefaultQueryExecutorTest {
         var dryRunRegistry = new DryRunPlannerRegistry(List.of(dryRunPlanner));
         return new DefaultQueryExecutor(router, lookupService, properties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
-                engineCatalog, dryRunRegistry, resultCache, clock, messageSource,
+                engineCatalog, dryRunRegistry, resultCache, captureFactory, clock, messageSource,
                 observationRegistry);
     }
 
@@ -435,6 +438,45 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void aRecordedWriteWhoseConnectionIsLostBeforeTheCommitChangedNothing() throws SQLException {
+        var capture = mock(DataChangeCapture.class);
+        when(captureFactory.open(any(), any(), anyInt(), anyLong())).thenReturn(Optional.of(capture));
+        when(capture.run(any(), any(), anyInt()))
+                .thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+        verify(capture, never()).commit(any());
+        verify(connection).rollback();
+    }
+
+    @Test
+    void aRecordedWriteWhoseConnectionIsLostDuringTheCommitLeavesTheOutcomeUnknown()
+            throws SQLException {
+        var capture = mock(DataChangeCapture.class);
+        when(captureFactory.open(any(), any(), anyInt(), anyLong())).thenReturn(Optional.of(capture));
+        doThrow(new SQLException("connection reset", "08006")).when(capture).commit(connection);
+
+        assertThatThrownBy(() -> executor.execute(update()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isTrue());
+    }
+
+    @Test
+    void aRecordedBatchWhoseConnectionIsLostDuringTheCommitLeavesTheOutcomeUnknown()
+            throws SQLException {
+        var capture = mock(DataChangeCapture.class);
+        when(captureFactory.open(any(), any(), anyInt(), anyLong())).thenReturn(Optional.of(capture));
+        doThrow(new SQLException("connection reset", "08006")).when(capture).commit(connection);
+
+        assertThatThrownBy(() -> executor.execute(transactionalUpdate()))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isTrue());
+        verify(connection, never()).commit();
+    }
+
+    @Test
     void aStatementStopsWaitingForAnAnswerSomeTimeAfterItsTimeout() throws SQLException {
         var rs = emptyResultSet();
         when(statement.executeQuery()).thenReturn(rs);
@@ -685,7 +727,7 @@ class DefaultQueryExecutorTest {
         var chunkedExecutor = new DefaultQueryExecutor(router, lookupService, chunkedProperties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
                 engineCatalog, new DryRunPlannerRegistry(List.of(dryRunPlanner)), resultCache,
-                clock, messageSource, observationRegistry);
+                mock(DataChangeCaptureFactory.class), clock, messageSource, observationRegistry);
         var batchStmt = mock(PreparedStatement.class);
         when(connection.prepareStatement("INSERT INTO t (id) VALUES (?)")).thenReturn(batchStmt);
         when(batchStmt.executeLargeBatch()).thenReturn(new long[]{1L, 1L}, new long[]{1L});

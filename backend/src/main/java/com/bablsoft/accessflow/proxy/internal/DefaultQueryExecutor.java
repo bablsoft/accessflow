@@ -65,6 +65,7 @@ class DefaultQueryExecutor implements QueryExecutor {
     private final QueryEngineCatalog engineCatalog;
     private final DryRunPlannerRegistry dryRunPlannerRegistry;
     private final SelectResultCache resultCache;
+    private final DataChangeCaptureFactory dataChangeCaptureFactory;
     private final Clock clock;
     private final MessageSource messageSource;
     private final ObservationRegistry observationRegistry;
@@ -194,10 +195,20 @@ class DefaultQueryExecutor implements QueryExecutor {
             }
         }
         observation.lowCardinalityKeyValue("cache", cacheable ? "miss" : "off");
+        // #1656: resolved before the customer database is touched, so a ledger that cannot be
+        // consulted stops the statement instead of letting it run unrecorded.
+        var capture = dataChangeCaptureFactory.open(request, descriptor.dbType(),
+                toTimeoutSeconds(effectiveTimeout), execProps.maxResultBytes());
         boolean writeSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
                 request.queryType(), descriptor.dbType(), toTimeoutSeconds(effectiveTimeout))) {
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
+            if (capture.isPresent()) {
+                var result = runCaptured(connection, capture.get(), rewrite, start, effectiveSql,
+                        effectiveTimeout, request);
+                resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
+                return result;
+            }
             try (PreparedStatement statement = connection.prepareStatement(rewrite.sql())) {
                 statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
                 statement.setFetchSize(Math.min(effectiveMaxRows + 1, execProps.defaultFetchSize()));
@@ -471,6 +482,8 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
         var steps = BatchInsertPlanner.plan(statements, batchable);
         int chunkSize = properties.execution().insertBatchChunkSize();
+        var capture = dataChangeCaptureFactory.open(request, dbType,
+                toTimeoutSeconds(effectiveTimeout), properties.execution().maxResultBytes());
         // A transaction whose connection is lost before the commit is rolled back by the server.
         boolean commitSent = false;
         try (Connection connection = routingResolver.acquire(request.datasourceId(),
@@ -481,8 +494,10 @@ class DefaultQueryExecutor implements QueryExecutor {
             try {
                 for (var step : steps) {
                     totalAffected += switch (step) {
-                        case BatchInsertPlanner.SingleStep single ->
-                                runTransactionalStatement(connection,
+                        case BatchInsertPlanner.SingleStep single -> capture.isPresent()
+                                ? capture.get().run(connection, rewrites[single.statementIndex()],
+                                        single.statementIndex())
+                                : runTransactionalStatement(connection,
                                         rewrites[single.statementIndex()], effectiveTimeout);
                         case BatchInsertPlanner.BatchStep batch ->
                                 runInsertBatch(connection, batch, dbType, effectiveTimeout,
@@ -490,13 +505,13 @@ class DefaultQueryExecutor implements QueryExecutor {
                     };
                 }
                 commitSent = true;
-                connection.commit();
-            } catch (SQLException ex) {
-                try {
-                    connection.rollback();
-                } catch (SQLException rollbackEx) {
-                    ex.addSuppressed(rollbackEx);
+                if (capture.isPresent()) {
+                    capture.get().commit(connection);
+                } else {
+                    connection.commit();
                 }
+            } catch (SQLException | RuntimeException ex) {
+                rollback(connection, ex);
                 throw ex;
             }
             return new UpdateExecutionResult(totalAffected, durationSince(start), appliedPolicyIds,
@@ -505,6 +520,43 @@ class DefaultQueryExecutor implements QueryExecutor {
             log.debug("Transactional SQL execution failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
             throw translateWrite(ex, commitSent, effectiveTimeout, request);
+        }
+    }
+
+    /**
+     * One UPDATE or DELETE and the record of its rows, in one customer transaction (#1656). A
+     * connection lost before the commit is rolled back by the server, so only a failed commit can
+     * leave the outcome unknown.
+     */
+    private UpdateExecutionResult runCaptured(Connection connection, DataChangeCapture capture,
+                                              RowSecurityRewriter.RewriteResult rewrite,
+                                              Instant start, String effectiveSql,
+                                              Duration effectiveTimeout,
+                                              QueryExecutionRequest request) throws SQLException {
+        connection.setAutoCommit(false);
+        boolean commitSent = false;
+        try {
+            long affected = capture.run(connection, rewrite, 0);
+            commitSent = true;
+            capture.commit(connection);
+            return new UpdateExecutionResult(affected, durationSince(start),
+                    rewrite.appliedPolicyIds(), effectiveSql);
+        } catch (SQLException ex) {
+            rollback(connection, ex);
+            log.debug("Recorded SQL execution failed for datasource {}: {}",
+                    request.datasourceId(), ex.getMessage());
+            throw translateWrite(ex, commitSent, effectiveTimeout, request);
+        } catch (RuntimeException ex) {
+            rollback(connection, ex);
+            throw ex;
+        }
+    }
+
+    private static void rollback(Connection connection, Exception cause) {
+        try {
+            connection.rollback();
+        } catch (SQLException rollbackEx) {
+            cause.addSuppressed(rollbackEx);
         }
     }
 
@@ -647,7 +699,7 @@ class DefaultQueryExecutor implements QueryExecutor {
      * cap is applied to them here. Only a row-changing statement's rows are a count of what it
      * changed; anything else that answers with rows (a plan) reports zero.
      */
-    private static long runWrite(PreparedStatement statement, boolean changesRows) throws SQLException {
+    static long runWrite(PreparedStatement statement, boolean changesRows) throws SQLException {
         if (!statement.execute()) {
             return Math.max(updateCount(statement), 0L);
         }
