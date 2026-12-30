@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AccessFlow vs hoop.dev: statement review vs access gateway</title>
-  <meta name="description" content="AccessFlow vs hoop.dev, sourced from hoop.dev's docs: a submit-and-review proxy versus a gateway with native clients and session recording, and where each fits." />
+  <title>hoop.dev alternative: AccessFlow vs hoop.dev compared</title>
+  <meta name="description" content="Looking for a hoop.dev alternative? AccessFlow is a free, self-hosted one for approving queries before they run. Where it fits, where hoop.dev is better." />
 
   <link rel="canonical" href="https://accessflow.io/compare/accessflow-vs-hoop-dev/" />
   <meta name="robots" content="index, follow" />
@@ -27,8 +27,8 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="AccessFlow" />
   <meta property="og:locale" content="en_US" />
-  <meta property="og:title" content="AccessFlow vs hoop.dev: statement review vs access gateway" />
-  <meta property="og:description" content="AccessFlow and hoop.dev compared from hoop.dev's own docs: a proxy you submit statements to versus a gateway your clients connect through, and where hoop.dev wins." />
+  <meta property="og:title" content="hoop.dev alternative: AccessFlow vs hoop.dev compared" />
+  <meta property="og:description" content="AccessFlow as a hoop.dev alternative, checked against hoop.dev's own docs: what it replaces, what it does not, what each one charges for, and where hoop.dev is the better fit." />
   <meta property="og:url" content="https://accessflow.io/compare/accessflow-vs-hoop-dev/" />
   <meta property="og:image" content="https://accessflow.io/og-image.png" />
   <meta property="og:image:type" content="image/png" />
@@ -37,8 +37,8 @@
   <meta property="og:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
 
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="AccessFlow vs hoop.dev: statement review vs access gateway" />
-  <meta name="twitter:description" content="AccessFlow and hoop.dev compared from hoop.dev's own docs: a proxy you submit statements to versus a gateway your clients connect through, and where hoop.dev wins." />
+  <meta name="twitter:title" content="hoop.dev alternative: AccessFlow vs hoop.dev compared" />
+  <meta name="twitter:description" content="AccessFlow as a hoop.dev alternative, checked against hoop.dev's own docs: what it replaces, what it does not, what each one charges for, and where hoop.dev is the better fit." />
   <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
   <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -60,9 +60,9 @@
         "breadcrumb": {
           "@id": "https://accessflow.io/compare/accessflow-vs-hoop-dev/#breadcrumb"
         },
-        "name": "AccessFlow vs hoop.dev: statement review vs access gateway",
-        "headline": "AccessFlow vs hoop.dev: a gateway you connect through versus a proxy you submit to",
-        "description": "AccessFlow and hoop.dev compared from hoop.dev's own docs: a proxy you submit statements to versus a gateway your clients connect through, and where hoop.dev wins.",
+        "name": "hoop.dev alternative: AccessFlow vs hoop.dev compared",
+        "headline": "AccessFlow as a hoop.dev alternative: a proxy you submit to, not one you connect through",
+        "description": "AccessFlow as a hoop.dev alternative, checked against hoop.dev's own docs: what it replaces, what it does not, what each one charges for, and where hoop.dev is the better fit.",
         "inLanguage": "en",
         "datePublished": "2026-09-16",
         "dateModified": "2026-12-30",
@@ -232,7 +232,7 @@
           <summary>On this page</summary>
           <nav class="docs-toc">
             <p class="docs-toc-label">AccessFlow vs hoop.dev</p>
-            <a href="#summary">The short version</a>
+            <a href="#summary">Is it an alternative?</a>
             <a href="#matrix">Side by side</a>
             <a href="#architecture">Where each one sits</a>
             <a href="#accessflow-fit">Where AccessFlow fits</a>
@@ -267,14 +267,14 @@
             </ol>
           </nav>
           <span class="eyebrow">Compare</span>
-          <h1>AccessFlow vs hoop.dev: a gateway you connect through versus a proxy you submit to</h1>
+          <h1>AccessFlow as a hoop.dev alternative: a proxy you submit to, not one you connect through</h1>
           <p>
-            hoop.dev and AccessFlow are both open source, both self-hosted, and both promise that a
-            risky statement gets looked at before it reaches production data. They get there by
-            opposite routes. hoop.dev is a gateway: your existing clients keep connecting, the
-            session is recorded, and rules or a reviewer intervene inline. AccessFlow is a proxy you
-            hand a statement to, which then parses, scores, routes and executes it on your behalf. That
-            one difference explains most of the table below.
+            Yes, AccessFlow is a hoop.dev alternative if what you need is approval, masking and an
+            audit record for database queries. It is not one if you need people to keep connecting
+            with <code>psql</code> or DBeaver, or if you also need SSH, Kubernetes or remote desktop.
+            Both are open source and can run on your own servers. hoop.dev sits on the connection
+            and steps in as statements pass; AccessFlow is where a statement is handed in, checked,
+            approved and run on your behalf.
           </p>
           <div class="hero-cta">
             <a href="/#install" class="btn btn-primary">
@@ -290,10 +290,15 @@
         </div>
 
         <section class="docs-section scroll-pad" id="summary">
-          <h2>The short version</h2>
-          <p><strong>In one line:</strong> hoop.dev lets your existing clients connect through a gateway that records and can hold a command; AccessFlow makes you submit the statement and decides before it runs.</p>
-          <p>Choose hoop.dev when what you want is a single door for engineers to reach infrastructure through, with the tools they already use: <code>psql</code> by hostname, <code>kubectl</code>, SSH, remote desktop and the AWS command line all routed through one gateway that records the session and can hold a command for approval. Its newer sidecar goes further in one direction, sitting in front of a PostgreSQL, SQL Server or HTTP endpoint with a few milliseconds of overhead to block or mask what an AI agent sends and receives. Choose AccessFlow when what you want is a governance record of every statement: submitted through its editor, API or Model Context Protocol (MCP) server, checked against written rules, scored by an AI analyzer, routed by policy through a multi-stage approval chain, executed under row-level security and export controls, and written to an audit log that can prove it has not been edited since.</p>
-          <p>The products meet at the review step. hoop.dev's gateway can require approval of the exact command before it runs; AccessFlow requires it for everything by default and lets policy decide what does not need a person. Where they part is in what surrounds that step: hoop.dev reaches sideways into hosts, clusters and desktops, and AccessFlow reaches downwards into the data with masking, row rewriting, export governance and signed reports, and outwards into API calls and deployments.</p>
+          <h2>Is AccessFlow a hoop.dev alternative?</h2>
+          <p><strong>In one line:</strong> hoop.dev lets existing clients and agents connect and controls what passes; AccessFlow makes you submit the statement and decides before it runs.</p>
+          <ul>
+            <li><strong>Switch to AccessFlow</strong> if you want people and AI agents to submit statements for approval, with row-level security, export controls and single sign-on in the free edition.</li>
+            <li><strong>Stay with hoop.dev</strong> if native database clients, SSH, Kubernetes, remote desktop or session playback are requirements.</li>
+            <li><strong>Look elsewhere</strong> if neither describes you: <a href="/compare/accessflow-vs-bytebase/">Bytebase</a> for schema migrations, <a href="/compare/open-source-teleport-database-access-alternative/">Teleport</a> for certificate-based access to servers and databases, or a commercial platform, covered in our <a href="/compare/open-source-strongdm-alternative/">StrongDM comparison</a>.</li>
+          </ul>
+          <p>The products meet at the review step. hoop.dev's sidecar can hold a statement for a person when its risk level calls for it, and its gateway can ask for approval of an exact command. In AccessFlow that step is the centre of the product: a review plan sends each statement through named approval stages, and policies decide which ones do not need a person. Where they part is in what surrounds that step. hoop.dev reaches sideways into servers, clusters and desktops. AccessFlow reaches into the data, with masking, row rewriting, export rules and signed reports, and outwards into API calls and deployments.</p>
+          <p>Cost is the other difference. hoop.dev's free plan covers one sidecar with one guardrail rule and one masking rule, and it lists its gateway, the part that handles people signing in and requesting access, as Enterprise. AccessFlow has one edition, free, with no rule limits.</p>
         </section>
 
         <section class="docs-section scroll-pad" id="matrix">
