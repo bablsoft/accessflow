@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import { usePreferencesStore } from '@/store/preferencesStore';
-import type { AuditEvent } from '@/types/api';
+import type { AuditEvent, SavedView } from '@/types/api';
 
 const AGENT = '11111111-1111-4111-8111-111111111111';
 const ALICE = '22222222-2222-4222-8222-222222222222';
@@ -17,6 +17,14 @@ vi.mock('@/api/admin', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
   return { ...actual, listAuditEvents: (...args: unknown[]) => listAuditEvents(...args) };
 });
+
+const { listSavedViewsMock } = vi.hoisted(() => ({
+  listSavedViewsMock: vi.fn(() => Promise.resolve([] as SavedView[])),
+}));
+vi.mock('@/api/savedViews', async () => ({
+  ...(await vi.importActual<typeof import('@/api/savedViews')>('@/api/savedViews')),
+  listSavedViews: listSavedViewsMock,
+}));
 
 const { AuditLogPage } = await import('../AuditLogPage');
 
@@ -243,5 +251,39 @@ describe('AuditLogPage — list state in the URL and columns (#1506)', () => {
     );
     expect(titles()).not.toContain('IP');
     expect(titles()).toContain('When');
+  });
+
+  describe('with a default view (#1507)', () => {
+    beforeEach(() => {
+      listSavedViewsMock.mockReset().mockResolvedValue([
+        {
+          id: 'v-1',
+          list: 'audit_log',
+          name: 'Sign-ins',
+          is_default: true,
+          state: { v: 1, filters: { action: 'USER_LOGIN' }, sort: 'createdAt,asc', hidden_columns: ['ip_address'] },
+          created_at: '',
+          updated_at: '',
+        },
+      ]);
+    });
+
+    it('opens a bare visit with it, after a skeleton rather than "no events"', async () => {
+      const { container } = render(wrap(<AuditLogPage />));
+      expect(container.querySelector('.ant-skeleton')).not.toBeNull();
+      await screen.findByText('CI bot');
+      expect(listAuditEvents.mock.calls).toEqual([
+        [expect.objectContaining({ action: 'USER_LOGIN', sort: 'createdAt,asc' })],
+      ]);
+      expect(container.querySelector('thead')!.textContent).not.toContain('IP');
+    });
+
+    it('never overrides a link to one actor', async () => {
+      render(wrap(<AuditLogPage />, `/admin/audit-log?actor_id=${AGENT}`));
+      await screen.findByText('CI bot');
+      expect(listAuditEvents.mock.calls).toEqual([
+        [{ actor_id: AGENT, sort: 'createdAt,desc', page: 0, size: 20 }],
+      ]);
+    });
   });
 });

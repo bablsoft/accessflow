@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   readListParams,
   writeListParams,
@@ -8,12 +8,22 @@ import {
 } from '@/utils/listUrlParams';
 
 export interface ListUrlState<S extends ListUrlSpec> {
+  spec: S;
   values: ListUrlValues<S>;
   /** Changes the named parameters and, unless the patch sets it, returns to the first page. */
   set: (patch: Partial<ListUrlValues<S>>) => void;
   /** Drops every parameter of the list. */
   reset: () => void;
+  /**
+   * Identifies the history entry while the visit is fresh: its URL has no parameter of the list and
+   * the list has not written to it. `null` otherwise, also after a reload or *Back* to an entry whose
+   * filters the user cleared.
+   */
+  freshEntry: string | null;
 }
+
+/** Marks a history entry the list has written to. The browser keeps it over a reload. */
+const WRITTEN = 'listStateWritten';
 
 /**
  * Keeps a list's filters, sort and page in the URL, so a reload, back navigation and a pasted link
@@ -21,17 +31,24 @@ export interface ListUrlState<S extends ListUrlSpec> {
  */
 export function useListUrlState<S extends ListUrlSpec>(spec: S): ListUrlState<S> {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const entryState = location.state as Record<string, unknown> | null;
   // React Router does not queue updates: each one starts from the last rendered URL. Two changes
   // before the next render would lose the first, so they build on this ref instead.
   const latest = useRef(searchParams);
+  const latestEntryState = useRef(entryState);
   useEffect(() => {
     latest.current = searchParams;
-  }, [searchParams]);
+    latestEntryState.current = entryState;
+  }, [searchParams, entryState]);
 
   const write = useCallback(
     (next: URLSearchParams) => {
       latest.current = next;
-      setSearchParams(next, { replace: true });
+      setSearchParams(next, {
+        replace: true,
+        state: { ...latestEntryState.current, [WRITTEN]: true },
+      });
     },
     [setSearchParams],
   );
@@ -46,5 +63,7 @@ export function useListUrlState<S extends ListUrlSpec>(spec: S): ListUrlState<S>
   }, [spec, write]);
 
   const values = useMemo(() => readListParams(searchParams, spec), [searchParams, spec]);
-  return { values, set, reset };
+  const fresh =
+    !entryState?.[WRITTEN] && !Object.keys(spec).some((name) => searchParams.has(name));
+  return { spec, values, set, reset, freshEntry: fresh ? location.key : null };
 }

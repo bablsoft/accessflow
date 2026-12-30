@@ -7869,6 +7869,28 @@
     },
     "filters": {
       "invalid_id": "Keine gültige ID, der Filter wird nicht angewendet"
+    },
+    "views": {
+      "label": "Gespeicherte Ansichten",
+      "actions": "Aktionen für Ansichten",
+      "all": "Alle",
+      "save_as": "Als neue Ansicht speichern",
+      "update": "„{{name}}“ aktualisieren",
+      "rename": "Ansicht umbenennen",
+      "set_default": "Als Standard festlegen",
+      "remove_default": "Standard entfernen",
+      "delete_confirm_title": "Diese Ansicht löschen?",
+      "delete_confirm_body": "„{{name}}“ wird aus jedem Browser entfernt, in dem Sie sich anmelden. Die Liste behält ihre aktuellen Filter.",
+      "default_badge": "Standard",
+      "modified_hint": "Geändert",
+      "name_label": "Name",
+      "name_required": "Geben Sie einen Namen ein",
+      "name_max": "Der Name darf höchstens {{max}} Zeichen lang sein",
+      "make_default": "Als meinen Standard festlegen",
+      "saved": "Ansicht gespeichert",
+      "deleted": "Ansicht gelöscht",
+      "load_error": "Ihre gespeicherten Ansichten konnten nicht geladen werden",
+      "save_error": "Die Ansicht konnte nicht geändert werden"
     }
   }
 }

@@ -13,8 +13,8 @@ export interface TriageKeyHandlers {
 }
 
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="combobox"]';
-/** Its popup is worked with the keyboard, where a stray `A` must not approve the row behind it. */
-const COLUMN_CHOOSER = '.af-column-chooser';
+/** Their popups are worked with the keyboard, where a stray `A` must not approve the row behind them. */
+const TOOLBAR_POPUPS = '.af-column-chooser, .af-saved-views';
 /** Sorts on Enter (#1506). */
 const SORTABLE_HEADER = '.ant-table-column-has-sorters';
 
@@ -35,7 +35,7 @@ export function useTriageKeys(handlers: TriageKeyHandlers): void {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.(`${TYPING}, ${COLUMN_CHOOSER}`) || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) {
+      if (target?.closest?.(`${TYPING}, ${TOOLBAR_POPUPS}`) || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) {
         return;
       }
       const { ids, activeId, onActiveChange, onOpen, onApprove, onReject, onHelp } = ref.current;

@@ -2523,6 +2523,36 @@ export type AuditLogPage = PageEnvelope<AuditEvent>;
 /** A list whose columns the user can choose (#1506); the server's `SavedViewList` has the same names. */
 export type ListKey = 'queries' | 'audit_log' | 'reviews_queries';
 
+/**
+ * What a saved view restores (#1507). The server stores it without reading it, and another version of
+ * the app may have written it: read it through `parseViewState`, never directly.
+ */
+export interface SavedViewState {
+  v: number;
+  /** The list's URL parameters that differ from their defaults, without dates and page. */
+  filters: Record<string, string>;
+  /** Only on a list that offers a sort. */
+  sort?: string;
+  hidden_columns: string[];
+}
+
+export interface SavedView {
+  id: string;
+  list: ListKey;
+  name: string;
+  is_default: boolean;
+  state: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A write replaces all three fields. */
+export interface SaveSavedViewInput {
+  name: string;
+  is_default: boolean;
+  state: SavedViewState | SavedView['state'];
+}
+
 export interface AuditLogFilters {
   actor_id?: string;
   /** Rows whose metadata names this person as the on-behalf-of principal (#874). */
