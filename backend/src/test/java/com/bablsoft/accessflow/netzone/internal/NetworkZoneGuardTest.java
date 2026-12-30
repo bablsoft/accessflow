@@ -403,6 +403,20 @@ class NetworkZoneGuardTest {
         verify(inv).proceed();
     }
 
+    /** The zone rebuilds the filter; the text and the limit on whose SQL it searches must survive that. */
+    @Test
+    void aRestrictedQueryListKeepsItsTextSearch() throws Throwable {
+        var filter = new QueryListFilter(ORG, null, null, null, null, null, null, null, null, false, "orders", USER);
+        Object[] args = {filter, PageRequest.of(0, 20)};
+
+        guard.invoke(invocation(queries, method(QueryRequestLookupService.class, "findForOrganization"), null, args));
+
+        var restricted = (QueryListFilter) args[0];
+        assertThat(restricted.datasourceIds()).containsExactly(DEV_DS);
+        assertThat(restricted.search()).isEqualTo("orders");
+        assertThat(restricted.sqlSearchSubmitterId()).isEqualTo(USER);
+    }
+
     @Test
     void aPageNumberPastTheEndNeverOverflows() throws Throwable {
         var requested = PageRequest.of(Integer.MAX_VALUE, 100);
