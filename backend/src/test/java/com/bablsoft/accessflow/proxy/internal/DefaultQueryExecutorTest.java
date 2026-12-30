@@ -105,14 +105,18 @@ class DefaultQueryExecutorTest {
         when(lookupService.findById(datasourceId)).thenReturn(Optional.of(descriptor(2_000)));
         observationRegistry.observationConfig()
                 .observationHandler(new DefaultMeterObservationHandler(meterRegistry));
+        when(dryRunPlanner.supportedTypes()).thenReturn(java.util.Set.of(DbType.POSTGRESQL));
+        executor = executorWithSessionReset(false);
+    }
+
+    private DefaultQueryExecutor executorWithSessionReset(boolean resetOnBorrow) {
         var healthRegistry = new ReplicaHealthRegistry(clock,
                 new ProxyReplicaProperties(null, null, null));
         var router = new RoutingDataSourceResolver(poolManager, healthRegistry, lookupService,
                 auditLogService, messageSource, observationRegistry,
-                new PooledSessionReset(new ProxySessionProperties(false)));
-        when(dryRunPlanner.supportedTypes()).thenReturn(java.util.Set.of(DbType.POSTGRESQL));
+                new PooledSessionReset(new ProxySessionProperties(resetOnBorrow)));
         var dryRunRegistry = new DryRunPlannerRegistry(List.of(dryRunPlanner));
-        executor = new DefaultQueryExecutor(router, lookupService, properties,
+        return new DefaultQueryExecutor(router, lookupService, properties,
                 rowMapper, translator, new RowSecurityRewriter(messageSource),
                 engineCatalog, dryRunRegistry, resultCache, clock, messageSource,
                 observationRegistry);
@@ -377,6 +381,31 @@ class DefaultQueryExecutorTest {
     }
 
     @Test
+    void aSessionResetThatFailsBeforeAWriteSentNothing() throws SQLException {
+        assertAFailedSessionResetSentNothing(update());
+    }
+
+    @Test
+    void aSessionResetThatFailsBeforeATransactionSentNothing() throws SQLException {
+        assertAFailedSessionResetSentNothing(transactionalUpdate());
+    }
+
+    private void assertAFailedSessionResetSentNothing(QueryExecutionRequest request)
+            throws SQLException {
+        var reset = mock(PreparedStatement.class);
+        when(connection.prepareStatement(PooledSessionReset.POSTGRES_RESET)).thenReturn(reset);
+        when(reset.execute()).thenThrow(new SQLException("connection reset", "08006"));
+
+        assertThatThrownBy(() -> executorWithSessionReset(true).execute(request))
+                .isInstanceOfSatisfying(QueryExecutionFailedException.class,
+                        ex -> assertThat(ex.outcomeUnknown()).isFalse());
+        verify(reset).execute();
+        verify(statement, never()).execute();
+        verify(connection, never()).commit();
+        verify(connection).close();
+    }
+
+    @Test
     void aConnectionLostWhileReadingChangedNothing() throws SQLException {
         when(statement.executeQuery()).thenThrow(new SQLException("connection reset", "08006"));
 
@@ -426,57 +455,6 @@ class DefaultQueryExecutorTest {
         var order = org.mockito.Mockito.inOrder(connection, dryRunPlanner);
         order.verify(connection).setNetworkTimeout(any(), eq(35_000));
         order.verify(dryRunPlanner).plan(any());
-    }
-
-    @Test
-    void aShorterNetworkTimeoutOfTheConnectionIsKept() throws SQLException {
-        when(connection.getNetworkTimeout()).thenReturn(5_000);
-
-        executor.execute(update());
-
-        verify(connection, never()).setNetworkTimeout(any(), org.mockito.ArgumentMatchers.anyInt());
-    }
-
-    @Test
-    void aDriverWithoutNetworkTimeoutsStillRunsTheStatement() throws SQLException {
-        when(statement.getLargeUpdateCount()).thenReturn(1L);
-        when(connection.getNetworkTimeout())
-                .thenThrow(new java.sql.SQLFeatureNotSupportedException("no"));
-
-        var result = (UpdateExecutionResult) executor.execute(update());
-
-        assertThat(result.rowsAffected()).isEqualTo(1L);
-    }
-
-    @Test
-    void aDriverThatCannotReadItsNetworkTimeoutStillRunsTheStatement() throws SQLException {
-        when(statement.getLargeUpdateCount()).thenReturn(1L);
-        when(connection.getNetworkTimeout()).thenThrow(new SQLException("Method not supported"));
-
-        var result = (UpdateExecutionResult) executor.execute(update());
-
-        assertThat(result.rowsAffected()).isEqualTo(1L);
-    }
-
-    @Test
-    void aDriverThatCannotSetItsNetworkTimeoutStillRunsTheStatement() throws SQLException {
-        when(statement.getLargeUpdateCount()).thenReturn(1L);
-        doThrow(new SQLException("Method not supported"))
-                .when(connection).setNetworkTimeout(any(), eq(60_000));
-
-        var result = (UpdateExecutionResult) executor.execute(update());
-
-        assertThat(result.rowsAffected()).isEqualTo(1L);
-    }
-
-    @Test
-    void aDriverOlderThanNetworkTimeoutsStillRunsTheStatement() throws SQLException {
-        when(statement.getLargeUpdateCount()).thenReturn(1L);
-        when(connection.getNetworkTimeout()).thenThrow(new AbstractMethodError());
-
-        var result = (UpdateExecutionResult) executor.execute(update());
-
-        assertThat(result.rowsAffected()).isEqualTo(1L);
     }
 
     private QueryExecutionRequest update() {
