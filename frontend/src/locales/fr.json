@@ -7785,5 +7785,20 @@
     "open": "Mises à jour en direct connectées",
     "reconnecting": "Reconnexion aux mises à jour en direct…",
     "connecting": "Connexion aux mises à jour en direct…"
+  },
+  "lists": {
+    "columns": {
+      "button": "Colonnes",
+      "aria": "Colonnes à afficher",
+      "reset": "Rétablir les valeurs par défaut",
+      "locked_hint": "Toujours affichée"
+    },
+    "sort": {
+      "newest": "Afficher les plus récentes d’abord",
+      "oldest": "Afficher les plus anciennes d’abord"
+    },
+    "filters": {
+      "invalid_id": "ID non valide : ce filtre n’est pas appliqué"
+    }
   }
 }

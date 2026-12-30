@@ -6,6 +6,7 @@ import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
+import { usePreferencesStore } from '@/store/preferencesStore';
 import type { PendingReviewsPage } from '@/types/api';
 
 const {
@@ -59,13 +60,13 @@ function pendingPage(): PendingReviewsPage {
   };
 }
 
-function wrap(node: ReactNode) {
+function wrap(node: ReactNode, entry = '/reviews') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <App>{node}</App>
       </MemoryRouter>
     </QueryClientProvider>
@@ -542,6 +543,7 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
   }
 
   beforeEach(() => {
+    usePreferencesStore.setState({ listColumns: {} });
     listPendingReviewsMock.mockReset();
     approveQueryMock.mockReset();
     useAuthStore.setState({
@@ -596,6 +598,60 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
       page: 1,
       size: 20,
     });
+  });
+
+  it('restores the sort and page from the URL, with a tie-breaker for oldest first (#1506)', async () => {
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(rows(20, page, 45)),
+    );
+    render(wrap(<QueryReviewsTab />, '/reviews?tab=queries&sort=createdAt,asc&page=1'));
+    await screen.findByText('10000000');
+    expect(listPendingReviewsMock.mock.calls).toEqual([
+      [{ page: 1, size: 20, sort: 'createdAt,id,asc' }],
+    ]);
+  });
+
+  it('sorts from the Created header, back on the first page and without a selection', async () => {
+    listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
+      Promise.resolve(rows(20, page, 45)),
+    );
+    const { container } = render(wrap(<QueryReviewsTab />, '/reviews?page=1'));
+    await screen.findByText('10000000');
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    });
+    expect(screen.getByRole('toolbar')).toBeTruthy();
+
+    const header = container.querySelector('.ant-table-column-has-sorters')!;
+    await act(async () => {
+      fireEvent.click(header);
+    });
+    await screen.findByText('00000000');
+    expect(listPendingReviewsMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      sort: 'createdAt,id,asc',
+    });
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('.ant-table-column-has-sorters')!);
+    });
+    await waitFor(() =>
+      expect(listPendingReviewsMock).toHaveBeenLastCalledWith({ page: 0, size: 20 }),
+    );
+  });
+
+  it('hides a chosen column but never the row status or the actions', async () => {
+    usePreferencesStore.setState({
+      listColumns: { reviews_queries: ['datasource', 'status', 'actions', 'id'] },
+    });
+    listPendingReviewsMock.mockResolvedValue(rows(1, 0, 1));
+    const { container } = render(wrap(<QueryReviewsTab />));
+    await screen.findByText('00000000');
+    const titles = container.querySelector('thead')!.textContent;
+    expect(titles).not.toContain('Datasource');
+    for (const title of ['ID', 'Status', 'Actions']) expect(titles).toContain(title);
   });
 
   it('drops the bulk selection when the page changes', async () => {

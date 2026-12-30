@@ -7785,5 +7785,20 @@
     "open": "Live updates connected",
     "reconnecting": "Reconnecting to live updates…",
     "connecting": "Connecting to live updates…"
+  },
+  "lists": {
+    "columns": {
+      "button": "Columns",
+      "aria": "Columns to show",
+      "reset": "Reset to default",
+      "locked_hint": "Always shown"
+    },
+    "sort": {
+      "newest": "Show newest first",
+      "oldest": "Show oldest first"
+    },
+    "filters": {
+      "invalid_id": "Not a valid ID, so this filter is not applied"
+    }
   }
 }

@@ -9,6 +9,7 @@ import {
   type PreferencesState,
   type ThemeMode,
 } from '@/store/preferencesStore';
+import type { ListKey } from '@/types/api';
 
 /** The store fields that follow the user to any browser. Every other field stays in this one. */
 export type SyncedPreferences = Pick<
@@ -19,6 +20,7 @@ export type SyncedPreferences = Pick<
   | 'navPinned'
   | 'dashboardWidgets'
   | 'dashboardTrendsRange'
+  | 'listColumns'
   | 'setupProgressCollapsed'
   | 'setupProgressSkipped'
 >;
@@ -31,6 +33,8 @@ interface SyncedKey {
   key: string;
   fields: readonly (keyof SyncedPreferences)[];
   select: (state: SyncedPreferences) => unknown;
+  /** The part of `fields` this key covers, when several keys share a field. */
+  slice?: (state: SyncedPreferences) => unknown;
   /**
    * Whether the user never set this up. Only for a value whose default differs between releases;
    * the others are compared with today's default.
@@ -39,9 +43,9 @@ interface SyncedKey {
   /**
    * The state a stored value stands for, or `null` when it does not have the expected shape. After
    * a change of shape this must still accept the old one: an older client on another device goes on
-   * writing it.
+   * writing it. `state` is what the value is applied to; a key that shares its field keeps the rest.
    */
-  parse: (value: unknown) => Partial<SyncedPreferences> | null;
+  parse: (value: unknown, state: SyncedPreferences) => Partial<SyncedPreferences> | null;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -72,6 +76,21 @@ const isBoolean = (value: unknown): value is boolean => typeof value === 'boolea
 
 const THEMES: readonly ThemeMode[] = ['light', 'dark'];
 const TRENDS_RANGES: readonly DashboardTrendsRange[] = ['7d', '30d', '90d'];
+
+/**
+ * One key per list, so two devices that change different lists never overwrite each other. Column
+ * keys are kept as they are: only the page knows which exist.
+ */
+const listColumnsKey = (list: ListKey): SyncedKey => ({
+  key: `lists.${list}`,
+  fields: ['listColumns'],
+  slice: (s) => s.listColumns[list],
+  select: (s) => ({ hidden_columns: s.listColumns[list] ?? [] }),
+  parse: (value, state) =>
+    isObject(value) && isStringArray(value.hidden_columns)
+      ? { listColumns: { ...state.listColumns, [list]: value.hidden_columns } }
+      : null,
+});
 
 export const SYNCED_KEYS: readonly SyncedKey[] = [
   {
@@ -153,13 +172,18 @@ export const SYNCED_KEYS: readonly SyncedKey[] = [
           }
         : null,
   },
+  listColumnsKey('queries'),
+  listColumnsKey('audit_log'),
+  listColumnsKey('reviews_queries'),
 ];
 
 /** Equal as JSON, whatever the member order: the server does not keep it. */
 const sameValue = (a: unknown, b: unknown): boolean => hashKey([a]) === hashKey([b]);
 
 const sameFields = (codec: SyncedKey, a: SyncedPreferences, b: SyncedPreferences): boolean =>
-  codec.fields.every((field) => a[field] === b[field]);
+  codec.slice
+    ? codec.slice(a) === codec.slice(b)
+    : codec.fields.every((field) => a[field] === b[field]);
 
 const pickFields = (codec: SyncedKey, state: SyncedPreferences): Partial<SyncedPreferences> =>
   Object.fromEntries(codec.fields.map((field) => [field, state[field]]));
@@ -234,15 +258,19 @@ export function reconcile(
     ).forEach(({ key }) => dirty.add(key));
   }
 
+  // One after another: keys that share a field each build on what the one before left there.
   const applied = SYNCED_KEYS.filter(
     ({ key }) => has(key) && !dirty.has(key) && !keepLocal.includes(key),
-  ).map((codec) => {
-    const parsed = codec.parse(document[codec.key]);
-    if (!parsed) return {};
+  ).reduce<Partial<SyncedPreferences>>((changes, codec) => {
+    const before = { ...current, ...changes };
+    const parsed = codec.parse(document[codec.key], before);
+    if (!parsed) return changes;
     // An equal value keeps the old references, so a refetch renders nothing.
-    return sameValue(codec.select({ ...current, ...parsed }), codec.select(current)) ? {} : parsed;
-  });
-  return Object.assign({}, claimed, ...applied, {
+    return sameValue(codec.select({ ...before, ...parsed }), codec.select(before))
+      ? changes
+      : { ...changes, ...parsed };
+  }, {});
+  return Object.assign({}, claimed, applied, {
     syncAdopted: true,
     syncDirty: [...dirty],
   }) as Partial<SyncState>;

@@ -126,6 +126,47 @@ test.describe.serial('admin audit log — list, filter, drawer, chain verify', (
     await expect(table.locator('tr', { hasText: 'USER_LOGIN' })).toHaveCount(0);
   });
 
+  // #1506 — filters, sort and page live in the URL.
+  test('filter and sort survive a reload, and an actor_id link filters by that user', async ({
+    page,
+    request,
+  }) => {
+    await login(page);
+    await page.goto('/admin/audit-log');
+    await waitForAuditListReady(page);
+    await selectActionFilter(page, 'DATASOURCE_CREATED');
+    await expect(page).toHaveURL(/[?&]action=DATASOURCE_CREATED(&|$)/);
+
+    const oldest = page.waitForResponse(
+      (r) => /\/admin\/audit-log\?.*sort=createdAt(,|%2C)asc/.test(r.url()) && r.ok(),
+      { timeout: 15_000 },
+    );
+    const when = page.getByRole('columnheader', { name: /^When/ });
+    await when.click();
+    await oldest;
+    await expect(when).toHaveAttribute('aria-sort', 'ascending');
+
+    await page.reload();
+    const table = page.getByRole('table');
+    await expect(table.locator('tr').filter({ hasText: 'DATASOURCE_CREATED' }).first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(table.locator('tr', { hasText: 'USER_LOGIN' })).toHaveCount(0);
+    await expect(when).toHaveAttribute('aria-sort', 'ascending');
+
+    const me = await request.get(`${apiBase()}/api/v1/me`, {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+    });
+    const { id } = (await me.json()) as { id: string };
+    const byActor = page.waitForResponse(
+      (r) => /\/admin\/audit-log\?/.test(r.url()) && r.url().includes(`actorId=${id}`),
+      { timeout: 15_000 },
+    );
+    await page.goto(`/admin/audit-log?actor_id=${id}&action=NOPE&page=x`);
+    expect((await byActor).status()).toBe(200);
+    await expect(page.getByLabel('Actor user id')).toHaveValue(id);
+  });
+
   test('clicking a row opens the drawer and renders the metadata JSON', async ({
     page,
   }) => {

@@ -1,15 +1,22 @@
-import { useMemo, useState } from 'react';
-import { Alert, Button, DatePicker, Drawer, Input, Select, Skeleton, Space, message } from 'antd';
-import type { Dayjs } from 'dayjs';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, Button, DatePicker, Drawer, Select, Skeleton, Space, message } from 'antd';
+import type { TableColumnsType } from 'antd';
+import dayjs from 'dayjs';
 import {
   DownloadOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
-import { useSearchParams } from 'react-router-dom';
+import {
+  ColumnChooser,
+  DataTable,
+  FilterBar,
+  FilterInput,
+  Page,
+  PageBody,
+} from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Avatar } from '@/components/common/Avatar';
@@ -22,9 +29,22 @@ import {
   verifyAuditChain,
   type AuditLogExportResult,
 } from '@/api/admin';
+import { useColumnVisibility } from '@/hooks/useColumnVisibility';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useListUrlState } from '@/hooks/useListUrlState';
 import { adminErrorMessage, apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { createdSortColumn, onCreatedSort } from '@/utils/createdSort';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
+import {
+  createdSortParam,
+  enumParam,
+  instantParam,
+  isUuid,
+  pageParam,
+  textParam,
+  uuidParam,
+} from '@/utils/listUrlParams';
 import { userDisplay } from '@/utils/userDisplay';
 import type { AuditChainResult, AuditEvent, AuditLogFilters } from '@/types/api';
 import { downloadBlob } from '@/utils/downloadBlob';
@@ -114,6 +134,22 @@ const ACTIONS = [
   'SERVICE_ACCOUNT_DELEGATION_REVOKED',
 ];
 
+// A service account's Activity tab opens ?actor_id=<agent> (#875): keep these names.
+const URL_PARAMS = {
+  action: enumParam(ACTIONS),
+  resource_type: enumParam(RESOURCE_TYPES),
+  actor_id: uuidParam(),
+  on_behalf_of_user_id: uuidParam(),
+  application_name: textParam(),
+  resource_id: uuidParam(),
+  from: instantParam(),
+  to: instantParam(),
+  sort: createdSortParam(),
+  page: pageParam(),
+};
+
+const LOCKED_COLUMNS = ['created_at'];
+
 const actionColor = (a: string): string => {
   if (
     a.includes('REJECTED') ||
@@ -132,21 +168,8 @@ const actionColor = (a: string): string => {
 
 export function AuditLogPage() {
   const { t } = useTranslation();
-  // Deep links pre-filter the log: a service account's Activity tab opens ?actor_id=<agent>, and
-  // an on-behalf-of chip can open ?on_behalf_of_user_id=<person> (#875). Read once, then local.
-  const [searchParams] = useSearchParams();
-  const [page, setPage] = useState(0);
-  const [action, setAction] = useState<string>('all');
-  const [resourceType, setResourceType] = useState<string>('all');
-  const [actorId, setActorId] = useState(() => searchParams.get('actor_id') ?? '');
-  const [onBehalfOfUserId, setOnBehalfOfUserId] = useState(
-    () => searchParams.get('on_behalf_of_user_id') ?? '',
-  );
-  const [applicationName, setApplicationName] = useState(
-    () => searchParams.get('application_name') ?? '',
-  );
-  const [resourceId, setResourceId] = useState('');
-  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  const { values, set } = useListUrlState(URL_PARAMS);
+  const { page, sort } = values;
   const [detail, setDetail] = useState<AuditEvent | null>(null);
   const [chainResult, setChainResult] = useState<AuditChainResult | null>(null);
   const [chainError, setChainError] = useState<string | null>(null);
@@ -167,19 +190,19 @@ export function AuditLogPage() {
 
   const filters: AuditLogFilters = useMemo(
     () => ({
-      page,
+      page: values.page,
       size: PAGE_SIZE,
-      sort: 'createdAt,DESC',
-      action: action === 'all' ? undefined : action,
-      resource_type: resourceType === 'all' ? undefined : resourceType,
-      actor_id: actorId.trim() || undefined,
-      on_behalf_of_user_id: onBehalfOfUserId.trim() || undefined,
-      application_name: applicationName.trim() || undefined,
-      resource_id: resourceId.trim() || undefined,
-      from: range?.[0]?.toISOString(),
-      to: range?.[1]?.toISOString(),
+      sort: values.sort,
+      action: values.action ?? undefined,
+      resource_type: values.resource_type ?? undefined,
+      actor_id: values.actor_id ?? undefined,
+      on_behalf_of_user_id: values.on_behalf_of_user_id ?? undefined,
+      application_name: values.application_name || undefined,
+      resource_id: values.resource_id ?? undefined,
+      from: values.from ?? undefined,
+      to: values.to ?? undefined,
     }),
-    [page, action, resourceType, actorId, onBehalfOfUserId, applicationName, resourceId, range],
+    [values],
   );
 
   const exportCsv = useMutation({
@@ -198,9 +221,135 @@ export function AuditLogPage() {
   const auditQuery = useQuery({
     queryKey: auditKeys.list(filters),
     queryFn: () => listAuditEvents(filters),
+    // The table stays mounted while another order or page loads, so its header keeps the focus.
+    placeholderData: keepPreviousData,
   });
 
   const events = auditQuery.data?.content ?? [];
+  const setPage = useCallback((next: number) => set({ page: next }), [set]);
+  const pastEnd = useLastPageFallback(
+    page,
+    auditQuery.isPlaceholderData ? undefined : auditQuery.data?.total_pages,
+    setPage,
+  );
+  const showSkeleton =
+    auditQuery.isLoading || pastEnd || (auditQuery.isPlaceholderData && events.length === 0);
+
+  const columns: TableColumnsType<AuditEvent> = useMemo(
+    () => [
+      {
+        title: t('admin.audit.col_when'),
+        key: 'created_at',
+        ...createdSortColumn(sort, t),
+        dataIndex: 'created_at',
+        width: 120,
+        render: (v) => <span className="muted">{timeAgo(v)}</span>,
+      },
+      {
+        title: t('admin.audit.col_actor'),
+        key: 'actor',
+        width: 220,
+        render: (_v, e) => {
+          const name = userDisplay(e.actor_display_name, e.actor_email)
+            || t('admin.audit.actor_unknown');
+          const onBehalfOfId = e.metadata.on_behalf_of_user_id;
+          return (
+            <div className="u-flex u-items-center u-gap-2">
+              <Avatar name={name} size={20} />
+              <div>
+                <div className="u-text-xs">{name}</div>
+                {e.actor_email && (
+                  <div className="mono muted u-text-2xs">
+                    {e.actor_email}
+                  </div>
+                )}
+                {e.metadata.service_account === true && (
+                  <div className="muted u-text-2xs">
+                    {t('admin.audit.via_service_account')}
+                  </div>
+                )}
+                <OnBehalfOfTag
+                  email={e.on_behalf_of_email}
+                  userId={typeof onBehalfOfId === 'string' ? onBehalfOfId : null}
+                />
+                {typeof e.metadata.application_name === 'string' && (
+                  <div className="u-text-2xs">
+                    <ClientApplicationTag
+                      name={e.metadata.application_name}
+                      source={
+                        typeof e.metadata.application_name_source === 'string'
+                          ? e.metadata.application_name_source
+                          : null
+                      }
+                      testId={`audit-application-${e.id}`}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        title: t('admin.audit.col_action'),
+        key: 'action',
+        dataIndex: 'action',
+        width: 230,
+        render: (v) => (
+          <span
+            className="mono u-text-xs u-fw-500"
+            style={{ color: actionColor(v) }}
+          >
+            {v}
+          </span>
+        ),
+      },
+      {
+        title: t('admin.audit.col_resource'),
+        key: 'resource_type',
+        dataIndex: 'resource_type',
+        width: 150,
+        render: (v) => (
+          <span className="mono u-text-xs">
+            {v}
+          </span>
+        ),
+      },
+      {
+        title: t('admin.audit.col_resource_id'),
+        key: 'resource_id',
+        dataIndex: 'resource_id',
+        render: (v: string | null) =>
+          v ? (
+            <span className="mono muted u-text-xs">
+              {v}
+            </span>
+          ) : (
+            <span className="muted">—</span>
+          ),
+      },
+      {
+        title: t('admin.audit.col_ip'),
+        key: 'ip_address',
+        dataIndex: 'ip_address',
+        width: 130,
+        render: (v: string | null) =>
+          v ? (
+            <span className="mono muted u-text-xs">
+              {v}
+            </span>
+          ) : (
+            <span className="muted">—</span>
+          ),
+      },
+    ],
+    [t, sort],
+  );
+  const { visible, options: columnOptions } = useColumnVisibility(
+    'audit_log',
+    columns,
+    LOCKED_COLUMNS,
+  );
 
   return (
     <Page>
@@ -234,11 +383,8 @@ export function AuditLogPage() {
       />
       <FilterBar>
         <Select
-          value={action}
-          onChange={(v) => {
-            setAction(v);
-            setPage(0);
-          }}
+          value={values.action ?? 'all'}
+          onChange={(v) => set({ action: v === 'all' ? null : v })}
           className="u-w-md"
           showSearch={{ optionFilterProp: 'label' }}
           options={[
@@ -247,11 +393,8 @@ export function AuditLogPage() {
           ]}
         />
         <Select
-          value={resourceType}
-          onChange={(v) => {
-            setResourceType(v);
-            setPage(0);
-          }}
+          value={values.resource_type ?? 'all'}
+          onChange={(v) => set({ resource_type: v === 'all' ? null : v })}
           className="u-w-md"
           showSearch={{ optionFilterProp: 'label' }}
           options={[
@@ -259,51 +402,49 @@ export function AuditLogPage() {
             ...RESOURCE_TYPES.map((r) => ({ value: r, label: r })),
           ]}
         />
-        <Input
+        <FilterInput
           placeholder={t('admin.audit.filter_actor_placeholder')}
-          value={actorId}
-          onChange={(e) => {
-            setActorId(e.target.value);
-            setPage(0);
-          }}
+          aria-label={t('admin.audit.filter_actor_placeholder')}
+          value={values.actor_id ?? ''}
+          onCommit={(v) => set({ actor_id: v })}
+          isValid={isUuid}
+          invalidMessage={t('lists.filters.invalid_id')}
           className="mono u-w-lg"
         />
-        <Input
+        <FilterInput
           placeholder={t('admin.audit.filter_on_behalf_of_placeholder')}
           aria-label={t('admin.audit.filter_on_behalf_of_placeholder')}
-          value={onBehalfOfUserId}
-          onChange={(e) => {
-            setOnBehalfOfUserId(e.target.value);
-            setPage(0);
-          }}
+          value={values.on_behalf_of_user_id ?? ''}
+          onCommit={(v) => set({ on_behalf_of_user_id: v })}
+          isValid={isUuid}
+          invalidMessage={t('lists.filters.invalid_id')}
           className="mono u-w-lg"
         />
-        <Input
+        <FilterInput
           placeholder={t('client_application.filter_placeholder')}
           aria-label={t('client_application.filter_aria')}
-          value={applicationName}
-          onChange={(e) => {
-            setApplicationName(e.target.value);
-            setPage(0);
-          }}
+          value={values.application_name}
+          onCommit={(v) => set({ application_name: v })}
           className="mono u-w-md"
         />
-        <Input
+        <FilterInput
           placeholder={t('admin.audit.filter_resource_id_placeholder')}
-          value={resourceId}
-          onChange={(e) => {
-            setResourceId(e.target.value);
-            setPage(0);
-          }}
+          aria-label={t('admin.audit.filter_resource_id_placeholder')}
+          value={values.resource_id ?? ''}
+          onCommit={(v) => set({ resource_id: v })}
+          isValid={isUuid}
+          invalidMessage={t('lists.filters.invalid_id')}
           className="mono u-w-lg"
         />
         <DatePicker.RangePicker
           showTime
-          value={range as [Dayjs | null, Dayjs | null]}
-          onChange={(v) => {
-            setRange(v as [Dayjs | null, Dayjs | null] | null);
-            setPage(0);
-          }}
+          value={[
+            values.from ? dayjs(values.from) : null,
+            values.to ? dayjs(values.to) : null,
+          ]}
+          onChange={(v) =>
+            set({ from: v?.[0]?.toISOString() ?? null, to: v?.[1]?.toISOString() ?? null })
+          }
         />
         <div className="u-flex-1" />
         <span className="mono muted u-text-2xs u-self-center">
@@ -311,6 +452,7 @@ export function AuditLogPage() {
             count: auditQuery.data?.total_elements ?? 0,
           })}
         </span>
+        <ColumnChooser listKey="audit_log" columns={columnOptions} />
       </FilterBar>
       {(chainResult || chainError) && (
         <div style={{ padding: '12px var(--gutter) 0' }}>
@@ -350,7 +492,7 @@ export function AuditLogPage() {
         </div>
       )}
       <PageBody flush>
-        {auditQuery.isLoading ? (
+        {showSkeleton ? (
           <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />
         ) : auditQuery.isError ? (
           <EmptyState
@@ -363,6 +505,7 @@ export function AuditLogPage() {
           <DataTable<AuditEvent>
             rowKey="id"
             size="middle"
+            loading={auditQuery.isPlaceholderData}
             dataSource={events}
             scroll={{ x: 'max-content' }}
             pagination={{
@@ -372,106 +515,8 @@ export function AuditLogPage() {
               onChange: (p) => setPage(p - 1),
             }}
             onRowActivate={(record) => setDetail(record)}
-            columns={[
-              {
-                title: t('admin.audit.col_when'),
-                dataIndex: 'created_at',
-                width: 120,
-                render: (v) => <span className="muted">{timeAgo(v)}</span>,
-              },
-              {
-                title: t('admin.audit.col_actor'),
-                width: 220,
-                render: (_v, e) => {
-                  const name = userDisplay(e.actor_display_name, e.actor_email)
-                    || t('admin.audit.actor_unknown');
-                  const onBehalfOfId = e.metadata.on_behalf_of_user_id;
-                  return (
-                    <div className="u-flex u-items-center u-gap-2">
-                      <Avatar name={name} size={20} />
-                      <div>
-                        <div className="u-text-xs">{name}</div>
-                        {e.actor_email && (
-                          <div className="mono muted u-text-2xs">
-                            {e.actor_email}
-                          </div>
-                        )}
-                        {e.metadata.service_account === true && (
-                          <div className="muted u-text-2xs">
-                            {t('admin.audit.via_service_account')}
-                          </div>
-                        )}
-                        <OnBehalfOfTag
-                          email={e.on_behalf_of_email}
-                          userId={typeof onBehalfOfId === 'string' ? onBehalfOfId : null}
-                        />
-                        {typeof e.metadata.application_name === 'string' && (
-                          <div className="u-text-2xs">
-                            <ClientApplicationTag
-                              name={e.metadata.application_name}
-                              source={
-                                typeof e.metadata.application_name_source === 'string'
-                                  ? e.metadata.application_name_source
-                                  : null
-                              }
-                              testId={`audit-application-${e.id}`}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                },
-              },
-              {
-                title: t('admin.audit.col_action'),
-                dataIndex: 'action',
-                width: 230,
-                render: (v) => (
-                  <span
-                    className="mono u-text-xs u-fw-500"
-                    style={{ color: actionColor(v) }}
-                  >
-                    {v}
-                  </span>
-                ),
-              },
-              {
-                title: t('admin.audit.col_resource'),
-                dataIndex: 'resource_type',
-                width: 150,
-                render: (v) => (
-                  <span className="mono u-text-xs">
-                    {v}
-                  </span>
-                ),
-              },
-              {
-                title: t('admin.audit.col_resource_id'),
-                dataIndex: 'resource_id',
-                render: (v: string | null) =>
-                  v ? (
-                    <span className="mono muted u-text-xs">
-                      {v}
-                    </span>
-                  ) : (
-                    <span className="muted">—</span>
-                  ),
-              },
-              {
-                title: t('admin.audit.col_ip'),
-                dataIndex: 'ip_address',
-                width: 130,
-                render: (v: string | null) =>
-                  v ? (
-                    <span className="mono muted u-text-xs">
-                      {v}
-                    </span>
-                  ) : (
-                    <span className="muted">—</span>
-                  ),
-              },
-            ]}
+            columns={visible}
+            onChange={onCreatedSort<AuditEvent>((next) => set({ sort: next }))}
           />
         )}
       </PageBody>

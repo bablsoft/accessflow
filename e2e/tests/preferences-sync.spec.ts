@@ -9,7 +9,7 @@ import {
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
 import { getPreferencesViaApi } from '../helpers/preferences';
 
-// #1504: theme and dashboard layout follow the user to another browser, and a change made
+// #1504: theme, dashboard layout and hidden list columns follow the user to another browser, and a change made
 // while the server is unreachable survives a reload and reaches it later. The user is this spec's own,
 // because `login` keeps the shared admin's preferences out of the server.
 
@@ -49,7 +49,7 @@ test.describe.serial('preference sync (#1504)', () => {
     await acceptInvitationViaApi(request, invite, PASSWORD, 'AF-1504 analyst');
   });
 
-  test('theme and a hidden widget appear in a second browser', async ({ page, browser }) => {
+  test('theme, a hidden widget and a hidden list column appear in a second browser', async ({ page, browser }) => {
     await loginSynced(page);
     await expect(html(page)).toHaveAttribute('data-theme', 'light');
 
@@ -63,12 +63,22 @@ test.describe.serial('preference sync (#1504)', () => {
     await page.getByRole('menuitem', { name: 'Risk mix' }).click();
     await layoutStored;
 
+    // #1506: hidden columns are stored per list.
+    const columnsStored = stored(page, 'lists.queries');
+    await page.goto('/queries');
+    await page.getByRole('button', { name: /Columns/ }).click();
+    await page.getByRole('checkbox', { name: 'Submitter' }).uncheck();
+    await columnsStored;
+
     const other = await browser.newContext();
     try {
       const otherPage = await other.newPage();
       await loginSynced(otherPage);
       await expect(html(otherPage)).toHaveAttribute('data-theme', 'dark');
       await expect(otherPage.getByTestId('dashboard-widget-riskMix')).toHaveCount(0);
+      await otherPage.goto('/queries');
+      await expect(otherPage.getByRole('columnheader', { name: 'Datasource' })).toBeVisible();
+      await expect(otherPage.getByRole('columnheader', { name: 'Submitter' })).toHaveCount(0);
     } finally {
       await other.close();
     }

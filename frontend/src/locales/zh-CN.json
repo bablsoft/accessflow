@@ -7785,5 +7785,20 @@
     "open": "实时更新已连接",
     "reconnecting": "正在重新连接实时更新…",
     "connecting": "正在连接实时更新…"
+  },
+  "lists": {
+    "columns": {
+      "button": "列",
+      "aria": "要显示的列",
+      "reset": "恢复默认设置",
+      "locked_hint": "始终显示"
+    },
+    "sort": {
+      "newest": "最新的排在前面",
+      "oldest": "最早的排在前面"
+    },
+    "filters": {
+      "invalid_id": "ID 无效，未应用此筛选条件"
+    }
   }
 }

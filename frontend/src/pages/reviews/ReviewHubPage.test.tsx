@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
@@ -192,6 +192,22 @@ describe('ReviewHubPage (#772)', () => {
     renderHub('/reviews?tab=bogus');
     await screen.findByRole('tab', { name: 'Queries · 3' });
     expect(screen.getByTestId('location')).toHaveTextContent('/reviews?tab=queries');
+  });
+
+  it('keeps the list parameters of a correct tab and drops them on a tab change (#1506)', async () => {
+    renderHub('/reviews?tab=queries&sort=createdAt,asc');
+    await waitFor(() =>
+      expect(listPendingReviewsMock).toHaveBeenCalledWith({
+        page: 0,
+        size: 20,
+        sort: 'createdAt,id,asc',
+      }),
+    );
+    expect(screen.getByTestId('location')).toHaveTextContent('/reviews?tab=queries&sort=createdAt,asc');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rollbacks · 4' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/reviews\?tab=rollbacks$/),
+    );
   });
 
   it('switching tabs updates ?tab= and mounts only the selected queue', async () => {

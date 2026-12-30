@@ -2520,6 +2520,9 @@ export interface AuditEvent {
 
 export type AuditLogPage = PageEnvelope<AuditEvent>;
 
+/** A list whose columns the user can choose (#1506); the server's `SavedViewList` has the same names. */
+export type ListKey = 'queries' | 'audit_log' | 'reviews_queries';
+
 export interface AuditLogFilters {
   actor_id?: string;
   /** Rows whose metadata names this person as the on-behalf-of principal (#874). */

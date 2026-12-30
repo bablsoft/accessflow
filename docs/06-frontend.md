@@ -110,7 +110,7 @@ accessflow-ui/
 │   │   │   ├── AuditLogTable.tsx   # Searchable audit event table
 │   │   │   └── AuditDetailDrawer.tsx # Slide-in detail for single event
 │   │   │
-│   │   ├── layout/                  # Page, PageBody, FilterBar, DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
+│   │   ├── layout/                  # Page, PageBody, FilterBar, FilterInput, ColumnChooser (#1506), DataTable, SurfaceCard, Section, StatusTag, useConfirm, ErrorBoundary, RouteFallback
 │   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user; SessionConfirmCloser — closes open confirms when that user changes
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree
 │   │   │
@@ -139,6 +139,9 @@ accessflow-ui/
 │   │   ├── useDebouncedValue.ts    # Trailing-edge debounce of a value (#865)
 │   │   ├── useSqlReviewLint.ts     # Debounced live SQL review evaluation for the editor (#865)
 │   │   ├── useHelpChat.ts          # Help chat availability + conversation + ask (AF-906)
+│   │   ├── useListUrlState.ts      # A list's filters, sort and page in the URL (#1506)
+│   │   ├── useLastPageFallback.ts  # Moves a page past the end to the last one (#1506)
+│   │   ├── useColumnVisibility.ts  # A list's visible columns + the chooser's options (#1506)
 │   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
 │   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
@@ -215,7 +218,7 @@ accessflow-ui/
 │   ├── store/
 │   │   ├── authStore.ts             # Current user, JWT, login/logout actions
 │   │   ├── preferencesSync.ts       # Pure: which preference keys sync, their codecs, and the merge with the server's document (#1504)
-│   │   └── preferencesStore.ts      # Theme, sidebar collapse, collapsed nav sub-sections (AF-837), language, dashboard widget layout + trends range (AF-498; hidden[]/order[]/collapsed{}/size{}), help chat drawer open + active session id (AF-906), sync bookkeeping (#1504); persist v3
+│   │   └── preferencesStore.ts      # Theme, sidebar collapse, collapsed nav sub-sections (AF-837), language, dashboard widget layout + trends range (AF-498; hidden[]/order[]/collapsed{}/size{}), help chat drawer open + active session id (AF-906), hidden list columns (#1506), sync bookkeeping (#1504); persist v3
 │   │
 │   ├── types/
 │   │   ├── api.ts                   # All API response/request types
@@ -227,6 +230,8 @@ accessflow-ui/
 │   │   ├── riskColors.ts            # Risk level → Ant Design color token map
 │   │   ├── statusColors.ts          # Query status → color map
 │   │   ├── dateFormat.ts            # Consistent date/time formatting
+│   │   ├── listUrlParams.ts         # Pure: parsers and writer behind useListUrlState (#1506)
+│   │   ├── createdSort.ts           # Newest / oldest sorter for a Created column (#1506)
 │   │   ├── downloadBlob.ts          # Saves an export blob to disk (shared by every CSV/PDF export)
 │   │   └── sqlFormat.ts             # sql-formatter wrapper
 │   │
@@ -319,13 +324,15 @@ Features:
 - `/api-reviews` and `/deployment-reviews[?tab=rollbacks]` are kept as `<Navigate replace>`
   redirects (`pages/reviews/legacyReviewRedirects.tsx`) so notification and docs deep links keep
   resolving.
+- The Queries tab keeps its `sort` and `page` in the same URL (#1506). The redirect above fires only
+  for a wrong `tab`, so a link with list parameters is left alone; switching tabs drops them.
 
 #### Queries tab (`QueryReviewsTab`)
 
 Available to users holding `QUERY_REVIEW`:
 
-- Server-paginated list of the queries in `PENDING_REVIEW` status this reviewer can act on: 20 per page, newest first. The tab sends no `sort`: the endpoint's default is newest first with `id` as the tie-breaker, so no row repeats or goes missing between pages. The pager's total is the response's `total_elements`, which is an upper bound (the server filters each page after loading it), so a page can hold fewer than 20 rows or none. An empty page with others remaining keeps the table and pager and says *Nothing to decide on this page*; *All caught up* appears only when no further page exists. A page left past the end by a decision falls back to the new last page. While the next page loads, the previous page's rows are not shown. The bulk selection is the ticked rows still on the visible page — a page change clears it, and a row a refetch moves off the page drops out. Rendered as an Ant Design `<Table>` with `rowSelection` so the reviewer can drive both single-row and batch flows from the same page.
-- Columns: ID (short hash + full UUID + tooltip), query type, AI risk badge, approval likelihood, approvals, datasource, submitter (avatar + email), time elapsed, optional per-row status badge for failed bulk rows, and a row-actions column with per-row approve/reject buttons.
+- Server-paginated list of the queries in `PENDING_REVIEW` status this reviewer can act on: 20 per page, newest first. `sort` and `page` live in the URL (#1506), and the **Created** header switches between newest and oldest. For newest the tab sends no `sort`: the endpoint's default is newest first with `id` as the tie-breaker, so no row repeats or goes missing between pages. A `sort` in the request replaces that whole default, so oldest is sent as `createdAt,id,asc` while the URL says `createdAt,asc`. The pager's total is the response's `total_elements`, which is an upper bound (the server filters each page after loading it), so a page can hold fewer than 20 rows or none. An empty page with others remaining keeps the table and pager and says *Nothing to decide on this page*; *All caught up* appears only when no further page exists. A page left past the end by a decision falls back to the new last page. While the next page loads, the previous page's rows are not shown. The bulk selection is the ticked rows still on the visible page — a page or sort change clears it, and a row a refetch moves off the page drops out. Rendered as an Ant Design `<Table>` with `rowSelection` so the reviewer can drive both single-row and batch flows from the same page.
+- Columns: ID (short hash + full UUID + tooltip), query type, AI risk badge, approval likelihood, approvals, datasource, submitter (avatar + email), time elapsed, optional per-row status badge for failed bulk rows, and a row-actions column with per-row approve/reject buttons. The column chooser beside the shortcuts button hides any of them except ID, status and actions.
 - The **AI risk** cell also carries a "N block" pill (#865, `data-testid="sql-review-blocking"`, `--risk-high` tokens) when `sql_review_blocking_count > 0` on the queue row — the deterministic-rule reason the query could not auto-approve and is in front of a human. The tooltip spells it out; the findings themselves are on the detail page.
 - The **approval-likelihood** column (AF-645) renders `approval_probability` as a neutral percentage badge (`components/review/ApprovalPredictionBadge.tsx`, tooltip explaining it is an advisory statistical estimate) and a muted `—` when the row is unscored or its persisted prediction is a skipped / failed sentinel. The queue payload carries only `approval_probability` and no skip reason, so that dash's tooltip points at the detail page ("No approval likelihood for this query. Open it to see why.") rather than guessing which of the sentinels applies.
 - The **Approvals** column (#1363) renders the row's `review_progress` through `components/review/ReviewProgressCell.tsx` (`data-testid="review-progress"`): "N of M approvals" — prefixed "Stage X of Y ·" on a multi-stage plan, built from `stage_position` rather than the plan stage number — and, once anyone has approved, a muted "Approved by …" line (`data-testid="review-progress-approvers"`) naming each approver by display name or email, a delegated approval as "A (on behalf of B)". The wording comes from `queueProgressLabel` / `queueApproverNames` in `utils/reviewApprovers.ts`, which reuse the detail timeline's `queries.detail.timeline_*` keys so a row and its detail page read the same. A row without `review_progress` shows a muted `—`. The split-view preview carries the same cell as an **Approvals** meta row.
@@ -333,7 +340,7 @@ Available to users holding `QUERY_REVIEW`:
 - Quick approve inline on the row. Reject opens `RejectModal` ([components/review/RejectModal.tsx](../frontend/src/components/review/RejectModal.tsx)) — a comment is required (the confirm button stays disabled until the textarea is non-whitespace), mirroring the backend `@NotBlank` constraint on `POST /reviews/{id}/reject`.
 - Selecting one or more rows reveals a **sticky action bar** above the table with "Approve selected", "Reject selected", "Request changes", and "Clear selection". Each button opens the shared `BulkDecisionModal` ([components/review/BulkDecisionModal.tsx](../frontend/src/components/review/BulkDecisionModal.tsx)), which collects one comment to apply to every selected query and submits to `POST /api/v1/reviews/bulk`. After submit, successful rows leave the queue; failed rows stay selected with a per-row status tag (Forbidden / Not pending review / Not found) so the reviewer can retry.
 - Row click opens the full detail page (`/queries/:id`) below 1440px; the row-actions column buttons stop propagation so they don't trigger navigation. At ≥ 1440px the queue is a **split view**: a click selects the row and `QueryReviewPreview` (`components/review/triage/`) shows its SQL, justification, AI summary and blocking-rule count beside the list, with Approve / Reject and an *Open full details* link; double-click or `Enter` opens the detail page. The preview is built from the queue payload — no extra request.
-- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` toggles the `TriageShortcuts` popover. The hook ignores key chords with a modifier, keys typed into a field, and everything while an Ant Design modal is open. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
+- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` toggles the `TriageShortcuts` popover. The hook ignores key chords with a modifier, keys typed into a field, `Enter` on a sortable header or in the column chooser, and everything while an Ant Design modal is open. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
 - **Preview and optimistic decisions on every hub tab.** The API requests and Deployments tabs share the query tab's split view through the generic `ReviewPreview` (`components/review/triage/`), fed from the queue payload, and remove a decided row through `useOptimisticRemoval` (snapshot in `onMutate`, restored in `onError`). Their decisions still go through the comment modal; the comment travels in the mutation variables, not component state.
 - **Optimistic decisions.** Approve and reject remove the row from the cached queue in `onMutate` and move the selection to its neighbour (`nextActiveId`); `onError` restores the snapshot and shows the server's reason; `onSettled` invalidates. A completed rejection is announced with `message.success` — it is a successful action, not an error.
 - There is no sub-filter. The *Assigned to you* / *All pending* switch was removed (#1364): the endpoint already returns only what the caller can act on, and *Assigned to you* was merely the first eight rows of the same list. *Recently decided* went earlier, as no endpoint backs it.
@@ -541,8 +548,9 @@ immediately.
 
 ### AuditLogPage *(ADMIN)*
 
-- Searchable, filterable table of all audit events
-- Filters: date range picker, user selector, action type multi-select
+- Filterable table of all audit events, newest first; the **When** header switches to oldest first
+- Filters, sort and page live in the URL (#1506, see [List state](#list-state-and-column-chooser-1506)): `action`, `resource_type`, `actor_id`, `on_behalf_of_user_id`, `application_name`, `resource_id`, `from`, `to`, `sort`, `page`. Text that is not a UUID in one of the id filters is flagged on the input and not applied
+- The column chooser hides any column except **When**
 - Row click opens `AuditDetailDrawer` with full metadata JSON
 - The action filter includes the data-budget actions (#942): `QUERY_DATA_BUDGET_ENFORCED` and `DATA_BUDGET_CREATED` / `_UPDATED` / `_DELETED`
 - **Verify chain** button in the page header calls `GET /api/v1/admin/audit-log/verify` and renders an inline dismissible alert with the outcome (`Chain valid` + rows-checked count on success; `Chain invalid` with `first_bad_row_id` / `first_bad_reason` when tampering is detected)
@@ -1530,6 +1538,7 @@ two things. No component reads the document.
 | `dashboard.layout` | `dashboardWidgets` | `{ hidden, order, collapsed, size }` |
 | `dashboard.trends_range` | `dashboardTrendsRange` | `"7d"` / `"30d"` / `"90d"` |
 | `onboarding.setup` | `setupProgressCollapsed`, `setupProgressSkipped` | `{ collapsed, skipped }` |
+| `lists.queries`, `lists.audit_log`, `lists.reviews_queries` | `listColumns`, one list each | `{ hidden_columns }` |
 
 These fields are never part of the document: `language` (it follows the user too, through
 `/me/localization`), `editorPanelWidths` (pixels of one screen), `navRecent` (it would be a write per
@@ -1567,12 +1576,47 @@ once in `AppLayout`, does the work.
   too if that setting has changed since.
 
 To sync another field, add it to `SyncedPreferences` and add a row to `SYNCED_KEYS`. The first segment
-of its key must be a namespace the server knows. A browser whose `syncAdopted` is already set does not
+of its key must be a namespace the server knows. A row that owns only part of a field, as the three
+`lists.*` rows do, also sets `slice`, which returns its part for comparison, and its `parse` merges
+the value into the current state it receives; otherwise a change to one list would send all three. A browser whose `syncAdopted` is already set does not
 upload a new key until the user changes it, so a field that existed before it synced needs a way to
 be adopted. A later change of a value's shape must keep `parse` accepting the old one, because an
 older client on another device still writes it. Code that writes synced fields to the store on the
 server's behalf must also set a new `syncDirty` array: that is how the hook tells such a write from a
 user's change.
+
+### List state and column chooser (#1506)
+
+The queries list, the audit log and the Queries tab of the review hub keep their filters, sort and
+page in the URL, so a reload, back navigation and a pasted link restore them.
+
+- **`useListUrlState(spec)`** returns `{ values, set, reset }`. `spec` is a constant outside the
+  component that maps each query parameter to a parser from `utils/listUrlParams.ts` (`enumParam`,
+  `uuidParam`, `instantParam`, `textParam`, `createdSortParam`, `pageParam`). The names are the API's
+  own snake_case ones where the API has the filter.
+- A value that its parser does not accept counts as absent. A stale or hand-edited link therefore
+  opens the list; it never causes a 400.
+- Defaults are not written, parameters the spec does not name are kept, and every write uses
+  `replace`, so *Back* leaves the list instead of undoing filters one by one.
+- `set` returns to the first page unless the patch sets `page`. A parameter wrapped in `clientSide()`
+  keeps it, because it narrows only the rows already loaded (`q` and `risk` on the queries list).
+- **`useLastPageFallback`** moves a page past the end to the last one, and returns `true` meanwhile so
+  that the page shows its skeleton.
+- **`FilterInput`** is the text filter to use. It keeps what is typed until the typing pauses for
+  300 ms, on `Enter` or on blur. An input bound straight to the URL loses characters, because the
+  router applies a change in a transition. With `isValid`, unusable text stays in the field with an
+  error and the filter is dropped.
+- A sortable *Created* column spreads `createdSortColumn(sort, t)` and the table takes
+  `onCreatedSort(setSort)`. The header has two states, newest and oldest, never "unsorted".
+
+**Columns.** `useColumnVisibility(list, columns, locked)` returns the columns to show and the options
+for `<ColumnChooser>`. Every column needs a `key`. Only the *hidden* keys are stored, per list, in
+`preferencesStore.listColumns`, so a column added later is visible by default. A locked column always
+shows, and a stored key this version does not know is ignored but kept, since a newer client on
+another device may use it. The choice follows the user (see [Preference sync](#preference-sync-1504)).
+
+To add a list: a value in `ListKey` (`types/api.ts`), a `lists.*` row in `SyncedPreferences` and
+`SYNCED_KEYS`, a spec, and a `key` on each column.
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 
@@ -1741,7 +1785,7 @@ for deployment recipes (Docker Compose, Helm).
 /editor                             → QueryEditorPage
 /my-requests                        → MyRequestsPage (lazy; everything the caller submitted, across the five request kinds — #1457)
 /my-access                          → MyAccessPage (lazy; own access per datasource + what else can be requested — #1451)
-/queries                            → QueryListPage  (header **Export CSV** button hits `GET /queries/export.csv` with the active server-side filters — `status`, `datasource_id`, `submitted_by`, `from`, `to`, `query_type`. Client-only filters on the page, namely the free-text search and risk-level select, are not sent because the backend has no equivalent filter; this matches the behaviour of the list endpoint itself. The mutation downloads via a temporary `<a>` element and shows a warning toast when the response carries `X-AccessFlow-Export-Truncated: true`.)
+/queries                            → QueryListPage  (filters and page live in the URL and columns can be hidden, see [List state](#list-state-and-column-chooser-1506); header **Export CSV** button hits `GET /queries/export.csv` with the active server-side filters — `status`, `datasource_id`, `application_name`, `from`, `to`, `query_type`. Client-only filters on the page, namely the free-text search and risk-level select, are not sent because the backend has no equivalent filter; this matches the behaviour of the list endpoint itself. The mutation downloads via a temporary `<a>` element and shows a warning toast when the response carries `X-AccessFlow-Export-Truncated: true`.)
 /queries/:id                        → QueryDetailPage
 /reviews                            → ReviewHubPage (unified review queue — one permission-gated tab per request kind synced to `?tab=queries|api|deployments|rollbacks`; the Queries tab's header carries the **Enable push approvals** toggle — AF-444; #772)
 /api-reviews                        → redirect → /reviews?tab=api (#772)
@@ -2305,8 +2349,8 @@ look (#622). It renders beside the submitter on `QueryDetailPage` (`query.on_beh
 `ApiRequestDetailPage` and `DeploymentDetailPage` (`on_behalf_of_email` / `_user_id`), and under
 the actor on `AuditLogPage` rows (`on_behalf_of_email`, resolved server-side from
 `metadata.on_behalf_of_user_id`; a *via service account* line when `metadata.service_account`).
-`AuditLogPage` gained an *On behalf of (user id)* filter (`onBehalfOfUserId`) and seeds `actor_id`
-/ `on_behalf_of_user_id` from the URL once on mount, which is what the Activity tab links into.
+`AuditLogPage` gained an *On behalf of (user id)* filter (`onBehalfOfUserId`) and reads `actor_id`
+/ `on_behalf_of_user_id` from the URL, which is what the Activity tab links into.
 The action / resource-type filter lists include the `SERVICE_ACCOUNT_*` actions and the
 `service_account` resource.
 
@@ -2321,8 +2365,7 @@ recorded application name in `code` style with a tooltip naming its source; a `H
 reading *Untrusted*. It appears in the `QueryDetailPage` subtitle (`query.application_name`) and
 under the actor on `AuditLogPage` rows and in its detail drawer (from `metadata.application_name`).
 `QueryListPage` and `AuditLogPage` each gained an *Application* text filter (`application_name` /
-`applicationName`, sent server-side; the audit page also seeds `?application_name=` once on
-mount). The key create / issue / rotate forms (`ApiKeysSection`, `ServiceAccountKeysTab`) take an
+`applicationName`, sent server-side and kept in the URL as `?application_name=`). The key create / issue / rotate forms (`ApiKeysSection`, `ServiceAccountKeysTab`) take an
 optional *Application name* (`max: 100`, mirrored in `KEY_FORM_CONSTRAINTS`; on rotate, empty keeps
 the superseded key's) and both key tables gained an *Application* column. Strings live under
 `client_application.*`; the source enum label is `applicationNameSourceLabel` in `enumLabels.ts`.

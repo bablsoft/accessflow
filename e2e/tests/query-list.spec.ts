@@ -319,6 +319,43 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     await expect(page.getByTestId('query-application-untrusted')).toBeVisible();
   });
 
+  // #1506 — filters live in the URL and hidden columns in the preferences. `login` keeps the shared
+  // admin's preferences in this context; preferences-sync.spec.ts covers the second browser.
+  test('filters and hidden columns survive a reload, and a bad link still opens the list', async ({
+    page,
+  }) => {
+    if (!datasourceA) throw new Error('beforeAll did not create datasources');
+    await login(page);
+    await page.goto(`/queries?datasource_id=${datasourceA.id}&status=NOPE&page=-1`);
+    await waitForListReady(page);
+    const rowA = page.locator('tr.ant-table-row').filter({ hasText: queryAId.slice(0, 8) });
+    const cancelled = page
+      .locator('tr.ant-table-row')
+      .filter({ hasText: queryCancelledId.slice(0, 8) });
+    await expect(cancelled).toBeVisible();
+
+    await page.getByRole('combobox').nth(0).click();
+    await page
+      .locator('.ant-select-item-option')
+      .filter({ hasText: /^Pending review$/ })
+      .click();
+    await expect(page).toHaveURL(/[?&]status=PENDING_REVIEW(&|$)/);
+    await expect(cancelled).toHaveCount(0);
+
+    const submitter = page.getByRole('columnheader', { name: 'Submitter' });
+    await expect(submitter).toBeVisible();
+    await page.getByRole('button', { name: /Columns/ }).click();
+    await page.getByRole('checkbox', { name: 'Submitter' }).uncheck();
+    await expect(submitter).toHaveCount(0);
+
+    await page.reload();
+    await expect(rowA).toBeVisible({ timeout: 15_000 });
+    await expect(cancelled).toHaveCount(0);
+    await expect(page.locator('.ant-select').nth(0)).toContainText('Pending review');
+    await expect(page.locator('.ant-select').nth(3)).toContainText(datasourceA.name);
+    await expect(submitter).toHaveCount(0);
+  });
+
   test('clicking a row navigates to /queries/<uuid>', async ({ page }) => {
     await login(page);
     await page.goto('/queries');

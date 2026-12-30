@@ -7785,5 +7785,20 @@
     "open": "Actualizaciones en vivo conectadas",
     "reconnecting": "Reconectando con las actualizaciones en vivo…",
     "connecting": "Conectando con las actualizaciones en vivo…"
+  },
+  "lists": {
+    "columns": {
+      "button": "Columnas",
+      "aria": "Columnas que se muestran",
+      "reset": "Restablecer valores predeterminados",
+      "locked_hint": "Siempre visible"
+    },
+    "sort": {
+      "newest": "Mostrar primero las más recientes",
+      "oldest": "Mostrar primero las más antiguas"
+    },
+    "filters": {
+      "invalid_id": "No es un ID válido, por lo que este filtro no se aplica"
+    }
   }
 }

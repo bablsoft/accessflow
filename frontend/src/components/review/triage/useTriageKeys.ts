@@ -13,6 +13,8 @@ export interface TriageKeyHandlers {
 }
 
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="combobox"]';
+/** The list's own controls that act on Enter: a sortable header and the column chooser (#1506). */
+const ACTS_ON_ENTER = '.ant-table-column-has-sorters, .af-column-chooser';
 
 /**
  * Keyboard triage for a review queue: `J`/`K` (or the arrow keys) move, `Enter` opens, `A`
@@ -53,7 +55,7 @@ export function useTriageKeys(handlers: TriageKeyHandlers): void {
           move(-1);
           break;
         case 'Enter':
-          if (index < 0 || !onOpen) return;
+          if (index < 0 || !onOpen || target?.closest?.(ACTS_ON_ENTER)) return;
           onOpen(activeId as string);
           break;
         case 'a':

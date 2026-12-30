@@ -2,10 +2,10 @@ import { App, Button, Skeleton, Space, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CheckOutlined, CloseOutlined, EditOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DataTable, StatusTag } from '@/components/layout';
+import { ColumnChooser, DataTable, StatusTag } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -22,9 +22,14 @@ import {
   useTriageKeys,
 } from '@/components/review/triage';
 import '@/components/review/triage/triage.css';
+import { useColumnVisibility } from '@/hooks/useColumnVisibility';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useListUrlState } from '@/hooks/useListUrlState';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useAuthStore } from '@/store/authStore';
+import { createdSortColumn, onCreatedSort } from '@/utils/createdSort';
 import { timeAgo } from '@/utils/dateFormat';
+import { createdSortParam, pageParam, type CreatedSort } from '@/utils/listUrlParams';
 import { queryKeys } from '@/api/queries';
 import {
   approveQuery,
@@ -48,6 +53,20 @@ type BulkAction = ReviewDecisionType | null;
 
 const PAGE_SIZE = 20;
 
+const URL_PARAMS = { sort: createdSortParam(), page: pageParam() };
+
+/**
+ * What the server is asked for. Its own order is newest first with the id as tie-breaker, and a sort
+ * in the request replaces all of it, so newest sends none and oldest names the id as well: paging
+ * rows with equal timestamps would otherwise repeat or skip some.
+ */
+const SERVER_SORT: Record<CreatedSort, string | undefined> = {
+  'createdAt,desc': undefined,
+  'createdAt,asc': 'createdAt,id,asc',
+};
+
+const LOCKED_COLUMNS = ['id', 'status', 'actions'];
+
 /**
  * The Queries tab of the unified review hub (#772) — formerly the whole `/reviews` page. The
  * header (title, push-approvals toggle, refresh) now lives in `ReviewHubPage`.
@@ -55,7 +74,8 @@ const PAGE_SIZE = 20;
 export function QueryReviewsTab() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const [page, setPage] = useState(0);
+  const { values, set } = useListUrlState(URL_PARAMS);
+  const { page, sort } = values;
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<BulkAction>(null);
@@ -68,7 +88,11 @@ export function QueryReviewsTab() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const filters: PendingReviewsFilters = { page, size: PAGE_SIZE };
+  const filters: PendingReviewsFilters = {
+    page,
+    size: PAGE_SIZE,
+    ...(SERVER_SORT[sort] && { sort: SERVER_SORT[sort] }),
+  };
   const { data, isLoading, isPlaceholderData } = useQuery({
     queryKey: reviewKeys.pendingFor(filters),
     queryFn: () => listPendingReviews(filters),
@@ -77,9 +101,12 @@ export function QueryReviewsTab() {
 
   // Deciding the last row of the last page leaves this page past the end: fall back to the new
   // last page rather than report an empty queue.
-  if (data && !isPlaceholderData && page > 0 && page >= data.total_pages) {
-    setPage(Math.max(0, data.total_pages - 1));
-  }
+  const setPage = useCallback((next: number) => set({ page: next }), [set]);
+  const pastEnd = useLastPageFallback(
+    page,
+    isPlaceholderData ? undefined : data?.total_pages,
+    setPage,
+  );
 
   // While the next page loads `data` is still the previous page (kept so the pager keeps its
   // total); those rows belong to another page, so they are not shown or acted on.
@@ -95,10 +122,17 @@ export function QueryReviewsTab() {
   // row off this page, and it must not ride along unseen.
   const selected = selectedRowKeys.filter((id) => list.some((q) => q.id === id));
 
-  const changePage = (next: number) => {
-    setPage(next - 1);
+  const clearRowState = () => {
     setSelectedRowKeys([]);
     setRowStatuses({});
+  };
+  const changePage = (next: number) => {
+    setPage(next - 1);
+    clearRowState();
+  };
+  const changeSort = (next: CreatedSort) => {
+    set({ sort: next });
+    clearRowState();
   };
 
   const invalidateAfterDecision = (queryId: string) => {
@@ -323,6 +357,7 @@ export function QueryReviewsTab() {
         title: t('reviews.col_created'),
         dataIndex: 'created_at',
         key: 'created_at',
+        ...createdSortColumn(sort, t),
         width: 140,
         render: (value: string) => (
           <span className="muted u-text-xs">{timeAgo(value)}</span>
@@ -371,7 +406,12 @@ export function QueryReviewsTab() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, rowStatuses],
+    [t, rowStatuses, sort],
+  );
+  const { visible, options: columnOptions } = useColumnVisibility(
+    'reviews_queries',
+    columns,
+    LOCKED_COLUMNS,
   );
 
   const onRowClick = (item: PendingReviewItem) => ({
@@ -384,6 +424,7 @@ export function QueryReviewsTab() {
     <div className="u-flex u-col u-flex-1 u-min-h-0">
       <div className="af-triage-toolbar">
         <span className="af-triage-toolbar-spacer" />
+        <ColumnChooser listKey="reviews_queries" columns={columnOptions} />
         <TriageShortcuts open={helpOpen} onOpenChange={setHelpOpen} />
       </div>
       <div className={`af-triage${list.length > 0 ? ' af-triage--split' : ''}`}>
@@ -424,7 +465,7 @@ export function QueryReviewsTab() {
             </Button>
           </div>
         )}
-        {isLoading ? (
+        {isLoading || pastEnd ? (
           <Skeleton active paragraph={{ rows: 6 }} />
         ) : queueEmpty ? (
           <EmptyState
@@ -435,7 +476,8 @@ export function QueryReviewsTab() {
           <DataTable<PendingReviewItem>
             rowKey="id"
             dataSource={list}
-            columns={columns}
+            columns={visible}
+            onChange={onCreatedSort<PendingReviewItem>(changeSort)}
             loading={isPlaceholderData}
             emptyTitle={t('reviews.empty_page_title')}
             emptyDescription={t('reviews.empty_page_description')}
