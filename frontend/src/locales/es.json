@@ -3867,7 +3867,32 @@
     "profile": "Ajustes del perfil",
     "sign_out": "Cerrar sesión"
   },
+  "onboarding": {
+    "card_aria": "Primeros pasos",
+    "welcome": {
+      "title": "Te damos la bienvenida a AccessFlow, {{name}}",
+      "requester": "Aquí trabajas con tus bases de datos. Tus solicitudes se comprueban primero y algunas esperan la aprobación de otra persona.",
+      "reviewer": "Revisas las solicitudes de otras personas: apruébalas o recházalas antes de que se ejecuten.",
+      "admin": "Administras AccessFlow. Mientras la configuración no esté completa, una lista en la parte superior de la página muestra lo que falta."
+    },
+    "steps": {
+      "datasource_access": "Obtén acceso a una fuente de datos",
+      "datasource_access_pending": "Tienes una solicitud de acceso pendiente de decisión.",
+      "first_query": "Envía tu primera consulta",
+      "review_queue": "Abre tu cola de revisión",
+      "review_queue_waiting_one": "{{count}} solicitud te espera.",
+      "review_queue_waiting_other": "{{count}} solicitudes te esperan."
+    },
+    "step_done": "Listo",
+    "step_action": {
+      "datasource_access": "Solicitar acceso",
+      "first_query": "Abrir editor",
+      "review_queue": "Abrir cola"
+    },
+    "dismiss": "Descartar"
+  },
   "help_menu": {
+    "getting_started": "Primeros pasos",
     "open": "Ayuda y visitas guiadas",
     "documentation": "Documentación",
     "shortcuts": "Atajos de teclado",

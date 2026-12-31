@@ -3867,7 +3867,32 @@
     "profile": "프로필 설정",
     "sign_out": "로그아웃"
   },
+  "onboarding": {
+    "card_aria": "시작하기",
+    "welcome": {
+      "title": "{{name}}님, AccessFlow에 오신 것을 환영합니다",
+      "requester": "여기에서 데이터베이스 작업을 합니다. 요청은 먼저 검사를 거치며, 일부는 다른 사람의 승인을 기다립니다.",
+      "reviewer": "다른 사람의 요청을 검토합니다. 실행되기 전에 승인하거나 거부하세요.",
+      "admin": "AccessFlow를 관리합니다. 설정이 끝나지 않은 동안에는 페이지 상단의 체크리스트에 남은 작업이 표시됩니다."
+    },
+    "steps": {
+      "datasource_access": "데이터소스 액세스 권한 받기",
+      "datasource_access_pending": "결정을 기다리는 액세스 요청이 있습니다.",
+      "first_query": "첫 쿼리 제출하기",
+      "review_queue": "검토 대기열 열기",
+      "review_queue_waiting_one": "요청 {{count}}건이 기다리고 있습니다.",
+      "review_queue_waiting_other": "요청 {{count}}건이 기다리고 있습니다."
+    },
+    "step_done": "완료",
+    "step_action": {
+      "datasource_access": "액세스 요청",
+      "first_query": "편집기 열기",
+      "review_queue": "대기열 열기"
+    },
+    "dismiss": "닫기"
+  },
   "help_menu": {
+    "getting_started": "시작하기",
     "open": "도움말 및 둘러보기",
     "documentation": "문서",
     "shortcuts": "키보드 단축키",

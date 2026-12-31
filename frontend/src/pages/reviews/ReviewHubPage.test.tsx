@@ -13,12 +13,14 @@ const {
   listDeploymentReviewsMock,
   listDeploymentRollbackReviewsMock,
   listApiConnectorsMock,
+  patchPreferencesMock,
 } = vi.hoisted(() => ({
   listPendingReviewsMock: vi.fn(),
   listPendingApiReviewsMock: vi.fn(),
   listDeploymentReviewsMock: vi.fn(),
   listDeploymentRollbackReviewsMock: vi.fn(),
   listApiConnectorsMock: vi.fn(),
+  patchPreferencesMock: vi.fn(),
 }));
 
 vi.mock('@/api/reviews', async () => {
@@ -28,6 +30,10 @@ vi.mock('@/api/reviews', async () => {
 vi.mock('@/api/apiRequests', async () => {
   const actual = await vi.importActual<typeof import('@/api/apiRequests')>('@/api/apiRequests');
   return { ...actual, listPendingApiReviews: listPendingApiReviewsMock };
+});
+vi.mock('@/api/preferences', async () => {
+  const actual = await vi.importActual<typeof import('@/api/preferences')>('@/api/preferences');
+  return { ...actual, patchMyPreferences: patchPreferencesMock };
 });
 vi.mock('@/api/savedViews', async () => ({
   ...(await vi.importActual<typeof import('@/api/savedViews')>('@/api/savedViews')),
@@ -51,6 +57,7 @@ vi.mock('@/components/review/PushApprovalsToggle', () => ({
   PushApprovalsToggle: () => <button type="button">push-toggle-mock</button>,
 }));
 
+const { preferenceKeys } = await import('@/api/preferences');
 const { useAuthStore } = await import('@/store/authStore');
 const { ReviewHubPage } = await import('./ReviewHubPage');
 
@@ -83,8 +90,10 @@ function LocationProbe() {
   );
 }
 
-function renderHub(url: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderHub(
+  url: string,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
@@ -110,6 +119,7 @@ const tabNames = () => screen.getAllByRole('tab').map((el) => el.textContent);
 
 describe('ReviewHubPage (#772)', () => {
   beforeEach(() => {
+    patchPreferencesMock.mockReset().mockResolvedValue({ preferences: {} });
     listPendingReviewsMock.mockReset().mockResolvedValue(page(3));
     listPendingApiReviewsMock.mockReset().mockResolvedValue(page(2));
     listDeploymentReviewsMock.mockReset().mockResolvedValue(page(1));
@@ -232,6 +242,47 @@ describe('ReviewHubPage (#772)', () => {
     });
     // The pending-deployments body is unmounted, so its empty state is gone from the DOM.
     expect(screen.queryByText('No deployments waiting for review')).not.toBeInTheDocument();
+  });
+
+  describe('the review step of the welcome card (#1470)', () => {
+    const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    it('is recorded once, however often the hub is opened and the tab changes', async () => {
+      const client = newClient();
+      client.setQueryData(preferenceKeys.me(), { preferences: {} });
+      const first = renderHub('/reviews', client);
+      await waitFor(() => expect(patchPreferencesMock).toHaveBeenCalledTimes(1));
+      expect(patchPreferencesMock).toHaveBeenCalledWith({
+        'onboarding.state': { steps: ['review_queue'] },
+      });
+      fireEvent.click(await screen.findByRole('tab', { name: 'Rollbacks · 4' }));
+      await settle();
+      first.unmount();
+      renderHub('/reviews', client);
+      await settle();
+      expect(patchPreferencesMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('is recorded on a direct visit, once the preferences have been read', async () => {
+      const client = newClient();
+      renderHub('/reviews', client);
+      await screen.findByRole('tab', { name: 'Queries · 3' });
+      expect(patchPreferencesMock).not.toHaveBeenCalled();
+      act(() => {
+        client.setQueryData(preferenceKeys.me(), { preferences: {} });
+      });
+      await waitFor(() => expect(patchPreferencesMock).toHaveBeenCalledTimes(1));
+    });
+
+    it('is not recorded for a user without a review queue', async () => {
+      useAuthStore.setState({ user: user(['QUERY_SUBMIT_SELECT']), accessToken: 't' });
+      const client = newClient();
+      client.setQueryData(preferenceKeys.me(), { preferences: {} });
+      renderHub('/reviews', client);
+      await settle();
+      expect(patchPreferencesMock).not.toHaveBeenCalled();
+    });
   });
 
   it('returns nothing for a user holding no review permission at all', () => {

@@ -35,6 +35,8 @@ const {
   listApis,
   listDeployments,
   getCheckup,
+  listSources,
+  patchPreferences,
 } = vi.hoisted(() => ({
   fetchSummary: vi.fn(),
   fetchTrends: vi.fn(),
@@ -53,6 +55,8 @@ const {
   listApis: vi.fn(),
   listDeployments: vi.fn(),
   getCheckup: vi.fn(),
+  listSources: vi.fn(),
+  patchPreferences: vi.fn(),
 }));
 
 vi.mock('@/api/dashboard', () => ({
@@ -111,6 +115,16 @@ vi.mock('@/api/deploymentRequests', async (importOriginal) => ({
   listDeploymentRequests: listDeployments,
 }));
 
+vi.mock('@/api/datasources', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/datasources')>()),
+  listDatasources: listSources,
+}));
+
+vi.mock('@/api/preferences', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/preferences')>()),
+  patchMyPreferences: patchPreferences,
+}));
+
 vi.mock('@/api/deploymentVersions', async () => {
   const actual =
     await vi.importActual<typeof import('@/api/deploymentVersions')>('@/api/deploymentVersions');
@@ -127,6 +141,8 @@ vi.mock('@/components/charts', async () => {
   return bklitChartMocks();
 });
 
+import { preferenceKeys } from '@/api/preferences';
+import { ONBOARDING_KEY } from '@/hooks/useOnboardingState';
 import { useAuthStore } from '@/store/authStore';
 import { DASHBOARD_WIDGET_IDS, usePreferencesStore } from '@/store/preferencesStore';
 import { pageOf, queryItem } from '@/mocks/myRequests';
@@ -299,8 +315,12 @@ const emptyGroups: RequestGroupPage = {
   last: true,
 };
 
-function renderPage() {
+/** With `onboarding`, the stored preferences count as read; without, the welcome card stays away. */
+function renderPage(onboarding?: Record<string, unknown>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (onboarding) {
+    client.setQueryData(preferenceKeys.me(), { preferences: { [ONBOARDING_KEY]: onboarding } });
+  }
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <App>
@@ -340,6 +360,8 @@ describe('DashboardPage', () => {
       areas: [],
       checks: [],
     });
+    listSources.mockReset().mockResolvedValue(pageOf([]));
+    patchPreferences.mockReset().mockResolvedValue({ preferences: {} });
     exportSummary.mockResolvedValue({ blob: new Blob(['x']), filename: 'dashboard-summary.pdf' });
     // jsdom lacks object-URL helpers used by the export download.
     URL.createObjectURL = vi.fn(() => 'blob:x');
@@ -383,6 +405,53 @@ describe('DashboardPage', () => {
     // Bklit chart widgets.
     expect(screen.getByTestId('dashboard-widget-riskMix')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-widget-activityHeatmap')).toBeInTheDocument();
+  });
+
+  describe('the welcome card (#1470)', () => {
+    const card = () => screen.queryByLabelText('Getting started');
+
+    it('comes before the tiles for a new user', async () => {
+      setRole('ANALYST');
+      fetchSummary.mockResolvedValue({ ...summary(), status_counts: [] });
+      renderPage({});
+      await waitFor(() => expect(card()).toBeInTheDocument());
+      expect(within(card()!).getByText('Get access to a datasource')).toBeInTheDocument();
+      const tile = await screen.findByTestId('dashboard-stat-open');
+      expect(card()!.compareDocumentPosition(tile)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // The page's own read of the summary serves the card too.
+      expect(fetchSummary).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays away from a user with a datasource and a query', async () => {
+      setRole('ANALYST');
+      listSources.mockResolvedValue({ ...pageOf([]), total_elements: 1 });
+      renderPage({});
+      await screen.findByTestId('dashboard-stat-open');
+      await waitFor(() => expect(listSources).toHaveBeenCalledTimes(1));
+      await listSources.mock.results[0]?.value;
+      expect(card()).toBeNull();
+    });
+
+    it('goes away when dismissed', async () => {
+      setRole('ANALYST');
+      renderPage({});
+      await waitFor(() => expect(card()).toBeInTheDocument());
+      fireEvent.click(within(card()!).getByText('Dismiss'));
+      await waitFor(() => expect(card()).toBeNull());
+      expect(patchPreferences).toHaveBeenCalledExactlyOnceWith({
+        [ONBOARDING_KEY]: { welcome_dismissed: true },
+      });
+    });
+
+    it('checks for a datasource again on Refresh', async () => {
+      setRole('ANALYST');
+      renderPage({});
+      await waitFor(() => expect(card()).toBeInTheDocument());
+      listSources.mockResolvedValue({ ...pageOf([]), total_elements: 1 });
+      fireEvent.click(screen.getByText('Refresh'));
+      // The summary has queries, so this was the last open step.
+      await waitFor(() => expect(card()).toBeNull());
+    });
   });
 
   describe('needs your attention (#1459)', () => {

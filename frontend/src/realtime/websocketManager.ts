@@ -331,6 +331,8 @@ class WebSocketManager {
       }
       case 'access_request.status_changed':
         this.queryClient.invalidateQueries({ queryKey: ['access-requests'] });
+        // An approved request gives the user a datasource, and an ended grant takes it away.
+        this.queryClient.invalidateQueries({ queryKey: ['datasources', 'list'] });
         break;
       case 'schema_change_promotion.status_changed': {
         // The promoter's ladder, history and the list's ladder strips all hang off the set (#883).

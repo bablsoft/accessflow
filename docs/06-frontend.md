@@ -114,6 +114,9 @@ accessflow-ui/
 │   │   ├── auth/                    # AuthLayout — the frame every signed-out page shares; SessionQueryProvider — one query cache per signed-in user; SessionConfirmCloser — closes open confirms when that user changes
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree and the entities behind it
 │   │   │
+│   │   ├── onboarding/
+│   │   │   └── GettingStartedCard.tsx # Welcome card and first steps on the dashboard (#1470)
+│   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
 │   │       ├── HelpMenu.tsx          # Top-bar Help menu (#1469); its entries come from helpMenuItems.tsx
 │   │       ├── HelpChatLauncher.tsx  # Fixed launcher; renders null unless availability.enabled
@@ -146,6 +149,7 @@ accessflow-ui/
 │   │   ├── useColumnVisibility.ts  # A list's visible columns + the chooser's options (#1506)
 │   │   ├── useSavedViews.ts        # A list's saved views, applying one, and the default view (#1507)
 │   │   ├── useOnboardingState.ts   # What the user has seen of the welcome, tours and release notes (#1469)
+│   │   ├── useGettingStarted.ts    # Steps of the welcome card, and whether to show it (#1470)
 │   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
 │   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
@@ -326,6 +330,9 @@ Features:
   `apiRequestKeys.reviewQueue` / `deploymentReviewKeys` / `deploymentRollbackReviewKeys` factories so
   the WebSocket invalidations still hit them, 30 s polling as a backstop. `AppLayout` reads the same
   hook's `total` for the sidebar badge, so the badge and the tabs share one set of cache entries.
+- Opening the hub ticks *Open your review queue* on the [welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470).
+  The effect waits for `ready`: on a direct visit the page renders before the onboarding state is read,
+  and until then `markStep` records nothing. It writes once per user.
 - The header actions — the **Enable push approvals** toggle (AF-444) and Refresh — render only
   while the Queries tab is active; push decisions cover query reviews only.
 - `/api-reviews` and `/deployment-reviews[?tab=rollbacks]` are kept as `<Navigate replace>`
@@ -748,7 +755,8 @@ visit to the dashboard would otherwise run all checks on the server.
 
 The personalized home at `/dashboard` (lazy-loaded; nav entry in the unlabelled group at the very top
 of the sidebar, above **Workflow**; the
-default post-login landing for non-auditor roles). The header shows **clickable** headline stat tiles
+default post-login landing for non-auditor roles). A user with first steps left to take sees the
+[welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) above the tiles and widgets, until they dismiss it. The header shows **clickable** headline stat tiles
 (`StatTile` — whole surface navigates to the matching list page: pending approvals → `/reviews`, open
 queries → `/queries`, anomalies → `/admin/anomalies`, API requests → `/api-requests`, API approvals →
 `/reviews?tab=api`, open deployments → `/deployments`, deployment approvals → `/reviews?tab=deployments`;
@@ -858,7 +866,7 @@ kept exactly as it was). The **Customize**
 dropdown stays open across toggles (whole row is the hit target; the checkbox is presentational) and
 carries a **Reset layout** action. The header **Refresh** invalidates every dashboard-related query key
 (dashboard, anomalies-mine, attestation worklist, access requests, the query, API request, deployment
-and request group lists, deployment versions, configuration checkup), and the page
+and request group lists, deployment versions, configuration checkup, datasource lists), and the page
 subscribes to `anomaly.detected` / `query.status_changed` / `review.new_request` WebSocket events as
 invalidation hints. A header `Switch` toggles the opt-in weekly email digest (server-persisted via
 `GET`/`PUT /dashboard/digest-subscription`; its tooltip surfaces `last_sent_at`), and an **Export this
@@ -924,6 +932,39 @@ State lives in `preferencesStore`:
 Both follow the admin to other browsers (see [Preference sync](#preference-sync-1504)). They are per user, not per organization, since skipping is a UX nudge, not a policy.
 
 The relevant mutations (create datasource, create review plan, save AI config, create API connector, create deployment pipeline) invalidate `setupProgressKeys.current()` on success so the widget reacts immediately when an admin completes a step the real way.
+
+### GettingStartedCard (`components/onboarding/GettingStartedCard.tsx`, #1470)
+
+The welcome card at the top of `/dashboard`: a greeting, one sentence for each persona that applies
+(`resolvePersonas`, see [Onboarding state](#onboarding-state-1469)), and the user's first steps. It is
+part of the page, never a modal, drawer or popover, and it is on no other page. `useGettingStarted`
+decides what it shows:
+
+| Step | Offered when the sidebar shows | Done when | Leads to |
+|---|---|---|---|
+| Get access to a datasource | `request-access`, and the user holds neither `QUERY_ADMIN` nor `DATASOURCE_MANAGE` | `GET /datasources?size=1` reports at least one | `/access-requests` |
+| Submit your first query | `editor` | the `status_counts` of the dashboard summary add up to more than zero | `/editor` |
+| Open your review queue | `reviews` | `steps` holds `review_queue`, which `ReviewHubPage` records | `/reviews` |
+
+The administrator persona adds a sentence and no step, because `SetupProgressWidget` owns its steps. An
+administrator who also queries or reviews, as the built-in Admin role does, gets those steps. The first one
+is not among them: the holders of the two permissions above are listed every datasource, so when that list is
+empty there is nothing to ask for.
+
+- **Visibility.** Nothing shows until the onboarding state is read and every step has its answer, so a page
+  load does not flash the card. Then `welcome_dismissed` decides: `true` hides it, `false` (brought back with
+  *Getting started* in the Help menu) shows it even with every step done, and absent shows it while a step
+  is open. A user to whom no persona applies never gets it.
+- **Requests.** At most two are added to a dashboard load: the datasource count and, only when that is zero,
+  the user's pending access requests (`status=PENDING`), for the hint under the first step. The summary
+  comes from the page's own cache entry. Once the card is dismissed, neither is sent.
+- **Staying current.** `access_request.status_changed` invalidates the datasource lists, so the first step
+  ticks when access is granted while the page is open. A submission from the editor refetches the summary at
+  once, so the card is right when the user returns.
+- **Failures are silent.** A step that could not be checked is left out.
+- The number of waiting reviews is a component of its own (`ReviewQueueHint`), because every
+  `usePendingReviewCounts` observer polls. It is mounted only while that step is open.
+- The step actions are buttons, not links: e2e specs find the sidebar's links by a part of their name.
 
 ### AI configuration system prompt
 
@@ -1158,7 +1199,10 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   tours*. Offered to every signed-in user: *Documentation*
   (`DOCS_BASE_URL`, in a new tab), *Keyboard shortcuts* (hidden at ≤ 720px) and, only while the
   organization has the [help assistant](#in-app-help-chat-componentshelp-af-906) on, *Ask the help
-  assistant*, which opens the same panel as the floating launcher. It reads the launcher's
+  assistant*, which opens the same panel as the floating launcher. *Getting started* comes first for a user
+  who lands on the dashboard and to whom a persona applies: it brings back the
+  [welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) and opens the dashboard. It is offered once
+  the onboarding state is read. The menu reads the launcher's
   availability query, so it adds no request. To add an entry, extend `buildHelpMenuItems`
   (`helpMenuItems.tsx`). An entry that is a link also needs an `onClick` for the keyboard: the focus is
   on the menu item, so Enter does not reach the link inside it.
@@ -1661,9 +1705,9 @@ user's change.
 ### Onboarding state (#1469)
 
 What a user has seen of the welcome card, the tours and the release notes is one value in the same
-preference document, `onboarding.state`. #1469 adds only this state and the persona helper below; no
-screen uses them yet. The welcome card, the tours and the release-notes card come with the later parts
-of epic #1468.
+preference document, `onboarding.state`. The
+[welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) uses `welcome_dismissed` and `steps`; the tours and
+the release-notes card come with the later parts of epic #1468.
 
 ```json
 { "welcome_dismissed": true, "steps": ["review_queue"], "tours_seen": ["editor"], "whats_new_seen": "2.11.0" }
@@ -1817,7 +1861,7 @@ useEffect(() =>
 | `review.new_request`   | `['reviews','pending']`                                                     |
 | `review.decision_made` | `['reviews','pending']` and `['queries','detail',query_id]`                 |
 | `notification.created` | `['notifications','list']` and `['notifications','unread-count']`           |
-| `access_request.status_changed` | `['access-requests']` (#1457)                       |
+| `access_request.status_changed` | `['access-requests']` (#1457), `['datasources','list']` (#1470) |
 | `anomaly.detected`     | `['anomalies','list']` and `['anomalies','badge',datasource_id]` (UBA — AF-383) |
 
 #### Reconnection

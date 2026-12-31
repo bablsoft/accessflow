@@ -34,6 +34,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { GettingStartedCard } from '@/components/onboarding/GettingStartedCard';
 import { DashboardWidgetCard } from '@/components/dashboard/DashboardWidgetCard';
 import { StatTile, type StatTileTone } from '@/components/dashboard/StatTile';
 import { StatusBreakdown } from '@/components/dashboard/StatusBreakdown';
@@ -82,6 +83,7 @@ import { deploymentVersionKeys } from '@/api/deploymentVersions';
 import { attestationKeys } from '@/api/attestation';
 import { accessRequestKeys } from '@/api/accessRequests';
 import { apiRequestKeys } from '@/api/apiRequests';
+import { datasourceKeys } from '@/api/datasources';
 import { deploymentKeys } from '@/api/deploymentRequests';
 import { queryKeys } from '@/api/queries';
 import { requestGroupKeys } from '@/api/requestGroups';
@@ -312,6 +314,8 @@ export default function DashboardPage() {
     void queryClient.invalidateQueries({ queryKey: deploymentKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: deploymentVersionKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: configurationCheckupKeys.all });
+    // The getting-started card asks whether the user has a datasource.
+    void queryClient.invalidateQueries({ queryKey: datasourceKeys.lists() });
   };
 
   // The suggestions stat tile has no dedicated page: it reveals the widget instead.
@@ -428,6 +432,7 @@ export default function DashboardPage() {
       />
       <PageBody>
         <div className="af-dashboard">
+          <GettingStartedCard />
           <SummaryCounts
             summary={summary}
             loading={summaryQuery.isLoading}

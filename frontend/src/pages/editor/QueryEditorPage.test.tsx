@@ -191,10 +191,10 @@ function page(content: Datasource[]): PaginatedResponse<Datasource> {
   };
 }
 
-function wrap(node: ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function wrap(
+  node: ReactNode,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -290,6 +290,24 @@ describe('QueryEditorPage — AI analyze as explicit step (AF-164)', () => {
     // The analysis stays on screen (still readable) but is flagged stale.
     expect(screen.getByText('Looks fine.')).toBeInTheDocument();
     expect(screen.getByText('stale')).toBeInTheDocument();
+  });
+
+  it('reads the dashboard numbers again on submit, so the way back shows no old ones (#1470)', async () => {
+    listDatasourcesMock.mockResolvedValue(page([{ ...baseDatasource, ai_analysis_enabled: false }]));
+    submitQueryMock.mockResolvedValue({ id: 'qr-98', status: 'PENDING_AI' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // As a visit to the dashboard leaves it: in the cache, with nobody watching.
+    const readSummary = vi.fn().mockResolvedValue('new');
+    await client.query({ queryKey: ['dashboard', 'summary'], queryFn: readSummary });
+    render(wrap(<QueryEditorPage />, client));
+    await screen.findByRole('button', { name: /Submit for review/i });
+    fireEvent.change(screen.getByLabelText('sql-editor'), { target: { value: 'select 1' } });
+    await waitFor(() => expect(findSubmitButton()).not.toBeDisabled());
+    expect(readSummary).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireEvent.click(findSubmitButton());
+    });
+    await waitFor(() => expect(readSummary).toHaveBeenCalledTimes(2));
   });
 
   it('submits the query and navigates to the detail page on success', async () => {
