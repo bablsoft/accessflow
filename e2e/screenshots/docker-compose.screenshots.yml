@@ -23,3 +23,7 @@ services:
       ACCESSFLOW_BOOTSTRAP_AI_CONFIGS_0_MODEL: gpt-4o
   frontend:
     image: ${CAPTURE_FRONTEND_IMAGE:-accessflow-frontend:e2e}
+    build:
+      args:
+        # The version in the corner of every screenshot when the frontend is built, not pulled.
+        APP_VERSION: ${CAPTURE_APP_VERSION:-0.0.0}

@@ -744,7 +744,8 @@ The script shows an invented company, "Acme Shop", with its own small shop datab
 as in the walkthrough video. How to run it, and how to get a released version number into the
 corner of the images, is in [`e2e/README.md`](../e2e/README.md) → "Website screenshots". After a
 run, **compare each `alt` text and caption with its new image**: numbers and names change with the
-seeded data, and nothing tests that they still agree.
+seeded data, and nothing tests that they still agree. `node e2e/screenshots/list-alt-texts.mjs` prints
+them all, grouped by image.
 
 The directory is named `docs/` for historical reasons; since
 [#790](https://github.com/bablsoft/accessflow/issues/790) the marketing pages draw from it too,

@@ -643,7 +643,7 @@ is part of the `CI Gate` aggregate, so it must be green for the gate to pass.
 `screenshots/capture.ts` seeds an invented company and writes every image in
 `website/images/docs/`. It is not a test. `screenshots/docker-compose.screenshots.yml` gives the
 stack its names and lets you choose the images. Use the images of the release you are documenting:
-a locally built frontend shows `v0.0.0` unless you build it with `--build-arg APP_VERSION=<version>`.
+for one that is not published yet, build them instead (see below), or the corner shows `v0.0.0`.
 
 ```bash
 cd e2e
@@ -656,6 +656,12 @@ npx tsx screenshots/capture.ts
 eval "$C down -v"
 ```
 
+- Before a release is published, build its images under tags of their own and use `--build` in
+  place of `--no-build`: `CAPTURE_APP_VERSION=2.11.0`,
+  `CAPTURE_BACKEND_IMAGE=accessflow-backend:capture`,
+  `CAPTURE_FRONTEND_IMAGE=accessflow-frontend:capture`.
+- Afterwards, look at every image and compare it with its description:
+  `node screenshots/list-alt-texts.mjs` prints each image with the alt texts and captions that use it.
 - The names are fixed, so every full run needs a fresh stack (`down -v` first).
 - `ONLY=dashboard,editor` limits the run to some screens. `SEED_ONLY=1` seeds, prints the ids and
   stops; with those exported, several `ONLY=…` runs can work side by side.

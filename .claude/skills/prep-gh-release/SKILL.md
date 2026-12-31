@@ -151,15 +151,23 @@ Check both directions:
 
 After all gates in step 2 are green, regenerate every admin-SPA screenshot under [`website/images/docs/`](../../website/images/docs/). Do not ask the user to capture them by hand.
 
-#### 3a. Boot the e2e stack
+The site's screenshots are search content: they must show the release being prepared, realistic data, and exactly what their alt text says. Steps 3a–3f all serve that; capturing alone is not enough.
 
-The e2e compose file already builds backend + frontend from the working tree and seeds a deterministic admin via the `bootstrap` module — reuse it:
+#### 3a. Boot the capture stack
+
+Do **not** use `npm run stack:up` for this. It shows `v0.0.0` in the corner of every image and test names ("E2E …") in the data. Use the capture override, which names the invented company "Acme Shop" and stamps the target version. The release's images are not published yet at this point, so build them:
 
 ```bash
-cd e2e && npm ci && npm run stack:up
+cd e2e && npm ci
+export CAPTURE_APP_VERSION=X.Y.0
+export CAPTURE_BACKEND_IMAGE=accessflow-backend:capture CAPTURE_FRONTEND_IMAGE=accessflow-frontend:capture
+export E2E_COMPOSE_PROJECT=afshots
+C="docker compose -p afshots -f docker-compose.e2e.yml -f screenshots/docker-compose.screenshots.yml"
+eval "$C down -v"
+eval "$C up -d --wait --build"
 ```
 
-Stack listens on `http://localhost:5173` (frontend) and `http://localhost:8080` (backend). Seeded admin credentials live in [`e2e/README.md`](../../e2e/README.md). **Read the credentials from there at runtime** — do not hardcode them; if `bootstrap` changes them, the README is the source of truth.
+The names in the seed are fixed, so every full run needs a fresh stack. The stack listens on `localhost:5173`, `:8080` and `:1080`. If something else holds those ports, never stop it: remap this stack instead, as [`e2e/README.md`](../../e2e/README.md) → "Website screenshots" describes. The capture script knows the credentials.
 
 #### 3b. Run the capture script
 
@@ -168,13 +176,13 @@ preview MCP tools — it seeds its own data over the API, logs in as the bootstr
 every shot through `sharp` into lossless WebP. Run it from `e2e/` once the stack is up:
 
 ```bash
-npx -y tsx screenshots/capture.ts
+npx tsx screenshots/capture.ts
 ```
 
-Useful env knobs: `ONLY=name1,name2` captures a subset; `SKIP_SEED` + `SEEDED_DATASOURCE_ID` /
-`SEEDED_DEPLOYMENT_PIPELINE_ID` / `SEEDED_DEPLOYMENT_REQUEST_ID` reuse an already-seeded stack.
-`E2E_BASE_URL` points the browser at a frontend that is not on `localhost:5173`, and
-`E2E_COMPOSE_PROJECT` names the compose project when the stack was not started as plain `e2e`.
+Useful env knobs: `ONLY=name1,name2` captures a subset. `SEED_ONLY=1` seeds, prints an
+`export SKIP_SEED=1 SEEDED_…` line and stops; with that line applied, several `ONLY=…` runs can work
+side by side, and one bad screen can be retaken without seeding again. Capture `audit-log` first and
+on its own, or it fills up with the script's own sign-ins. `CAPTURE_HOST_RULES` is for remapped ports.
 
 The `/dashboard` shot has its own seed ([`dashboardSeed.ts`](../../e2e/screenshots/dashboardSeed.ts)):
 approvals waiting on the admin, the admin's own queries / API requests / deployments in mixed
@@ -195,6 +203,7 @@ Canonical list — these are the WebP files that exist today plus the routes the
 | Source page (admin SPA) | Output WebP |
 |---|---|
 | `/admin/users` → invite drawer open | `users-invite-light.webp`, `users-invite-dark.webp` |
+| `/admin/users` → create-with-password dialog open | `users-create-light.webp`, `users-create-dark.webp` |
 | `/datasources` → create wizard open | `datasources-create-light.webp`, `datasources-create-dark.webp` |
 | `/admin/review-plans` → create drawer open | `review-plans-create-light.webp`, `review-plans-create-dark.webp` |
 | `/admin/review-plans` → templates dropdown open | `review-plans-templates-light.webp`, `review-plans-templates-dark.webp` |
@@ -214,6 +223,7 @@ Canonical list — these are the WebP files that exist today plus the routes the
 | `/admin/access-requests` queue (AF-378) | `access-requests-queue-light.webp`, `access-requests-queue-dark.webp` |
 | `/datasources/<id>/settings` → Masking tab (AF-381) | `datasources-masking-light.webp`, `datasources-masking-dark.webp` |
 | `/datasources/<id>/settings` → Row security tab (AF-380) | `datasources-row-security-light.webp`, `datasources-row-security-dark.webp` |
+| `/datasources/<id>/settings` → Effective access tab, one person picked (#946) | `datasources-effective-access-light.webp`, `datasources-effective-access-dark.webp` |
 | `/admin/langfuse` config form (AF-333) | `langfuse-config-light.webp`, `langfuse-config-dark.webp` |
 | `/admin/ai-configs/new` → Connection step, Enable RAG toggled (AF-336) | `ai-configs-rag-light.webp`, `ai-configs-rag-dark.webp` |
 | `/admin/organizations` list (platform-admin multi-tenant management, AF-456) | `organizations-list-light.webp`, `organizations-list-dark.webp` |
@@ -223,18 +233,22 @@ Canonical list — these are the WebP files that exist today plus the routes the
 | `/dashboard` personalized dashboard (AF-498) | `dashboard-light.webp`, `dashboard-dark.webp` |
 | `/admin/attestation` campaign list (AF-384) | `attestation-campaigns-light.webp`, `attestation-campaigns-dark.webp` |
 | `/api-connectors` connector catalog (AF-500) | `api-connectors-list-light.webp`, `api-connectors-list-dark.webp` |
+| `/api-connectors/<id>/settings` → Drift tab (epic #890) | `api-connector-drift-light.webp`, `api-connector-drift-dark.webp` |
+| `/api-connectors/<id>/settings` → Limits & budget tab (epic #970) | `api-connector-limits-light.webp`, `api-connector-limits-dark.webp` |
 | `/admin/lifecycle/policies` retention-policy list (AF-499) | `lifecycle-policies-light.webp`, `lifecycle-policies-dark.webp` |
 | `/request-groups` list (AF-501) | `request-groups-list-light.webp`, `request-groups-list-dark.webp` |
 | `/api-requests` list (AF-500) | `api-requests-list-light.webp`, `api-requests-list-dark.webp` |
 | `/deployments` list with seeded data (AF-682) | `deployments-list-light.webp`, `deployments-list-dark.webp` |
 | `/deployments/<id>` detail (AF-682) | `deployment-detail-light.webp`, `deployment-detail-dark.webp` |
+| `/deployments/<id>` of a verified canary release → Verification card (#1022) | `deployment-verification-light.webp`, `deployment-verification-dark.webp` |
+| `/deployments/<id>` → Linked changes card (#1035) | `deployment-linked-changes-light.webp`, `deployment-linked-changes-dark.webp` |
 | `/reviews?tab=deployments` queue (AF-682, unified hub since #772) | `deployment-reviews-queue-light.webp`, `deployment-reviews-queue-dark.webp` |
 | `/reviews?tab=rollbacks` worklist (AF-682, unified hub since #772) | `deployment-rollback-reviews-light.webp`, `deployment-rollback-reviews-dark.webp` |
 | `/admin/deployment-pipelines` list (AF-682) | `deployment-pipelines-list-light.webp`, `deployment-pipelines-list-dark.webp` |
 | `/admin/deployment-pipelines/<id>` → Environments tab | `deployment-pipeline-environments-light.webp`, `deployment-pipeline-environments-dark.webp` |
 | `/admin/deployment-pipelines/<id>` → Freeze windows tab | `deployment-pipeline-freeze-windows-light.webp`, `deployment-pipeline-freeze-windows-dark.webp` |
 | `/admin/deployment-pipelines/<id>` → CI setup tab | `deployment-pipeline-ci-light.webp`, `deployment-pipeline-ci-dark.webp` |
-| `/editor` with a sample query and the AI hint panel visible | `editor-light.webp`, `editor-dark.webp` |
+| `/editor` with a sample query and its AI analysis result | `editor-light.webp`, `editor-dark.webp` |
 | `/editor` → schedule date picker open | `editor-schedule-light.webp`, `editor-schedule-dark.webp` |
 | `/editor` → query-templates drawer open | `editor-query-templates-light.webp`, `editor-query-templates-dark.webp` |
 | `/editor` → text-to-SQL bar with a natural-language prompt (AF-335) | `editor-text-to-sql-light.webp`, `editor-text-to-sql-dark.webp` |
@@ -257,24 +271,46 @@ Adding a row means editing `capture.ts`, not doing anything by hand:
    `data-theme` attribute — the app does not read one.
 5. Embed the new figures in the matching `website/docs/**` page, or they will sit on disk referenced
    by nothing.
+6. Seed it with shop data (`shopDatabase.ts`): real-looking people and names, no "E2E", no
+   timestamps or random suffixes in anything visible.
 
-#### 3d. Verify the diff
+#### 3d. Look at every image
 
-After capturing all rows:
+A run without `FAIL:` lines can still produce bad images. Open **every** light and dark image (contact sheets of six are readable; open doubtful ones at full size) and check:
+
+- the corner shows `vX.Y.0`, and the signed-in person is Maya Chen or Priya Nair;
+- no "E2E", "created by helpers", `mock-ai`, timestamps inside names, "99+" badge or email shown where a name belongs;
+- the page is the one intended: the dialog is open, the tab is selected, charts have finished drawing, tables are not empty unless the empty state is the subject;
+- the SQL in the editor is intact, and nothing new covers the page (a tour, welcome card, banner or toast added in this release — dismiss it in the script);
+- light and dark show the same content.
+
+Fix the script or the seed and retake with `ONLY=…`; never edit an image. If the app itself is wrong (an unrounded number, unreadable chart labels), report it to the user instead of hiding it.
+
+#### 3e. Make every description match its image
+
+```bash
+node e2e/screenshots/list-alt-texts.mjs
+```
+
+It prints every image with each alt text and caption that uses it, and fails on a missing image or alt text. Compare all of them with the new images; nothing else tests this. An alt text:
+
+- says what is visible in this image: the page, the main content, and the counts and names that matter. No column, button or value that is not in the frame;
+- is one or two plain sentences, with no list of keywords and no "screenshot of";
+- is true for both the light and the dark image;
+- names no older version: update or remove a caption such as "the image is from 2.10.0, which does not have the Access step yet".
+
+The home page alt text (`dashboard`) quotes counts, so check it number by number.
+
+Changing an alt text or caption is a content change. For those pages only, set the JSON-LD `dateModified`, the visible "Last updated" date on docs pages, and the `<lastmod>` in `website/sitemap.xml` to today. A page whose image file changed but whose text did not keeps its date. Update the size and file count in `website/README.md` → "Product screenshots".
+
+#### 3f. Verify the diff and tear the stack down
 
 ```bash
 git status website/images/docs/
+cd e2e && eval "$C down -v"
 ```
 
-Exactly the expected WebP files (and only those) should be modified or added. If `git status` shows extra untracked files, the screenshot table above is out of date — block and update the table + the `website/README.md` content-source map in the same PR before continuing.
-
-#### 3e. Tear the stack down
-
-```bash
-cd e2e && npm run stack:down
-```
-
-(This drops the Postgres volume so the next run re-seeds cleanly.)
+Exactly the expected WebP files (and only those) should be modified or added. If `git status` shows extra untracked files, the screenshot table above is out of date — block and update the table + the `website/README.md` content-source map in the same PR before continuing. Tear down only the `afshots` stack.
 
 ### 4. Apply the release-prep edits
 
@@ -349,7 +385,8 @@ The `Release` GitHub Action owns those — touching them here races with the act
   git checkout main && git pull --ff-only && git checkout -b chore/release-prep-vX.Y
   ```
   (Not `feature/` or `fix/` — this isn't an `AF-NNN` issue.)
-- Stage only the touched files (`docs/12-roadmap.md`, `website/changelog/index.html`, `website/version.json`, `website/sitemap.xml`, `website/index.html`, optionally `website/styles.css`, `README.md`, the regenerated PNGs under `website/images/docs/`). Never `git add -A`.
+- Regenerate the help corpus after the last `website/` edit (`node .github/scripts/build-help-corpus.mjs`) — CI fails on drift — and run `cd frontend && npx vitest run src/config`.
+- Stage only the touched files (`docs/12-roadmap.md`, `website/changelog/index.html`, `website/version.json`, `website/sitemap.xml`, `website/index.html`, optionally `website/styles.css`, `README.md`, `website/README.md`, the pages whose alt text or captions changed in 3e, `help-corpus/`, any change under `e2e/screenshots/`, and the regenerated WebP files under `website/images/docs/`). Never `git add -A`.
 - Commit with an imperative subject ≤ 72 chars, matching the previous release-prep style:
   ```
   chore(release-prep): mark vX.Y released and refresh website screenshots
@@ -362,7 +399,7 @@ The `Release` GitHub Action owns those — touching them here races with the act
 - Open the PR via `gh pr create`. PR body must include:
   - A "Release contents" section — one bullet per `AF-NNN`, copied verbatim from the `docs/12-roadmap.md` section.
   - A "Changelog" line linking the new entry: `https://accessflow.io/changelog/#vX-Y-0` (live once this PR merges), and the `version.json` value it publishes.
-  - A "Screenshots regenerated" section — the PNG filenames from step 3.
+  - A "Screenshots regenerated" section — the image names from step 3, the descriptions corrected in 3e, and a few before/after images attached with `gh pr create --attach` (convert them to PNG in a temporary directory, never in the repo).
   - A "Next step" section linking the [Release workflow](https://github.com/bablsoft/accessflow/actions/workflows/release.yml): "Once this PR is merged, run the Release workflow from the Actions tab with version input `X.Y.Z` to cut the actual release."
 
 ### 6. Pre-flight failure output
@@ -404,9 +441,11 @@ Suppress any section that has no entries — don't print empty headers.
 - [ ] `README.md` reflects all release-window changes (features, tech-stack version bumps, project-structure additions).
 - [ ] `website/index.html` and `website/docs/index.html` reflect all release-window changes per [`website/README.md`](../../website/README.md)'s content-source map.
 - [ ] Every admin-SPA screenshot under `website/images/docs/` was regenerated against the current frontend build by running `e2e/screenshots/capture.ts` — no manual captures, no skipped pages, and no `FAIL:` lines left unexplained in its output.
-- [ ] `git status website/images/docs/` shows only the expected PNGs touched; the screenshot table in step 3c matches the actual PNG set on disk.
+- [ ] `git status website/images/docs/` shows only the expected WebP files touched; the screenshot table in step 3c matches the set on disk.
+- [ ] Every image was opened and passes the list in step 3d: `vX.Y.0` in the corner, realistic data, no test names.
+- [ ] Every alt text and caption printed by `list-alt-texts.mjs` was compared with its new image; changed pages have today's date in all three places, and `help-corpus/` is regenerated.
 - [ ] `docs/12-roadmap.md` flipped to `✅ released`.
 - [ ] `website/index.html` — every feature promoted out of the docs Backlog moved from the `rm-planned` band into its available-now group; hero badge and footer status updated.
 - [ ] `website/changelog/index.html` gained exactly one new `id="vX-Y-0"` section (newest first, TOC link added, dated today, release-note prose, zero inline styles) and `website/version.json` says `X.Y.0` with the matching anchor; both pages' `dateModified` and their `sitemap.xml` `<lastmod>` agree on today, and `cd frontend && npm run test:coverage` is green.
 - [ ] `backend/pom.xml`, `frontend/package.json`, `charts/accessflow/Chart.yaml` untouched — the `Release` workflow owns those.
-- [ ] Branch `chore/release-prep-vX.Y` pushed, PR opened, PR body lists release contents + regenerated PNGs + link to the `Release` workflow.
+- [ ] Branch `chore/release-prep-vX.Y` pushed, PR opened, PR body lists release contents + regenerated screenshots + link to the `Release` workflow.
