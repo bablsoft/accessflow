@@ -35,6 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { GettingStartedCard } from '@/components/onboarding/GettingStartedCard';
+import { WhatsNewCard } from '@/components/onboarding/WhatsNewCard';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { DashboardWidgetCard } from '@/components/dashboard/DashboardWidgetCard';
 import { StatTile, type StatTileTone } from '@/components/dashboard/StatTile';
@@ -424,6 +425,7 @@ export default function DashboardPage() {
       <PageBody>
         <div className="af-dashboard">
           <GettingStartedCard />
+          <WhatsNewCard />
           <SummaryCounts
             summary={summary}
             loading={summaryQuery.isLoading}

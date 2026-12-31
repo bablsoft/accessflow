@@ -3945,9 +3945,36 @@
     "tours": "Guided tours",
     "tour_this_page": "Tour this page",
     "open": "Help and tours",
+    "open_with_news": "Help and tours, something new to read",
+    "whats_new": "What's new",
     "documentation": "Documentation",
     "shortcuts": "Keyboard shortcuts",
     "ask_assistant": "Ask the help assistant"
+  },
+  "whats_new": {
+    "card_title": "What's new in {{version}}",
+    "see_all": "See everything",
+    "got_it": "Got it",
+    "drawer_title": "What's new",
+    "open_item": "Open {{page}}",
+    "full_changelog": "Full changelog on the website",
+    "empty": "There is nothing new to show for this version.",
+    "releases": {
+      "2_11_0": {
+        "guided_tours": {
+          "title": "Guided tours",
+          "body": "Short tours of the main pages start from the Help menu in the top bar."
+        },
+        "getting_started": {
+          "title": "Getting started",
+          "body": "The Help menu can show the first steps for your role on the dashboard whenever you need them."
+        },
+        "help_menu": {
+          "title": "A Help menu",
+          "body": "The question mark in the top bar leads to the documentation, the keyboard shortcuts and this list."
+        }
+      }
+    }
   },
   "tour": {
     "unavailable": "There is nothing to show on this page right now. Try the tour again later.",

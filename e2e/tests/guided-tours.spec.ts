@@ -215,6 +215,34 @@ test.describe.serial('guided tours (#1471)', () => {
       .toBeLessThan(12);
   });
 
+  // #1473. The stack's build has no release version, so nothing is announced here: the card and the
+  // dot are covered by the unit tests of `components/onboarding` and `hooks/useWhatsNew`.
+  test("the Help menu opens what's new, and nothing else does", async ({ page }) => {
+    await login(page, email, PASSWORD);
+    await expectNoTour(page);
+    const drawer = page.getByRole('dialog', { name: "What's new" });
+    await expect(drawer).toHaveCount(0);
+    await expect(page.getByRole('region', { name: /^What's new/ })).toHaveCount(0);
+
+    await helpButton(page).click();
+    await page.getByRole('menuitem', { name: "What's new", exact: true }).click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText('There is nothing new to show for this version.')).toBeVisible();
+    await expect(drawer.getByRole('link', { name: 'Full changelog on the website' })).toHaveAttribute(
+      'href',
+      /^https:\/\/accessflow\.io\/changelog\/#v\d+-\d+-0$/,
+    );
+
+    // Until the menu is gone, Escape goes to the menu.
+    await expect(page.getByRole('menuitem', { name: "What's new" })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await expect(helpButton(page)).toBeFocused();
+    await page.reload();
+    await expectNoTour(page);
+    await expect(drawer).toHaveCount(0);
+  });
+
   test('is not offered on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 700, height: 900 });
     await login(page, email, PASSWORD);

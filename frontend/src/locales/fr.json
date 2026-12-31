@@ -3945,9 +3945,36 @@
     "tours": "Visites guidées",
     "tour_this_page": "Visite guidée de cette page",
     "open": "Aide et visites guidées",
+    "open_with_news": "Aide et visites guidées, il y a du nouveau",
+    "whats_new": "Nouveautés",
     "documentation": "Documentation",
     "shortcuts": "Raccourcis clavier",
     "ask_assistant": "Interroger l’assistant d’aide"
+  },
+  "whats_new": {
+    "card_title": "Nouveautés de la version {{version}}",
+    "see_all": "Tout voir",
+    "got_it": "Compris",
+    "drawer_title": "Nouveautés",
+    "open_item": "Ouvrir {{page}}",
+    "full_changelog": "Journal des modifications complet sur le site web",
+    "empty": "Aucune nouveauté à afficher pour cette version.",
+    "releases": {
+      "2_11_0": {
+        "guided_tours": {
+          "title": "Visites guidées",
+          "body": "Lancez de courtes visites des pages principales depuis le menu d’aide de la barre supérieure."
+        },
+        "getting_started": {
+          "title": "Premiers pas",
+          "body": "Le menu d’aide permet d’afficher à tout moment les premiers pas pour votre rôle sur le tableau de bord."
+        },
+        "help_menu": {
+          "title": "Un menu d’aide",
+          "body": "Le point d’interrogation de la barre supérieure mène à la documentation, aux raccourcis clavier et à cette liste."
+        }
+      }
+    }
   },
   "tour": {
     "unavailable": "Il n’y a rien à montrer sur cette page pour le moment. Réessayez la visite plus tard.",

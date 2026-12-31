@@ -142,7 +142,9 @@ vi.mock('@/components/charts', async () => {
 });
 
 import { preferenceKeys } from '@/api/preferences';
+import { WhatsNewContext } from '@/components/onboarding/whatsNewContext';
 import { ONBOARDING_KEY } from '@/hooks/useOnboardingState';
+import type { WhatsNewRelease } from '@/config/whatsNew';
 import { useAuthStore } from '@/store/authStore';
 import { DASHBOARD_WIDGET_IDS, usePreferencesStore } from '@/store/preferencesStore';
 import { pageOf, queryItem } from '@/mocks/myRequests';
@@ -316,7 +318,7 @@ const emptyGroups: RequestGroupPage = {
 };
 
 /** With `onboarding`, the stored preferences count as read; without, the welcome card stays away. */
-function renderPage(onboarding?: Record<string, unknown>) {
+function renderPage(onboarding?: Record<string, unknown>, unseen: WhatsNewRelease[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (onboarding) {
     client.setQueryData(preferenceKeys.me(), { preferences: { [ONBOARDING_KEY]: onboarding } });
@@ -324,7 +326,11 @@ function renderPage(onboarding?: Record<string, unknown>) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <App>
-        <MemoryRouter initialEntries={['/dashboard']}>{children}</MemoryRouter>
+        <WhatsNewContext.Provider
+          value={{ unseen, releases: unseen, markSeen: vi.fn(), openWhatsNew: vi.fn() }}
+        >
+          <MemoryRouter initialEntries={['/dashboard']}>{children}</MemoryRouter>
+        </WhatsNewContext.Provider>
       </App>
     </QueryClientProvider>
   );
@@ -451,6 +457,30 @@ describe('DashboardPage', () => {
       fireEvent.click(screen.getByText('Refresh'));
       // The summary has queries, so this was the last open step.
       await waitFor(() => expect(card()).toBeNull());
+    });
+  });
+
+  describe("the what's-new card (#1473)", () => {
+    const NEWS: WhatsNewRelease[] = [{ version: '2.11.0', items: [{ id: 'help_menu' }] }];
+    const news = () => screen.queryByRole('region', { name: "What's new in 2.11.0" });
+
+    it('takes the place of the welcome card for an established user', async () => {
+      setRole('ANALYST');
+      listSources.mockResolvedValue({ ...pageOf([]), total_elements: 1 });
+      renderPage({}, NEWS);
+      await waitFor(() => expect(news()).toBeInTheDocument());
+      expect(screen.queryByLabelText('Getting started')).toBeNull();
+      const tile = await screen.findByTestId('dashboard-stat-open');
+      expect(news()!.compareDocumentPosition(tile)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(listSources).toHaveBeenCalledTimes(1);
+      expect(fetchSummary).toHaveBeenCalledTimes(1);
+    });
+
+    it('is never there together with the welcome card', async () => {
+      setRole('ANALYST');
+      renderPage({}, NEWS);
+      await screen.findByLabelText('Getting started');
+      expect(news()).toBeNull();
     });
   });
 

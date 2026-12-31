@@ -3945,9 +3945,36 @@
     "tours": "둘러보기",
     "tour_this_page": "이 페이지 둘러보기",
     "open": "도움말 및 둘러보기",
+    "open_with_news": "도움말 및 둘러보기, 새로운 소식 있음",
+    "whats_new": "새로운 기능",
     "documentation": "문서",
     "shortcuts": "키보드 단축키",
     "ask_assistant": "도움말 도우미에게 질문하기"
+  },
+  "whats_new": {
+    "card_title": "{{version}}의 새로운 기능",
+    "see_all": "모두 보기",
+    "got_it": "확인",
+    "drawer_title": "새로운 기능",
+    "open_item": "{{page}} 열기",
+    "full_changelog": "웹사이트에서 전체 변경 로그 보기",
+    "empty": "이 버전에는 표시할 새로운 내용이 없습니다.",
+    "releases": {
+      "2_11_0": {
+        "guided_tours": {
+          "title": "둘러보기",
+          "body": "상단 표시줄의 도움말 메뉴에서 주요 페이지의 짧은 둘러보기를 시작할 수 있습니다."
+        },
+        "getting_started": {
+          "title": "시작하기",
+          "body": "도움말 메뉴에서 언제든지 역할에 맞는 첫 단계를 대시보드에 표시할 수 있습니다."
+        },
+        "help_menu": {
+          "title": "도움말 메뉴",
+          "body": "상단 표시줄의 물음표에서 문서, 키보드 단축키, 이 목록을 열 수 있습니다."
+        }
+      }
+    }
   },
   "tour": {
     "unavailable": "지금은 이 페이지에서 보여 드릴 내용이 없습니다. 나중에 다시 시도하세요.",

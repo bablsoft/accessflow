@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Dropdown, type MenuProps } from 'antd';
+import { Badge, Dropdown, type MenuProps } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchHelpChatAvailability, helpChatKeys } from '@/api/helpChat';
+import { useWhatsNewPanel } from '@/components/onboarding/whatsNewContext';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { useAvailableTours, useTour } from '@/components/tour/useTour';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
@@ -48,6 +49,9 @@ export function HelpMenu() {
   const { pathname } = useLocation();
   const tours = useAvailableTours();
   const { startTour } = useTour();
+  const { unseen, openWhatsNew } = useWhatsNewPanel();
+  const hasNews = unseen.length > 0;
+  const label = t(hasNews ? 'help_menu.open_with_news' : 'help_menu.open');
 
   const items = buildHelpMenuItems({
     t,
@@ -60,6 +64,7 @@ export function HelpMenu() {
     pathname,
     startTour: (id) => startTour(id, button),
     assistantEnabled: availability?.enabled === true,
+    openWhatsNew,
     openShortcuts: () => setShortcutsOpen(true),
     openAssistant: () => setHelpChatOpen(true),
   });
@@ -100,12 +105,14 @@ export function HelpMenu() {
         ref={setButton}
         type="button"
         className="af-icon-btn"
-        aria-label={t('help_menu.open')}
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={t('help_menu.open')}
+        title={label}
       >
-        <QuestionCircleOutlined />
+        <Badge dot={hasNews} color="var(--accent)" className="af-help-menu-badge">
+          <QuestionCircleOutlined />
+        </Badge>
       </button>
     </Dropdown>
   );

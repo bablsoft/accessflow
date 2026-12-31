@@ -10,6 +10,7 @@ import { useEnterAnimation } from '@/motion/useEnterAnimation';
 import { SetupProgressWidget } from '@/components/common/SetupProgressWidget';
 import { Topbar } from '@/components/common/Topbar';
 import { HelpChatLauncher } from '@/components/help/HelpChatLauncher';
+import { WhatsNewProvider } from '@/components/onboarding/WhatsNewProvider';
 import { TourProvider } from '@/components/tour/TourProvider';
 import { useTour } from '@/components/tour/useTour';
 import { RealtimeBridge } from '@/realtime/RealtimeBridge';
@@ -37,7 +38,9 @@ export function AppLayout() {
   return (
     <ShortcutProvider>
       <TourProvider>
-        <AppShell />
+        <WhatsNewProvider>
+          <AppShell />
+        </WhatsNewProvider>
       </TourProvider>
     </ShortcutProvider>
   );

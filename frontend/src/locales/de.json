@@ -3945,9 +3945,36 @@
     "tours": "Geführte Touren",
     "tour_this_page": "Tour zu dieser Seite",
     "open": "Hilfe und Touren",
+    "open_with_news": "Hilfe und Touren, es gibt Neuigkeiten",
+    "whats_new": "Neuigkeiten",
     "documentation": "Dokumentation",
     "shortcuts": "Tastenkürzel",
     "ask_assistant": "Hilfe-Assistent fragen"
+  },
+  "whats_new": {
+    "card_title": "Neu in {{version}}",
+    "see_all": "Alles ansehen",
+    "got_it": "Verstanden",
+    "drawer_title": "Neuigkeiten",
+    "open_item": "{{page}} öffnen",
+    "full_changelog": "Vollständiges Änderungsprotokoll auf der Website",
+    "empty": "Für diese Version gibt es nichts Neues anzuzeigen.",
+    "releases": {
+      "2_11_0": {
+        "guided_tours": {
+          "title": "Geführte Touren",
+          "body": "Kurze Touren durch die wichtigsten Seiten starten Sie über das Hilfemenü in der oberen Leiste."
+        },
+        "getting_started": {
+          "title": "Erste Schritte",
+          "body": "Über das Hilfemenü blenden Sie die ersten Schritte für Ihre Rolle jederzeit auf dem Dashboard ein."
+        },
+        "help_menu": {
+          "title": "Ein Hilfemenü",
+          "body": "Das Fragezeichen in der oberen Leiste führt zur Dokumentation, zu den Tastenkürzeln und zu dieser Liste."
+        }
+      }
+    }
   },
   "tour": {
     "unavailable": "Auf dieser Seite gibt es gerade nichts zu zeigen. Versuchen Sie die Tour später noch einmal.",

@@ -3945,9 +3945,36 @@
     "tours": "导览",
     "tour_this_page": "导览此页面",
     "open": "帮助与导览",
+    "open_with_news": "帮助与导览，有新内容",
+    "whats_new": "新功能",
     "documentation": "文档",
     "shortcuts": "键盘快捷键",
     "ask_assistant": "询问帮助助手"
+  },
+  "whats_new": {
+    "card_title": "{{version}} 版本的新功能",
+    "see_all": "查看全部",
+    "got_it": "知道了",
+    "drawer_title": "新功能",
+    "open_item": "打开{{page}}",
+    "full_changelog": "在网站上查看完整更新日志",
+    "empty": "此版本没有可显示的新内容。",
+    "releases": {
+      "2_11_0": {
+        "guided_tours": {
+          "title": "导览",
+          "body": "您可以从顶部栏的帮助菜单开始主要页面的简短导览。"
+        },
+        "getting_started": {
+          "title": "入门",
+          "body": "您可以随时通过帮助菜单在仪表板上显示适合您角色的初始步骤。"
+        },
+        "help_menu": {
+          "title": "帮助菜单",
+          "body": "点击顶部栏的问号，可打开文档、键盘快捷键和此列表。"
+        }
+      }
+    }
   },
   "tour": {
     "unavailable": "此页面目前没有可展示的内容。请稍后再试。",

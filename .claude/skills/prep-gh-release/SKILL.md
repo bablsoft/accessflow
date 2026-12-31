@@ -43,6 +43,7 @@ If the user omits the version, ask for it once and stop. Do not guess from the r
   - `website/images/docs/` — SPA screenshots, a light + dark pair for every page.
   - `website/changelog/index.html` — the public changelog: one `<section class="docs-section scroll-pad" id="vX-Y-0">` per stable release, newest first, plus a TOC link per release. **This skill is the only thing that writes a new entry** (#836).
   - `website/version.json` — `{"version","released_at","changelog_url"}`; every self-hosted install polls it daily and shows an update hint when it is newer than the running build. Stable releases only — never a `-beta.N`.
+  - `frontend/src/config/whatsNew.ts` — what the app itself tells its users about a release (#1473): a card on the dashboard and the *What's new* panel. Its texts are under `whats_new.releases` in every `frontend/src/locales/*.json`. Without an entry the release announces nothing.
   - `website/sitemap.xml` — every *content* edit above needs its `<lastmod>` bumped here too (`websitePages.test.ts` pins it to the page's JSON-LD `dateModified`); the footer version-status sweep across the other pages does not (see 4b).
 
 ## Workflow
@@ -356,6 +357,19 @@ Runs right after 4a and **before 4b**, so the whole website edit set lands in on
   Stable releases only. Betas bypass this skill entirely and must never be written here — a `-beta.N` in this file would make every install nag about a pre-release. Patch releases (`X.Y.Z`, Z > 0) also bypass this skill; their manual `version.json` + `Patch release:` line procedure is in `docs/11-development.md` → "Version surfacing".
 - 4b edits `website/index.html`, so bump its JSON-LD `dateModified` and the `/` `<lastmod>` in `sitemap.xml` too. (Pre-existing gap: the sitemap was missing from the staging list before #836.)
 
+#### 4a″. `frontend/src/config/whatsNew.ts` and the locale files
+
+The in-app counterpart of the changelog entry (#1473; [`docs/06-frontend.md`](../../docs/06-frontend.md) → "What's new"). It ships in the bundle, so it must be on `main` before the Release workflow is dispatched.
+
+- Make sure `WHATS_NEW` starts with `{ version: 'X.Y.0', items: [...] }`. A feature PR may have added the release already: then review and complete its items instead of adding a second entry.
+- Pick at most **five** items, the ones people will notice, most important first: the dashboard card shows only the first three a user may see. Leave out what only an operator cares about (environment variables, migrations, CI); that is what the changelog is for.
+- Give an item about one page the `navId` of that page's entry in `Sidebar.tsx`. It decides who sees the item and adds the *Open* button. An item without a `navId` is shown to **everyone**, so use that only for something every signed-in user has.
+- Add `whats_new.releases.X_Y_0.<id>.title` and `.body` to **every** file in `frontend/src/locales/`, translated. The body is one sentence in plain words, naming controls as that language's UI does.
+- Keep the three newest releases. Delete older ones from `WHATS_NEW` together with their `whats_new.releases.*` keys in every locale file.
+- Check: `cd frontend && npx vitest run src/config src/locales` (limits, order, page ids, texts, and no text left behind).
+
+Betas and patch releases get no entry of their own. A beta counts as `X.Y.0`: it announces the items that are on `main` when it is cut, and whoever has read them, or was on a beta without any, is not told again by `X.Y.0`. The drawer still lists everything. To reach beta users, have the feature PR add its item.
+
 #### 4b. `website/index.html`
 
 - The roadmap section carries no version framing, so there is **no milestone card to flip**. Instead, move any feature that this release promoted out of `## Backlog / Unscheduled` into `## vX.Y` out of the `<div class="rm-planned">` band and into the matching `<div class="rm-cell">` group in the Available now grid. If nothing was promoted, the section needs no edit.
@@ -390,8 +404,8 @@ The `Release` GitHub Action owns those — touching them here races with the act
   git checkout main && git pull --ff-only && git checkout -b chore/release-prep-vX.Y
   ```
   (Not `feature/` or `fix/` — this isn't an `AF-NNN` issue.)
-- Regenerate the help corpus after the last `website/` edit (`node .github/scripts/build-help-corpus.mjs`) — CI fails on drift — and run `cd frontend && npx vitest run src/config`.
-- Stage only the touched files (`docs/12-roadmap.md`, `website/changelog/index.html`, `website/version.json`, `website/sitemap.xml`, `website/index.html`, optionally `website/styles.css`, `README.md`, `website/README.md`, the pages whose alt text or captions changed in 3e, `help-corpus/`, any change under `e2e/screenshots/`, and the regenerated WebP files under `website/images/docs/`). Never `git add -A`.
+- Regenerate the help corpus after the last `website/` or `en.json` edit (`node .github/scripts/build-help-corpus.mjs`) — CI fails on drift — and run `cd frontend && npx vitest run src/config`.
+- Stage only the touched files (`docs/12-roadmap.md`, `website/changelog/index.html`, `website/version.json`, `frontend/src/config/whatsNew.ts`, `frontend/src/locales/*.json`, `website/sitemap.xml`, `website/index.html`, optionally `website/styles.css`, `README.md`, `website/README.md`, the pages whose alt text or captions changed in 3e, `help-corpus/`, any change under `e2e/screenshots/`, and the regenerated WebP files under `website/images/docs/`). Never `git add -A`.
 - Commit with an imperative subject ≤ 72 chars, matching the previous release-prep style:
   ```
   chore(release-prep): mark vX.Y released and refresh website screenshots
@@ -452,5 +466,6 @@ Suppress any section that has no entries — don't print empty headers.
 - [ ] `docs/12-roadmap.md` flipped to `✅ released`.
 - [ ] `website/index.html` — every feature promoted out of the docs Backlog moved from the `rm-planned` band into its available-now group; hero badge and footer status updated.
 - [ ] `website/changelog/index.html` gained exactly one new `id="vX-Y-0"` section (newest first, TOC link added, dated today, release-note prose, zero inline styles) and `website/version.json` says `X.Y.0` with the matching anchor; both pages' `dateModified` and their `sitemap.xml` `<lastmod>` agree on today, and `cd frontend && npm run test:coverage` is green.
+- [ ] `WHATS_NEW` starts with `X.Y.0` (at most five items, at most three releases) and every locale file has its texts and none of a dropped release.
 - [ ] `backend/pom.xml`, `frontend/package.json`, `charts/accessflow/Chart.yaml` untouched — the `Release` workflow owns those.
 - [ ] Branch `chore/release-prep-vX.Y` pushed, PR opened, PR body lists release contents + regenerated screenshots + link to the `Release` workflow.

@@ -3945,9 +3945,36 @@
     "tours": "Visitas guiadas",
     "tour_this_page": "Visita guiada de esta página",
     "open": "Ayuda y visitas guiadas",
+    "open_with_news": "Ayuda y visitas guiadas, hay novedades",
+    "whats_new": "Novedades",
     "documentation": "Documentación",
     "shortcuts": "Atajos de teclado",
     "ask_assistant": "Preguntar al asistente de ayuda"
+  },
+  "whats_new": {
+    "card_title": "Novedades de la versión {{version}}",
+    "see_all": "Ver todo",
+    "got_it": "Entendido",
+    "drawer_title": "Novedades",
+    "open_item": "Abrir {{page}}",
+    "full_changelog": "Registro de cambios completo en el sitio web",
+    "empty": "No hay novedades que mostrar para esta versión.",
+    "releases": {
+      "2_11_0": {
+        "guided_tours": {
+          "title": "Visitas guiadas",
+          "body": "Desde el menú de ayuda de la barra superior puedes iniciar visitas breves por las páginas principales."
+        },
+        "getting_started": {
+          "title": "Primeros pasos",
+          "body": "El menú de ayuda puede mostrar en el panel los primeros pasos para tu rol cuando los necesites."
+        },
+        "help_menu": {
+          "title": "Un menú de ayuda",
+          "body": "El signo de interrogación de la barra superior lleva a la documentación, los atajos de teclado y esta lista."
+        }
+      }
+    }
   },
   "tour": {
     "unavailable": "Ahora mismo no hay nada que mostrar en esta página. Vuelve a intentar la visita más tarde.",
