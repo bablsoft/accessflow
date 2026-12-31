@@ -8,9 +8,11 @@ import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationDigestItemEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserNotificationCategoryPreferenceEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserNotificationPreferenceEntity;
+import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserSlackMappingEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationDigestItemRepository;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserNotificationCategoryPreferenceRepository;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserNotificationPreferenceRepository;
+import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserSlackMappingRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,7 @@ class NotificationPreferencePersistenceIntegrationTest {
     @Autowired UserNotificationPreferenceRepository preferences;
     @Autowired UserNotificationCategoryPreferenceRepository categoryPreferences;
     @Autowired NotificationDigestItemRepository digestItems;
+    @Autowired UserSlackMappingRepository slackMappings;
     @Autowired JdbcTemplate jdbc;
     // The only TransactionTemplate bean belongs to the audit data source.
     @Autowired PlatformTransactionManager transactionManager;
@@ -228,6 +231,15 @@ class NotificationPreferencePersistenceIntegrationTest {
     }
 
     @Test
+    void readsTheSlackAccountsOfSeveralUsersAtOnce() {
+        var carol = EscalationFixtures.user(jdbc, organization);
+        slackMappings.saveAllAndFlush(List.of(slackMapping(alice, "U-alice"), slackMapping(carol, "U-carol")));
+
+        assertThat(slackMappings.findAllByUserIdIn(List.of(alice, bob)))
+                .extracting(UserSlackMappingEntity::getSlackUserId).containsExactly("U-alice");
+    }
+
+    @Test
     void aUsersCategoryRowsCanBeReplacedInOneTransaction() {
         preferences.saveAndFlush(preference(alice));
         preferences.saveAndFlush(preference(bob));
@@ -318,6 +330,15 @@ class NotificationPreferencePersistenceIntegrationTest {
 
         assertThat(digestItems.findById(old.getId())).isEmpty();
         assertThat(digestItems.findById(atTheCutoff.getId())).isPresent();
+    }
+
+    private UserSlackMappingEntity slackMapping(UUID userId, String slackUserId) {
+        var entity = new UserSlackMappingEntity();
+        entity.setId(UUID.randomUUID());
+        entity.setOrganizationId(organization);
+        entity.setUserId(userId);
+        entity.setSlackUserId(slackUserId);
+        return entity;
     }
 
     private NotificationDigestItemEntity digestItem(UUID userId, Instant deliverAfter) {

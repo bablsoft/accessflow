@@ -25,7 +25,7 @@ The dispatcher runs on virtual-thread executors. Most of the handlers that call 
 | `BREAK_GLASS_EXECUTED` | A break-glass / emergency-access query executes, bypassing review (AF-385) — sent for every break-glass request that opens a retro-review, including one that ended `FAILED` or was refused at execution with a `422` (#1397) | All active ADMIN users in the org. Fanned out to **all** active org channels (Email/Slack/Webhook/PagerDuty) mirroring the `AI_HIGH_RISK` fanout. | implemented |
 | `WEEKLY_DIGEST` | `WeeklyDigestJob` fires for a user opted into the weekly dashboard digest (AF-498) | The single opted-in user (digest owner) only. Delivered by email — the org's active Email channels, which address only the owner, or the system SMTP fallback when the org has none — plus the in-app inbox. **Never** posted to shared chat channels (Slack/Discord/Teams/Telegram), webhooks, PagerDuty or ticketing: it is one person's own numbers (#1519). | implemented |
 | `ATTESTATION_CAMPAIGN_OPENED` | An access-recertification campaign opens (AF-384) | The campaign's eligible reviewers (datasource reviewers; for API connector items the connector review plan's approvers, role rules expanded to active role holders — #1328) plus active org admins. Fanned out to **all** active org channels (Email/Slack/Discord/Teams/Telegram) mirroring the `ANOMALY_DETECTED` fanout; PagerDuty treats it as not-applicable (never pages). | implemented |
-| `ERASURE_APPROVED` | A right-to-erasure request is approved (AF-499) | The request's **submitter** (so they learn it was approved), in the in-app inbox only; the row names the datasource the request was filed on. It reaches **no channel** — neither the datasource's review-plan channels nor the organization's — has no email template, and never pages or opens a ticket. | implemented |
+| `ERASURE_APPROVED` | A right-to-erasure request is approved (AF-499) | The request's **submitter** (so they learn it was approved), in the in-app inbox, and as a [personal Slack message](#personal-direct-messages) if they asked for one; both name the datasource the request was filed on. It reaches **no channel** — neither the datasource's review-plan channels nor the organization's — has no email template, and never pages or opens a ticket. | implemented |
 | `API_CONNECTOR_OAUTH2_TOKEN_FAILED` | An API connector's outbound OAuth2 token fetch has failed repeatedly (consecutive-failure counter crossed `accessflow.apigov.oauth2-token-failure-alert-threshold`); the connector is effectively down (AF-500 / #506) | All active org admins. Fanned out to **all** active org channels (Email/Slack/Discord/Teams/Telegram) mirroring the `ANOMALY_DETECTED` fanout. **Never pages** — no PagerDuty trigger maps it. Never includes the token/secret. | implemented |
 | `API_CONNECTOR_DRIFT` | A scheduled or manual schema refresh stored (or re-reported) a schema revision with at least one drift finding (`ApiSchemaDriftDetectedEvent`, #893 → #895) | All active org admins, on **all** active org channels. The in-app payload carries `connector_id` and the finding count as `detail`; the email and the bell link to the connector settings page with `?tab=drift`, which opens its **Drift** tab (#896). When the schema's auto-accept opt-in already accepted the revision (#1329), the in-app payload and the webhook `api_connector` block carry `auto_accepted: true`, the chat channels add an *Auto-accepted* row, the email swaps its "review the new revision" line for one saying the added read operations are already callable, and the bell reads "New read operations … were auto-accepted". **Never pages** (no PagerDuty trigger) and opens no ticket — a changed spec is a review item, not an incident | implemented |
 | `API_CONNECTOR_UNHEALTHY` | A connector's scheduled health probes crossed `accessflow.apigov.health-failure-threshold` and it flipped to `UNHEALTHY` (`ApiConnectorUnhealthyEvent`, #894 → #895). Fired once per outage; recovery is audited, not notified | All active org admins, on **all** active org channels. The in-app payload carries `connector_id` and the last probe error as `detail`. Pages PagerDuty only on the opt-in `CONNECTOR_DOWN` trigger; opens no ticket | implemented |
@@ -47,7 +47,7 @@ The dispatcher runs on virtual-thread executors. Most of the handlers that call 
 | `QUERY_EXECUTED` | A **recurring occurrence** completes (#627) — fired for both `EXECUTED` and `FAILED` occurrence outcomes; one-off executions do not notify | Query submitter, via the review plan's channels. Email carries the occurrence results as a `results.csv` attachment, except in a [summary of held emails](#personal-preferences) (successful SELECT occurrences only; post-mask values; capped at 10,000 rows with a truncation note row); chat channels get a summary with a link to the occurrence. PagerDuty and ticketing not-applicable (no trigger mapping). | implemented |
 | `QUERY_FAILED` | Execution error | Query submitter + all ADMIN users | deferred — proxy executor not implemented |
 | `REVIEW_TIMEOUT` | Query has been `PENDING_REVIEW` past `approval_timeout_hours` (auto-rejected by `QueryTimeoutJob`) | Query submitter and every active ADMIN user in the org (de-duplicated when the submitter is themselves an admin) | implemented |
-| `REVIEW_ESCALATED` | A request has sat in `PENDING_REVIEW` past its plan's `escalation_after_hours` (#622). Fired **once** per request, before the hard timeout — `escalated_at` is stamped in the same transaction, so restarts and replicas cannot duplicate it. Distinct from `QUERY_ESCALATED`, which means a routing policy raised the approval bar at submission | Reviewers eligible at the request's **current** stage — the stage it is actually blocked on, not the plan's first, since a request idle for hours may already have cleared stage 1 — **plus** all active org admins, because the original reviewers not acting is the whole point. For a query, the human a service account submitted for is left out unless they are an admin (#1455). Pages via PagerDuty on the `REVIEW_STALLED` trigger; opens no ticket. Email is the query path only: API-request escalations deliver in-app and over chat, per the AF-500 convention. **Deployment reviews (#985)**: deployment review is single-stage, so the recipients are the eligible reviewers who have not decided plus all active org admins, never the submitter; fans out to every active org channel (a pipeline has no plan-channel binding) and does not email | implemented |
+| `REVIEW_ESCALATED` | A request has sat in `PENDING_REVIEW` past its plan's `escalation_after_hours` (#622). Fired **once** per request, before the hard timeout — `escalated_at` is stamped in the same transaction, so restarts and replicas cannot duplicate it. Distinct from `QUERY_ESCALATED`, which means a routing policy raised the approval bar at submission | Reviewers eligible at the request's **current** stage — the stage it is actually blocked on, not the plan's first, since a request idle for hours may already have cleared stage 1 — **plus** all active org admins, because the original reviewers not acting is the whole point. For a query, the human a service account submitted for is left out unless they are an admin (#1455). Pages via PagerDuty on the `REVIEW_STALLED` trigger; opens no ticket. Email is the query path only: API-request escalations reach the inbox and, for those who asked for one, a [personal Slack message](#personal-direct-messages). **Deployment reviews (#985)**: deployment review is single-stage, so the recipients are the eligible reviewers who have not decided plus all active org admins, never the submitter; fans out to every active org channel (a pipeline has no plan-channel binding) and does not email | implemented |
 | `REVIEW_NUDGE` | A reminder on the plan's `nudge_interval_hours` cadence for a request still awaiting review (#622), or sent by the submitter by hand, at most once per cooldown (#1455). `last_nudged_at` is the cursor for both | Reviewers eligible at the request's **current** stage — the people actually on the hook. Deliberately does **not** copy admins, and never pages: a reminder is not an incident. For an API request: every active user with the `REVIEWER` or `ADMIN` role, the same people `API_REQUEST_SUBMITTED` tells. For a query with no review plan: the active `REVIEW_OVERRIDE` holders who can review. Never the submitter, nor the human a service account submitted for (#1455). For a deployment review (#985): the eligible reviewers who have not decided, never the submitter; org-wide channels, no email | implemented |
 | `REVIEW_STAGE_ADVANCED` | An approval completed a non-final stage of a multi-stage review plan (#1365). Fired **once** per completed stage, from the transaction that recorded the approval; the query stays `PENDING_REVIEW` | Active approvers of the **next** stage (explicit `userId` rules plus role members), excluding the submitter, the human a service account submitted for, and anyone who has already decided at that next stage. A reviewer named at two stages is told again — the earlier vote does not count at the later stage. Delivered through the plan's channels like `QUERY_SUBMITTED`; never pages, never opens a ticket. Skipped when the request has left `PENDING_REVIEW` by delivery time | implemented |
 | `ACCESS_REQUEST_SUBMITTED` | JIT access request enters `PENDING` | Eligible approvers at the lowest stage of the datasource's review plan (excluding the requester); **falls back to all active ADMIN users in the org** when the plan resolves no eligible approver (no plan, empty approver list, or datasource scope filtered everyone out) so a request nobody could approve is not overlooked. The fallback looks at who may approve, not at who is notified: an approver or admin who turned the bell off for `REVIEW_REQUESTS` is not told (see [Personal preferences](#personal-preferences)) | implemented |
@@ -170,7 +170,7 @@ Messages use **Block Kit** formatting:
 
 Beyond the one-way incoming-webhook channel above, an organization can configure a **Slack app** (`slack_app_config`: bot token + signing secret + app id + default channel, all encrypted at rest). When an active Slack app exists, `SlackNotificationStrategy` delivers via the **bot token** (`chat.postMessage`) instead of the webhook, and `QUERY_SUBMITTED` review-request messages — and the `REVIEW_STAGE_ADVANCED` hand-over to a later stage (#1365) — carry **Approve** (`action_id=approve`, green) and **Reject** (`action_id=reject`, red) buttons whose `value` is the query request id. Without an app, the original text-only webhook path is used unchanged.
 
-**Linking a reviewer.** A reviewer maps their Slack identity to their AccessFlow account once: `POST /api/v1/integrations/slack/link-codes` issues a short-lived one-time code (Redis, TTL `accessflow.notifications.slack.link-code-ttl`, default `PT10M`); the reviewer runs `/accessflow link <code>` in Slack; the verified slash command persists the `(user_id, slack_user_id)` row in `user_slack_mapping`.
+**Linking a Slack account.** A decision made in Slack needs it, and so does a [personal direct message](#personal-direct-messages). A user, here a reviewer, maps their Slack identity to their AccessFlow account once: `POST /api/v1/integrations/slack/link-codes` issues a short-lived one-time code (Redis, TTL `accessflow.notifications.slack.link-code-ttl`, default `PT10M`); the reviewer runs `/accessflow link <code>` in Slack; the verified slash command persists the `(user_id, slack_user_id)` row in `user_slack_mapping`.
 
 **Handling a click.** Slack POSTs a `block_actions` payload to `POST /api/v1/integrations/slack/actions`. AccessFlow:
 1. Parses `api_app_id` → loads that org's `slack_app_config` (and its signing secret).
@@ -219,6 +219,36 @@ The `/accessflow link <code>` slash command is delivered to `POST /api/v1/integr
   ]
 }
 ```
+
+#### Personal direct messages
+
+A user can also receive notifications as a direct message from the Slack app (#1486). It is off until they
+switch on `slack_dm` for a category (see [Personal preferences](#personal-preferences)), and it needs:
+
+- **An active Slack app** for the organization. An incoming webhook cannot address a person.
+- **A linked Slack account**, linked as described under *Linking a Slack account* above. Unlinking it stops
+  the messages. A user may switch `slack_dm` on first; nothing is sent until the account is linked.
+
+The message is sent in addition to whatever the organization's Slack channels receive, and changes nothing
+there. It has the same content as a channel message and never has **Approve** / **Reject** buttons, only
+the **View in AccessFlow** link. During the user's quiet hours it is dropped, not delayed, unless the
+notification is mandatory.
+
+API requests and approved erasures reach no Slack channel, so only a direct message shows them. An API
+request lists `*API connector:*`, `*API call:*` (method and path, without the query string, which may hold a
+secret), `*Submitted by:*`, the risk level and, for a break-glass call, `*Access:* Break-glass`. An approved
+erasure lists its datasource and is the one message without a link.
+
+Delivery is attempted once per recipient. A failure is logged and affects neither the other recipients nor
+any other delivery.
+
+**Slack app settings.** AccessFlow passes the Slack user id as the `channel` of `chat.postMessage`, and Slack
+opens the conversation. Slack's reference lists one bot scope for that method, `chat:write`, which channel
+messages already use. `im:write` belongs to `conversations.open`, which AccessFlow does not call. The app's
+**Messages tab** (*App Home* in the Slack app settings) must be on; otherwise Slack answers
+`messages_tab_disabled`. This follows Slack's documentation and was not checked against a live workspace.
+The same page says, about messages sent under another name or icon, that a user id leads to the user's
+conversation with Slack itself. AccessFlow sets neither, so that should not apply.
 
 ---
 
@@ -691,26 +721,28 @@ A stored secret stays with the host it was saved for. Three channels send their 
 
 Each user can choose how AccessFlow notifies them, through
 [`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483). The settings apply to
-the three delivery paths that address one person (#1484):
+the delivery paths that address one person (#1484, #1486):
 
 | Path | Left out when |
 |------|---------------|
 | In-app inbox (the bell) | The bell is off for the notification's category |
 | Email, through an `EMAIL` channel or the system SMTP fallback | The email mode of the category is `OFF` |
 | Web push | Push is off for the category, or the user is in their quiet hours |
+| [Slack direct message](#personal-direct-messages) | `slack_dm` is off for the category, **which is the default**, or the user is in their quiet hours |
 
-The personal Slack direct message (`slack_dm`) can be saved too, but **it has no effect until #1486**
-adds the delivery.
-
-A user who never saved anything is notified as if preferences did not exist. On these three paths a
-setting can only take a notification away or hold its email, and not every event uses all three:
+A user who never saved anything is notified as if preferences did not exist. On the first three paths a
+setting can only take a notification away or hold its email. The Slack direct message is the one path a
+setting adds. Not every event uses all four:
 
 - **Web push** is sent for `QUERY_SUBMITTED` and `REVIEW_STAGE_ADVANCED` only, so the push setting matters
   for `REVIEW_REQUESTS` alone today.
 - **Some notifications never send an email**: access requests and grants, API requests, approved erasures,
   and the escalations and reminders of a deployment review. The bell and email of a category cannot both
-  be off, but a user who turned the bell off gets no personal notification of these, even with email on.
-  That includes a reviewer and a new access or API request.
+  be off, but a user who turned the bell off misses these, even with email on, unless they receive them as
+  a Slack direct message. That includes a reviewer and a new API request.
+- **Access requests and grants never send a Slack direct message either.** They are written to the inbox
+  only, so with the bell off they reach the user nowhere. In `ACCESS_AND_LIMITS`, `slack_dm` therefore covers
+  the data-budget events only.
 
 **What preferences never change**
 
@@ -722,15 +754,19 @@ setting can only take a notification away or hold its email, and not every event
   hours. None of them sends a web push today:
   - the `SECURITY_ALERTS` category: `BREAK_GLASS_EXECUTED`, `DEPLOYMENT_BREAK_GLASS_EXECUTED`,
     `AI_HIGH_RISK`, `ANOMALY_DETECTED` and `SENSITIVE_RESULT_EXPORTED`;
-  - the admin alert for a break-glass API call, which is inbox-only on these three paths.
+  - the admin alert for a break-glass API call, which sends no email.
     It is sent as `API_REQUEST_EXECUTED`, so it is recognized by the request's emergency access and not
-    by its event type;
+    by its event type. Its category is still `MY_REQUESTS`, so that is the `slack_dm` switch it follows;
   - `WEEKLY_DIGEST`, which has its own opt-in, and `TEST`. Neither belongs to a category.
+
+  The Slack direct message stays optional even for these: it goes only to those who switched it on, and
+  then arrives during quiet hours too. `WEEKLY_DIGEST` and `TEST` never send one, because there is no
+  category to switch it on for.
 
 **Quiet hours** are two local times in the user's time zone, or in UTC when none is set. The start is
 inside the window and the end is not, and the window may pass midnight (`22:00`–`07:00`). During quiet
-hours web push is dropped, not delayed. An email is *held*, and so is every email of a category in
-`DAILY_DIGEST` mode.
+hours web push and the Slack direct message are dropped, not delayed. An email is *held*, and so is every
+email of a category in `DAILY_DIGEST` mode.
 
 **Held emails** arrive together as one summary (#1485). Each one waits in
 [`notification_digest_items`](03-data-model.md#notification_digest_items) until it is due:
@@ -762,8 +798,9 @@ hours web push is dropped, not delayed. An email is *held*, and so is every emai
 
 `NotificationDeliveryPlanner` makes these decisions. The dispatcher and the access and web push
 listeners each ask it when they deliver. If the preferences cannot be read, `NotificationPreferenceResolver`
-logs a warning and everyone is notified as if they had saved none: a failed lookup never costs anybody a
-notification.
+logs a warning and everyone is notified as if they had saved none: a failed lookup never costs anybody
+the inbox row, the email or the web push. The Slack direct message is not sent then, since it is off by
+default.
 
 ---
 

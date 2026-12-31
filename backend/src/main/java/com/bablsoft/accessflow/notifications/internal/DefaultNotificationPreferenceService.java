@@ -8,12 +8,15 @@ import com.bablsoft.accessflow.notifications.api.NotificationPreferenceInvalidEx
 import com.bablsoft.accessflow.notifications.api.NotificationPreferenceInvalidException.Reason;
 import com.bablsoft.accessflow.notifications.api.NotificationPreferenceService;
 import com.bablsoft.accessflow.notifications.api.NotificationPreferenceView;
+import com.bablsoft.accessflow.notifications.api.SlackAppConfigService;
+import com.bablsoft.accessflow.notifications.api.SlackAppConfigView;
 import com.bablsoft.accessflow.notifications.api.UpdateNotificationPreferencesCommand;
 import com.bablsoft.accessflow.notifications.api.UpdateNotificationPreferencesCommand.CategoryPreference;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserNotificationCategoryPreferenceEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserNotificationPreferenceEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserNotificationCategoryPreferenceRepository;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserNotificationPreferenceRepository;
+import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserSlackMappingRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -39,6 +42,8 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
 
     private final UserNotificationPreferenceRepository preferences;
     private final UserNotificationCategoryPreferenceRepository categoryPreferences;
+    private final SlackAppConfigService slackAppConfigService;
+    private final UserSlackMappingRepository slackMappings;
     private final Clock clock;
 
     @Override
@@ -50,9 +55,10 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
         var choices = new EnumMap<NotificationCategory, CategoryPreference>(NotificationCategory.class);
         categoryPreferences.findAllByUserIdIn(List.of(userId))
                 .forEach(row -> choices.put(row.getCategory(), toChoice(row)));
+        var slackDmAvailable = slackDmAvailable(organizationId, userId);
         return preference
-                .map(row -> toView(row, version(row), choices))
-                .orElseGet(() -> toView(new UserNotificationPreferenceEntity(), 0, choices));
+                .map(row -> toView(row, version(row), slackDmAvailable, choices))
+                .orElseGet(() -> toView(new UserNotificationPreferenceEntity(), 0, slackDmAvailable, choices));
     }
 
     @Override
@@ -89,7 +95,13 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
                 .filter(choice -> !choice.equals(NotificationCategories.defaults(choice.category())))
                 .map(choice -> toEntity(userId, choice))
                 .toList());
-        return toView(saved, version(saved), choices);
+        return toView(saved, version(saved), slackDmAvailable(organizationId, userId), choices);
+    }
+
+    /** Reads the app's view, not its secrets: a bot token that no longer decrypts must not fail the page. */
+    private boolean slackDmAvailable(UUID organizationId, UUID userId) {
+        return slackAppConfigService.get(organizationId).filter(SlackAppConfigView::active).isPresent()
+                && slackMappings.findByUserId(userId).isPresent();
     }
 
     private UserNotificationPreferenceEntity save(UserNotificationPreferenceEntity entity) {
@@ -188,13 +200,13 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
     }
 
     private static NotificationPreferenceView toView(UserNotificationPreferenceEntity row, long version,
+                                                     boolean slackDmAvailable,
                                                      Map<NotificationCategory, CategoryPreference> choices) {
         var categories = Arrays.stream(NotificationCategory.values())
                 .map(category -> toView(choices.getOrDefault(category, NotificationCategories.defaults(category))))
                 .toList();
-        // No personal Slack message is sent before #1486.
         return new NotificationPreferenceView(row.getTimezone(), row.getQuietHoursStart(),
-                row.getQuietHoursEnd(), row.getDigestHour(), version, false, categories);
+                row.getQuietHoursEnd(), row.getDigestHour(), version, slackDmAvailable, categories);
     }
 
     private static NotificationCategoryPreferenceView toView(CategoryPreference choice) {

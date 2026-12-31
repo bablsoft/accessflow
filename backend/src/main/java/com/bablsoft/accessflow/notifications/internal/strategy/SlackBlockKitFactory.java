@@ -97,6 +97,9 @@ class SlackBlockKitFactory {
         if (ctx.deploymentRequestId() != null) {
             return deploymentSection(ctx);
         }
+        if (ctx.apiRequestId() != null) {
+            return apiRequestSection(ctx);
+        }
         if (ctx.isSchemaChangeEvent()) {
             return schemaChangeSection(ctx);
         }
@@ -114,7 +117,10 @@ class SlackBlockKitFactory {
         }
         var fields = new ArrayList<TextObject>();
         fields.add(field("Datasource", nullToDash(ctx.datasourceName())));
-        fields.add(field(SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail())));
+        // The one recipient of an approved erasure is its submitter, and the context names nobody.
+        if (ctx.eventType() != NotificationEventType.ERASURE_APPROVED) {
+            fields.add(field(SubmitterLabel.of(ctx), nullToDash(ctx.submitterEmail())));
+        }
         if (ctx.queryType() != null) {
             fields.add(field("Query Type", ctx.queryType()));
         }
@@ -164,6 +170,27 @@ class SlackBlockKitFactory {
             fields.add(field("Next step", DeploymentVerificationText.RECOMMENDATION));
         }
         return SectionBlock.builder().fields(fields).build();
+    }
+
+    // #1486: an API request reaches Slack only as a direct message. The connector rides in
+    // datasourceName and the verb and path in justification.
+    private static SectionBlock apiRequestSection(NotificationContext ctx) {
+        var fields = new ArrayList<TextObject>();
+        fields.add(field("API connector", ctx.datasourceName()));
+        fields.add(field("API call", withoutQueryString(ctx.justification())));
+        fields.add(field("Submitted by", ctx.submitterEmail()));
+        if (ctx.riskLevel() != null) {
+            fields.add(field("Risk Level", riskBadge(ctx.riskLevel(), ctx.riskScore())));
+        }
+        if (ctx.emergencyAccess()) {
+            fields.add(field("Access", "Break-glass"));
+        }
+        return SectionBlock.builder().fields(fields).build();
+    }
+
+    /** A query string can carry a key or a token, which does not belong in Slack. */
+    private static String withoutQueryString(String apiCall) {
+        return apiCall == null ? null : apiCall.split("\\?", 2)[0];
     }
 
     // #882: schema-change promotions and drift carry the pipeline in datasourceName too.

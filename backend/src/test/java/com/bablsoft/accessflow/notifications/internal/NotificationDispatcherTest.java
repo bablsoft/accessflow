@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.notifications.internal.DeliveryPlan.HeldEmail;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import com.bablsoft.accessflow.notifications.internal.strategy.NotificationChannelStrategy;
+import com.bablsoft.accessflow.notifications.internal.strategy.SlackDirectMessageSender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -50,6 +51,7 @@ class NotificationDispatcherTest {
     private NotificationChannelStrategy webhookStrategy;
     private SystemEmailFallback systemEmailFallback;
     private NotificationDigestQueue digestQueue;
+    private SlackDirectMessageSender slackDirectMessageSender;
     private NotificationDispatcher dispatcher;
     /** Empty unless a test stores something, so every other test shows what a user without settings gets. */
     private final Map<UUID, EffectiveNotificationPreferences> storedPreferences = new HashMap<>();
@@ -70,9 +72,10 @@ class NotificationDispatcherTest {
         when(webhookStrategy.supports()).thenReturn(NotificationChannelType.WEBHOOK);
         systemEmailFallback = mock(SystemEmailFallback.class);
         digestQueue = mock(NotificationDigestQueue.class);
+        slackDirectMessageSender = mock(SlackDirectMessageSender.class);
         dispatcher = new NotificationDispatcher(contextBuilder, channelRepository,
                 userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
-                Clock.systemUTC(), List.of(emailStrategy, webhookStrategy));
+                slackDirectMessageSender, Clock.systemUTC(), List.of(emailStrategy, webhookStrategy));
     }
 
     @Test
@@ -136,7 +139,7 @@ class NotificationDispatcherTest {
         when(slackStrategy.supports()).thenReturn(NotificationChannelType.SLACK);
         var withSlack = new NotificationDispatcher(contextBuilder, channelRepository,
                 userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
-                Clock.systemUTC(), List.of(emailStrategy, webhookStrategy, slackStrategy));
+                slackDirectMessageSender, Clock.systemUTC(), List.of(emailStrategy, webhookStrategy, slackStrategy));
         var owner = UUID.randomUUID();
         var event = digestEvent(owner);
         when(contextBuilder.buildWeeklyDigest(event)).thenReturn(Optional.of(digestContext(owner)));
@@ -467,7 +470,7 @@ class NotificationDispatcherTest {
         // Build a dispatcher with NO registered strategies.
         var emptyDispatcher = new NotificationDispatcher(contextBuilder, channelRepository,
                 userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
-                Clock.systemUTC(), List.of());
+                slackDirectMessageSender, Clock.systemUTC(), List.of());
         whenContextBuilds();
         var emailCh = channel(NotificationChannelType.EMAIL);
         when(contextBuilder.lookupPlanChannelIds(datasourceId))
@@ -1468,6 +1471,56 @@ class NotificationDispatcherTest {
         assertThat(emailedThrough(emailCh)).containsExactlyInAnyOrderElementsOf(ctx.recipients());
     }
 
+    @Test
+    void slackDirectMessagesGoToExactlyWhoAskedAndTheSharedSlackChannelIsUntouched() {
+        var slackStrategy = mock(NotificationChannelStrategy.class);
+        when(slackStrategy.supports()).thenReturn(NotificationChannelType.SLACK);
+        var withSlack = new NotificationDispatcher(contextBuilder, channelRepository,
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
+                slackDirectMessageSender, Clock.systemUTC(), List.of(slackStrategy));
+        var asked = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        storeSlackDm(asked);
+        var ctx = approvedFor(asked, other);
+        var slackCh = channel(NotificationChannelType.SLACK);
+        planChannels(slackCh);
+
+        withSlack.dispatch(NotificationEventType.QUERY_APPROVED, queryRequestId, null, null, null);
+
+        verify(slackDirectMessageSender).send(same(ctx), eq(Set.of(asked)));
+        verify(slackStrategy).deliver(same(ctx), eq(slackCh));
+    }
+
+    @Test
+    void withNoSettingsNobodyIsToBeSentASlackDirectMessage() {
+        var ctx = approvedFor(UUID.randomUUID());
+        planChannels();
+
+        dispatchApproved();
+
+        verify(slackDirectMessageSender).send(same(ctx), eq(Set.of()));
+    }
+
+    @Test
+    void aFailingSlackDirectMessageStopsNoOtherDelivery() {
+        var asked = UUID.randomUUID();
+        storeSlackDm(asked);
+        approvedFor(asked);
+        planChannels();
+        doThrow(new IllegalStateException("token does not decrypt")).when(slackDirectMessageSender)
+                .send(any(), any());
+
+        dispatchApproved();
+
+        verifyRecordedFor(Set.of(asked));
+        verify(systemEmailFallback).deliverIfPossible(any());
+    }
+
+    private void storeSlackDm(UUID userId) {
+        storedPreferences.put(userId, NotificationPreferenceFixtures.with(NotificationPreferenceFixtures
+                .choice(NotificationCategory.MY_REQUESTS, true, NotificationEmailMode.IMMEDIATE, true, true)));
+    }
+
     private List<RecipientView> emailedThrough(NotificationChannelEntity channel) {
         var sent = ArgumentCaptor.forClass(NotificationContext.class);
         verify(emailStrategy).deliver(sent.capture(), eq(channel));
@@ -1477,7 +1530,8 @@ class NotificationDispatcherTest {
     private NotificationDispatcher dispatcherAtNoon() {
         return new NotificationDispatcher(contextBuilder, channelRepository,
                 userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
-                Clock.fixed(NotificationPreferenceFixtures.NOON, ZoneOffset.UTC), List.of(emailStrategy));
+                slackDirectMessageSender, Clock.fixed(NotificationPreferenceFixtures.NOON, ZoneOffset.UTC),
+                List.of(emailStrategy));
     }
 
     private void dispatchApprovedAtNoon() {

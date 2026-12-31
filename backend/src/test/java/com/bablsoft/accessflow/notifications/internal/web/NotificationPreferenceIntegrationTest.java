@@ -232,6 +232,27 @@ class NotificationPreferenceIntegrationTest {
     }
 
     @Test
+    void aSlackMessageIsAvailableWhileTheAppIsActiveAndTheAccountIsLinked() {
+        jdbc.update("INSERT INTO slack_app_config (id, organization_id, app_id, bot_token_encrypted, "
+                + "signing_secret_encrypted, default_channel_id) VALUES (?, ?, ?, 'no longer decrypts', 'nor this', "
+                + "'C1')", UUID.randomUUID(), organization, "A-" + organization);
+        assertThat(read(alice).get("slack_dm_available").asBoolean()).isFalse();
+
+        jdbc.update("INSERT INTO user_slack_mapping (id, organization_id, user_id, slack_user_id) "
+                + "VALUES (?, ?, ?, 'U-alice')", UUID.randomUUID(), organization, alice);
+
+        assertThat(read(alice).get("slack_dm_available").asBoolean()).isTrue();
+        assertThat(saved(alice, body(0, "MY_REQUESTS", true, "OFF")).get("slack_dm_available").asBoolean())
+                .isTrue();
+        assertThat(read(bob).get("slack_dm_available").asBoolean()).isFalse();
+
+        assertThat(mvc.delete().uri("/api/v1/integrations/slack/link")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(alice)).exchange()).hasStatus(204);
+
+        assertThat(read(alice).get("slack_dm_available").asBoolean()).isFalse();
+    }
+
+    @Test
     void bothVerbsNeedAuthentication() {
         for (var method : new HttpMethod[] {HttpMethod.GET, HttpMethod.PUT}) {
             assertThat(mvc.method(method).uri(URI).contentType(MediaType.APPLICATION_JSON)

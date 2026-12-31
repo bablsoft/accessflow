@@ -424,6 +424,71 @@ class SlackBlockKitFactoryTest {
                 decisionReason);
     }
 
+    /** Neither event reaches a shared channel: only a direct message (#1486) shows these. */
+    @Test
+    void anApiRequestNamesItsConnectorAndTheCall() {
+        assertThat(summaryOf(apiRequestCtx(NotificationEventType.API_REQUEST_SUBMITTED, false)))
+                .containsExactly("*API connector:*\nBilling API", "*API call:*\nPOST /v1/refunds",
+                        "*Submitted by:*\nalice@example.com", "*Risk Level:*\n🟠 HIGH (score: 70)");
+    }
+
+    @Test
+    void theQueryStringOfAnApiCallIsLeftOut() {
+        assertThat(summaryOf(apiRequestCtx(NotificationEventType.API_REQUEST_SUBMITTED, false,
+                "GET /v1/refunds?api_key=s3cret&next=a?b")))
+                .contains("*API call:*\nGET /v1/refunds")
+                .noneMatch(text -> text.contains("s3cret"));
+    }
+
+    @Test
+    void anApiRequestWithoutACallStillRenders() {
+        assertThat(summaryOf(apiRequestCtx(NotificationEventType.API_REQUEST_SUBMITTED, false, null)))
+                .contains("*API connector:*\nBilling API");
+    }
+
+    @Test
+    void aBreakGlassApiCallSaysSo() {
+        assertThat(summaryOf(apiRequestCtx(NotificationEventType.API_REQUEST_EXECUTED, true)))
+                .contains("*Access:*\nBreak-glass");
+    }
+
+    @Test
+    void anApprovedErasureNamesOnlyTheDatasource() {
+        assertThat(summaryOf(ctxWith(NotificationEventType.ERASURE_APPROVED)))
+                .contains("*Datasource:*\nProduction")
+                .noneMatch(text -> text.contains("Submitted by"));
+    }
+
+    private List<String> summaryOf(NotificationContext ctx) {
+        var summary = (SectionBlock) factory.buildBlocks(ctx, false).get(1);
+        return summary.getFields().stream().map(field -> field.getText()).toList();
+    }
+
+    private static NotificationContext apiRequestCtx(NotificationEventType eventType, boolean emergencyAccess) {
+        return apiRequestCtx(eventType, emergencyAccess, "POST /v1/refunds");
+    }
+
+    private static NotificationContext apiRequestCtx(NotificationEventType eventType, boolean emergencyAccess,
+                                                     String apiCall) {
+        return new NotificationContext(
+                eventType, UUID.randomUUID(),
+                null, null, null, null, null, RiskLevel.HIGH, 70, null,
+                UUID.randomUUID(), "Billing API",
+                UUID.randomUUID(), "alice@example.com", "Alice", apiCall,
+                null, null, null,
+                URI.create("https://app.example.com/api-requests/abc"),
+                List.of(), Instant.now(), "en",
+                null,
+                null, null, null, null, null, null,
+                null,
+                null, null, null,
+                UUID.randomUUID(), null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null,
+                null,
+                emergencyAccess);
+    }
+
     @Test
     void escalationAndNudgeHeadersAreDistinctFromTheRoutingPolicyEscalation() {
         // REVIEW_ESCALATED (#622) means nobody decided in time; QUERY_ESCALATED means a routing

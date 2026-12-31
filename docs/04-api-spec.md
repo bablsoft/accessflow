@@ -10089,7 +10089,8 @@ is no admin endpoint. Writes are not audited.
 | `GET` | `/me/notification-preferences` | 200, always. Defaults when nothing is stored |
 | `PUT` | `/me/notification-preferences` | 200. Replaces every setting; 409 on a stale `version` |
 
-The settings apply to the inbox, email and web push (#1484); the rules are in
+The settings apply to the inbox, email, web push (#1484) and the personal Slack direct message (#1486); the
+rules are in
 [docs/08-notifications.md](08-notifications.md#personal-preferences). Emails in `DAILY_DIGEST` mode arrive
 as one summary at `digest_hour`, or when quiet hours end if that hour falls inside them. Emails held during
 quiet hours arrive as one summary when those end (#1485). A new setting does not affect emails that are
@@ -10123,11 +10124,11 @@ anything gets:
 | `quiet_hours` | `{ "start": "22:00", "end": "07:00" }`, local times to the minute. The window may wrap midnight. Left out of the response when not set |
 | `digest_hour` | Local hour the daily digest is sent, 0–23 |
 | `version` | `0` when nothing is stored, and higher after every save. Send it back in the `PUT` |
-| `slack_dm_available` | Read-only. Whether a personal Slack direct message can be delivered. Always `false` until #1486 |
+| `slack_dm_available` | Read-only. Whether a personal Slack direct message can be delivered: the organization has an active Slack app and the caller has linked their Slack account. `slack_dm` can be stored while this is `false`; nothing is sent until it is `true` |
 | `categories[].in_app` | The bell |
 | `categories[].email_mode` | `IMMEDIATE`, `DAILY_DIGEST` or `OFF` |
 | `categories[].push` | Web push |
-| `categories[].slack_dm` | A personal Slack direct message. Stored, but without effect until #1486 |
+| `categories[].slack_dm` | A personal Slack direct message, off by default. In `ACCESS_AND_LIMITS` it covers the data-budget events only: access requests and grants are never sent to Slack |
 | `categories[].locked` | Read-only. `true` for `SECURITY_ALERTS`: the bell, email and web push cannot be changed |
 | `categories[].digestible` | Read-only. Whether `DAILY_DIGEST` is allowed |
 | `categories[].push_supported` | Read-only. Whether any event of the category sends a web push today |

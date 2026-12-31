@@ -3430,11 +3430,12 @@ reads, rewriting every pending bundle on every interval. `request_groups` theref
 
 **API-request escalations do not email.** `REVIEW_ESCALATED` / `REVIEW_NUDGE` are the first event
 types shared between queries and API requests, and the query path has an email template while
-API-request events deliver in-app and over chat only (AF-500). `EmailNotificationStrategy` therefore
+API-request events send no email (AF-500). `EmailNotificationStrategy` therefore
 gates on the context, not just the event type — otherwise an API escalation would render a
 query-shaped mail with an empty SQL-preview block. Note the pre-existing consequence: because plan
 channels are resolved by *datasource*, an API-request context resolves none, so those escalations
-reach the in-app bell only, not a configured Slack/PagerDuty channel.
+reach the in-app bell, and a personal Slack direct message for those who asked for one (#1486), but not a
+configured Slack/PagerDuty channel.
 
 **Deployment reviews (#985)** resolve the plan the way the timeout does — the environment's
 `review_plan_id`, else the pipeline's — and stamp `deployment_requests.escalated_at` /
@@ -3837,9 +3838,10 @@ writes rates as plain decimals and null percentiles as empty cells, the PDF is a
 **Lifecycle notifications.** Approving an erasure publishes `ErasureRequestApprovedEvent`, which
 carries the request's datasource; the notifications module's `NotificationListener` consumes it and
 records an `ERASURE_APPROVED` inbox row for the submitter that names that datasource
-(`buildLifecycleErasure` resolves the submitter as the only recipient). The notice is in-app only:
-`NotificationDispatcher.resolveChannels` gives the event no channel, so it is not sent to the
-datasource's review-plan channels. notifications → lifecycle.events only (acyclic).
+(`buildLifecycleErasure` resolves the submitter as the only recipient). The notice is the
+submitter's own: `NotificationDispatcher.resolveChannels` gives the event no channel, so it is not sent to
+the datasource's review-plan channels. Besides the inbox it can only arrive as a personal Slack direct
+message, if the submitter asked for one (#1486). notifications → lifecycle.events only (acyclic).
 
 **Approved-erasure execution.** `ErasureExecutionJob` (clustered-safe; see
 [§ Scheduled jobs](#scheduled-jobs-and-clustering)) picks up `APPROVED` requests and runs
@@ -6121,9 +6123,11 @@ The manifest itself is `website/version.json`, written by the `prep-gh-release` 
 
 ## Personal notification preferences (#1484)
 
-Before it delivers, `NotificationDispatcher` asks `NotificationDeliveryPlanner` for a `DeliveryPlan`: which recipients get the inbox row, the email and the web push. The inbox write uses the plan, and `EMAIL` channels and `SystemEmailFallback` get the context narrowed to the plan's email recipients. Every other channel strategy gets the original context. `WebPushNotificationListener` and `AccessNotificationListener` ask the same planner. Recipient resolution in `NotificationContextBuilder` does not read a preference, and neither does any other module. `NotificationPreferenceResolver` loads the settings and falls back to the defaults when that fails.
+Before it delivers, `NotificationDispatcher` asks `NotificationDeliveryPlanner` for a `DeliveryPlan`: which recipients get the inbox row, the email, the web push and the Slack direct message. The inbox write uses the plan, and `EMAIL` channels and `SystemEmailFallback` get the context narrowed to the plan's email recipients. Every other channel strategy gets the original context. `WebPushNotificationListener` and `AccessNotificationListener` ask the same planner. Recipient resolution in `NotificationContextBuilder` does not read a preference, and neither does any other module. `NotificationPreferenceResolver` loads the settings and falls back to the defaults when that fails.
 
 **No listener method that calls the dispatcher or asks the planner may hold a transaction**: a failed lookup inside it would roll back the inbox rows even though the exception is caught, and a separate `REQUIRES_NEW` lookup would take a second pooled connection per handler, so a burst (deactivating a user with many grants) would exhaust the pool. `NotificationHandlerTransactionTest` enforces this. The rules are in [docs/08-notifications.md → Personal preferences](08-notifications.md#personal-preferences).
+
+**Slack direct messages (#1486).** The dispatcher sends these last, after the channels and the system SMTP fallback, so that they delay neither. It passes the plan's `slackDm` recipients to `SlackDirectMessageSender`. It returns before any query when nobody asked, and otherwise posts one message per linked account through `SlackBotMessenger`; a failure is logged per recipient. A listener without `@Async` waits for these calls as it does for the channels; `SENSITIVE_RESULT_EXPORTED` is one, so a slow Slack delays that download. The `slack_dm_available` field of the preferences API reads `SlackAppConfigService.get` and not `findActiveByOrg`, which would decrypt the app's secrets on every read and fail the request if they no longer decrypt.
 
 **Held emails (#1485).** The planner also decides when a held email is due (`DigestSchedule`). The dispatcher passes held emails to `NotificationDigestQueue`, which stores the rendered subject and the link, so the event is not looked up again later. If that fails, it emails those recipients at once.
 

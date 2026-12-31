@@ -26,7 +26,7 @@ frontend. **Verified 2026-12-31** (#1482) — re-derive rather than trust this l
 | **Email — subject args** | `notifications/internal/strategy/EmailNotificationStrategy.java` | `subject` | ⚠️ **silent** — has a `default` |
 | **Ticket body** | `notifications/internal/strategy/TicketDescriptionBuilder.java` | `headline` | ⚠️ **silent** — has a `default` |
 | **API-connector detail label** | `notifications/internal/strategy/ApiConnectorText.java` | `detailLabel` | ⚠️ **silent** — the `default` label is "Detail" |
-| Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly, and so must an in-app-only one (`ERASURE_APPROVED`) |
+| Dispatcher / channel scope | `notifications/internal/NotificationDispatcher.java` | `resolveChannels` | org-wide events must be listed explicitly, and so must one that reaches no channel (`ERASURE_APPROVED`) |
 | PagerDuty / ticketing triggers | `internal/codec/{PagerDutyTrigger,TicketingTrigger}.java` | | absent ⇒ never pages / never opens a ticket (usually right). A `TicketingTrigger` may map **several** event types — `DEPLOYMENT_SUBMITTED` (#991) opens on `DEPLOYMENT_SUBMITTED` *or* `DEPLOYMENT_APPROVED` — so check every trigger's event set, not just its name. The ticket headline in `strategy/TicketDescriptionBuilder.java` has explicit deployment cases and a `default` that drops the "on <datasource>" suffix when the context has none (deployment-aware) — a new event that can open a ticket still wants its own case |
 | Thymeleaf template | `backend/src/main/resources/templates/email/<event>.html` | | silent |
 | i18n subject/body | `i18n/messages.properties` + 7 locales | | `MessagesParityTest` |

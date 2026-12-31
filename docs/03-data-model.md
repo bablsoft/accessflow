@@ -2289,7 +2289,7 @@ The admin API returns only `has_bot_token` / `has_signing_secret` booleans — n
 
 ## user_slack_mapping
 
-Maps an AccessFlow user to a Slack workspace user id (AF-362), populated by the `/accessflow link <code>` slash-command flow. Inbound Approve/Reject callbacks resolve the Slack user back to the AccessFlow user here, then run the decision through the same `ReviewService` guards as the REST API.
+Maps an AccessFlow user to a Slack workspace user id (AF-362), populated by the `/accessflow link <code>` slash-command flow. Inbound Approve/Reject callbacks resolve the Slack user back to the AccessFlow user here, then run the decision through the same `ReviewService` guards as the REST API. A [personal Slack direct message](08-notifications.md#personal-direct-messages) (#1486) is sent to `slack_user_id`, so deleting the row stops those messages.
 
 | Column | Type / Notes |
 |--------|-------------|
@@ -2449,13 +2449,13 @@ and no digest. Nothing is backfilled.
 
 Users read and replace their own settings through
 [`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483), and
-[delivery applies them](08-notifications.md#personal-preferences) (#1484), except `slack_dm`, which has
-no effect until #1486. Emails held for the daily digest or during quiet hours wait in
+[delivery applies them](08-notifications.md#personal-preferences) (#1484, #1486). Emails held
+for the daily digest or during quiet hours wait in
 [`notification_digest_items`](#notification_digest_items).
 
-A preference only removes one user from a personal delivery path or holds their email. It never changes who may review a
-request, and it does not affect shared channels, webhooks, PagerDuty or ticketing. The table is
-separate from [`user_preferences`](#user_preferences), whose opaque document no notification decision
+A preference removes one user from a personal delivery path, holds their email, or adds a personal Slack
+direct message. It never changes who may review a request, and it does not affect shared channels,
+webhooks, PagerDuty or ticketing. The table is separate from [`user_preferences`](#user_preferences), whose opaque document no notification decision
 may depend on, and from [`dashboard_digest_subscription`](#dashboard_digest_subscription), which is the
 opt-in for the weekly dashboard digest.
 
@@ -2485,13 +2485,14 @@ below, and the API stores no row for one that is set to them.
 | `in_app` | BOOLEAN NOT NULL DEFAULT TRUE — the bell |
 | `email_mode` | ENUM `notification_email_mode`, NOT NULL DEFAULT `IMMEDIATE` |
 | `push` | BOOLEAN NOT NULL DEFAULT TRUE — web push |
-| `slack_dm` | BOOLEAN NOT NULL DEFAULT FALSE — a personal Slack direct message. No effect until #1486 |
+| `slack_dm` | BOOLEAN NOT NULL DEFAULT FALSE — a [personal Slack direct message](08-notifications.md#personal-direct-messages) (#1486) |
 
 Primary key `(user_id, category)`. `CHECK (in_app OR email_mode <> 'OFF')`
 (`chk_user_notification_category_preferences_reachable`): the bell and email cannot both be off. The
 check looks at the settings only. Some notifications never send an email (access requests and grants,
 API requests, approved erasures, and the escalations and reminders of a deployment review), so with the
-bell off those reach the user by neither path.
+bell off those reach the user by neither path. `slack_dm` can still deliver them, except the access
+request and grant events (`ACCESS_*`), which are only ever written to the inbox.
 
 **`notification_email_mode` values:** `IMMEDIATE`, `DAILY_DIGEST` (held for the daily digest) and
 `OFF`.
