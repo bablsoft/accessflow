@@ -2440,7 +2440,7 @@ CREATE INDEX idx_user_notifications_user_unread
 ## user_notification_preferences
 
 A user's personal notification settings: quiet hours, their time zone and the daily-digest hour
-(#1482, V235, epic #1481). Owned by the `notifications` module. **A user without a row gets the
+(#1482, V236, epic #1481). Owned by the `notifications` module. **A user without a row gets the
 default behaviour**: bell on, email immediately, web push on, no Slack direct message, no quiet hours
 and no digest. Nothing is backfilled.
 
@@ -2469,7 +2469,7 @@ Index: `idx_user_notification_preferences_organization` on `(organization_id)`.
 
 ## user_notification_category_preferences
 
-One row per category a user has changed (#1482, V235). A category without a row keeps the defaults
+One row per category a user has changed (#1482, V236). A category without a row keeps the defaults
 below. Storage only so far, like `user_notification_preferences`.
 
 | Column | Type / Notes |
@@ -2512,7 +2512,7 @@ ordinary `API_REQUEST_EXECUTED` is `MY_REQUESTS`.
 
 ## notification_digest_items
 
-Emails held back for one user, either for the daily digest or until quiet hours end (#1482, V235).
+Emails held back for one user, either for the daily digest or until quiet hours end (#1482, V236).
 Storage only so far: the job that sends them is part of #1485.
 
 | Column | Type / Notes |
