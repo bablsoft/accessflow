@@ -3797,7 +3797,7 @@ Soft-revokes a grant the caller gave. Idempotent. **Response 204.** **404 `SERVI
 
 Just-in-time, time-bound access requests. A user requests temporary scoped access to **a datasource or an API connector** (AF-567); it flows through the same reviewer-eligibility + multi-stage approval machinery as query review (a requester can never approve their own request — enforced at the service layer). On final-stage approval a time-boxed `datasource_user_permissions` (datasource kind) or `api_connector_user_permissions` (connector kind) row is materialised (`expires_at = now + requested_duration`) and `AccessGrantExpiryJob` revokes it on expiry.
 
-**Admin fallback.** Admins are the backstop approver: an `ADMIN` sees **every** `PENDING` access request in their organization (except their own) on the queue below and may approve/reject it regardless of the resource's review plan — including resources with no plan, or a plan that does not route to them. A single admin approval finalises such a request immediately. When the resource *does* route to the admin as a configured stage approver, the normal multi-stage chain still applies (their approval advances one stage). Non-admin `REVIEWER`s remain strictly plan-gated. If a submitted request's plan resolves no eligible approver, the submission notification falls back to all active admins so it is never silently orphaned. Datasource requests resolve the plan attached to the datasource; connector requests resolve the connector's `review_plan_id` (the same plan that gates its governed API calls). Connector requests skip the datasource-reviewer scope filter — reviewer scoping is a datasource-only concept.
+**Admin fallback.** Admins are the backstop approver: an `ADMIN` sees **every** `PENDING` access request in their organization (except their own) on the queue below and may approve/reject it regardless of the resource's review plan — including resources with no plan, or a plan that does not route to them. A single admin approval finalises such a request immediately. When the resource *does* route to the admin as a configured stage approver, the normal multi-stage chain still applies (their approval advances one stage). Non-admin `REVIEWER`s remain strictly plan-gated. If a submitted request's plan resolves no eligible approver, the submission notification falls back to all active admins. It is an inbox notification only, so an approver or admin who turned the bell off for `REVIEW_REQUESTS` is not told; the request is in the queue either way. Datasource requests resolve the plan attached to the datasource; connector requests resolve the connector's `review_plan_id` (the same plan that gates its governed API calls). Connector requests skip the datasource-reviewer scope filter — reviewer scoping is a datasource-only concept.
 
 ### POST /access-requests — Request Body *(any authenticated user)*
 
@@ -10089,9 +10089,11 @@ is no admin endpoint. Writes are not audited.
 | `GET` | `/me/notification-preferences` | 200, always. Defaults when nothing is stored |
 | `PUT` | `/me/notification-preferences` | 200. Replaces every setting; 409 on a stale `version` |
 
-**The settings are stored but not applied yet.** Every notification is still delivered as before: #1484
-applies them to delivery, and #1485 adds the daily digest. A preference never changes who may review a request, and it does not affect shared channels,
-webhooks, PagerDuty or ticketing.
+The settings apply to the inbox, email and web push (#1484); the rules are in
+[docs/08-notifications.md](08-notifications.md#personal-preferences). **The daily digest does not exist
+yet**: until #1485 adds it, an email in `DAILY_DIGEST` mode or due in quiet hours is sent immediately. A
+preference never changes who may review a request, and it does not affect shared channels, webhooks,
+PagerDuty or ticketing.
 
 #### GET /me/notification-preferences — Response 200
 
@@ -10124,7 +10126,7 @@ anything gets:
 | `categories[].in_app` | The bell |
 | `categories[].email_mode` | `IMMEDIATE`, `DAILY_DIGEST` or `OFF` |
 | `categories[].push` | Web push |
-| `categories[].slack_dm` | A personal Slack direct message |
+| `categories[].slack_dm` | A personal Slack direct message. Stored, but without effect until #1486 |
 | `categories[].locked` | Read-only. `true` for `SECURITY_ALERTS`: the bell, email and web push cannot be changed |
 | `categories[].digestible` | Read-only. Whether `DAILY_DIGEST` is allowed |
 | `categories[].push_supported` | Read-only. Whether any event of the category sends a web push today |

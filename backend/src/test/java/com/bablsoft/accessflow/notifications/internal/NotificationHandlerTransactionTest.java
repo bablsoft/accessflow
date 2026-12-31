@@ -1,7 +1,9 @@
 package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
+import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
@@ -20,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
+import java.util.Set;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       after-commit callback, where the transaction that has just committed is still bound to the
  *       thread. Its writes join that transaction and are never committed.</li>
  * </ul>
+ *
+ * <p>The same goes for a listener that asks the {@link NotificationDeliveryPlanner} and delivers by
+ * itself (#1484): a preference lookup that fails must not take the rows written after it along.
  */
 @AnalyzeClasses(packages = "com.bablsoft.accessflow.notifications.internal",
         importOptions = {ImportOption.DoNotIncludeTests.class, ImportOption.DoNotIncludeJars.class})
@@ -46,13 +52,14 @@ class NotificationHandlerTransactionTest {
     private static final String WHERE_IT_IS_EXPLAINED =
             "see docs/08-notifications.md → \"No dispatching handler holds a transaction\"";
 
-    private static final DescribedPredicate<JavaClass> HAND_EVENTS_TO_THE_DISPATCHER =
-            new DescribedPredicate<>("hand events to the NotificationDispatcher") {
+    private static final DescribedPredicate<JavaClass> DELIVER_NOTIFICATIONS =
+            new DescribedPredicate<>("deliver notifications") {
                 @Override
                 public boolean test(JavaClass javaClass) {
                     return javaClass.getDirectDependenciesFromSelf().stream()
-                            .anyMatch(dependency -> dependency.getTargetClass()
-                                    .isEquivalentTo(NotificationDispatcher.class));
+                            .map(Dependency::getTargetClass)
+                            .anyMatch(target -> target.isEquivalentTo(NotificationDispatcher.class)
+                                    || target.isEquivalentTo(NotificationDeliveryPlanner.class));
                 }
             };
 
@@ -71,7 +78,7 @@ class NotificationHandlerTransactionTest {
 
     @ArchTest
     static final ArchRule a_handler_that_dispatches_opens_no_transaction =
-            methods().that().areDeclaredInClassesThat(HAND_EVENTS_TO_THE_DISPATCHER)
+            methods().that().areDeclaredInClassesThat(DELIVER_NOTIFICATIONS)
                     .and().areMetaAnnotatedWith(EventListener.class)
                     .should(OPEN_NO_TRANSACTION)
                     .because("an inbox row must not share a transaction with the rest of the "
@@ -79,7 +86,7 @@ class NotificationHandlerTransactionTest {
 
     @ArchTest
     static final ArchRule a_handler_that_waits_for_a_commit_runs_off_the_publishers_thread =
-            methods().that().areDeclaredInClassesThat(HAND_EVENTS_TO_THE_DISPATCHER)
+            methods().that().areDeclaredInClassesThat(DELIVER_NOTIFICATIONS)
                     .and().areMetaAnnotatedWith(TransactionalEventListener.class)
                     .should().beMetaAnnotatedWith(Async.class)
                     .because("inside the after-commit callback its writes join the transaction "
@@ -91,7 +98,7 @@ class NotificationHandlerTransactionTest {
     static void each_rule_flags_the_handlers_it_is_for(JavaClasses production) {
         assertThat(violators(a_handler_that_dispatches_opens_no_transaction))
                 .containsExactlyInAnyOrder(ModuleListenerHandler.class, TransactionalHandler.class,
-                        TransactionalClassHandler.class);
+                        TransactionalClassHandler.class, ModuleListenerThatAsksThePlanner.class);
         assertThat(violators(a_handler_that_waits_for_a_commit_runs_off_the_publishers_thread))
                 .containsExactly(AfterCommitHandlerOnThePublishersThread.class);
     }
@@ -99,7 +106,7 @@ class NotificationHandlerTransactionTest {
     private static final List<Class<?>> FIXTURES = List.of(ModuleListenerHandler.class,
             TransactionalHandler.class, TransactionalClassHandler.class,
             AfterCommitHandlerOnThePublishersThread.class, AfterCommitHandler.class,
-            FallbackHandler.class, SynchronousHandler.class);
+            FallbackHandler.class, SynchronousHandler.class, ModuleListenerThatAsksThePlanner.class);
 
     private static List<Class<?>> violators(ArchRule rule) {
         var details = rule.evaluate(new ClassFileImporter().importClasses(FIXTURES))
@@ -118,6 +125,16 @@ class NotificationHandlerTransactionTest {
         @ApplicationModuleListener
         void on(QueryReadyForReviewEvent event) {
             dispatcher.dispatchStageAdvanced(event.queryRequestId(), 1);
+        }
+    }
+
+    static final class ModuleListenerThatAsksThePlanner {
+
+        NotificationDeliveryPlanner planner;
+
+        @ApplicationModuleListener
+        void on(QueryReadyForReviewEvent event) {
+            planner.inAppRecipients(NotificationEventType.QUERY_SUBMITTED, Set.of());
         }
     }
 

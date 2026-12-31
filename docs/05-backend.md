@@ -2351,6 +2351,8 @@ Who is told (`NotificationContextBuilder.reviewersForNextStage`, shared by the n
 - the submitter, and the human a service account submitted for (neither may ever decide);
 - anyone who already has a decision row **at that next stage**, as reviewer or as the delegator a delegate voted for. Delivery is asynchronous, so a fast approver may have voted before it runs.
 
+A person on that list can still have turned a path off for themselves; see [Personal notification preferences](#personal-notification-preferences-1484).
+
 A reviewer the plan names at two stages **is** told again: an earlier-stage vote does not count at the next one, so the request really is waiting on them. The `review.new_request` push applies the first exclusion only — it is a refetch trigger, and the review queue itself decides who may act. A request that left `PENDING_REVIEW` before delivery (a rejection racing the hand-over) notifies nobody. As with every other query notification, a #622 delegate is not named by the plan and is not notified, datasource reviewer scope is not applied to the recipient list, and the plan's chat channels receive the message even when no individual recipient remains; none of this affects who may decide.
 
 ### Implementation: AI-completion → review transition
@@ -3431,7 +3433,7 @@ API-request events deliver in-app and over chat only (AF-500). `EmailNotificatio
 gates on the context, not just the event type — otherwise an API escalation would render a
 query-shaped mail with an empty SQL-preview block. Note the pre-existing consequence: because plan
 channels are resolved by *datasource*, an API-request context resolves none, so those escalations
-reach the in-app bell and the system-SMTP fallback but not a configured Slack/PagerDuty channel.
+reach the in-app bell only, not a configured Slack/PagerDuty channel.
 
 **Deployment reviews (#985)** resolve the plan the way the timeout does — the environment's
 `review_plan_id`, else the pipeline's — and stamp `deployment_requests.escalated_at` /
@@ -6116,13 +6118,21 @@ The manifest itself is `website/version.json`, written by the `prep-gh-release` 
 
 ---
 
+## Personal notification preferences (#1484)
+
+Before it delivers, `NotificationDispatcher` asks `NotificationDeliveryPlanner` for a `DeliveryPlan`: which recipients get the inbox row, the email and the web push. The inbox write uses the plan, and `EMAIL` channels and `SystemEmailFallback` get the context narrowed to the plan's email recipients. Every other channel strategy gets the original context. `WebPushNotificationListener` and `AccessNotificationListener` ask the same planner. Recipient resolution in `NotificationContextBuilder` does not read a preference, and neither does any other module. `NotificationPreferenceResolver` loads the settings and falls back to the defaults when that fails.
+
+**No listener method that calls the dispatcher or asks the planner may hold a transaction**: a failed lookup inside it would roll back the inbox rows even though the exception is caught, and a separate `REQUIRES_NEW` lookup would take a second pooled connection per handler, so a burst (deactivating a user with many grants) would exhaust the pool. `NotificationHandlerTransactionTest` enforces this. The rules are in [docs/08-notifications.md → Personal preferences](08-notifications.md#personal-preferences).
+
+---
+
 ## System SMTP and user invitations
 
 System SMTP lives in `core` (entity `SystemSmtpConfigEntity` under `core/internal/persistence/entity`, service `core.api.SystemSmtpService`). Storage is per-organization (one row, enforced by UNIQUE on `organization_id`) and the password is encrypted with the same `CredentialEncryptionService` used by `notification_channels`. Reads through `SystemSmtpService.resolveSendingConfig` return a transient `SystemSmtpSendingConfig` record with the decrypted password — callers MUST treat it as ephemeral (never log, never persist).
 
 Two consumers depend on it:
 
-1. **`notifications/internal/SystemEmailFallback`** — invoked by `NotificationDispatcher` after the per-channel loop. When the resolved channel list contains zero `EMAIL` rows AND the event has an email template AND `ctx.recipients()` is non-empty, the fallback converts the system SMTP into an `EmailChannelConfig` and routes through `EmailNotificationStrategy.deliverInternal(ctx, config)` — the same code path as per-channel email. A `SystemSmtpDeliveryException` raised by the JavaMail send is caught and logged so the workflow state machine is unaffected.
+1. **`notifications/internal/SystemEmailFallback`** — invoked by `NotificationDispatcher` after the per-channel loop. When the resolved channel list contains zero `EMAIL` rows AND the event has an email template AND at least one recipient wants the email, the fallback converts the system SMTP into an `EmailChannelConfig` and routes through `EmailNotificationStrategy.deliverInternal(ctx, config)` — the same code path as per-channel email. A `SystemSmtpDeliveryException` raised by the JavaMail send is caught and logged so the workflow state machine is unaffected.
 
 2. **`security/internal/DefaultUserInvitationService`** — implements the invitation lifecycle (entity `UserInvitationEntity`, repo `UserInvitationRepository`). On invite the service generates a 32-byte SecureRandom token, Base64URL-encodes it for the email, persists only its SHA-256 hex digest in `token_hash`, renders `templates/email/user-invitation.html` via the auto-configured `SpringTemplateEngine`, and dispatches through `SystemSmtpService.sendSystemEmail`. Accept hashes the inbound token, validates status + expiry, calls `UserAdminService.createUser` with the encoded password, and marks the row `ACCEPTED`. Status transitions: `PENDING → ACCEPTED` (terminal), `PENDING → REVOKED` (terminal, admin action), `PENDING → EXPIRED` (terminal; set lazily when a preview/accept request lands after `expires_at`). Resend rotates the token and resets `status` to `PENDING`.
 

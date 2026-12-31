@@ -10,8 +10,9 @@ import com.bablsoft.accessflow.access.events.AccessRequestSubmittedEvent;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -27,6 +28,9 @@ import java.util.function.Function;
  * <p>Reads access data through {@link AccessRequestLookupService} ({@code access.api}) so the
  * notifications module never reaches into {@code access.internal}. All failures are swallowed —
  * notification problems must never affect the access workflow.
+ *
+ * <p>No handler opens a transaction, for the reasons {@link NotificationListener} gives: each lookup and
+ * the inbox write have one of their own.
  */
 @Component
 @RequiredArgsConstructor
@@ -36,32 +40,38 @@ class AccessNotificationListener {
     private final AccessRequestLookupService accessRequestLookupService;
     private final UserNotificationService userNotificationService;
     private final ObjectMapper objectMapper;
+    private final NotificationDeliveryPlanner deliveryPlanner;
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAccessRequestSubmitted(AccessRequestSubmittedEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_REQUEST_SUBMITTED,
                 view -> accessRequestLookupService.findReviewerRecipients(event.accessRequestId()));
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAccessRequestApproved(AccessRequestApprovedEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_REQUEST_APPROVED,
                 requesterRecipient());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAccessRequestRejected(AccessRequestRejectedEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_REQUEST_REJECTED,
                 requesterRecipient());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAccessGrantExpired(AccessGrantExpiredEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_GRANT_EXPIRED,
                 requesterRecipient());
     }
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onAccessGrantRevoked(AccessGrantRevokedEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_GRANT_REVOKED,
                 requesterRecipient());
@@ -83,7 +93,11 @@ class AccessNotificationListener {
             if (recipients == null || recipients.isEmpty()) {
                 return;
             }
-            userNotificationService.recordForUsers(type, recipients, view.organizationId(), null, null,
+            var inApp = deliveryPlanner.inAppRecipients(type, recipients);
+            if (inApp.isEmpty()) {
+                return;
+            }
+            userNotificationService.recordForUsers(type, inApp, view.organizationId(), null, null,
                     null, buildPayload(view));
         } catch (RuntimeException ex) {
             log.error("Access notification {} failed for request {}", type, accessRequestId, ex);

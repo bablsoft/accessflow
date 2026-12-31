@@ -50,7 +50,7 @@ The dispatcher runs on virtual-thread executors. Most of the handlers that call 
 | `REVIEW_ESCALATED` | A request has sat in `PENDING_REVIEW` past its plan's `escalation_after_hours` (#622). Fired **once** per request, before the hard timeout — `escalated_at` is stamped in the same transaction, so restarts and replicas cannot duplicate it. Distinct from `QUERY_ESCALATED`, which means a routing policy raised the approval bar at submission | Reviewers eligible at the request's **current** stage — the stage it is actually blocked on, not the plan's first, since a request idle for hours may already have cleared stage 1 — **plus** all active org admins, because the original reviewers not acting is the whole point. For a query, the human a service account submitted for is left out unless they are an admin (#1455). Pages via PagerDuty on the `REVIEW_STALLED` trigger; opens no ticket. Email is the query path only: API-request escalations deliver in-app and over chat, per the AF-500 convention. **Deployment reviews (#985)**: deployment review is single-stage, so the recipients are the eligible reviewers who have not decided plus all active org admins, never the submitter; fans out to every active org channel (a pipeline has no plan-channel binding) and does not email | implemented |
 | `REVIEW_NUDGE` | A reminder on the plan's `nudge_interval_hours` cadence for a request still awaiting review (#622), or sent by the submitter by hand, at most once per cooldown (#1455). `last_nudged_at` is the cursor for both | Reviewers eligible at the request's **current** stage — the people actually on the hook. Deliberately does **not** copy admins, and never pages: a reminder is not an incident. For an API request: every active user with the `REVIEWER` or `ADMIN` role, the same people `API_REQUEST_SUBMITTED` tells. For a query with no review plan: the active `REVIEW_OVERRIDE` holders who can review. Never the submitter, nor the human a service account submitted for (#1455). For a deployment review (#985): the eligible reviewers who have not decided, never the submitter; org-wide channels, no email | implemented |
 | `REVIEW_STAGE_ADVANCED` | An approval completed a non-final stage of a multi-stage review plan (#1365). Fired **once** per completed stage, from the transaction that recorded the approval; the query stays `PENDING_REVIEW` | Active approvers of the **next** stage (explicit `userId` rules plus role members), excluding the submitter, the human a service account submitted for, and anyone who has already decided at that next stage. A reviewer named at two stages is told again — the earlier vote does not count at the later stage. Delivered through the plan's channels like `QUERY_SUBMITTED`; never pages, never opens a ticket. Skipped when the request has left `PENDING_REVIEW` by delivery time | implemented |
-| `ACCESS_REQUEST_SUBMITTED` | JIT access request enters `PENDING` | Eligible approvers at the lowest stage of the datasource's review plan (excluding the requester); **falls back to all active ADMIN users in the org** when the plan resolves no eligible approver (no plan, empty approver list, or datasource scope filtered everyone out) so the request is never silently orphaned | implemented |
+| `ACCESS_REQUEST_SUBMITTED` | JIT access request enters `PENDING` | Eligible approvers at the lowest stage of the datasource's review plan (excluding the requester); **falls back to all active ADMIN users in the org** when the plan resolves no eligible approver (no plan, empty approver list, or datasource scope filtered everyone out) so a request nobody could approve is not overlooked. The fallback looks at who may approve, not at who is notified: an approver or admin who turned the bell off for `REVIEW_REQUESTS` is not told (see [Personal preferences](#personal-preferences)) | implemented |
 | `ACCESS_REQUEST_APPROVED` | JIT access request fully approved and grant materialised | Requester | implemented |
 | `ACCESS_REQUEST_REJECTED` | Reviewer/admin rejects a JIT access request | Requester | implemented |
 
@@ -129,8 +129,8 @@ Each organization can also configure a single, separate **system SMTP** under `s
 
 Precedence at dispatch time (per event):
 
-1. Per-channel email rows (`notification_channels.channel_type = 'EMAIL'`) tied to the triggering review plan (or org-wide for `AI_HIGH_RISK`) are tried first, exactly as before. Each is independent — failures are logged and do not affect siblings.
-2. If the resolved channel set contains **zero** EMAIL rows, the event has an email template, and `ctx.recipients()` is non-empty, the dispatcher converts the org's `system_smtp_config` into an `EmailChannelConfig` and routes through the same `EmailNotificationStrategy.deliverInternal(...)` code path.
+1. Per-channel email rows (`notification_channels.channel_type = 'EMAIL'`) tied to the triggering review plan (or org-wide for `AI_HIGH_RISK`) are tried first. Each sends only to the recipients who want the email (see [Personal preferences](#personal-preferences)), and is independent — failures are logged and do not affect siblings.
+2. If the resolved channel set contains **zero** EMAIL rows, the event has an email template, and at least one recipient wants the email, the dispatcher converts the org's `system_smtp_config` into an `EmailChannelConfig` and routes through the same `EmailNotificationStrategy.deliverInternal(...)` code path.
 3. If no system SMTP row exists either, no email is sent for that event (Slack/Webhook channels still fire normally).
 
 A system SMTP row that cannot be used is logged at `ERROR` and skipped: a send that fails, or a stored password that no longer decrypts because the encryption key changed. It affects neither the other channels nor the in-app rows.
@@ -624,7 +624,8 @@ the same eligible reviewers the `QUERY_SUBMITTED` channel notification would tar
 `NotificationContextBuilder`), looks up each recipient's stored subscriptions, and pushes a one-tap
 message. Best-effort: any failure is logged and never affects the workflow transition.
 The same push goes to the next stage's approvers on `QueryReviewStageAdvancedEvent` (#1365), resolved
-as the `REVIEW_STAGE_ADVANCED` recipients.
+as the `REVIEW_STAGE_ADVANCED` recipients. A reviewer who turned push off for review requests, or who is
+in their quiet hours, is left out (see [Personal preferences](#personal-preferences)).
 
 **Delivery.** `WebPushSender` implements the W3C Web Push protocol with **pure JDK crypto** — no
 `web-push` library, no BouncyCastle, no Netty:
@@ -685,6 +686,59 @@ A stored secret stays with the host it was saved for. Three channels send their 
 
 ---
 
+## Personal preferences
+
+Each user can choose how AccessFlow notifies them, through
+[`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483). The settings apply to
+the three delivery paths that address one person (#1484):
+
+| Path | Left out when |
+|------|---------------|
+| In-app inbox (the bell) | The bell is off for the notification's category |
+| Email, through an `EMAIL` channel or the system SMTP fallback | The email mode of the category is `OFF` |
+| Web push | Push is off for the category, or the user is in their quiet hours |
+
+The personal Slack direct message (`slack_dm`) can be saved too, but **it has no effect until #1486**
+adds the delivery.
+
+A user who never saved anything is notified as if preferences did not exist. On these three paths a
+setting can only take a notification away, and not every event uses all three:
+
+- **Web push** is sent for `QUERY_SUBMITTED` and `REVIEW_STAGE_ADVANCED` only, so the push setting matters
+  for `REVIEW_REQUESTS` alone today.
+- **Some notifications never send an email**: access requests and grants, API requests, approved erasures,
+  and the escalations and reminders of a deployment review. The bell and email of a category cannot both
+  be off, but a user who turned the bell off gets no personal notification of these, even with email on.
+  That includes a reviewer and a new access or API request.
+
+**What preferences never change**
+
+- **Shared channels.** Slack, Discord, Teams, Telegram, webhooks, PagerDuty and ticketing belong to the
+  organization. They receive the same notification whatever its recipients chose.
+- **Who may review.** A reviewer who is not notified of review requests is still an eligible reviewer
+  and still sees them in the queue.
+- **Mandatory notifications.** These reach every recipient on every path the event uses, and ignore quiet
+  hours. None of them sends a web push today:
+  - the `SECURITY_ALERTS` category: `BREAK_GLASS_EXECUTED`, `DEPLOYMENT_BREAK_GLASS_EXECUTED`,
+    `AI_HIGH_RISK`, `ANOMALY_DETECTED` and `SENSITIVE_RESULT_EXPORTED`;
+  - the admin alert for a break-glass API call, which is inbox-only on these three paths.
+    It is sent as `API_REQUEST_EXECUTED`, so it is recognized by the request's emergency access and not
+    by its event type;
+  - `WEEKLY_DIGEST`, which has its own opt-in, and `TEST`. Neither belongs to a category.
+
+**Quiet hours** are two local times in the user's time zone, or in UTC when none is set. The start is
+inside the window and the end is not, and the window may pass midnight (`22:00`–`07:00`). During quiet
+hours web push is dropped, not delayed. An email is *held*, and so is every email of a category in
+`DAILY_DIGEST` mode. **Nothing queues held emails yet, so they are sent immediately** until #1485 adds
+the queue and the daily summary.
+
+`NotificationDeliveryPlanner` makes these decisions. The dispatcher and the access and web push
+listeners each ask it when they deliver. If the preferences cannot be read, `NotificationPreferenceResolver`
+logs a warning and everyone is notified as if they had saved none: a failed lookup never costs anybody a
+notification.
+
+---
+
 ## In-app Inbox
 
 In addition to fanning the same domain events out to admin-configured email/Slack/webhook
@@ -694,7 +748,9 @@ individual entries. This persistence pipeline is independent of channel configur
 users still receive in-app notifications when no external channel is set up. Service accounts
 (`principal_type = SERVICE_ACCOUNT`, epic #867) never get an inbox row, and so never get the
 WebSocket push that follows one. `UserNotificationService.recordForUsers`, which every in-app
-writer goes through, drops them. Their channel delivery is unaffected.
+writer goes through, drops them. Their channel delivery is unaffected. A recipient who turned the bell off
+for the notification's category gets no row either, unless the notification is mandatory (see
+[Personal preferences](#personal-preferences)).
 
 **Recipients** are resolved per event type and mirror the channel-routing logic already
 in `NotificationContextBuilder`:
@@ -732,7 +788,7 @@ in `NotificationContextBuilder`:
 | `TEST` | Skipped — never persisted to the inbox |
 
 **Persistence flow.** `NotificationDispatcher` first calls `userNotificationService.recordForUsers(...)`
-with the recipients pulled from `NotificationContext.recipients()`, then continues with
+with those recipients in `NotificationContext.recipients()` who want the inbox row, then continues with
 the channel fan-out. `recordForUsers` opens the only transaction around the rows, so they are
 committed before the first channel is called, and nothing that fails afterwards — a channel, the
 review-plan channel lookup, the system SMTP fallback — can take them back. Each persisted row
@@ -761,16 +817,19 @@ inside the publisher's after-commit callback, a handler's writes would join the 
 just committed and never be committed themselves. The other two, for `QUERY_EXECUTED` and
 `SENSITIVE_RESULT_EXPORTED`, run synchronously on the publisher's thread and stay outside a
 transaction because their events are published without one. `NotificationHandlerTransactionTest`
-(ArchUnit) fails the build for a dispatching handler that opens a transaction, or that waits for a
+(ArchUnit) fails the build for a delivering handler that opens a transaction, or that waits for a
 commit without `@Async`. `NotificationListenerIntegrationTest` drives the real listeners: its
 webhook endpoint counts the inbox row while the handler is still waiting for the answer, and it
 sends events past a system SMTP password that cannot be decrypted and reads the inbox row and the
 ticket link back.
 
-Two listeners in the module do not call the dispatcher and are still `@ApplicationModuleListener`s.
-`AccessNotificationListener` writes its rows itself as the last step of its handler, so nothing runs
-after the write that could fail. `WebPushNotificationListener` writes no row; its transaction is
-held while the push services answer.
+Two listeners do not call the dispatcher: `AccessNotificationListener` writes its rows itself, and
+`WebPushNotificationListener` writes none. Both ask `NotificationDeliveryPlanner` who wants the
+notification (#1484), so the same rule and the same test cover them. A preference lookup that fails
+inside a handler-wide transaction would roll back the rows written after it. Giving the lookup a
+transaction of its own is not the way out: each handler would then hold one pooled connection and wait
+for a second, and the grants of a deactivated user, all revoked in one transaction, start more handlers
+at once than the pool has connections.
 
 **REST contract** (full details in [`docs/04-api-spec.md`](04-api-spec.md#notification-endpoints)):
 

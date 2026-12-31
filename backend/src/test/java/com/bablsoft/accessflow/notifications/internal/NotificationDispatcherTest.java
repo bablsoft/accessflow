@@ -4,7 +4,9 @@ import com.bablsoft.accessflow.core.api.QueryStatus;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.lifecycle.events.ErasureRequestApprovedEvent;
+import com.bablsoft.accessflow.notifications.api.NotificationCategory;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
+import com.bablsoft.accessflow.notifications.api.NotificationEmailMode;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
@@ -15,8 +17,13 @@ import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -26,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -41,6 +49,10 @@ class NotificationDispatcherTest {
     private NotificationChannelStrategy webhookStrategy;
     private SystemEmailFallback systemEmailFallback;
     private NotificationDispatcher dispatcher;
+    /** Empty unless a test stores something, so every other test shows what a user without settings gets. */
+    private final Map<UUID, EffectiveNotificationPreferences> storedPreferences = new HashMap<>();
+    private final NotificationDeliveryPlanner deliveryPlanner =
+            NotificationPreferenceFixtures.planner(storedPreferences);
     private final UUID orgId = UUID.randomUUID();
     private final UUID datasourceId = UUID.randomUUID();
     private final UUID queryRequestId = UUID.randomUUID();
@@ -56,8 +68,8 @@ class NotificationDispatcherTest {
         when(webhookStrategy.supports()).thenReturn(NotificationChannelType.WEBHOOK);
         systemEmailFallback = mock(SystemEmailFallback.class);
         dispatcher = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback,
-                List.of(emailStrategy, webhookStrategy));
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                Clock.systemUTC(), List.of(emailStrategy, webhookStrategy));
     }
 
     @Test
@@ -120,8 +132,8 @@ class NotificationDispatcherTest {
         var slackStrategy = mock(NotificationChannelStrategy.class);
         when(slackStrategy.supports()).thenReturn(NotificationChannelType.SLACK);
         var withSlack = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback,
-                List.of(emailStrategy, webhookStrategy, slackStrategy));
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                Clock.systemUTC(), List.of(emailStrategy, webhookStrategy, slackStrategy));
         var owner = UUID.randomUUID();
         var event = digestEvent(owner);
         when(contextBuilder.buildWeeklyDigest(event)).thenReturn(Optional.of(digestContext(owner)));
@@ -451,7 +463,8 @@ class NotificationDispatcherTest {
     void unknownStrategyTypeIsSkipped() {
         // Build a dispatcher with NO registered strategies.
         var emptyDispatcher = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback, List.of());
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                Clock.systemUTC(), List.of());
         whenContextBuilds();
         var emailCh = channel(NotificationChannelType.EMAIL);
         when(contextBuilder.lookupPlanChannelIds(datasourceId))
@@ -1266,5 +1279,130 @@ class NotificationDispatcherTest {
         verify(emailStrategy, never()).deliver(any(), any());
         verify(userNotificationService, never()).recordForUsers(any(), any(), any(), any(), any(),
                 any(), any(), any());
+    }
+
+    @Test
+    void aRecipientWithEmailOffIsLeftOutOfTheEmailWhileTheWebhookGetsTheWholeContext() {
+        var muted = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        store(muted, true, NotificationEmailMode.OFF);
+        var ctx = approvedFor(muted, other);
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        var webhookCh = channel(NotificationChannelType.WEBHOOK);
+        planChannels(emailCh, webhookCh);
+
+        dispatchApproved();
+
+        verify(emailStrategy).deliver(
+                ctx.withRecipients(List.of(NotificationPreferenceFixtures.recipient(other))), emailCh);
+        verify(webhookStrategy).deliver(same(ctx), eq(webhookCh));
+        verifyRecordedFor(Set.of(muted, other));
+    }
+
+    @Test
+    void theSystemSmtpFallbackMailsOnlyWhoWantsTheEmail() {
+        var muted = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        store(muted, true, NotificationEmailMode.OFF);
+        var ctx = approvedFor(muted, other);
+        planChannels();
+
+        dispatchApproved();
+
+        verify(systemEmailFallback).deliverIfPossible(
+                ctx.withRecipients(List.of(NotificationPreferenceFixtures.recipient(other))));
+    }
+
+    @Test
+    void aRecipientWithTheBellOffGetsNoInboxRow() {
+        var muted = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        store(muted, false, NotificationEmailMode.IMMEDIATE);
+        approvedFor(muted, other);
+        planChannels();
+
+        dispatchApproved();
+
+        verifyRecordedFor(Set.of(other));
+    }
+
+    @Test
+    void whereNobodyWantsTheEmailNeitherTheChannelNorTheFallbackIsUsed() {
+        var muted = UUID.randomUUID();
+        store(muted, true, NotificationEmailMode.OFF);
+        var ctx = approvedFor(muted);
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        var webhookCh = channel(NotificationChannelType.WEBHOOK);
+        planChannels(emailCh, webhookCh);
+
+        dispatchApproved();
+
+        verify(emailStrategy, never()).deliver(any(), any());
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+        verify(webhookStrategy).deliver(same(ctx), eq(webhookCh));
+    }
+
+    @Test
+    void whereNobodyWantsTheEmailAndNoEmailChannelExistsTheFallbackIsNotUsedEither() {
+        var muted = UUID.randomUUID();
+        store(muted, true, NotificationEmailMode.OFF);
+        approvedFor(muted);
+        planChannels();
+
+        dispatchApproved();
+
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+    }
+
+    /** Nothing queues a held email before #1485, so it must not get lost. */
+    @Test
+    void aHeldEmailIsStillSentAtOnce() {
+        var digested = UUID.randomUUID();
+        var quiet = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        store(digested, true, NotificationEmailMode.DAILY_DIGEST);
+        storedPreferences.put(quiet, NotificationPreferenceFixtures.quietAtNoon());
+        var ctx = approvedFor(digested, quiet, other);
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        planChannels(emailCh);
+        var atNoon = new NotificationDispatcher(contextBuilder, channelRepository,
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                Clock.fixed(NotificationPreferenceFixtures.NOON, ZoneOffset.UTC), List.of(emailStrategy));
+
+        atNoon.dispatch(NotificationEventType.QUERY_APPROVED, queryRequestId, null, null, null);
+
+        var sent = ArgumentCaptor.forClass(NotificationContext.class);
+        verify(emailStrategy).deliver(sent.capture(), eq(emailCh));
+        assertThat(sent.getValue().recipients()).containsExactlyInAnyOrderElementsOf(ctx.recipients());
+    }
+
+    private void store(UUID userId, boolean inApp, NotificationEmailMode emailMode) {
+        storedPreferences.put(userId, NotificationPreferenceFixtures.with(NotificationPreferenceFixtures
+                .choice(NotificationCategory.MY_REQUESTS, inApp, emailMode, true, false)));
+    }
+
+    private NotificationContext approvedFor(UUID... userIds) {
+        var ctx = sampleContext().withRecipients(Arrays.stream(userIds)
+                .map(NotificationPreferenceFixtures::recipient)
+                .toList());
+        when(contextBuilder.build(any(), eq(queryRequestId), any(), any(), any()))
+                .thenReturn(Optional.of(ctx));
+        return ctx;
+    }
+
+    private void planChannels(NotificationChannelEntity... channels) {
+        when(contextBuilder.lookupPlanChannelIds(datasourceId))
+                .thenReturn(Arrays.stream(channels).map(NotificationChannelEntity::getId).toList());
+        when(channelRepository.findAllByOrganizationIdAndIdInAndActiveTrue(eq(orgId), anyCollection()))
+                .thenReturn(List.of(channels));
+    }
+
+    private void dispatchApproved() {
+        dispatcher.dispatch(NotificationEventType.QUERY_APPROVED, queryRequestId, null, null, null);
+    }
+
+    private void verifyRecordedFor(Set<UUID> userIds) {
+        verify(userNotificationService).recordForUsers(eq(NotificationEventType.QUERY_APPROVED),
+                eq(userIds), eq(orgId), eq(queryRequestId), isNull(), isNull(), isNull(), any());
     }
 }

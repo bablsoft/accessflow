@@ -40,7 +40,8 @@ not.**
 ⚠️ **The frontend bell is the one most often missed** (#625 shipped the locale key and the union but
 not the `case`, so every admin would have seen a contentless "New notification"). The backend
 records an in-app row for *every* event except `TEST` — `NotificationDispatcher.deliver` always
-calls `recordInAppNotifications` — so if your event reaches any recipient, it reaches the bell.
+calls `recordInAppNotifications` — so if your event reaches any recipient, it reaches the bell of
+everyone who did not turn it off for the event's category (#1484).
 Nothing tests for unused locale keys, and the parity test only compares locales to each other.
 
 ## Required (acceptance checklist)
@@ -64,7 +65,8 @@ Nothing tests for unused locale keys, and the parity test only compares locales 
 - [ ] Frontend `UserNotificationEventType` union + the `notifications.events.*` strings in all
       eight locale JSONs, if the event surfaces in the in-app notification feed.
 - [ ] A `PagerDutyTrigger` mapping and a listener entry if the event should page.
-- [ ] The listener method that hands the event to `NotificationDispatcher` opens no transaction,
+- [ ] The listener method that hands the event to `NotificationDispatcher`, or asks
+      `NotificationDeliveryPlanner` and delivers by itself, opens no transaction,
       so it is never an `@ApplicationModuleListener`: `@Async @TransactionalEventListener`, with
       `fallbackExecution = true` when a publisher of the event holds no transaction.
       (`QUERY_EXECUTED` and `SENSITIVE_RESULT_EXPORTED` use a synchronous `@EventListener`, which

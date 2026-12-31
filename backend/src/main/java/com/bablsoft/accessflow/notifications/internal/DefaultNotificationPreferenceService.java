@@ -86,7 +86,7 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
         var saved = save(entity);
         categoryPreferences.deleteAllByUserId(userId);
         categoryPreferences.saveAll(choices.values().stream()
-                .filter(choice -> !choice.equals(defaults(choice.category())))
+                .filter(choice -> !choice.equals(NotificationCategories.defaults(choice.category())))
                 .map(choice -> toEntity(userId, choice))
                 .toList());
         return toView(saved, version(saved), choices);
@@ -157,14 +157,10 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
 
     /** The Slack direct message is left out: it adds a path, and adding one never mutes anything. */
     private static boolean mutes(CategoryPreference choice) {
-        var defaults = defaults(choice.category());
+        var defaults = NotificationCategories.defaults(choice.category());
         return choice.inApp() != defaults.inApp()
                 || choice.emailMode() != defaults.emailMode()
                 || choice.push() != defaults.push();
-    }
-
-    private static CategoryPreference defaults(NotificationCategory category) {
-        return new CategoryPreference(category, true, NotificationEmailMode.IMMEDIATE, true, false);
     }
 
     /**
@@ -175,7 +171,7 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
         return row.getVersion() + 1;
     }
 
-    private static CategoryPreference toChoice(UserNotificationCategoryPreferenceEntity row) {
+    static CategoryPreference toChoice(UserNotificationCategoryPreferenceEntity row) {
         return new CategoryPreference(row.getCategory(), row.isInApp(), row.getEmailMode(), row.isPush(),
                 row.isSlackDm());
     }
@@ -194,7 +190,7 @@ class DefaultNotificationPreferenceService implements NotificationPreferenceServ
     private static NotificationPreferenceView toView(UserNotificationPreferenceEntity row, long version,
                                                      Map<NotificationCategory, CategoryPreference> choices) {
         var categories = Arrays.stream(NotificationCategory.values())
-                .map(category -> toView(choices.getOrDefault(category, defaults(category))))
+                .map(category -> toView(choices.getOrDefault(category, NotificationCategories.defaults(category))))
                 .toList();
         // No personal Slack message is sent before #1486.
         return new NotificationPreferenceView(row.getTimezone(), row.getQuietHoursStart(),
