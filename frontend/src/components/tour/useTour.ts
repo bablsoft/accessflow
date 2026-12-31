@@ -12,6 +12,14 @@ export function useTour(): TourState {
   return useContext(TourContext);
 }
 
+/**
+ * Whether a tour is on screen. A page that acts on single keys switches them off meanwhile: a key
+ * pressed at a tour must never decide anything.
+ */
+export function useTourOpen(): boolean {
+  return useTour().activeTourId !== null;
+}
+
 /** The tours to offer to the signed-in user. Every entry point asks this. */
 export function useAvailableTours(): TourDef[] {
   const { t } = useTranslation();

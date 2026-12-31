@@ -244,6 +244,21 @@ describe('ReviewHubPage (#772)', () => {
     expect(screen.queryByText('No deployments waiting for review')).not.toBeInTheDocument();
   });
 
+  it.each(['queries', 'api', 'deployments', 'rollbacks'])(
+    'gives the tour one list to point at on the %s tab (#1472)',
+    async (tab) => {
+      const { container } = renderHub(`/reviews?tab=${tab}`);
+      await waitFor(() =>
+        expect(container.querySelectorAll('[data-tour="reviews-list"]')).toHaveLength(1),
+      );
+      const bar = container.querySelector('[data-tour="reviews-tabs"]');
+      expect(bar?.querySelectorAll('[role="tab"]')).toHaveLength(4);
+      expect(container.querySelectorAll('[data-tour="reviews-shortcuts"]')).toHaveLength(
+        tab === 'rollbacks' ? 0 : 1,
+      );
+    },
+  );
+
   describe('the review step of the welcome card (#1470)', () => {
     const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));

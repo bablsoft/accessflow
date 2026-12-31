@@ -3879,15 +3879,19 @@
       "datasource_access": "데이터소스 액세스 권한 받기",
       "datasource_access_pending": "결정을 기다리는 액세스 요청이 있습니다.",
       "first_query": "첫 쿼리 제출하기",
+      "editor_tour": "쿼리 편집기 둘러보기",
       "review_queue": "검토 대기열 열기",
       "review_queue_waiting_one": "요청 {{count}}건이 기다리고 있습니다.",
-      "review_queue_waiting_other": "요청 {{count}}건이 기다리고 있습니다."
+      "review_queue_waiting_other": "요청 {{count}}건이 기다리고 있습니다.",
+      "reviews_tour": "검토 대기열 둘러보기"
     },
     "step_done": "완료",
     "step_action": {
       "datasource_access": "액세스 요청",
       "first_query": "편집기 열기",
-      "review_queue": "대기열 열기"
+      "editor_tour": "편집기 둘러보기",
+      "review_queue": "대기열 열기",
+      "reviews_tour": "대기열 둘러보기"
     },
     "take_tour": "둘러보기 시작",
     "dismiss": "닫기"
@@ -3938,6 +3942,56 @@
       "topbar_help": {
         "title": "도움말은 항상 여기에",
         "body": "이 메뉴에서 언제든지 둘러보기를 다시 볼 수 있습니다. 문서도 여기에 있습니다."
+      }
+    },
+    "editor": {
+      "name": "쿼리 편집기",
+      "editor_schema": {
+        "title": "데이터소스 선택",
+        "body": "쿼리할 데이터소스를 선택하세요. 그 아래에는 내가 액세스할 수 있는 테이블과 열이 표시됩니다."
+      },
+      "editor_sql": {
+        "title": "쿼리 작성",
+        "body": "여기에 쿼리를 작성하거나 붙여 넣으세요. 데이터소스가 지원하면 편집기 위의 입력란에서 간단한 설명으로 쿼리 초안을 만들 수 있습니다."
+      },
+      "editor_rail": {
+        "title": "제출 전에 확인",
+        "body": "드라이 런, 이전 쿼리 기반 제안, 그리고 데이터소스가 지원하는 경우 AI 분석을 전환해 보세요. 결과가 여기에 표시됩니다."
+      },
+      "editor_analyze": {
+        "title": "분석 실행",
+        "body": "AI가 쿼리의 위험을 찾고 개선할 점을 알려 줍니다. 현재 텍스트의 분석이 끝나면 제출할 수 있습니다."
+      },
+      "editor_justification": {
+        "title": "필요한 이유 설명",
+        "body": "검토자는 결정하기 전에 이 내용을 읽습니다. 이유가 명확하면 다시 물어볼 필요가 없습니다."
+      },
+      "editor_submit": {
+        "title": "쿼리 제출",
+        "body": "쿼리는 먼저 검사를 거치며, 이후 검토자의 승인을 기다릴 수 있습니다. 쿼리 기록에서 열어 현재 상태와 다음 단계를 확인하세요."
+      }
+    },
+    "reviews": {
+      "name": "검토 대기열",
+      "reviews_tabs": {
+        "title": "요청 종류별 탭",
+        "body": "각 탭에는 내가 검토할 수 있는 요청이 종류별로 들어 있습니다. 숫자는 대기 중인 요청 수입니다."
+      },
+      "reviews_list": {
+        "title": "내 대기열",
+        "body": "결정을 기다리는 요청이 여기에 표시됩니다. 역할과 관계없이 자신의 요청은 승인할 수 없습니다."
+      },
+      "reviews_preview": {
+        "title": "선택한 요청",
+        "body": "요청 내용과, 분석된 경우 AI가 평가한 위험도를 확인하세요. 아래쪽에서 승인하거나 거부합니다."
+      },
+      "reviews_shortcuts": {
+        "title": "키보드로 결정",
+        "body": "J 또는 K로 이동하고, Enter로 열고, A로 승인하고, R로 거부합니다. 이 버튼을 누르면 모든 단축키가 표시됩니다."
+      },
+      "reviews_push": {
+        "title": "브라우저 알림 받기",
+        "body": "푸시 승인을 사용하면 나를 기다리는 쿼리가 있을 때 브라우저가 알려 줍니다. 알림에서 바로 결정 화면으로 이동할 수 있습니다."
       }
     }
   },

@@ -3879,15 +3879,19 @@
       "datasource_access": "Obtén acceso a una fuente de datos",
       "datasource_access_pending": "Tienes una solicitud de acceso pendiente de decisión.",
       "first_query": "Envía tu primera consulta",
+      "editor_tour": "Haz la visita guiada del editor SQL",
       "review_queue": "Abre tu cola de revisión",
       "review_queue_waiting_one": "{{count}} solicitud te espera.",
-      "review_queue_waiting_other": "{{count}} solicitudes te esperan."
+      "review_queue_waiting_other": "{{count}} solicitudes te esperan.",
+      "reviews_tour": "Haz la visita guiada de la cola de revisión"
     },
     "step_done": "Listo",
     "step_action": {
       "datasource_access": "Solicitar acceso",
       "first_query": "Abrir editor",
-      "review_queue": "Abrir cola"
+      "editor_tour": "Visita guiada del editor",
+      "review_queue": "Abrir cola",
+      "reviews_tour": "Visita guiada de la cola"
     },
     "take_tour": "Hacer la visita guiada",
     "dismiss": "Descartar"
@@ -3938,6 +3942,56 @@
       "topbar_help": {
         "title": "La ayuda siempre está aquí",
         "body": "Puedes repetir esta visita desde este menú cuando quieras. La documentación también está aquí."
+      }
+    },
+    "editor": {
+      "name": "Editor SQL",
+      "editor_schema": {
+        "title": "Elige una fuente de datos",
+        "body": "Elige la fuente de datos que quieres consultar. Debajo están las tablas y columnas a las que tienes acceso."
+      },
+      "editor_sql": {
+        "title": "Escribe tu consulta",
+        "body": "Escribe o pega aquí tu consulta. Si la fuente de datos lo ofrece, la barra sobre el editor redacta una a partir de una descripción sencilla."
+      },
+      "editor_rail": {
+        "title": "Compruébala antes de enviarla",
+        "body": "Cambia entre la simulación, las sugerencias de consultas anteriores y, si la fuente de datos lo ofrece, el análisis de IA. Los resultados aparecen aquí."
+      },
+      "editor_analyze": {
+        "title": "Haz que se analice",
+        "body": "La IA busca riesgos en tu consulta y dice qué mejorar. Puedes enviarla cuando el texto actual esté analizado."
+      },
+      "editor_justification": {
+        "title": "Explica por qué la necesitas",
+        "body": "Los revisores leen esto antes de decidir. Un motivo claro les ahorra una pregunta."
+      },
+      "editor_submit": {
+        "title": "Envía tu consulta",
+        "body": "Primero se comprueba y después puede esperar la aprobación de un revisor. Ábrela desde el historial de consultas para ver en qué estado está y qué hacer después."
+      }
+    },
+    "reviews": {
+      "name": "Cola de revisión",
+      "reviews_tabs": {
+        "title": "Una pestaña por tipo de solicitud",
+        "body": "Cada pestaña contiene un tipo de solicitud que puedes revisar. El número indica cuántas esperan."
+      },
+      "reviews_list": {
+        "title": "Tu cola",
+        "body": "Aquí aparecen las solicitudes que esperan una decisión. No puedes aprobar tu propia solicitud, sea cual sea tu rol."
+      },
+      "reviews_preview": {
+        "title": "La solicitud seleccionada",
+        "body": "Mira qué se ha pedido y, si se ha analizado, qué riesgo le asigna la IA. Apruébala o recházala en la parte inferior."
+      },
+      "reviews_shortcuts": {
+        "title": "Decide con el teclado",
+        "body": "Pulsa J o K para moverte, Enter para abrir, A para aprobar y R para rechazar. Este botón muestra todos los atajos."
+      },
+      "reviews_push": {
+        "title": "Recibe avisos en el navegador",
+        "body": "Con las aprobaciones push activadas, el navegador te avisa cuando una consulta te espera. Desde la notificación vas directamente a la decisión."
       }
     }
   },

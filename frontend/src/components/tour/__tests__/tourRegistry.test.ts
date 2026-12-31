@@ -4,7 +4,7 @@ import i18n from '@/i18n';
 import en from '@/locales/en.json';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { tourAnchor } from '../tourAnchor';
-import { findAnchor, resolveSteps, TOURS, toursFor, type TourDef } from '../tourRegistry';
+import { findAnchor, pageReady, resolveSteps, TOURS, toursFor, type TourDef } from '../tourRegistry';
 
 const tours = Object.values(TOURS);
 const steps = tours.flatMap((tour) => tour.steps);
@@ -50,6 +50,12 @@ describe('TOURS', () => {
     Object.entries(TOURS).forEach(([id, tour]) => expect(tour.id).toBe(id));
   });
 
+  it('waits for an anchor of its own', () => {
+    tours.forEach(({ waitFor, steps: own }) => {
+      if (waitFor) expect(own.map(({ anchor }) => anchor)).toContain(waitFor);
+    });
+  });
+
   it.each([
     ...steps.flatMap(({ titleKey, bodyKey }) => [titleKey, bodyKey]),
     ...tours.map(({ id }) => `tour.${id}.name`),
@@ -85,10 +91,35 @@ describe('resolveSteps', () => {
   });
 });
 
+describe('pageReady', () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it('looks at the first anchor, or at the one the tour names', () => {
+    place('two', 10, 10);
+    expect(pageReady(def)).toBe(false);
+    expect(pageReady({ ...def, waitFor: 'two' })).toBe(true);
+    place('one', 0, 0);
+    expect(pageReady(def)).toBe(false);
+  });
+
+  it('takes an anchor that still shows a skeleton for loading', () => {
+    const element = place('one', 10, 10);
+    element.innerHTML = '<div class="ant-skeleton"></div>';
+    expect(pageReady(def)).toBe(false);
+    element.replaceChildren();
+    expect(pageReady(def)).toBe(true);
+  });
+
+  it('is never true for a tour without steps', () => {
+    expect(pageReady({ ...def, steps: [] })).toBe(false);
+  });
+});
+
 describe('toursFor', () => {
   it.each([
-    ['an analyst', SYSTEM_ROLE_PERMISSIONS.ANALYST, ['dashboard']],
-    ['a role that only reviews, whose sidebar has no Dashboard entry', ['QUERY_REVIEW'], ['dashboard']],
+    ['an analyst, who has no review queue', SYSTEM_ROLE_PERMISSIONS.ANALYST, ['dashboard', 'editor']],
+    ['an administrator', SYSTEM_ROLE_PERMISSIONS.ADMIN, ['dashboard', 'editor', 'reviews']],
+    ['a role that only reviews, whose sidebar has no Dashboard entry', ['QUERY_REVIEW'], ['dashboard', 'reviews']],
     ['an auditor, who has no dashboard', SYSTEM_ROLE_PERMISSIONS.AUDITOR, []],
   ])('follows the pages of %s', (_who, permissions, ids) => {
     expect(toursFor(user(permissions), i18n.t).map(({ id }) => id)).toEqual(ids);

@@ -46,6 +46,18 @@ const review: GettingStartedStep = {
   done: false,
   to: '/reviews',
 };
+const editorTour: GettingStartedStep = {
+  id: 'editor_tour',
+  labelKey: 'onboarding.steps.editor_tour',
+  done: false,
+  tour: 'editor',
+};
+const reviewsTour: GettingStartedStep = {
+  id: 'reviews_tour',
+  labelKey: 'onboarding.steps.reviews_tour',
+  done: false,
+  tour: 'reviews',
+};
 
 function Probe() {
   const navigate = useNavigate();
@@ -154,11 +166,22 @@ describe('GettingStartedCard', () => {
   ])('opens the page of the step $id', (step, action) => {
     const card = renderCard({ steps: [step] })!;
     fireEvent.click(within(card).getByText(action));
-    expect(screen.getByTestId('path')).toHaveTextContent(step.to);
+    expect(screen.getByTestId('path')).toHaveTextContent(step.to!);
+    expect(startTour).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [editorTour, 'Tour the editor'],
+    [reviewsTour, 'Tour the queue'],
+  ])('starts the tour of the step $id, which opens its page', (step, action) => {
+    const card = renderCard({ steps: [step] })!;
+    fireEvent.click(within(card).getByText(action));
+    expect(startTour).toHaveBeenCalledExactlyOnceWith(step.tour);
+    expect(screen.getByTestId('path')).toHaveTextContent('/dashboard');
   });
 
   it('has no link in it, which e2e specs would take for one of the sidebar', () => {
-    const card = renderCard({ personas: { requester: true }, steps: [access, query, review] })!;
+    const card = renderCard({ personas: { requester: true }, steps: [access, query, editorTour, review, reviewsTour] })!;
     expect(within(card).queryAllByRole('link')).toEqual([]);
   });
 

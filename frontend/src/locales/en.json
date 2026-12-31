@@ -3879,15 +3879,19 @@
       "datasource_access": "Get access to a datasource",
       "datasource_access_pending": "You have an access request waiting for a decision.",
       "first_query": "Submit your first query",
+      "editor_tour": "Take a tour of the query editor",
       "review_queue": "Open your review queue",
       "review_queue_waiting_one": "{{count}} request is waiting for you.",
-      "review_queue_waiting_other": "{{count}} requests are waiting for you."
+      "review_queue_waiting_other": "{{count}} requests are waiting for you.",
+      "reviews_tour": "Take a tour of the review queue"
     },
     "step_done": "Done",
     "step_action": {
       "datasource_access": "Request access",
       "first_query": "Open editor",
-      "review_queue": "Open queue"
+      "editor_tour": "Tour the editor",
+      "review_queue": "Open queue",
+      "reviews_tour": "Tour the queue"
     },
     "take_tour": "Take the tour",
     "dismiss": "Dismiss"
@@ -3938,6 +3942,56 @@
       "topbar_help": {
         "title": "Help is always here",
         "body": "You can replay this tour from this menu at any time. The documentation is here too."
+      }
+    },
+    "editor": {
+      "name": "Query editor",
+      "editor_schema": {
+        "title": "Choose a datasource",
+        "body": "Pick the datasource you want to query. Below it are its tables and columns that you have access to."
+      },
+      "editor_sql": {
+        "title": "Write your query",
+        "body": "Write or paste your query here. Where the datasource offers it, the bar above the editor drafts one from a plain description."
+      },
+      "editor_rail": {
+        "title": "Check it before you submit",
+        "body": "Switch between the dry run, suggestions from earlier queries and, where the datasource offers it, the AI analysis. The results appear here."
+      },
+      "editor_analyze": {
+        "title": "Have it analyzed",
+        "body": "The AI looks for risks in your query and says what to improve. You can submit once the current text is analyzed."
+      },
+      "editor_justification": {
+        "title": "Say why you need it",
+        "body": "Reviewers read this before they decide. A clear reason saves them a question."
+      },
+      "editor_submit": {
+        "title": "Submit your query",
+        "body": "It is checked first, and then it may wait for a reviewer's approval. Open it from Query history to see where it stands and what to do next."
+      }
+    },
+    "reviews": {
+      "name": "Review queue",
+      "reviews_tabs": {
+        "title": "One tab for each kind of request",
+        "body": "Each tab holds one kind of request that you may review. The number on it counts what is waiting."
+      },
+      "reviews_list": {
+        "title": "Your queue",
+        "body": "Requests that wait for a decision are listed here. You cannot approve your own request, whatever your role."
+      },
+      "reviews_preview": {
+        "title": "The selected request",
+        "body": "See what was asked for and, if it was analyzed, how risky the AI rates it. Approve or reject it at the bottom."
+      },
+      "reviews_shortcuts": {
+        "title": "Decide with the keyboard",
+        "body": "Press J or K to move, Enter to open, A to approve and R to reject. This button lists all shortcuts."
+      },
+      "reviews_push": {
+        "title": "Get notified in your browser",
+        "body": "With push approvals enabled, your browser tells you when a query waits for you. You can go to the decision straight from the notification."
       }
     }
   },

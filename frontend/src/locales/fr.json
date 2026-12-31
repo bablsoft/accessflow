@@ -3879,15 +3879,19 @@
       "datasource_access": "Obtenez l'accès à une source de données",
       "datasource_access_pending": "Une de vos demandes d'accès attend une décision.",
       "first_query": "Soumettez votre première requête",
+      "editor_tour": "Suivez la visite de l'éditeur SQL",
       "review_queue": "Ouvrez votre file de revue",
       "review_queue_waiting_one": "{{count}} demande vous attend.",
-      "review_queue_waiting_other": "{{count}} demandes vous attendent."
+      "review_queue_waiting_other": "{{count}} demandes vous attendent.",
+      "reviews_tour": "Suivez la visite de la file de revue"
     },
     "step_done": "Terminé",
     "step_action": {
       "datasource_access": "Demander l'accès",
       "first_query": "Ouvrir l'éditeur",
-      "review_queue": "Ouvrir la file"
+      "editor_tour": "Visite guidée de l'éditeur",
+      "review_queue": "Ouvrir la file",
+      "reviews_tour": "Visite guidée de la file"
     },
     "take_tour": "Suivre la visite guidée",
     "dismiss": "Masquer"
@@ -3938,6 +3942,56 @@
       "topbar_help": {
         "title": "L’aide est toujours ici",
         "body": "Vous pouvez refaire cette visite depuis ce menu à tout moment. La documentation s’y trouve aussi."
+      }
+    },
+    "editor": {
+      "name": "Éditeur SQL",
+      "editor_schema": {
+        "title": "Choisissez une source de données",
+        "body": "Sélectionnez la source de données à interroger. En dessous figurent les tables et les colonnes auxquelles vous avez accès."
+      },
+      "editor_sql": {
+        "title": "Écrivez votre requête",
+        "body": "Écrivez ou collez votre requête ici. Si la source de données le propose, la barre au-dessus de l’éditeur en rédige une à partir d’une simple description."
+      },
+      "editor_rail": {
+        "title": "Vérifiez avant de soumettre",
+        "body": "Passez de la simulation aux suggestions issues de requêtes précédentes et, si la source de données la propose, à l’analyse IA. Les résultats s’affichent ici."
+      },
+      "editor_analyze": {
+        "title": "Faites-la analyser",
+        "body": "L’IA cherche les risques dans votre requête et indique quoi améliorer. Vous pouvez la soumettre une fois le texte actuel analysé."
+      },
+      "editor_justification": {
+        "title": "Dites pourquoi vous en avez besoin",
+        "body": "Les réviseurs lisent ce texte avant de décider. Une raison claire leur évite une question."
+      },
+      "editor_submit": {
+        "title": "Soumettez votre requête",
+        "body": "Elle est d’abord vérifiée, puis elle peut attendre l’approbation d’un réviseur. Ouvrez-la depuis l’historique des requêtes pour voir où elle en est et quoi faire ensuite."
+      }
+    },
+    "reviews": {
+      "name": "File de revue",
+      "reviews_tabs": {
+        "title": "Un onglet par type de demande",
+        "body": "Chaque onglet contient un type de demande que vous pouvez examiner. Le nombre indique combien attendent."
+      },
+      "reviews_list": {
+        "title": "Votre file",
+        "body": "Les demandes qui attendent une décision sont listées ici. Vous ne pouvez pas approuver votre propre demande, quel que soit votre rôle."
+      },
+      "reviews_preview": {
+        "title": "La demande sélectionnée",
+        "body": "Voyez ce qui est demandé et, si l’analyse a eu lieu, le risque estimé par l’IA. Approuvez ou rejetez la demande en bas."
+      },
+      "reviews_shortcuts": {
+        "title": "Décidez au clavier",
+        "body": "Appuyez sur J ou K pour vous déplacer, Entrée pour ouvrir, A pour approuver et R pour rejeter. Ce bouton affiche tous les raccourcis."
+      },
+      "reviews_push": {
+        "title": "Soyez averti dans votre navigateur",
+        "body": "Avec les approbations push activées, votre navigateur vous avertit lorsqu’une requête vous attend. La notification mène directement à la décision."
       }
     }
   },

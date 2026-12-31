@@ -94,7 +94,11 @@ export function GettingStartedCard() {
                 <span className="af-getting-started-done">{t('onboarding.step_done')}</span>
               ) : (
                 // A button, not a link: e2e specs find the sidebar's links by a part of their name.
-                <Button size="small" type="primary" onClick={() => navigate(step.to)}>
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => (step.tour ? startTour(step.tour) : navigate(step.to))}
+                >
                   {t(`onboarding.step_action.${step.id}`)}
                 </Button>
               )}

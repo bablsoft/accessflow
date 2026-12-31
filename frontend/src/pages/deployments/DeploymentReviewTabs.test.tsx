@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { TourContext } from '@/components/tour/tourContext';
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
@@ -90,6 +91,10 @@ function reviewPage(content: DeploymentReviewItem[]): DeploymentReviewPage {
 
 function rollbackPage(content: DeploymentRollbackReview[]): DeploymentRollbackReviewPage {
   return { content, page: 0, size: 20, total_elements: content.length, total_pages: 1 };
+}
+
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
 function wrap(node: ReactNode, initialEntries: string[] = ['/reviews?tab=deployments']) {
@@ -256,6 +261,51 @@ describe('PendingDeploymentsTab — triage', () => {
     fireEvent.keyDown(window, { key: 'a' });
     fireEvent.keyDown(window, { key: 'r' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leaves every key alone while a tour is open (#1472)', async () => {
+    listDeploymentReviewsMock.mockResolvedValue(reviewPage([baseItem]));
+    // No tour panel in the document: the context alone must switch the keys off.
+    const page = (activeTourId: 'reviews' | null) => (
+      <TourContext.Provider value={{ activeTourId, startTour: vi.fn(), closeTour: vi.fn() }}>
+        {wrap(<><PendingDeploymentsTab /><LocationProbe /></>)}
+      </TourContext.Provider>
+    );
+    const { rerender } = render(page('reviews'));
+    await screen.findByText(baseItem.version);
+    ['a', 'r', 'Enter'].forEach((key) => fireEvent.keyDown(window, { key }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('location')).toHaveTextContent('/reviews');
+
+    // The same key acts again once the tour is over.
+    rerender(page(null));
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('gives the tour a preview to point at on a wide screen (#1472)', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(min-width: 1440px)',
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      listDeploymentReviewsMock.mockResolvedValue(reviewPage([baseItem]));
+      const { container } = render(wrap(<PendingDeploymentsTab />));
+      await waitFor(() =>
+        expect(container.querySelector('[data-tour="reviews-preview"]')).toHaveTextContent(
+          baseItem.version,
+        ),
+      );
+    } finally {
+      media.mockRestore();
+    }
   });
 
   it('removes a rejected row at once and restores it on failure', async () => {

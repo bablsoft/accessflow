@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ShortcutCheatSheet } from '@/shortcuts/ShortcutCheatSheet';
+import { TourContext } from '@/components/tour/tourContext';
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -502,6 +503,30 @@ describe('QueryReviewsTab — triage', () => {
     await waitFor(() => expect(approveQueryMock).toHaveBeenCalledTimes(1));
   });
 
+  it('leaves every key alone while a tour is open (#1472)', async () => {
+    listPendingReviewsMock.mockResolvedValue(twoRows());
+    approveQueryMock.mockResolvedValue(undefined);
+    // No tour panel in the document: the context alone must switch the keys off.
+    const page = (activeTourId: 'reviews' | null) => (
+      <TourContext.Provider value={{ activeTourId, startTour: vi.fn(), closeTour: vi.fn() }}>
+        {wrap(<><QueryReviewsTab /><Pathname /></>)}
+      </TourContext.Provider>
+    );
+    const { rerender } = render(page('reviews'));
+    await screen.findByText('aaaaaaaa');
+    ['a', 'r', 'Enter'].forEach((key) => fireEvent.keyDown(window, { key }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(approveQueryMock).not.toHaveBeenCalled();
+    expect(rejectQueryMock).not.toHaveBeenCalled();
+    expect(document.querySelector('.ant-modal-wrap')).toBeNull();
+    expect(screen.getByTestId('pathname')).toHaveTextContent('/reviews');
+
+    // The same key acts again once the tour is over.
+    rerender(page(null));
+    fireEvent.keyDown(window, { key: 'a' });
+    await waitFor(() => expect(approveQueryMock).toHaveBeenCalledTimes(1));
+  });
+
   it('lists the shortcuts from the ? key', async () => {
     listPendingReviewsMock.mockResolvedValue(twoRows());
     render(wrap(<><QueryReviewsTab /><ShortcutCheatSheet /></>));
@@ -520,6 +545,7 @@ describe('QueryReviewsTab — triage', () => {
       await screen.findByText('aaaaaaaa', { selector: '.af-preview-id' });
       const preview = document.querySelector('.af-preview') as HTMLElement;
       expect(preview).toHaveAttribute('aria-label', 'Request preview');
+      expect(preview.closest('[data-tour="reviews-preview"]')).not.toBeNull();
       expect(preview).toHaveTextContent('why');
 
       fireEvent.click(screen.getByText('bbbbbbbb'));

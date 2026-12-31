@@ -81,6 +81,7 @@ test.describe.serial('welcome card (#1470)', () => {
     );
     await expect(card(page).getByText(/This is where you work with your databases/)).toBeVisible();
     await expect(card(page).getByText(/You review other people's requests/)).toHaveCount(0);
+    // No tour of the editor yet: without a datasource it is an empty page.
     await expect(card(page).getByRole('listitem')).toHaveCount(2);
     await expect(step(page, 'Get access to a datasource').getByText('Done')).toHaveCount(0);
     await expect(page.locator('.ant-modal-mask, .ant-drawer-mask, .ant-tour')).toHaveCount(0);
@@ -109,6 +110,11 @@ test.describe.serial('welcome card (#1470)', () => {
     await expect(
       step(page, 'Submit your first query').getByRole('button', { name: 'Open editor' }),
     ).toBeVisible();
+    await expect(
+      step(page, 'Take a tour of the query editor').getByRole('button', { name: 'Tour the editor' }),
+    ).toBeVisible();
+    // Only the pages of their own sidebar: this user has no review queue.
+    await expect(step(page, 'Take a tour of the review queue')).toHaveCount(0);
   });
 
   test('dismissing it lasts, also in a second browser, until the Help menu brings it back', async ({
@@ -145,17 +151,22 @@ test.describe.serial('welcome card (#1470)', () => {
     await expect(card(page)).toBeVisible({ timeout: 15_000 });
   });
 
-  test('opening the review queue is the one step of a role that only reviews', async ({ page }) => {
+  test('a role that only reviews is done once it opened the queue, tour or no tour', async ({ page }) => {
     await login(page, reviewerEmail, PASSWORD);
     await expect(card(page)).toBeVisible({ timeout: 15_000 });
     await expect(card(page).getByText(/You review other people's requests/)).toBeVisible();
     await expect(card(page).getByText(/This is where you work/)).toHaveCount(0);
-    await expect(card(page).getByRole('listitem')).toHaveCount(1);
+    await expect(card(page).getByRole('listitem')).toHaveCount(2);
+    await expect(
+      step(page, 'Take a tour of the review queue').getByRole('button', { name: 'Tour the queue' }),
+    ).toBeVisible();
+    await expect(step(page, 'Take a tour of the query editor')).toHaveCount(0);
 
     const recorded = stateStored(page);
     await card(page).getByRole('button', { name: 'Open queue' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Review queue' })).toBeVisible();
     await recorded;
+    // The tour is still open, and does not keep the card (#1472).
     await openDashboard(page, () => page.goto('/dashboard'));
     await expect(card(page)).toHaveCount(0);
   });

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSchemaIntrospect } from '@/hooks/useSchemaIntrospect';
 import { dbTypeLabel } from '@/utils/enumLabels';
 import { SchemaObjectTree } from '@/components/datasources/SchemaObjectTree';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { SampleDataDrawer } from '@/components/datasources/SampleDataDrawer';
 import { buildRequestAccessUrl } from '@/pages/access-requests/accessRequestPrefill';
 import type { Datasource } from '@/types/api';
@@ -24,6 +25,7 @@ export function SchemaTree({ ds, datasources, onChangeDs, showRequestAccess }: S
 
   return (
     <div
+      {...tourAnchor('editor-schema')}
       className="u-flex u-col u-bg-sunken u-overflow-hidden" style={{ borderRight: '1px solid var(--border)' }}
     >
       <div className="u-p-3 u-border-b">

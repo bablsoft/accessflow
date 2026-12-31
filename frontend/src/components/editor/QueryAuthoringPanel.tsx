@@ -14,6 +14,7 @@ import { SchemaTree } from '@/components/editor/SchemaTree';
 import { QueryTemplatesDrawer } from '@/components/editor/QueryTemplatesDrawer';
 import { SaveTemplateModal } from '@/components/editor/SaveTemplateModal';
 import { LoadTemplateModal } from '@/components/editor/LoadTemplateModal';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { useSchemaIntrospect } from '@/hooks/useSchemaIntrospect';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
@@ -148,24 +149,26 @@ export function QueryAuthoringPanel({
           )}
         </div>
         <div className="af-editor-body">
-          {authoring.textToSqlSupported && (
-            <TextToSqlBar datasourceId={ds.id} onGenerated={authoring.applyGenerated} />
-          )}
-          <SqlEditor
-            value={sql}
-            onChange={authoring.handleSqlChange}
-            schema={schema}
-            dbType={ds.db_type}
-            syntax={authoring.effectiveSyntax}
-            issues={authoring.hasFreshAnalysis ? authoring.analysis?.issues : undefined}
-            findings={authoring.sqlReview.findings}
-            height={editorHeight}
-          />
+          <div {...tourAnchor('editor-sql')} className="af-editor-query">
+            {authoring.textToSqlSupported && (
+              <TextToSqlBar datasourceId={ds.id} onGenerated={authoring.applyGenerated} />
+            )}
+            <SqlEditor
+              value={sql}
+              onChange={authoring.handleSqlChange}
+              schema={schema}
+              dbType={ds.db_type}
+              syntax={authoring.effectiveSyntax}
+              issues={authoring.hasFreshAnalysis ? authoring.analysis?.issues : undefined}
+              findings={authoring.sqlReview.findings}
+              height={editorHeight}
+            />
+          </div>
           <SqlReviewFindingsStrip state={authoring.sqlReview} hasSql={sql.trim().length > 0} />
           {footer}
         </div>
       </div>
-      <div className="af-editor-rail">
+      <div {...tourAnchor('editor-rail')} className="af-editor-rail">
         <div
           className="u-p-2 u-border-b u-bg-sunken"
         >

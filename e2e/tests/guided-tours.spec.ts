@@ -2,11 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   acceptInvitationViaApi,
+  createPostgresDatasource,
+  createReviewPlanViaApi,
+  createRoleViaApi,
+  deleteDatasource,
+  deleteReviewPlanViaApi,
+  findUserByEmailViaApi,
+  grantPermissionViaApi,
   inviteUserViaApi,
   loginViaApi,
+  submitQueryViaApi,
   waitForInviteToken,
+  waitForQueryStatus,
 } from '../helpers/datasources';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
+import { openEditorOnDatasource } from '../helpers/ui';
 
 // #1471: the guided tour of the dashboard. It covers the page, so it opens from a click and from
 // nothing else. A user of its own, because finishing a tour is remembered on the server.
@@ -39,9 +49,20 @@ const tourStored = (page: Page) =>
     { timeout: 15_000 },
   );
 
-async function expectStep(page: Page, index: number): Promise<void> {
-  await expect(panel(page).getByText(TITLES[index]!, { exact: true })).toBeVisible();
-  await expect(panel(page).getByText(`Step ${index + 1} of ${TITLES.length}`)).toBeVisible();
+async function expectStep(page: Page, index: number, titles: string[] = TITLES): Promise<void> {
+  await expect(panel(page).getByText(titles[index]!, { exact: true })).toBeVisible();
+  await expect(panel(page).getByText(`Step ${index + 1} of ${titles.length}`)).toBeVisible();
+}
+
+/** Every step in order, each with its panel completely on the screen, and Finish at the end. */
+async function walkTour(page: Page, titles: string[]): Promise<void> {
+  for (const [index] of titles.entries()) {
+    await expectStep(page, index, titles);
+    await expect(panel(page)).toBeInViewport({ ratio: 1 });
+    const last = index === titles.length - 1;
+    await panel(page).getByRole('button', { name: last ? 'Finish' : 'Next' }).click();
+  }
+  await expect(overlay(page)).toHaveCount(0);
 }
 
 async function startFromHelpMenu(page: Page, entry: string): Promise<void> {
@@ -200,5 +221,114 @@ test.describe.serial('guided tours (#1471)', () => {
     await helpButton(page).click();
     await expect(page.getByRole('menuitem', { name: 'Documentation' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Tour this page' })).toHaveCount(0);
+  });
+});
+
+// #1472: the tours of the query editor and of the review queue. The approver is
+// named on the plan, so their queue holds the queries of this spec only, the newest one first.
+test.describe.serial('guided tours of the editor and the review queue (#1472)', () => {
+  const RUN = randomUUID();
+  const authorEmail = `af1472-author-${RUN}@e2e.local`;
+  const approverEmail = `af1472-approver-${RUN}@e2e.local`;
+  let adminToken = '';
+  let datasource: { id: string; name: string } | undefined;
+  let planId: string | undefined;
+
+  test.beforeAll(async ({ request }) => {
+    adminToken = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const role = await createRoleViaApi(request, adminToken, `Tour reviewer ${RUN}`, ['QUERY_REVIEW']);
+    await inviteUserViaApi(request, adminToken, authorEmail, 'Ada Author', 'ANALYST');
+    await inviteUserViaApi(request, adminToken, approverEmail, 'Abe Approver', null, role.id);
+    await acceptInvitationViaApi(request, await waitForInviteToken(request, authorEmail), PASSWORD);
+    await acceptInvitationViaApi(request, await waitForInviteToken(request, approverEmail), PASSWORD);
+    const author = await findUserByEmailViaApi(request, adminToken, authorEmail);
+    const approver = await findUserByEmailViaApi(request, adminToken, approverEmail);
+    const plan = await createReviewPlanViaApi(request, adminToken, {
+      name: `Tour plan ${RUN}`,
+      approvers: [{ userId: approver!.id, stage: 1 }],
+    });
+    planId = plan.id;
+    datasource = await createPostgresDatasource(request, adminToken, {
+      name: `Tour ${RUN}`,
+      reviewPlanId: plan.id,
+    });
+    await grantPermissionViaApi(request, adminToken, datasource.id, author!.id, { canRead: true });
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (datasource) await deleteDatasource(request, adminToken, datasource.id);
+    if (planId) await deleteReviewPlanViaApi(request, adminToken, planId);
+  });
+
+  test('the editor tour shows the way to a request, which then works', async ({ page }) => {
+    await login(page, authorEmail, PASSWORD);
+    await openEditorOnDatasource(page, datasource!.name);
+    await helpButton(page).click();
+    // Nobody is offered the tour of a page they do not have.
+    await expect(page.getByRole('menuitem', { name: 'Dashboard', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Review queue', exact: true })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Tour this page', exact: true }).click();
+    // Five steps: this datasource has no AI, so there is no Analyze button to point at.
+    await walkTour(page, [
+      'Choose a datasource',
+      'Write your query',
+      'Check it before you submit',
+      'Say why you need it',
+      'Submit your query',
+    ]);
+    await expect(helpButton(page)).toBeFocused();
+
+    await page.locator('.cm-content').click();
+    await page.keyboard.type('SELECT 1', { delay: 20 });
+    await page.keyboard.press('Escape');
+    await page.getByPlaceholder('Why are you running this query?').fill('After the tour');
+    await page.getByRole('button', { name: 'Submit for review' }).click();
+    await page.waitForURL(/\/queries\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  });
+
+  test('no key decides a request while the review tour is open', async ({ page, request }) => {
+    const authorToken = await loginViaApi(request, authorEmail, PASSWORD);
+    const { id: queryId } = await submitQueryViaApi(
+      request,
+      authorToken,
+      datasource!.id,
+      'SELECT 2',
+      'Tour',
+    );
+    await waitForQueryStatus(request, authorToken, queryId, 'PENDING_REVIEW');
+
+    // Wide enough for the preview pane.
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await login(page, approverEmail, PASSWORD);
+    const decisions: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().includes('/reviews/')) decisions.push(r.url());
+    });
+    // From another page, so the tour waits for the queue to load before it counts its steps.
+    await card(page).getByRole('button', { name: 'Tour the queue' }).click();
+    await expect(page).toHaveURL(/\/reviews$/);
+    const titles = [
+      'One tab for each kind of request',
+      'Your queue',
+      'The selected request',
+      'Decide with the keyboard',
+      'Get notified in your browser',
+    ];
+    await expectStep(page, 0, titles);
+    for (const key of ['a', 'A', 'r', 'j']) await page.keyboard.press(key);
+    await expectStep(page, 0, titles);
+    const stored = tourStored(page);
+    await walkTour(page, titles);
+    await stored;
+    // The step that started it is on the dashboard, so the focus goes to the page.
+    await expect(page.locator('#main-content')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(decisions).toEqual([]);
+    await waitForQueryStatus(request, authorToken, queryId, 'PENDING_REVIEW');
+
+    // The keys were off for the tour only.
+    await page.keyboard.press('a');
+    await expect.poll(() => decisions.length).toBe(1);
+    await waitForQueryStatus(request, authorToken, queryId, 'APPROVED');
   });
 });

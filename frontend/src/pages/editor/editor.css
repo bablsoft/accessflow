@@ -57,6 +57,11 @@
   min-height: 0;
   overflow: auto;
 }
+.af-editor-query {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 /* The column scrolls; its rows keep their own height instead of being squeezed to fit. */
 .af-editor-body > * {
   flex-shrink: 0;

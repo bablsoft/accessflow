@@ -15,6 +15,8 @@ import {
 } from '@/components/review/triage';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import '@/components/review/triage/triage.css';
+import { tourAnchor } from '@/components/tour/tourAnchor';
+import { useTourOpen } from '@/components/tour/useTour';
 import { RiskPill } from '@/components/common/RiskPill';
 import {
   apiRequestKeys,
@@ -168,6 +170,7 @@ export function ApiReviewsTab() {
     ],
     detailsHref: `/api-requests/${active.api_request_id}`,
   };
+  const tourOpen = useTourOpen();
   useTriageKeys({
     ids: filtered.map((r) => r.api_request_id),
     activeId: active?.api_request_id ?? null,
@@ -175,6 +178,7 @@ export function ApiReviewsTab() {
     onOpen: (id) => navigate(`/api-requests/${id}`),
     onApprove: (id) => setDecisionFor({ id, kind: 'approve' }),
     onReject: (id) => setDecisionFor({ id, kind: 'reject' }),
+    enabled: !tourOpen,
   });
 
   const columns: TableColumnsType<PendingApiReview> = [
@@ -313,7 +317,7 @@ export function ApiReviewsTab() {
         </span>
       </FilterBar>
       <div className={`af-triage${filtered.length > 0 ? ' af-triage--split' : ''}`}>
-      <PageBody flush>
+      <PageBody flush {...tourAnchor('reviews-list')}>
         {queueQuery.isLoading ? (
           <div className="u-p-4">
             <Skeleton active paragraph={{ rows: 8 }} />
@@ -344,7 +348,7 @@ export function ApiReviewsTab() {
         )}
       </PageBody>
       {split && filtered.length > 0 && (
-        <aside className="af-triage-preview">
+        <aside {...tourAnchor('reviews-preview')} className="af-triage-preview">
           <ReviewPreview
             content={previewContent}
             onApprove={(id) => setDecisionFor({ id, kind: 'approve' })}

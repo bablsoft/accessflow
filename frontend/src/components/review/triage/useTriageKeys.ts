@@ -16,7 +16,8 @@ const SORTABLE_HEADER = '.ant-table-column-has-sorters';
 
 /**
  * Keyboard triage for a review queue: `J`/`K` (or the arrow keys) move, `Enter` opens, `A`
- * approves, `R` rejects. When the keys are left alone is decided by `ShortcutProvider`.
+ * approves, `R` rejects. When the keys are left alone is decided by `ShortcutProvider`;
+ * callers also turn them off while a guided tour is open.
  */
 export function useTriageKeys({
   ids,

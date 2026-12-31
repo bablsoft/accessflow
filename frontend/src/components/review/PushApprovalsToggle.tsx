@@ -1,6 +1,7 @@
 import { App, Button, Tooltip } from 'antd';
 import { BellOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { usePushSubscription } from '@/hooks/usePushSubscription';
 
 /**
@@ -39,6 +40,7 @@ export function PushApprovalsToggle() {
   return (
     <Tooltip title={blocked ? t('push.blocked') : undefined}>
       <Button
+        {...tourAnchor('reviews-push')}
         icon={<BellOutlined />}
         loading={busy}
         disabled={blocked}

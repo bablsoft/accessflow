@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { TourContext } from '@/components/tour/tourContext';
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
@@ -288,6 +289,27 @@ describe('ApiReviewsTab — optimistic decisions and preview', () => {
     expect(container.querySelector('.af-triage-row-active')).toHaveTextContent('/v1/stock');
   });
 
+  it('leaves every key alone while a tour is open (#1472)', async () => {
+    listPendingApiReviewsMock.mockResolvedValue(reviewPage([baseRow]));
+    // No tour panel in the document: the context alone must switch the keys off.
+    const page = (activeTourId: 'reviews' | null) => (
+      <TourContext.Provider value={{ activeTourId, startTour: vi.fn(), closeTour: vi.fn() }}>
+        {wrap(<><ApiReviewsTab /><LocationProbe /></>)}
+      </TourContext.Provider>
+    );
+    const { rerender } = render(page('reviews'));
+    await screen.findByText('/v1/refunds');
+    ['a', 'r', 'Enter'].forEach((key) => fireEvent.keyDown(window, { key }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('location')).toHaveTextContent('/reviews');
+
+    // The same key acts again once the tour is over.
+    rerender(page(null));
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('puts the row back when the server refuses', async () => {
     listPendingApiReviewsMock.mockResolvedValue(reviewPage([baseRow, secondRow]));
     approveApiReviewMock.mockRejectedValue(new Error('nope'));
@@ -312,6 +334,7 @@ describe('ApiReviewsTab — optimistic decisions and preview', () => {
       render(wrap(<ApiReviewsTab />));
       await screen.findByText('Moves money');
       const preview = document.querySelector('.af-preview') as HTMLElement;
+      expect(preview.closest('[data-tour="reviews-preview"]')).not.toBeNull();
       expect(preview).toHaveTextContent('refund a duplicate charge');
       expect(preview).toHaveTextContent('Payments API');
 

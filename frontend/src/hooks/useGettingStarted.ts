@@ -4,20 +4,29 @@ import { useTranslation } from 'react-i18next';
 import { accessRequestKeys, listMyAccessRequests } from '@/api/accessRequests';
 import { dashboardKeys, fetchDashboardSummary } from '@/api/dashboard';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
+import { useAvailableTours } from '@/components/tour/useTour';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
 import { useAuthStore } from '@/store/authStore';
+import type { TourId } from '@/types/api';
 import { hasAnyPermission } from '@/utils/permissions';
 import { navEntryVisible, resolvePersonas, type Personas } from '@/utils/personas';
 
-export type GettingStartedStepId = 'datasource_access' | 'first_query' | 'review_queue';
+export type GettingStartedStepId =
+  | 'datasource_access'
+  | 'first_query'
+  | 'editor_tour'
+  | 'review_queue'
+  | 'reviews_tour';
 
-export interface GettingStartedStep {
+/** Where a step leads: to a page, or into a guided tour. */
+type StepTarget = { to: string; tour?: undefined } | { tour: TourId; to?: undefined };
+
+export type GettingStartedStep = StepTarget & {
   id: GettingStartedStepId;
   labelKey: string;
   hintKey?: string;
   done: boolean;
-  to: string;
-}
+};
 
 export interface GettingStarted {
   visible: boolean;
@@ -39,6 +48,7 @@ export function useGettingStarted(): GettingStarted {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const { state, ready } = useOnboardingState();
+  const tours = useAvailableTours();
 
   const { personas, needsAccess, hasEditor } = useMemo(
     () => ({
@@ -74,6 +84,11 @@ export function useGettingStarted(): GettingStarted {
     enabled: wanted && hasEditor,
   });
 
+  const tourStep = (id: 'editor_tour' | 'reviews_tour', tour: TourId): GettingStartedStep[] =>
+    tours.some((offered) => offered.id === tour)
+      ? [{ id, labelKey: `onboarding.steps.${id}`, done: state.tours_seen.includes(tour), tour }]
+      : [];
+
   const steps: GettingStartedStep[] = [];
   if (needsAccess && datasources.data) {
     steps.push({
@@ -95,6 +110,8 @@ export function useGettingStarted(): GettingStarted {
       to: '/editor',
     });
   }
+  // Without a datasource the editor is an empty page, with nothing to point at.
+  if (!noDatasource) steps.push(...tourStep('editor_tour', 'editor'));
   if (personas.reviewer) {
     steps.push({
       id: 'review_queue',
@@ -103,16 +120,19 @@ export function useGettingStarted(): GettingStarted {
       to: '/reviews',
     });
   }
+  steps.push(...tourStep('reviews_tour', 'reviews'));
 
   const settled =
     !(needsAccess && datasources.isPending) &&
     !(needsAccess && noDatasource && pendingAccess.isPending) &&
     !(hasEditor && summary.isPending);
   const restored = state.welcome_dismissed === false;
+  // A tour not taken does not bring the card to someone who has long been at work here (#1472).
+  const toDo = steps.some(({ done, tour }) => !done && tour === undefined);
   const hasPersona = personas.requester || personas.reviewer || personas.admin;
 
   return {
-    visible: wanted && hasPersona && settled && (restored || steps.some((step) => !step.done)),
+    visible: wanted && hasPersona && settled && (restored || toDo),
     personas,
     steps,
   };

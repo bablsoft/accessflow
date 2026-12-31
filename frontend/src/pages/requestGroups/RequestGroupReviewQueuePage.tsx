@@ -8,6 +8,7 @@ import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { TriageShortcuts, useTriageKeys } from '@/components/review/triage';
 import '@/components/review/triage/triage.css';
+import { useTourOpen } from '@/components/tour/useTour';
 import { RiskPill } from '@/components/common/RiskPill';
 import { RequestGroupItemStatusPill } from '@/components/common/RequestGroupItemStatusPill';
 import {
@@ -200,6 +201,7 @@ export default function RequestGroupReviewQueuePage() {
   ];
 
   const active = rows.find((r) => r.request_group_id === activeId) ?? rows[0] ?? null;
+  const tourOpen = useTourOpen();
   useTriageKeys({
     ids: rows.map((r) => r.request_group_id),
     activeId: active?.request_group_id ?? null,
@@ -207,6 +209,7 @@ export default function RequestGroupReviewQueuePage() {
     onOpen: (id) => navigate(`/request-groups/${id}`),
     onApprove: (id) => setDecisionFor({ id, kind: 'approve' }),
     onReject: (id) => setDecisionFor({ id, kind: 'reject' }),
+    enabled: !tourOpen,
   });
 
   return (

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PushApprovalsToggle } from '@/components/review/PushApprovalsToggle';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { QueryReviewsTab } from '@/pages/reviews/QueryReviewsTab';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
@@ -118,6 +119,7 @@ export function ReviewHubPage() {
         }
       />
       <Tabs
+        {...tourAnchor('reviews-tabs')}
         activeKey={active}
         onChange={(key) => setSearchParams({ tab: key }, { replace: true })}
         style={{ padding: '0 var(--gutter)' }}

@@ -47,3 +47,8 @@ describe('SchemaTree — request access link (#1450)', () => {
     expect(screen.queryByRole('link', { name: /Request access/ })).not.toBeInTheDocument();
   });
 });
+
+it('is what the first step of the editor tour points at (#1472)', () => {
+  const { container } = renderTree();
+  expect(container.firstElementChild).toHaveAttribute('data-tour', 'editor-schema');
+});
