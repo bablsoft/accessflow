@@ -1,0 +1,32 @@
+# Overrides for the website screenshot capture (capture.ts), used on top of docker-compose.e2e.yml:
+# a company with realistic names instead of the test fixtures, and images you can point at a
+# release so the version in the corner of every screenshot is the released one. See e2e/README.md.
+services:
+  mock-ai:
+    # The governed APIs in the screenshots are this WireMock under names that belong to the shop.
+    networks:
+      e2e-network:
+        aliases:
+          - inventory.acme.example
+          - billing.acme.example
+  backend:
+    image: ${CAPTURE_BACKEND_IMAGE:-accessflow-backend:e2e}
+    environment:
+      # Not the published demo keys: the dashboard warns about those, rightly.
+      ENCRYPTION_KEY: ${CAPTURE_ENCRYPTION_KEY:?see e2e/README.md, Website screenshots}
+      JWT_PRIVATE_KEY: ${CAPTURE_JWT_PRIVATE_KEY:?see e2e/README.md, Website screenshots}
+      ACCESSFLOW_BOOTSTRAP_ORGANIZATION_NAME: "Acme Shop"
+      ACCESSFLOW_BOOTSTRAP_ADMIN_EMAIL: maya.chen@acme.example
+      ACCESSFLOW_BOOTSTRAP_ADMIN_DISPLAY_NAME: "Maya Chen"
+      ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_0_EMAIL: deploy-bot@acme.example
+      ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_0_DISPLAY_NAME: "Deploy bot"
+      ACCESSFLOW_BOOTSTRAP_SYSTEM_SMTP_FROM_ADDRESS: accessflow@acme.example
+      ACCESSFLOW_BOOTSTRAP_SYSTEM_SMTP_FROM_NAME: AccessFlow
+      ACCESSFLOW_BOOTSTRAP_AI_CONFIGS_0_NAME: "OpenAI"
+      ACCESSFLOW_BOOTSTRAP_AI_CONFIGS_0_MODEL: gpt-4o
+  frontend:
+    image: ${CAPTURE_FRONTEND_IMAGE:-accessflow-frontend:e2e}
+    build:
+      args:
+        # The version in the corner of every screenshot when the frontend is built, not pulled.
+        APP_VERSION: ${CAPTURE_APP_VERSION:-0.0.0}

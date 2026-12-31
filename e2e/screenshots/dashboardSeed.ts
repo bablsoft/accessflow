@@ -5,15 +5,16 @@
 // it cannot express — earlier timestamps and anomaly rows — which sql.ts handles.
 //
 // Risk levels and optimization suggestions come from the mock AI: fixtures/mock-ai/mappings/
-// capture-risk-variants.json answers by a word in the statement — the `recent_migrations` alias
-// (low risk, on a table that exists, so those can run) or a table name (shipment_events,
+// capture-risk-variants.json answers by a word in the statement — a column alias (recent_orders,
+// open_orders, low_stock: low risk, on tables that exist, so those can run) or a table name (shipment_events,
 // invoice_lines, payment_attempts, ledger_entries, customer_pii). None of those tables exists in
-// the stack's database, so they are for statements that are never executed. The markers must not
+// the shop database, so they are for statements that are never executed. The markers must not
 // be real table names: the prompt carries the datasource's schema, and every analysis would match.
 import type { APIRequestContext } from '@playwright/test';
 import {
   apiBase,
   approveQueryViaApi,
+  breakGlassViaApi,
   cancelQueryViaApi,
   createAttestationCampaignViaApi,
   createPostgresDatasource,
@@ -37,7 +38,8 @@ import {
   triggerDeploymentViaApi,
   waitForDeploymentStatus,
 } from '../helpers/deployments';
-import { backdateApiRequests, backdateQueries, insertAnomalies, type Backdate } from './sql';
+import { SHOP_DB } from './shopDatabase';
+import { backdateApiRequests, backdateQueries, insertAnomalies, type Backdate, runSql } from './sql';
 
 export interface DashboardSeedContext {
   api: APIRequestContext;
@@ -49,7 +51,8 @@ export interface DashboardSeedContext {
   mockAiConfigId: string;
   inventoryConnectorId: string | null;
   deploymentPipelineId: string | null;
-  runSuffix: number;
+  /** CI run number the seeded deployments count up from. */
+  ciRun: number;
 }
 
 // The AI guardrail allows 30 analyses a minute per organization; past it an analysis is recorded
@@ -79,16 +82,16 @@ async function step(label: string, run: () => Promise<void>): Promise<void> {
 }
 
 const READS_LOW = [
-  'SELECT version AS recent_migrations, description FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 20',
-  'SELECT description AS recent_migrations, installed_on FROM flyway_schema_history ORDER BY installed_on DESC LIMIT 10',
-  "SELECT COUNT(*) AS recent_migrations FROM flyway_schema_history WHERE installed_on > now() - interval '30 days'",
+  "SELECT COUNT(*) AS recent_orders FROM orders WHERE created_at > now() - interval '1 day'",
+  "SELECT COUNT(*) AS open_orders, SUM(total) FROM orders WHERE status = 'PROCESSING'",
+  'SELECT sku, name, stock AS low_stock FROM products WHERE stock < 10 ORDER BY stock LIMIT 25',
 ];
 const READS_MEDIUM = [
-  'SELECT status, COUNT(*) FROM query_requests GROUP BY status',
-  'SELECT name, db_type, active FROM datasources ORDER BY name',
-  'SELECT id, email, display_name FROM users ORDER BY created_at DESC LIMIT 25',
-  'SELECT action, COUNT(*) FROM audit_log GROUP BY action ORDER BY 2 DESC LIMIT 15',
-  'SELECT name, requires_human_approval FROM review_plans',
+  'SELECT status, COUNT(*) FROM orders GROUP BY status',
+  'SELECT carrier, COUNT(*) FROM shipments GROUP BY carrier ORDER BY 2 DESC',
+  'SELECT id, full_name, city FROM customers ORDER BY created_at DESC LIMIT 25',
+  'SELECT product_id, SUM(quantity) FROM order_items GROUP BY product_id ORDER BY 2 DESC LIMIT 15',
+  'SELECT method, status, COUNT(*) FROM payments GROUP BY method, status',
 ];
 const REJECTED = [
   "DELETE FROM ledger_entries WHERE posted_at < now() - interval '7 years'",
@@ -153,7 +156,7 @@ function historyDays(count: number): Backdate[] {
 }
 
 export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
-  const { api, adminToken, reviewerToken, reviewerId, runSuffix } = ctx;
+  const { api, adminToken, reviewerToken, reviewerId, ciRun } = ctx;
   const adminHeaders = { Authorization: `Bearer ${adminToken}` };
   const adminId = await api
     .get(`${apiBase()}/api/v1/me`, { headers: adminHeaders })
@@ -165,13 +168,15 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
   let adminPlanId: string | null = null;
   await step('orders datasource + 6 queries awaiting the admin', async () => {
     const plan = await createReviewPlanViaApi(api, adminToken, {
-      name: `Production changes (named approver) ${runSuffix}`,
+      name: 'Production changes (named approver)',
+      description: 'Every change to production is approved by the platform lead',
       approvers: [{ userId: adminId, stage: 1 }],
       minApprovalsRequired: 1,
     });
     adminPlanId = plan.id;
     const ds = await createPostgresDatasource(api, adminToken, {
-      name: `Orders Postgres (production) ${runSuffix}`,
+      ...SHOP_DB,
+      name: 'Shop production',
       aiAnalysisEnabled: true,
       aiConfigId: ctx.mockAiConfigId,
       reviewPlanId: plan.id,
@@ -180,6 +185,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
     await grantPermissionViaApi(api, adminToken, ds.id, reviewerId, {
       canRead: true,
       canWrite: true,
+      canBreakGlass: true,
     });
     const pending: Array<[string, string]> = [
       [
@@ -203,13 +209,25 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
         'Invoice totals for the finance export',
       ],
       [
-        'SELECT version AS recent_migrations, description FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5',
-        'Confirm the latest migration reached production',
+        "SELECT COUNT(*) AS open_orders FROM orders WHERE status = 'PROCESSING'",
+        'Open orders for the morning stand-up',
       ],
     ];
     for (const [sql, why] of pending) {
       await submitAndSettle(ctx, reviewerToken, ds.id, sql, why);
     }
+  });
+
+  // One emergency run, so the break-glass log has an entry waiting for its retro-review.
+  await step('break-glass run by the reviewer', async () => {
+    if (!ordersDatasourceId) throw new Error('no orders datasource');
+    await breakGlassViaApi(
+      api,
+      reviewerToken,
+      ordersDatasourceId,
+      "SELECT id, status, total FROM orders WHERE status = 'PROCESSING' ORDER BY created_at LIMIT 50",
+      'Checkout outage: find the orders stuck in processing',
+    );
   });
 
   // 2. The admin's own history: executed, rejected and cancelled queries, later moved back in time.
@@ -221,7 +239,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
           ? (READS_LOW[i % READS_LOW.length] as string)
           : (READS_MEDIUM[i % READS_MEDIUM.length] as string);
       const q = await submitAndSettle(ctx, adminToken, ctx.datasourceId, sql, 'Routine reporting query');
-      await approve(ctx, q, 'LGTM');
+      await approve(ctx, q, 'Looks good.');
       await executeQueryViaApi(api, adminToken, q.id);
       history.push(q.id);
     }
@@ -252,12 +270,12 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
       adminToken,
       ctx.datasourceId,
       READS_LOW[0] as string,
-      'Check the migration that shipped this morning',
+      'Order volume after this morning’s release',
     );
-    await approve(ctx, executed, 'LGTM');
+    await approve(ctx, executed, 'Looks good.');
     await executeQueryViaApi(api, adminToken, executed.id);
 
-    // shipment_events does not exist in the stack's database: approved, then fails on execution.
+    // shipment_events does not exist in the shop database: approved, then fails on execution.
     const failed = await submitAndSettle(
       ctx,
       adminToken,
@@ -265,7 +283,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
       "SELECT carrier, COUNT(*) FROM shipment_events WHERE shipped_at >= now() - interval '1 day' GROUP BY carrier",
       'Carrier volume for today’s stand-up',
     );
-    await approve(ctx, failed, 'LGTM');
+    await approve(ctx, failed, 'Looks good.');
     await executeQueryViaApi(api, adminToken, failed.id).catch(() => undefined);
 
     const rejected = await submitAndSettle(
@@ -305,6 +323,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
           connectorId,
           verb: 'GET',
           requestPath: '/items',
+          operationId: 'listItems',
           justification: 'Stock check before the replenishment run',
         });
         await waitForApiRequestStatus(api, adminToken, call.id, 'APPROVED', 20_000);
@@ -321,7 +340,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
       adminPlanId ??
       (
         await createReviewPlanViaApi(api, adminToken, {
-          name: `API changes (named approver) ${runSuffix}`,
+          name: 'API changes (named approver)',
           approvers: [{ userId: adminId, stage: 1 }],
         })
       ).id;
@@ -330,9 +349,9 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
     const created = await api.post(`${apiBase()}/api/v1/api-connectors`, {
       headers: adminHeaders,
       data: {
-        name: `Billing API ${runSuffix}`,
+        name: 'Billing API',
         protocol: 'REST',
-        base_url: 'http://mock-ai:8080',
+        base_url: 'http://billing.acme.example:8080',
         auth_method: 'NONE',
         ai_analysis_enabled: false,
         review_plan_id: plan,
@@ -370,7 +389,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
         pipelineId,
         environment: 'staging',
         version: 'v4.12.1',
-        externalRunId: `ci-run-${runSuffix}-admin-shipped`,
+        externalRunId: String(ciRun),
         commitSha: '5c1e9a7d3b2f4086a1c5e7d9b3f2a4c6e8d0b1f3',
         justification: 'Promote the retry-timeout fix to staging.',
       });
@@ -384,12 +403,12 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
         ['production', 'v4.12.1', 'Ship the retry-timeout fix to production.'],
         ['staging', 'v4.13.0-rc1', 'Release candidate for the January cut.'],
       ];
-      for (const [environment, version, justification] of open) {
+      for (const [i, [environment, version, justification]] of open.entries()) {
         const req = await triggerDeploymentViaApi(api, adminToken, {
           pipelineId,
           environment,
           version,
-          externalRunId: `ci-run-${runSuffix}-admin-${environment}-${version}`,
+          externalRunId: String(ciRun + 1 + i),
           justification,
         });
         await waitForDeploymentStatus(api, adminToken, req.id, 'PENDING_REVIEW', 20_000);
@@ -401,7 +420,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
   //    datasources, so the admin's worklist has more than one line.
   await step('attestation campaign over both datasources', async () => {
     const campaign = await createAttestationCampaignViaApi(api, adminToken, {
-      name: `Production access review ${runSuffix}`,
+      name: 'Production access review',
       scope: 'ORGANIZATION',
       pendingDefault: 'KEEP',
     });
@@ -444,7 +463,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
         headers: adminHeaders,
         data: {
           name,
-          description: 'Seeded for the dashboard screenshot',
+          description: 'Statements that belong together',
           continue_on_error: false,
           items: statements.map((sql) => ({
             target_kind: 'QUERY',
@@ -464,6 +483,17 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
       });
       if (!submitted.ok()) throw new Error(`submit: ${submitted.status()} ${await submitted.text()}`);
     }
+  });
+
+  // Durations on a laptop are 1–2 ms with one outlier, and /admin/datasource-health prints an
+  // interpolated percentile unrounded ("21.299999999999997 ms"). Two plausible values instead.
+  await step('query durations for the health cards', async () => {
+    runSql(`
+      UPDATE query_requests q SET execution_duration_ms = CASE WHEN r.n <= 3 THEN 46 ELSE 12 END
+      FROM (SELECT id, row_number() OVER (PARTITION BY datasource_id ORDER BY created_at DESC) AS n
+            FROM query_requests WHERE execution_duration_ms IS NOT NULL) r
+      WHERE r.id = q.id;
+    `);
   });
 
   // 8. Direct SQL: a month of history and three open anomalies (see sql.ts for why).

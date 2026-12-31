@@ -1112,6 +1112,7 @@ export async function createReviewPlanViaApi(
   adminAccessToken: string,
   opts: {
     name?: string;
+    description?: string;
     approvers?: ReviewPlanApprover[];
     requiresHumanApproval?: boolean;
     minApprovalsRequired?: number;
@@ -1120,7 +1121,7 @@ export async function createReviewPlanViaApi(
 ): Promise<CreatedReviewPlan> {
   const body = {
     name: opts.name ?? `E2E Review Plan ${Date.now()}`,
-    description: 'created by helpers/datasources.ts for e2e',
+    description: opts.description ?? 'created by helpers/datasources.ts for e2e',
     requires_ai_review: false,
     requires_human_approval: opts.requiresHumanApproval ?? true,
     min_approvals_required: opts.minApprovalsRequired ?? 1,

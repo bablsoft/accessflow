@@ -7,7 +7,7 @@
         "urlPattern": "/v1/chat/completions.*",
         "bodyPatterns": [
           {
-            "contains": "recent_migrations"
+            "contains": "recent_orders"
           }
         ]
       },
@@ -26,7 +26,85 @@
               "index": 0,
               "message": {
                 "role": "assistant",
-                "content": "{\"risk_score\": 14, \"risk_level\": \"LOW\", \"summary\": \"Small bounded read of migration history.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"LOW\", \"category\": \"data_volume\", \"message\": \"Read is bounded by LIMIT\", \"suggestion\": \"No change needed\"}]}"
+                "content": "{\"risk_score\": 14, \"risk_level\": \"LOW\", \"summary\": \"Small, filtered read.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"LOW\", \"category\": \"data_volume\", \"message\": \"Reads only the rows that match the filter\", \"suggestion\": \"No change needed\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "open_orders"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 14, \"risk_level\": \"LOW\", \"summary\": \"Small, filtered read.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"LOW\", \"category\": \"data_volume\", \"message\": \"Reads only the rows that match the filter\", \"suggestion\": \"No change needed\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "low_stock"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 14, \"risk_level\": \"LOW\", \"summary\": \"Small, filtered read.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"LOW\", \"category\": \"data_volume\", \"message\": \"Reads only the rows that match the filter\", \"suggestion\": \"No change needed\"}]}"
               },
               "finish_reason": "stop"
             }
@@ -222,6 +300,45 @@
               "message": {
                 "role": "assistant",
                 "content": "{\"risk_score\": 93, \"risk_level\": \"CRITICAL\", \"summary\": \"Unbounded change to personal data.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"CRITICAL\", \"category\": \"data_modification\", \"message\": \"Statement rewrites personal data for every matching customer\", \"suggestion\": \"Restrict to explicit ids and take a backup first\"}]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 30,
+            "completion_tokens": 60,
+            "total_tokens": 90
+          }
+        }
+      }
+    },
+    {
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPattern": "/v1/chat/completions.*",
+        "bodyPatterns": [
+          {
+            "contains": "account_manager"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "chatcmpl-mock-capture",
+          "object": "chat.completion",
+          "created": 1700000000,
+          "model": "gpt-4o-mock",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"risk_score\": 45, \"risk_level\": \"MEDIUM\", \"summary\": \"Reads the whole table without a filter.\", \"missing_indexes_detected\": false, \"affects_row_estimate\": null, \"issues\": [{\"severity\": \"MEDIUM\", \"category\": \"performance\", \"message\": \"No WHERE clause, so every row is read\", \"suggestion\": \"Add a filter or a LIMIT\"}, {\"severity\": \"LOW\", \"category\": \"data_volume\", \"message\": \"The result grows with the table\", \"suggestion\": \"Limit the result to what you need\"}]}"
               },
               "finish_reason": "stop"
             }
