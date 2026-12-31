@@ -16,6 +16,7 @@ export interface HelpMenuContext {
   tours: readonly TourDef[];
   pathname: string;
   startTour: (id: TourId) => void;
+  openWhatsNew: () => void;
   openShortcuts: () => void;
   openAssistant: () => void;
 }
@@ -29,6 +30,7 @@ export function buildHelpMenuItems({
   tours,
   pathname,
   startTour,
+  openWhatsNew,
   openShortcuts,
   openAssistant,
 }: HelpMenuContext): NonNullable<MenuProps['items']> {
@@ -53,6 +55,7 @@ export function buildHelpMenuItems({
           { type: 'divider' as const },
         ]
       : []),
+    { key: 'whats-new', label: t('help_menu.whats_new'), onClick: openWhatsNew },
     {
       key: 'documentation',
       label: (

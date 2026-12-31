@@ -98,6 +98,7 @@ test.describe('sidebar navigation', () => {
     const tours = ['Tour this page', 'Query editor', 'Review queue'].map((name) =>
       page.getByRole('menuitem', { name, exact: true }),
     );
+    const whatsNew = page.getByRole('menuitem', { name: "What's new", exact: true });
     // The arrow keys focus the link inside this entry, not the entry around it.
     const documentation = page.getByRole('menuitem', { name: 'Documentation' }).getByRole('link');
     const shortcuts = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
@@ -116,6 +117,8 @@ test.describe('sidebar navigation', () => {
       await page.keyboard.press('ArrowDown');
       await expect(tour).toBeFocused();
     }
+    await page.keyboard.press('ArrowDown');
+    await expect(whatsNew).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(documentation).toBeFocused();
     await page.keyboard.press('ArrowDown');

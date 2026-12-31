@@ -115,7 +115,10 @@ accessflow-ui/
 │   │   ├── command/                 # CommandPalette (cmdk) — Ctrl/Cmd+K search over the nav tree and the entities behind it
 │   │   │
 │   │   ├── onboarding/
-│   │   │   └── GettingStartedCard.tsx # Welcome card and first steps on the dashboard (#1470)
+│   │   │   ├── GettingStartedCard.tsx # Welcome card and first steps on the dashboard (#1470)
+│   │   │   ├── WhatsNewCard.tsx      # Announces a release in the welcome card's place (#1473)
+│   │   │   ├── WhatsNewProvider.tsx  # Holds the news and the drawer; mounted once by AppLayout
+│   │   │   └── whatsNewContext.ts    # unseen, releases, markSeen, openWhatsNew
 │   │   │
 │   │   ├── tour/                    # Guided tours (#1471)
 │   │   │   ├── tourRegistry.ts       # The tours, as data, and who is offered which
@@ -157,6 +160,7 @@ accessflow-ui/
 │   │   ├── useSavedViews.ts        # A list's saved views, applying one, and the default view (#1507)
 │   │   ├── useOnboardingState.ts   # What the user has seen of the welcome, tours and release notes (#1469)
 │   │   ├── useGettingStarted.ts    # Steps of the welcome card, and whether to show it (#1470)
+│   │   ├── useWhatsNew.ts          # What changed since the version the user last saw (#1473)
 │   │   ├── usePreferencesSync.ts   # Replicates the synced preferences to /me/preferences (#1504)
 │   │   ├── useGovernanceDomains.ts # The org's governance-domain visibility flags (#926)
 │   │   ├── useMyRequests.ts        # The caller's requests of all five kinds, merged newest first (#1457)
@@ -249,6 +253,8 @@ accessflow-ui/
 │   │   ├── dateFormat.ts            # Consistent date/time formatting
 │   │   ├── listUrlParams.ts         # Pure: parsers and writer behind useListUrlState (#1506)
 │   │   ├── savedViewState.ts        # Pure: writes, reads and compares a saved view's state (#1507)
+│   │   ├── personas.ts              # Who a user is for onboarding, and which sidebar entries they have (#1469)
+│   │   ├── semver.ts                # Pure: reads and compares release versions (#1473)
 │   │   ├── createdSort.ts           # Newest / oldest sorter for a Created column (#1506)
 │   │   ├── downloadBlob.ts          # Saves an export blob to disk (shared by every CSV/PDF export)
 │   │   └── sqlFormat.ts             # sql-formatter wrapper
@@ -768,7 +774,8 @@ visit to the dashboard would otherwise run all checks on the server.
 The personalized home at `/dashboard` (lazy-loaded; nav entry in the unlabelled group at the very top
 of the sidebar, above **Workflow**; the
 default post-login landing for non-auditor roles). A user with first steps left to take sees the
-[welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) above the tiles and widgets, until they dismiss it. The header shows **clickable** headline stat tiles
+[welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) above the tiles and widgets, until they dismiss it.
+In the same place, and never together with it, [what's new](#whats-new-1473) shows after an upgrade until it is read. The header shows **clickable** headline stat tiles
 (`StatTile` — whole surface navigates to the matching list page: pending approvals → `/reviews`, open
 queries → `/queries`, anomalies → `/admin/anomalies`, API requests → `/api-requests`, API approvals →
 `/reviews?tab=api`, open deployments → `/deployments`, deployment approvals → `/reviews?tab=deployments`;
@@ -912,6 +919,48 @@ A reusable badge that surfaces the **current user's own** open-anomaly count for
 ### VersionBadge (`components/common/VersionBadge.tsx`, #836)
 
 The version under the brand mark in the sidebar. Queries `GET /api/v1/system/update-status` through `api/updates.ts` (`updateKeys.status()`, `fetchUpdateStatus`) with a one-hour `staleTime` and `retry: false` — the backend already caches the answer for a day, it must never poll, and a failed check has to stay silent. Rendered for **every** signed-in user (no permission gate). When `update_available` is true it becomes a warn-toned `Pill` (`driftColor(true)` from `utils/statusColors.ts` — being behind a release is an operational fact, not a failure) wrapped in a link that opens `changelog_url` from the response in a new tab (`rel="noopener noreferrer"`), falling back to `CHANGELOG_URL` from `config/docs.ts` when the manifest carries none. `CHANGELOG_URL` is deliberately **not** routed through `docsUrl()` / `DOCS_ANCHOR_PAGES`, which is a `/docs/`-only contract; `config/__tests__/docs.test.ts` pins it to the changelog page's canonical URL. Otherwise it renders the plain `v{APP_VERSION}` text. The login page keeps the plain version (no request before sign-in).
+
+### What's new (#1473)
+
+After an upgrade, a card on `/dashboard` tells the user once what changed for them: the first three items of the
+newest unread release. *What's new* in the Help menu opens a drawer with every listed release at any time, and a
+dot on the Help button says there is something unread. The card gives way to the welcome card; the dot does not.
+This is about the version that is running; a newer one that could be installed is `VersionBadge`'s subject.
+
+**The data** is `WHATS_NEW` in `src/config/whatsNew.ts`: three releases at most, newest first, with one to five
+items each. The texts are `whats_new.releases.<version with underscores>.<id>.title` and `.body` in every locale
+file. It ships with the app: the browser never fetches the changelog, and the drawer only links to it. An item
+with a `navId` is listed only for a user whose sidebar has that entry, and gets a button that opens the page; an
+item without one is listed for everyone. A release with no item left is dropped.
+
+`hooks/useWhatsNew.ts` compares the running version, the listed ones and `whats_new_seen`, read by `utils/semver.ts` (a suffix such as `-beta.1` is ignored):
+
+| Situation | What happens |
+|---|---|
+| The build is older than every listed release (`0.1.0` on `main`, `0.0.0` in the e2e stacks), or its version cannot be read | Nothing is listed, announced or written |
+| The [onboarding state](#onboarding-state-1469) is not read | The same |
+| `whats_new_seen` is older than the running version | The releases after it are announced: the dot, and the card for the newest |
+| It is older or missing, but no newer release has an item for this user | The running version is stored silently |
+| It is the running version or a newer one, as after a rollback | Nothing is announced, and the value is never lowered |
+| Nothing is stored, and the welcome card is due | Taken for a new user: the running version is stored silently. The welcome card is their introduction |
+| Nothing is stored, and the welcome card is dismissed, brought back from the Help menu, or has nothing left to do (a tour not taken does not count) | Taken for an established user: every listed release is announced |
+
+- **No request of its own.** Whether the welcome card is due depends on what the dashboard reads, so the hook calls
+  `useGettingStarted({ fetch: false })`, which only looks at the cache. Until `checked` says that answer is final,
+  a user with nothing stored gets no card and no dot, unless they have dismissed the welcome card. Someone who
+  opens another page first gets both once they visit the dashboard.
+- **New or established is a guess**, made from the welcome card alone. A reviewer or admin who has not opened the
+  review queue since 2.11.0 has an open step and is taken for new, however long they have worked here. A new user
+  with nothing to do, such as an auditor or someone who has a datasource and whose role has no query editor, is
+  taken for established. The drawer lists everything for both.
+- **One owner.** `WhatsNewProvider`, mounted by `AppLayout`, is the only caller of the hook. `WhatsNewCard` and
+  `HelpMenu` read `useWhatsNewPanel()`.
+- **Seen** means *Got it* on the card, or opening the drawer. Both mark every release as seen. A drawer opened
+  before the preferences are read counts once they are; until then it says nothing about there being no news. A silent write is tried once per session: a failed
+  one makes itself due again, and would otherwise repeat forever.
+- **The drawer opens from a click, and from nothing else**, as a tour does. Going to another page closes it.
+- **At every release**, `prep-gh-release` (step 4a″) adds the entry and its texts and drops the fourth-newest
+  release. Without that step a release announces nothing.
 
 ### SetupProgressWidget (`components/common/SetupProgressWidget.tsx`)
 
@@ -1223,12 +1272,14 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   [welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) and opens the dashboard. It is offered once
   the onboarding state is read. *Guided tours* follows (hidden at ≤ 720px), with the [tours](#guided-tours-componentstour-1471)
   of the user's pages; the one of the current page comes first, as *Tour this page*. Then, for every signed-in
-  user, *Documentation* (`DOCS_BASE_URL`, in a new tab), *Keyboard shortcuts* (hidden at ≤ 720px) and, only while
+  user, [*What's new*](#whats-new-1473), *Documentation* (`DOCS_BASE_URL`, in a new tab), *Keyboard shortcuts* (hidden at ≤ 720px) and, only while
   the organization has the [help assistant](#in-app-help-chat-componentshelp-af-906) on, *Ask the help
   assistant*, which opens the same panel as the floating launcher. The menu reads the launcher's
   availability query, so it adds no request. To add an entry, extend `buildHelpMenuItems`
   (`helpMenuItems.tsx`). An entry that is a link also needs an `onClick` for the keyboard: the focus is
   on the menu item, so Enter does not reach the link inside it.
+  While a release is unread the button has a dot, and its name says so; that name must contain the usual one,
+  because e2e specs find the button by it.
   Opening it moves the focus into the menu, and closing it gives the focus back to the button unless
   the focus has already moved elsewhere.
 - **Connection indicator.** `useConnectionStatus()` reads `websocketManager`'s status
@@ -1793,7 +1844,7 @@ user's change.
 What a user has seen of the welcome card, the tours and the release notes is one value in the same
 preference document, `onboarding.state`. The
 [welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) uses `welcome_dismissed` and `steps`, and the
-[tours](#guided-tours-componentstour-1471) write `tours_seen`. The release-notes card comes with a later part of epic #1468.
+[tours](#guided-tours-componentstour-1471) write `tours_seen`, and [what's new](#whats-new-1473) writes `whats_new_seen`.
 
 ```json
 { "welcome_dismissed": true, "steps": ["review_queue"], "tours_seen": ["editor"], "whats_new_seen": "2.11.0" }
@@ -1818,7 +1869,8 @@ to `SYNCED_KEYS`.
 `utils/personas.ts` says who a user is for onboarding: `resolvePersonas(user, t)` returns `requester` (the
 sidebar offers `editor` or `request-access`), `reviewer` (it offers `reviews`) and `admin`
 (the `SETUP_PROGRESS_VIEW` permission). They add up. None of them reads a role name, so custom roles
-count, and the first two follow the governance domains as the sidebar does. `navEntryVisible(user, t, id)` answers for a single entry.
+count, and the first two follow the governance domains as the sidebar does. `navEntryVisible(user, t, id)` answers for a
+single entry, and `visibleNavItem(user, t, id)` returns it.
 
 ### List state and column chooser (#1506)
 

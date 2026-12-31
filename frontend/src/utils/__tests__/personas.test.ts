@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import type { AuthUser } from '@/api/auth';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import type { Permission } from '@/utils/permissions';
-import { navEntryVisible, resolvePersonas } from '../personas';
+import { navEntryVisible, resolvePersonas, visibleNavItem } from '../personas';
 
 const t = ((key: string) => key) as unknown as TFunction;
 
@@ -66,5 +66,17 @@ describe('resolvePersonas', () => {
 describe('navEntryVisible', () => {
   it('is false for an entry that does not exist', () => {
     expect(navEntryVisible(user(SYSTEM_ROLE_PERMISSIONS.ADMIN), t, 'nope')).toBe(false);
+  });
+});
+
+describe('visibleNavItem', () => {
+  it('returns the entry the sidebar shows, and nothing for one it does not', () => {
+    const reader = user(['QUERY_SUBMIT_SELECT']);
+    expect(visibleNavItem(reader, t, 'dashboard')).toMatchObject({
+      to: '/dashboard',
+      label: 'nav.dashboard',
+    });
+    expect(visibleNavItem(reader, t, 'users')).toBeUndefined();
+    expect(visibleNavItem(reader, t, 'no-such-page')).toBeUndefined();
   });
 });

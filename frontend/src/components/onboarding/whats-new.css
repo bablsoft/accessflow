@@ -1,0 +1,43 @@
+.af-whats-new-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: 80ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.af-whats-new-list h3 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.af-whats-new-list p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+
+.af-whats-new-list .ant-btn {
+  margin-top: var(--sp-2);
+}
+
+.af-whats-new-release + .af-whats-new-release {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+
+.af-whats-new-release h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.af-whats-new-empty {
+  margin: 0;
+  color: var(--fg-muted);
+}

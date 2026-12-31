@@ -52,13 +52,13 @@ const page = (total: number) => ({ content: [], page: 0, size: 1, total_elements
 const summary = (count: number) => ({ status_counts: count ? [{ status: 'REJECTED', count }] : [] });
 
 /** `stored: null` stands for preferences that were not, or could not be, read. */
-function setup(stored: OnboardingState | null = {}) {
+function setup(stored: OnboardingState | null = {}, options?: { fetch?: boolean }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (stored) client.setQueryData(preferenceKeys.me(), { preferences: { [ONBOARDING_KEY]: stored } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(() => useGettingStarted(), { wrapper }).result;
+  return renderHook(() => useGettingStarted(options), { wrapper }).result;
 }
 
 const flush = () =>
@@ -253,12 +253,40 @@ describe('useGettingStarted', () => {
     expect(result.current.steps[0]).not.toHaveProperty('hintKey');
   });
 
+  it('says when its answer is final (#1473)', async () => {
+    const result = setup();
+    expect(result.current.checked).toBe(false);
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    expect(result.current.visible).toBe(true);
+    expect(setup({ welcome_dismissed: true }).current.checked).toBe(true);
+    expect(setup(null).current.checked).toBe(false);
+  });
+
+  it.each([
+    ['the datasources', datasourcesMock],
+    ['the summary', summaryMock],
+  ])('has no final answer while %s could not be read', async (_name, mock) => {
+    mock.mockRejectedValue(new Error('down'));
+    const result = setup();
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.checked).toBe(false);
+  });
+
+  it('asks nothing with fetch off', async () => {
+    const result = setup({}, { fetch: false });
+    await flush();
+    expect(result.current).toMatchObject({ visible: false, checked: false });
+    expect(datasourcesMock).not.toHaveBeenCalled();
+    expect(summaryMock).not.toHaveBeenCalled();
+  });
+
   it('has nothing for a user to whom no persona applies, or without a user', () => {
     signIn(['AUDIT_LOG_VIEW']);
     expect(setup({ welcome_dismissed: false }).current.visible).toBe(false);
     useAuthStore.setState({ user: null });
     expect(setup({ welcome_dismissed: false }).current).toEqual({
       visible: false,
+      checked: true,
       personas: { requester: false, reviewer: false, admin: false },
       steps: [],
     });

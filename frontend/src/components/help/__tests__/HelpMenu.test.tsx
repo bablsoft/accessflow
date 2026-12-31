@@ -4,13 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import '@/i18n';
+import { WhatsNewContext } from '@/components/onboarding/whatsNewContext';
 import { TourContext } from '@/components/tour/tourContext';
 import type { TourDef } from '@/components/tour/tourRegistry';
 import { DOCS_BASE_URL } from '@/config/docs';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { buildHelpMenuItems } from '../helpMenuItems';
 
-const { availabilityMock, patchMock, startTour } = vi.hoisted(() => ({
+const { availabilityMock, patchMock, startTour, openWhatsNew } = vi.hoisted(() => ({
+  openWhatsNew: vi.fn(),
   startTour: vi.fn(),
   availabilityMock: vi.fn(),
   patchMock: vi.fn(),
@@ -53,7 +55,8 @@ function signIn(permissions: string[] | null) {
   });
 }
 
-function renderMenu(withLauncher = false, preferencesRead = false, path = '/queries') {
+function renderMenu(withLauncher = false, preferencesRead = false, path = '/queries', hasNews = false) {
+  const news = hasNews ? [{ version: '2.11.0', items: [{ id: 'help_menu' }] }] : [];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (preferencesRead) client.setQueryData(preferenceKeys.me(), { preferences: {} });
   render(
@@ -61,7 +64,11 @@ function renderMenu(withLauncher = false, preferencesRead = false, path = '/quer
       <MemoryRouter initialEntries={[path]}>
         <ShortcutProvider>
           <TourContext.Provider value={{ activeTourId: null, startTour, closeTour: vi.fn() }}>
-            <HelpMenu />
+            <WhatsNewContext.Provider
+              value={{ unseen: news, releases: news, markSeen: vi.fn(), openWhatsNew }}
+            >
+              <HelpMenu />
+            </WhatsNewContext.Provider>
           </TourContext.Provider>
           <ShortcutCheatSheet />
           {withLauncher && <HelpChatLauncher />}
@@ -78,6 +85,7 @@ describe('HelpMenu', () => {
   beforeEach(() => {
     availabilityMock.mockReset();
     startTour.mockReset();
+    openWhatsNew.mockReset();
     patchMock.mockReset().mockResolvedValue({ preferences: {} });
     signIn(null);
     usePreferencesStore.setState({ helpChatOpen: false });
@@ -212,6 +220,24 @@ describe('HelpMenu', () => {
     missing.forEach((name) => expect(screen.queryByText(name)).toBeNull());
   });
 
+  it("opens what's new from the menu, news or not (#1473)", async () => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    renderMenu();
+    expect(button()).toHaveAttribute('title', 'Help and tours');
+    expect(document.querySelector('.ant-badge-dot')).toBeNull();
+    fireEvent.click(button());
+    fireEvent.click(await screen.findByText("What's new"));
+    expect(openWhatsNew).toHaveBeenCalledOnce();
+  });
+
+  it('shows a dot while there is news, and says so in its name (#1473)', () => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    renderMenu(false, false, '/queries', true);
+    expect(document.querySelector('.ant-badge-dot')).not.toBeNull();
+    const named = screen.getByRole('button', { name: 'Help and tours, something new to read' });
+    expect(named).toHaveAttribute('title', 'Help and tours, something new to read');
+  });
+
   it('offers no tour on a narrow screen', async () => {
     availabilityMock.mockResolvedValue({ enabled: false });
     signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST);
@@ -258,15 +284,22 @@ describe('buildHelpMenuItems', () => {
       tours,
       pathname,
       startTour,
+      openWhatsNew,
       openShortcuts: vi.fn(),
       openAssistant: vi.fn(),
     });
 
   it('lists the entries in order', () => {
-    expect(build(false).map((item) => item?.key)).toEqual(['documentation', 'shortcuts']);
-    expect(build(true).map((item) => item?.key)).toEqual(['documentation', 'shortcuts', 'assistant']);
+    expect(build(false).map((item) => item?.key)).toEqual(['whats-new', 'documentation', 'shortcuts']);
+    expect(build(true).map((item) => item?.key)).toEqual([
+      'whats-new',
+      'documentation',
+      'shortcuts',
+      'assistant',
+    ]);
     expect(build(true, true).map((item) => item?.key)).toEqual([
       'getting-started',
+      'whats-new',
       'documentation',
       'shortcuts',
       'assistant',
@@ -279,6 +312,7 @@ describe('buildHelpMenuItems', () => {
       'getting-started',
       'tours',
       'divider',
+      'whats-new',
       'documentation',
       'shortcuts',
     ]);
@@ -291,7 +325,7 @@ describe('buildHelpMenuItems', () => {
 
   it('opens the documentation unless the link itself was clicked', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const [documentation] = build(false);
+    const documentation = build(false).find((item) => item?.key === 'documentation');
     const item = document.createElement('li');
     const link = item.appendChild(document.createElement('a'));
     const press = (type: string, target: Element) =>
@@ -304,5 +338,16 @@ describe('buildHelpMenuItems', () => {
     press('click', item);
     expect(open).toHaveBeenCalledTimes(2);
     open.mockRestore();
+  });
+});
+
+describe('the name of the button with news', () => {
+  const locales = import.meta.glob<{ help_menu: { open: string; open_with_news: string } }>(
+    '/src/locales/*.json',
+    { eager: true, import: 'default' },
+  );
+
+  it.each(Object.entries(locales))('contains its usual name in %s', (_file, { help_menu: menu }) => {
+    expect(menu.open_with_news).toContain(menu.open);
   });
 });
