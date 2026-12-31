@@ -204,6 +204,7 @@ website/
 │   └── integrations/ #  every way in, what AccessFlow is not, complete engine / sign-in / AI lists
 ├── images/
 │   └── docs/        # Lossless WebP screenshots of SPA pages, light + dark per screen
+├── videos/          # Homepage walkthrough: H.264 MP4, WebP poster, WebVTT captions
 └── README.md        # this file
 ```
 
@@ -639,6 +640,7 @@ every navigation. `_headers` overrides that:
 |---|---|---|
 | `/db-icons/*`, `/favicon.svg`, `/favicon.ico`, `/apple-touch-icon.png`, `/logo.png` | 1 year, `immutable` | Vendor logos, the favicon and its raster fallbacks, and the raster Organization logo for JSON-LD — effectively static |
 | `/fonts/*`, `/vendor/*` | 1 year, `immutable` | Subsetted Geist and Space Grotesk woff2 (content-stable; the two `-latin.woff2` files a page needs first are preloaded) and the version-named Motion build — a new version is a new filename |
+| `/videos/*` | 7 days | The homepage walkthrough, its poster and captions, replaced **under the same filenames** |
 | `/images/*`, `/og-image.png` | 7 days | Screenshots are regenerated **under the same filenames** at release time, so `immutable` would strand viewers on a stale image |
 | `/version.json` | 1 hour, `must-revalidate` | The release manifest self-hosted installs poll for the update hint — edited in place at release time, so it gets the same short window as `/styles.css` and `/app.js` |
 | `/styles.css`, `/app.js`, `/motion.js` | 1 hour, `must-revalidate` | Unhashed filenames; any site edit changes them in place |
@@ -647,6 +649,20 @@ every navigation. `_headers` overrides that:
 `Permissions-Policy`, and a `Content-Security-Policy` on `/*`. The file is parsed as config
 by the assets runtime and is never served — **do not add it to `.assetsignore`**, which
 would stop it uploading and silently disable every rule.
+
+### The walkthrough video
+
+The homepage section `#video` plays `videos/accessflow-walkthrough.mp4`, hosted here rather than
+embedded from YouTube so that no visitor's browser contacts Google. Cloudflare's static assets
+answer a `Range` request with a `200` and the whole file. Chrome and Firefox cannot skip ahead in a
+video served like that, and Apple requires byte ranges for media on iOS, so `initWalkthrough()` in `app.js` downloads the
+file on the first click and plays it from a `blob:` URL, which is why the CSP has
+`media-src 'self' blob:`. Nothing is downloaded before the click except the poster.
+
+When you replace the video, replace the captions with it, and update the length in `index.html` and
+`app.js`, and the `VideoObject` in the JSON-LD (`duration`, `uploadDate`, `transcript`).
+Keep the MP4 small (6 MB now): the visitor waits for the full download, and Cloudflare refuses
+an asset over 25 MiB. `websiteVideo.test.ts` checks these.
 
 ### Third parties in the CSP
 

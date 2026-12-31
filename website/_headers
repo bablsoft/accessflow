@@ -28,6 +28,8 @@
 #    remain site-wide. There are no inline <style> blocks. Move those 3 into
 #    styles.css and this can tighten to 'self'. websitePages.test.ts pins the count
 #    and ratchets it down — never raise its budget to make a new page pass.
+#  - media-src allows blob: because app.js plays the homepage video from memory: this
+#    host answers no byte-range requests, so a plain video URL cannot be skipped through.
 
 /*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
@@ -35,7 +37,7 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), microphone=(), camera=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-m1EaAXpDarTf/8ASCyWPa6/ZDODIJgodhhLFdCZAbT0=' https://static.cloudflareinsights.com https://chat.accessflow.io; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://chat.accessflow.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-m1EaAXpDarTf/8ASCyWPa6/ZDODIJgodhhLFdCZAbT0=' https://static.cloudflareinsights.com https://chat.accessflow.io; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://chat.accessflow.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 # Vendor connector logos and the favicon: effectively static, safe to pin hard.
 /db-icons/*
@@ -72,6 +74,10 @@
 # (e2e/screenshots/capture.ts), so `immutable` would strand viewers on a stale
 # image for a year. A week keeps the win without outliving the release cadence.
 /images/*
+  Cache-Control: public, max-age=604800
+
+# The homepage video, its poster and captions: replaced under the same filenames.
+/videos/*
   Cache-Control: public, max-age=604800
 
 /og-image.png
