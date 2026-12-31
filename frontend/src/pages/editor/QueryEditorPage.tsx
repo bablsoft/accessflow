@@ -22,7 +22,17 @@ import { useAuthStore } from '@/store/authStore';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { usePresetKey } from '@/hooks/usePresetKey';
-import { clearEditorDraft, loadEditorDraft, saveEditorDraft } from './editorDraft';
+import {
+  activeTab,
+  clearEditorTabs,
+  closeTab,
+  emptyTabsState,
+  isTabBlank,
+  loadEditorTabs,
+  saveEditorTabs,
+  updateTab,
+  type EditorTabContent,
+} from './editorTabs';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
 import { RecurrencePicker } from '@/components/editor/RecurrencePicker';
 import { isRecurrenceInvalid, type RecurrenceMode } from '@/utils/recurrence';
@@ -148,26 +158,29 @@ function QueryEditor({
     [datasourcesQuery.data, presetDs],
   );
   const userId = useAuthStore((s) => s.user?.id);
-  // A preset (resubmission, dashboard suggestion, Duplicate) wins over a kept draft; the draft is
-  // read once.
-  const [keptDraft] = useState(() => loadEditorDraft(userId));
-  const initialDraft = original || presetState?.presetSql ? null : keptDraft;
-  const [draftRestored, setDraftRestored] = useState(initialDraft !== null);
-  const [selectedDsId, setSelectedDsId] = useState<string | null>(
-    // A template that names no datasource is for the one the user was working on.
-    original?.datasource.id ?? presetState?.datasourceId ?? keptDraft?.datasourceId ?? null,
+  // The page shows the active tab only, so for now there is one (#1498 adds the strip).
+  const [tabs, setTabs] = useState(() => {
+    const kept = loadEditorTabs(userId) ?? emptyTabsState();
+    // A preset (resubmission, dashboard suggestion, Duplicate) wins over a kept draft. One that
+    // names no datasource is for the one the user was working on.
+    const presetSql = original ? original.sql_text : presetState?.presetSql;
+    const datasourceId = original?.datasource.id ?? presetState?.datasourceId;
+    return updateTab(kept, kept.activeId, {
+      ...(original || presetSql ? { sql: presetSql, justification: original?.justification ?? '' } : {}),
+      ...(datasourceId ? { datasourceId } : {}),
+    });
+  });
+  const { id: tabId, datasourceId: selectedDsId, sql, justification } = activeTab(tabs);
+  const patchActiveTab = (patch: Partial<EditorTabContent>) =>
+    setTabs((state) => updateTab(state, state.activeId, patch));
+  const [draftRestored, setDraftRestored] = useState(
+    () => !original && !presetState?.presetSql && !isTabBlank(activeTab(tabs)),
   );
   // A remembered datasource that is gone (deleted, deactivated, access revoked) falls back to
   // the first one instead of leaving the editor without a target.
   const dsId =
     (datasources.some((d) => d.id === selectedDsId) ? selectedDsId : datasources[0]?.id) ?? null;
   const ds = datasources.find((d) => d.id === dsId) ?? null;
-  const [sql, setSql] = useState(
-    () => original?.sql_text ?? presetState?.presetSql ?? initialDraft?.sql ?? '',
-  );
-  const [justification, setJustification] = useState(
-    original?.justification ?? initialDraft?.justification ?? '',
-  );
   const [scheduledFor, setScheduledFor] = useState<Dayjs | null>(null);
   // #627 recurring series — mutually exclusive with scheduledFor (setting one clears the other).
   const [recurrenceMode, setRecurrenceMode] = useState<RecurrenceMode>('none');
@@ -187,9 +200,9 @@ function QueryEditor({
     const next = location.state as EditorPreset | null;
     setAppliedPreset(presetKey);
     setPresetState(next);
-    if (next?.datasourceId) setSelectedDsId(next.datasourceId);
+    if (next?.datasourceId) patchActiveTab({ datasourceId: next.datasourceId });
     if (next?.presetSql) {
-      setSql(next.presetSql);
+      patchActiveTab({ sql: next.presetSql });
       setSubmissionReason('USER_SUBMITTED');
       setDraftRestored(false);
     }
@@ -205,7 +218,7 @@ function QueryEditor({
     ds,
     sql,
     onSqlChange: (next, source) => {
-      setSql(next);
+      patchActiveTab({ sql: next });
       // Provenance follows the draft's origin and survives the required re-analysis. A manual edit,
       // a template or a text-to-SQL draft is the analyst's own work; the two suggestion sources stay
       // distinct so AI-suggestion adoption (#451/#498) and history-suggestion adoption (#776) can
@@ -213,6 +226,9 @@ function QueryEditor({
       setSubmissionReason(SUBMISSION_REASON_BY_SOURCE[source] ?? 'USER_SUBMITTED');
     },
   });
+
+  // Closed in storage only: the text stays on screen until the navigation away from it is done.
+  const closeSubmittedTab = (id: string) => saveEditorTabs(userId, closeTab(tabs, id));
 
   const refreshAfterSubmission = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
@@ -235,8 +251,8 @@ function QueryEditor({
         ...(resubmissionOf ? { resubmission_of: resubmissionOf } : {}),
       }),
     // The statement as submitted: the editor may have moved on by the time the answer arrives.
-    onMutate: () => ({ sql }),
-    onSuccess: (created) => {
+    onMutate: () => ({ sql, tabId }),
+    onSuccess: (created, _variables, context) => {
       refreshAfterSubmission();
       // The original now names the query that replaced it.
       if (original) {
@@ -245,7 +261,7 @@ function QueryEditor({
           exact: true,
         });
       }
-      clearEditorDraft(userId);
+      closeSubmittedTab(context.tabId);
       message.success({
         content: t('editor.submit_success', { id: created.id }),
         duration: 2.5,
@@ -275,9 +291,10 @@ function QueryEditor({
   const breakGlassMutation = useMutation({
     mutationFn: () =>
       breakGlassSubmit({ datasource_id: ds!.id, sql, justification: breakGlassJustification }),
-    onSuccess: (result) => {
+    onMutate: () => ({ tabId }),
+    onSuccess: (result, _variables, context) => {
       refreshAfterSubmission();
-      clearEditorDraft(userId);
+      closeSubmittedTab(context.tabId);
       message.success({ content: t('editor.break_glass_success'), duration: 2.5 });
       setBreakGlassOpen(false);
       setBreakGlassJustification('');
@@ -303,8 +320,8 @@ function QueryEditor({
     !recurrenceInvalid;
 
   useEffect(() => {
-    saveEditorDraft(userId, { datasourceId: dsId, sql, justification });
-  }, [userId, dsId, sql, justification]);
+    saveEditorTabs(userId, updateTab(tabs, tabs.activeId, { datasourceId: dsId }));
+  }, [userId, dsId, tabs]);
 
   // The guards are inside the handlers, not in `enabled`: a gated chord must still be taken, or
   // CodeMirror's own Mod-Enter would add a blank line to the statement.
@@ -328,9 +345,8 @@ function QueryEditor({
   useShortcut('editor.format', () => false, { enabled: editorShown && authoring.canFormat });
 
   const discardDraft = () => {
-    clearEditorDraft(userId);
-    setSql('');
-    setJustification('');
+    clearEditorTabs(userId);
+    patchActiveTab({ sql: '', justification: '' });
     setDraftRestored(false);
   };
 
@@ -477,7 +493,7 @@ function QueryEditor({
         authoring={authoring}
         ds={ds}
         datasources={datasources}
-        onChangeDs={setSelectedDsId}
+        onChangeDs={(id) => patchActiveTab({ datasourceId: id })}
         sql={sql}
         footer={
           <>
@@ -542,7 +558,7 @@ function QueryEditor({
               </label>
               <Input.TextArea
                 value={justification}
-                onChange={(e) => setJustification(e.target.value)}
+                onChange={(e) => patchActiveTab({ justification: e.target.value })}
                 placeholder={t('editor.justification_placeholder')}
                 rows={3}
               />

@@ -17,9 +17,13 @@ const {
   submitQueryMock,
   evaluateSqlReviewMock,
   getQueryMock,
+  breakGlassSubmitMock,
+  breakGlassEligibilityMock,
 } = vi.hoisted(
   () => ({
     getQueryMock: vi.fn(),
+    breakGlassSubmitMock: vi.fn(),
+    breakGlassEligibilityMock: vi.fn(),
     listDatasourcesMock: vi.fn(),
     getDatasourceMock: vi.fn(),
     analyzeOnlyMock: vi.fn(),
@@ -37,6 +41,7 @@ vi.mock('@/api/queries', () => ({
   analyzeOnly: analyzeOnlyMock,
   dryRunQuery: vi.fn(),
   submitQuery: submitQueryMock,
+  breakGlassSubmit: breakGlassSubmitMock,
   getQuery: getQueryMock,
   queryKeys: {
     all: ['queries'] as const,
@@ -46,6 +51,11 @@ vi.mock('@/api/queries', () => ({
     detail: (id: string) => ['queries', 'detail', id] as const,
   },
 }));
+
+vi.mock('@/api/me', async () => {
+  const actual = await vi.importActual<typeof import('@/api/me')>('@/api/me');
+  return { ...actual, getBreakGlassEligibility: breakGlassEligibilityMock };
+});
 
 vi.mock('@/api/datasources', () => ({
   listDatasources: listDatasourcesMock,
@@ -129,6 +139,21 @@ vi.mock('react-router-dom', async () => {
 });
 
 const { QueryEditorPage } = await import('./QueryEditorPage');
+
+const TABS_KEY = 'af-editor-tabs:u-editor';
+
+/** Leaves a draft behind, as an earlier visit to the editor would. */
+function keepDraft(draft: { datasourceId: string; sql: string; justification: string }) {
+  sessionStorage.setItem(
+    TABS_KEY,
+    JSON.stringify({ version: 1, activeId: 'tab-1', tabs: [{ id: 'tab-1', title: null, ...draft }] }),
+  );
+}
+
+beforeEach(() => {
+  breakGlassSubmitMock.mockReset();
+  breakGlassEligibilityMock.mockReset().mockResolvedValue({ eligible_datasources: [] });
+});
 
 const baseDatasource: Datasource = {
   id: 'ds-ai-on',
@@ -563,7 +588,6 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     ai_analysis_enabled: false,
     ai_config_id: null,
   };
-  const DRAFT_KEY = 'af-editor-draft:u-editor';
 
   beforeEach(async () => {
     listDatasourcesMock.mockReset();
@@ -598,22 +622,23 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     await screen.findByRole('button', { name: /Submit for review/i });
 
     fireEvent.change(screen.getByLabelText('sql-editor'), { target: { value: 'select 42' } });
-    expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY) as string)).toMatchObject({
-      datasourceId: 'ds-ai-off',
-      sql: 'select 42',
+    expect(JSON.parse(sessionStorage.getItem(TABS_KEY) as string)).toMatchObject({
+      version: 1,
+      tabs: [{ datasourceId: 'ds-ai-off', sql: 'select 42' }],
     });
+    // SQL can carry literal data, so none of it outlives the browser tab.
+    expect(JSON.stringify({ ...localStorage })).not.toContain('select 42');
 
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/queries/q-1'));
-    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(sessionStorage.getItem(TABS_KEY)).toBeNull();
+    // Closed in storage only, so the editor does not go blank before the page is left.
+    expect(screen.getByLabelText('sql-editor')).toHaveValue('select 42');
   });
 
   it('restores a kept draft and lets the user discard it', async () => {
-    sessionStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({ datasourceId: 'ds-ai-off', sql: 'select kept', justification: 'because' }),
-    );
+    keepDraft({ datasourceId: 'ds-ai-off', sql: 'select kept', justification: 'because' });
     listDatasourcesMock.mockResolvedValue(page([baseDatasource, aiOffDs]));
     render(wrap(<QueryEditorPage />));
 
@@ -625,14 +650,49 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
     expect(screen.getByLabelText('sql-editor')).toHaveValue('');
     expect(screen.queryByText('Draft restored from your last visit.')).toBeNull();
-    expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(sessionStorage.getItem(TABS_KEY)).toBeNull();
+  });
+
+  it('restores the draft of the previous build and removes its key (#1497)', async () => {
+    sessionStorage.setItem(
+      'af-editor-draft:u-editor',
+      JSON.stringify({ datasourceId: 'ds-ai-off', sql: 'select old', justification: 'because' }),
+    );
+    listDatasourcesMock.mockResolvedValue(page([baseDatasource, aiOffDs]));
+    render(wrap(<QueryEditorPage />));
+
+    expect(await screen.findByText('Draft restored from your last visit.')).toBeInTheDocument();
+    expect(screen.getByLabelText('sql-editor')).toHaveValue('select old');
+    expect(screen.queryByRole('button', { name: /Analyze/i })).toBeNull();
+    expect(sessionStorage.getItem('af-editor-draft:u-editor')).toBeNull();
+    expect(sessionStorage.getItem(TABS_KEY)).toContain('select old');
+  });
+
+  it('clears the draft after a break-glass run', async () => {
+    listDatasourcesMock.mockResolvedValue(page([aiOffDs]));
+    breakGlassEligibilityMock.mockResolvedValue({
+      eligible_datasources: [{ datasource_id: 'ds-ai-off', datasource_name: 'Production' }],
+    });
+    breakGlassSubmitMock.mockResolvedValue({ id: 'q-bg' });
+    keepDraft({ datasourceId: 'ds-ai-off', sql: 'select 911', justification: '' });
+    render(wrap(<QueryEditorPage />));
+
+    fireEvent.click(await screen.findByTestId('break-glass-button'));
+    const confirm = await screen.findByTestId('break-glass-confirm');
+    fireEvent.change(screen.getByTestId('break-glass-justification'), { target: { value: 'outage' } });
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/queries/q-bg'));
+    expect(breakGlassSubmitMock).toHaveBeenCalledWith({
+      datasource_id: 'ds-ai-off',
+      sql: 'select 911',
+      justification: 'outage',
+    });
+    expect(sessionStorage.getItem(TABS_KEY)).toBeNull();
   });
 
   it('falls back to the first datasource when the remembered one is gone', async () => {
-    sessionStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({ datasourceId: 'deleted', sql: 'select 1', justification: '' }),
-    );
+    keepDraft({ datasourceId: 'deleted', sql: 'select 1', justification: '' });
     listDatasourcesMock.mockResolvedValue(page([baseDatasource]));
     render(wrap(<QueryEditorPage />));
     expect(await findAnalyzeButton()).toBeInTheDocument();
@@ -877,7 +937,6 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
 describe('QueryEditorPage — edit and resubmit (#1458)', () => {
   const first: Datasource = { ...baseDatasource, ai_analysis_enabled: false, ai_config_id: null };
   const target: Datasource = { ...first, id: 'ds-target', name: 'Ledger' };
-  const DRAFT_KEY = 'af-editor-draft:u-editor';
   const original = {
     id: 'q-old',
     datasource: { id: 'ds-target', name: 'Ledger' },
@@ -938,10 +997,7 @@ describe('QueryEditorPage — edit and resubmit (#1458)', () => {
   });
 
   it('fills the editor in, ahead of a kept draft, and links the new query to the old one', async () => {
-    sessionStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({ datasourceId: first.id, sql: 'select kept', justification: 'draft' }),
-    );
+    keepDraft({ datasourceId: first.id, sql: 'select kept', justification: 'draft' });
     open('/editor?resubmit=q-old');
     expect(await sql()).toHaveValue('select * from ledger');
     const banner = screen.getByTestId('resubmission-banner');
@@ -1092,10 +1148,7 @@ describe('QueryEditorPage — edit and resubmit (#1458)', () => {
   });
 
   it('opens a template that names no datasource on the one of the kept draft', async () => {
-    sessionStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({ datasourceId: 'ds-target', sql: 'select kept', justification: '' }),
-    );
+    keepDraft({ datasourceId: 'ds-target', sql: 'select kept', justification: '' });
     open({ pathname: '/editor', state: { presetSql: 'select tpl' } });
     expect(await sql()).toHaveValue('select tpl');
     expect(screen.queryByText('Draft restored from your last visit.')).toBeNull();
