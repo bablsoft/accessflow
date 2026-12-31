@@ -1528,7 +1528,12 @@ async function main() {
   // images between light and dark. Read the account's preferences, with this run's own theme, and
   // write nothing back. A release older than the endpoint answers 404, which is passed on.
   await context.route('**/api/v1/me/preferences', async (route) => {
-    const response = await route.fetch({ method: 'GET', postData: undefined });
+    // Sent by this script, not the browser, so CAPTURE_HOST_RULES does not apply: name the API.
+    const response = await route.fetch({
+      url: `${apiBase()}/api/v1/me/preferences`,
+      method: 'GET',
+      postData: undefined,
+    });
     if (!response.ok()) return route.fulfill({ response });
     const body = (await response.json()) as { preferences: Record<string, unknown> };
     body.preferences = { ...body.preferences, 'ui.theme': currentTheme };
