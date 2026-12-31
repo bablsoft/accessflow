@@ -8,8 +8,9 @@
 // reviewer queue and its rollback worklist, the pipeline list, and the
 // environments / freeze-windows / CI-setup settings tabs.
 //
-// Run from the e2e/ directory after `npm run stack:up`:
-//   npx tsx screenshots/capture.ts
+// Needs a fresh stack started with screenshots/docker-compose.screenshots.yml on top of the e2e
+// file; the names below are fixed, so a second full seed on the same stack fails. The commands,
+// and how to show a released version number, are in e2e/README.md → "Website screenshots".
 //
 // One-off, deliberately top-down. Not a Playwright test — it would not gain
 // from parallelism, and the data seeding wants strict ordering.
@@ -24,7 +25,7 @@ import {
   submitQueryViaApi,
   waitForQueryStatus,
   inviteUserViaApi,
-  acceptInvitationViaApi,
+  createClassificationTagViaApi,
   approveQueryViaApi,
   waitForInviteToken,
   purgeMailcrab,
@@ -52,6 +53,7 @@ import {
 } from '../helpers/deployments';
 import { dismissWelcomeViaApi } from '../helpers/preferences';
 import { seedDashboard } from './dashboardSeed';
+import { createShopDatabase, SHOP_DB } from './shopDatabase';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -63,10 +65,12 @@ const OUT_DIR = path.resolve(__dirname, '../../website/images/docs');
 mkdirSync(OUT_DIR, { recursive: true });
 
 const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
-const ADMIN_EMAIL = 'e2e@accessflow.test';
+const ADMIN_EMAIL = 'maya.chen@acme.example';
 const ADMIN_PASSWORD = 'E2ePassword!123';
-const RUN_SUFFIX = Date.now();
-const REVIEWER_EMAIL = `reviewer-${RUN_SUFFIX}@accessflow.test`;
+// The CI run number the seeded deployments start from.
+const CI_RUN = 18_422_907_310;
+const REVIEWER_EMAIL = 'priya.nair@acme.example';
+const REVIEWER_NAME = 'Priya Nair';
 const REVIEWER_PASSWORD = 'ReviewerPassword!123';
 
 const VIEWPORT = { width: 1440, height: 900 };
@@ -75,6 +79,8 @@ const VIEWPORT = { width: 1440, height: 900 };
 // inventory schema, the GET /items call and its own /__admin/health — see
 // fixtures/mock-ai/mappings/inventory-api.json.
 const MOCK_BASE = 'http://mock-ai:8080';
+// The same service under the name docker-compose.screenshots.yml gives it, for what is on screen.
+const INVENTORY_BASE = 'http://inventory.acme.example:8080';
 
 // #1022: the canary environment checks a release for two minutes after it ships. Both checks pass
 // against WireMock, so the deployment page shows a PASSED verification with its samples.
@@ -86,14 +92,14 @@ const CANARY_VERIFICATION = {
     {
       kind: 'HTTP_HEALTH',
       name: 'health',
-      url: `${MOCK_BASE}/__admin/health`,
+      url: `${INVENTORY_BASE}/__admin/health`,
       expected_status: 200,
       body_contains: 'healthy',
     },
     {
       kind: 'HTTP_HEALTH',
       name: 'inventory',
-      url: `${MOCK_BASE}/items`,
+      url: `${INVENTORY_BASE}/items`,
       expected_status: 200,
       body_contains: 'SKU-1001',
     },
@@ -103,12 +109,16 @@ const CANARY_VERIFICATION = {
 async function seedData() {
   console.log('[seed] starting API seeding');
   const api = await pwRequest.newContext();
-  const adminToken = await loginViaApi(api, ADMIN_EMAIL, ADMIN_PASSWORD);
+  const adminToken = await loginViaApi(api, ADMIN_EMAIL, ADMIN_PASSWORD).catch((e: Error) => {
+    throw new Error(
+      `${e.message}\nIs the stack up with screenshots/docker-compose.screenshots.yml? See e2e/README.md → "Website screenshots".`,
+    );
+  });
 
   // 1. Find the mock AI config seeded by the bootstrap reconciler.
   const configs = await listAiConfigsViaApi(api, adminToken);
-  const mockAi = configs.find((c) => c.name === 'e2e-mock-openai');
-  if (!mockAi) throw new Error('Bootstrap mock AI config not found');
+  const mockAi = configs.find((c) => c.name === 'OpenAI');
+  if (!mockAi) throw new Error('Bootstrap AI config not found — start the stack with docker-compose.screenshots.yml');
 
   // The bootstrap row cannot reach the mock as seeded: it arrives without its API key (the compose
   // file's ..._API_KEY variable does not bind to the `apiKey` property), and the OpenAI client
@@ -123,12 +133,19 @@ async function seedData() {
     if (!res.ok()) console.warn(`  [warn] mock AI config: ${res.status()} ${await res.text()}`);
   }
 
+  createShopDatabase();
+
   // 2. Provision a reviewer (needed to approve admin's own queries — the
   //    workflow forbids self-approval).
   await purgeMailcrab(api).catch(() => {});
-  await inviteUserViaApi(api, adminToken, REVIEWER_EMAIL, 'Sample Reviewer', 'REVIEWER');
+  await inviteUserViaApi(api, adminToken, REVIEWER_EMAIL, REVIEWER_NAME, 'REVIEWER');
   const reviewerToken = await waitForInviteToken(api, REVIEWER_EMAIL).then(async (token) => {
-    await acceptInvitationViaApi(api, token, REVIEWER_PASSWORD, 'Sample Reviewer');
+    // Not acceptInvitationViaApi: it sends the name in camelCase, which the API ignores, and the
+    // reviewer would be shown as an email address.
+    const res = await api.post(`${apiBase()}/api/v1/auth/invitations/${token}/accept`, {
+      data: { password: REVIEWER_PASSWORD, display_name: REVIEWER_NAME },
+    });
+    if (!res.ok()) throw new Error(`Accept invitation failed: ${res.status()} ${await res.text()}`);
     return loginViaApi(api, REVIEWER_EMAIL, REVIEWER_PASSWORD);
   });
   // inviteUserViaApi returns the *invitation*; its id is not the user id that
@@ -141,19 +158,34 @@ async function seedData() {
       return ((await r.json()) as { id: string }).id;
     });
 
+  // More people, so the user list looks like a team.
+  const analystIds: string[] = [];
+  for (const [email, display_name, role] of [
+    ['leo.martin@acme.example', 'Leo Martin', 'ANALYST'],
+    ['nina.berg@acme.example', 'Nina Berg', 'ANALYST'],
+  ]) {
+    const res = await api.post(`${apiBase()}/api/v1/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { email, display_name, role, password: REVIEWER_PASSWORD },
+    });
+    if (res.ok()) analystIds.push(((await res.json()) as { id: string }).id);
+    else console.warn(`  [warn] create ${email}: ${res.status()} ${await res.text()}`);
+  }
+
   // 3. Create a review plan with a REVIEWER-role approver so the seeded
   //    reviewer is eligible to approve queries.
   const plan = await createReviewPlanViaApi(api, adminToken, {
-    name: `Standard review (single REVIEWER) ${RUN_SUFFIX}`,
+    name: 'Standard review',
+    description: 'One reviewer approves each query',
     approvers: [{ role: 'REVIEWER', stage: 1 }],
     minApprovalsRequired: 1,
   });
   console.log(`[seed] review plan ${plan.id}`);
 
-  // 4. Create datasource (Postgres pointing at the in-stack DB itself — gives
-  //    the ER diagram a real schema to introspect).
+  // 4. Create datasource (the shop database from shopDatabase.ts).
   const ds = await createPostgresDatasource(api, adminToken, {
-    name: `Sample Postgres (analytics) ${RUN_SUFFIX}`,
+    ...SHOP_DB,
+    name: 'Shop analytics',
     aiAnalysisEnabled: true,
     aiConfigId: mockAi.id,
     textToSqlEnabled: true,
@@ -163,11 +195,11 @@ async function seedData() {
 
   // 4. Submit a mix of queries.
   const sqls = [
-    'SELECT id, email, display_name FROM users LIMIT 10',
-    'SELECT * FROM query_requests ORDER BY submitted_at DESC LIMIT 20',
-    'SELECT status, COUNT(*) FROM query_requests GROUP BY status',
-    'SELECT * FROM audit_log ORDER BY occurred_at DESC LIMIT 50',
-    'SELECT name, db_type FROM datasources',
+    'SELECT id, full_name, city FROM customers LIMIT 10',
+    'SELECT * FROM orders ORDER BY created_at DESC LIMIT 20',
+    'SELECT status, COUNT(*) FROM orders GROUP BY status',
+    'SELECT method, status, COUNT(*) FROM payments GROUP BY method, status',
+    'SELECT sku, name, stock FROM products ORDER BY stock LIMIT 25',
   ];
   const submitted: { id: string; status: string }[] = [];
   for (const sql of sqls) {
@@ -180,7 +212,7 @@ async function seedData() {
   // 5. Approve the first two via the reviewer (gives queries-list a mix of
   //    statuses; leaves the rest in PENDING_REVIEW for the queue + bulk shot).
   for (let i = 0; i < 2; i++) {
-    await approveQueryViaApi(api, reviewerToken, submitted[i].id, 'LGTM');
+    await approveQueryViaApi(api, reviewerToken, submitted[i].id, 'Looks good.');
   }
   console.log('[seed] 2 queries approved by reviewer');
 
@@ -190,8 +222,8 @@ async function seedData() {
     api,
     adminToken,
     ds.id,
-    'SELECT pg_database_size(current_database())',
-    'scheduled weekly health check',
+    'SELECT city, COUNT(*) AS customers FROM customers GROUP BY city',
+    'Weekly customer report',
     future,
   );
   console.log('[seed] scheduled query submitted');
@@ -202,11 +234,11 @@ async function seedData() {
   const adminHeaders = { Authorization: `Bearer ${adminToken}` };
   const groupSpecs = [
     {
-      name: `Data Platform Reviewers ${RUN_SUFFIX}`,
+      name: 'Data Platform Reviewers',
       description: 'Reviewers for production analytics datasources',
     },
     {
-      name: `Analytics Team ${RUN_SUFFIX}`,
+      name: 'Analytics Team',
       description: 'Read-only analysts, synced from the IdP',
     },
   ];
@@ -222,6 +254,15 @@ async function seedData() {
       data: { user_id: reviewerId },
     });
     if (!res.ok()) console.warn(`  [warn] add group member failed: ${res.status()}`);
+  }
+  if (groupIds[1]) {
+    for (const user_id of analystIds) {
+      const res = await api.post(`${apiB}/api/v1/admin/groups/${groupIds[1]}/members`, {
+        headers: adminHeaders,
+        data: { user_id },
+      });
+      if (!res.ok()) console.warn(`  [warn] add group member failed: ${res.status()}`);
+    }
   }
   console.log(`[seed] ${groupIds.length} groups`);
 
@@ -259,17 +300,17 @@ async function seedData() {
   // 8. Seed query templates (AF-364) so the editor Templates drawer lists rows.
   const templateSpecs = [
     {
-      name: 'Active users (last 30 days)',
-      body: 'SELECT id, email, display_name\nFROM users\nWHERE last_login_at > now() - INTERVAL :days\nORDER BY last_login_at DESC',
-      description: 'Recently active accounts for the current datasource',
-      tags: ['users', 'reporting'],
+      name: 'Active customers (last 30 days)',
+      body: 'SELECT customer_id, MAX(occurred_at) AS last_seen\nFROM login_events\nWHERE occurred_at > now() - :days * interval \'1 day\'\nGROUP BY customer_id\nORDER BY last_seen DESC',
+      description: 'Customers who signed in recently',
+      tags: ['customers', 'reporting'],
       visibility: 'TEAM',
       datasource_id: ds.id,
     },
     {
-      name: 'Query volume by status',
-      body: 'SELECT status, COUNT(*) AS total\nFROM query_requests\nGROUP BY status\nORDER BY total DESC',
-      description: 'Daily review-queue health check',
+      name: 'Orders by status',
+      body: 'SELECT status, COUNT(*) AS total\nFROM orders\nGROUP BY status\nORDER BY total DESC',
+      description: 'Daily check for the operations team',
       tags: ['ops'],
       visibility: 'PRIVATE',
       datasource_id: ds.id,
@@ -288,7 +329,7 @@ async function seedData() {
   //    they can't retroactively re-route the queries submitted above.
   const routingSpecs = [
     {
-      name: `Auto-approve safe reads ${RUN_SUFFIX}`,
+      name: 'Auto-approve safe reads',
       description: 'SELECT with a WHERE clause skips human review',
       datasource_id: ds.id,
       priority: 10,
@@ -303,7 +344,7 @@ async function seedData() {
       action: 'AUTO_APPROVE',
     },
     {
-      name: `Escalate high-risk writes ${RUN_SUFFIX}`,
+      name: 'Escalate high-risk writes',
       description: 'High / critical AI risk forces an extra approver',
       datasource_id: ds.id,
       priority: 20,
@@ -333,7 +374,7 @@ async function seedData() {
     const res = await api.post(`${apiB}/api/v1/datasources/${ds.id}/masking-policies`, {
       headers: adminHeaders,
       data: {
-        column_ref: 'public.users.email',
+        column_ref: 'public.customers.email',
         strategy: 'EMAIL',
         reveal_to_roles: ['ADMIN'],
         enabled: true,
@@ -343,16 +384,16 @@ async function seedData() {
     else console.warn(`  [warn] create masking policy failed: ${res.status()} ${await res.text()}`);
   }
 
-  // Row-level security policy (AF-380) — users only see query_requests they own.
+  // Row-level security policy (AF-380) — people only see the customers they manage.
   {
     const res = await api.post(`${apiB}/api/v1/datasources/${ds.id}/row-security-policies`, {
       headers: adminHeaders,
       data: {
-        table_name: 'public.query_requests',
-        column_name: 'submitted_by',
+        table_name: 'public.customers',
+        column_name: 'account_manager',
         operator: 'EQUALS',
         value_type: 'VARIABLE',
-        value_expression: ':user.id',
+        value_expression: ':user.email',
         applies_to_roles: [],
         applies_to_group_ids: [],
         applies_to_user_ids: [],
@@ -387,7 +428,7 @@ async function seedData() {
   // API connector (AF-500) for /api-connectors.
   try {
     const conn = await createApiConnectorViaApi(api, adminToken, {
-      name: `Payments API (sandbox) ${RUN_SUFFIX}`,
+      name: 'Payments API (sandbox)',
       baseUrl: 'https://api.stripe.com',
     });
     console.log(`[seed] api connector ${conn.id}`);
@@ -405,9 +446,9 @@ async function seedData() {
     const created = await api.post(`${apiB}/api/v1/api-connectors`, {
       headers: adminHeaders,
       data: {
-        name: `Inventory API ${RUN_SUFFIX}`,
+        name: 'Inventory API',
         protocol: 'REST',
-        base_url: MOCK_BASE,
+        base_url: INVENTORY_BASE,
         auth_method: 'NONE',
         ai_analysis_enabled: false,
         health_check_interval_minutes: 1,
@@ -425,7 +466,7 @@ async function seedData() {
       headers: adminHeaders,
       data: {
         schema_type: 'OPENAPI',
-        source_url: `${MOCK_BASE}/specs/inventory.json`,
+        source_url: `${INVENTORY_BASE}/specs/inventory.json`,
         refresh_interval_minutes: 60,
       },
     });
@@ -451,6 +492,7 @@ async function seedData() {
           connectorId: connId,
           verb: 'GET',
           requestPath: '/items',
+          operationId: 'listItems',
           justification: 'Nightly stock reconciliation',
         });
         await waitForApiRequestStatus(api, reviewerToken, call.id, 'APPROVED', 20_000);
@@ -472,11 +514,11 @@ async function seedData() {
   }
 
   // Retention policy (AF-499) for /admin/lifecycle/policies. Targets a real
-  // table in the in-stack AccessFlow DB the datasource points at.
+  // table of the shop database.
   try {
     const rp = await createRetentionPolicyViaApi(api, adminToken, ds.id, {
-      name: `Purge stale audit rows ${RUN_SUFFIX}`,
-      targetTable: 'audit_log',
+      name: 'Delete old sign-in records',
+      targetTable: 'login_events',
       timestampColumn: 'occurred_at',
       retentionWindow: 'P365D',
       action: 'HARD_DELETE',
@@ -490,7 +532,7 @@ async function seedData() {
   // lists a populated OPEN campaign row.
   try {
     const campaign = await createAttestationCampaignViaApi(api, adminToken, {
-      name: `Quarterly access review ${RUN_SUFFIX}`,
+      name: 'Quarterly access review',
       scope: 'ORGANIZATION',
       pendingDefault: 'KEEP',
     });
@@ -523,7 +565,7 @@ async function seedData() {
   };
   try {
     const pipeline = await createDeploymentPipelineViaApi(api, adminToken, {
-      name: `Checkout service ${RUN_SUFFIX}`,
+      name: 'Checkout service',
       provider: 'GITHUB_ACTIONS',
       repositoryUrl: 'https://github.com/acme/checkout-service',
     });
@@ -561,7 +603,7 @@ async function seedData() {
         pipelineId: pipeline.id,
         environment: i === 0 ? 'production' : 'staging',
         version: versions[i],
-        externalRunId: `ci-run-${RUN_SUFFIX}-${i}`,
+        externalRunId: String(CI_RUN + i),
         commitSha: i === 0 ? '9f2c1ab4d7e83b5619ac0f2d4e7b81c3a5d69e07' : '3b7e5d1c9a24f80e6b1d3c5a7f9e2b4d6c8a0f13',
         justification:
           i === 0
@@ -602,7 +644,7 @@ async function seedData() {
       pipelineId: pipeline.id,
       environment: 'staging',
       version: 'v4.11.2',
-      externalRunId: `ci-run-${RUN_SUFFIX}-rollback`,
+      externalRunId: String(CI_RUN - 4),
       justification: 'Ship the search relevance rebuild.',
     });
     await waitForDeploymentStatus(api, reviewerToken, rolled.id, 'PENDING_REVIEW', 20_000).catch(
@@ -628,7 +670,7 @@ async function seedData() {
         pipelineId: deploy.pipelineId,
         environment: 'canary',
         version: 'v4.12.0',
-        externalRunId: `ci-run-${RUN_SUFFIX}-canary`,
+        externalRunId: String(CI_RUN + 2),
         commitSha: '9f2c1ab4d7e83b5619ac0f2d4e7b81c3a5d69e07',
         justification: 'Canary the checkout hotfix before it reaches production.',
       });
@@ -653,11 +695,10 @@ async function seedData() {
   // rows do appear org-wide: the three migrations in the queries list (the pending one in the
   // reviewer's queue too), and the deployment and pipeline in the deployment lists.
   // The admin submits the queries and triggers the deployment (a link must be visible to the
-  // triggering key); the reviewer approves two, so the card reads "2 of 3 ready". Never executed:
-  // the datasource is the stack's own database.
+  // triggering key); the reviewer approves two, so the card reads "2 of 3 ready". Never executed.
   try {
     const orders = await createDeploymentPipelineViaApi(api, adminToken, {
-      name: `Orders service ${RUN_SUFFIX}`,
+      name: 'Orders service',
       provider: 'GITHUB_ACTIONS',
       repositoryUrl: 'https://github.com/acme/orders-service',
     });
@@ -686,7 +727,7 @@ async function seedData() {
       pipelineId: orders.id,
       environment: 'production',
       version: 'v2.3.0',
-      externalRunId: `ci-run-${RUN_SUFFIX}-orders`,
+      externalRunId: String(CI_RUN + 3),
       commitSha: '5d8e2a17c4b93f06e1a7d2c58b4f90e3a6c17d24',
       justification: 'Payment retries: ship the retry counter with its migrations.',
       queryRequestIds: linkedIds,
@@ -710,7 +751,7 @@ async function seedData() {
     mockAiConfigId: mockAi.id,
     inventoryConnectorId: apiConnectorId,
     deploymentPipelineId: deploy.pipelineId,
-    runSuffix: RUN_SUFFIX,
+    ciRun: CI_RUN + 10,
   });
 
   // #926 — the stack's baseline is database-only, which hides the API and Deployments nav
@@ -725,8 +766,33 @@ async function seedData() {
     console.warn(`  [warn] governance domains: ${(e as Error).message}`);
   }
 
+  // Classified columns, so the compliance report has something to report on. Last: the report
+  // reads the tags as they are now, and a tag raises the risk of every query after it.
+  await createClassificationTagViaApi(api, adminToken, ds.id, {
+    tableName: 'public.customers',
+    columnName: 'email',
+    classifications: ['PII'],
+  });
+  await createClassificationTagViaApi(api, adminToken, ds.id, {
+    tableName: 'public.payments',
+    classifications: ['FINANCIAL'],
+  });
+
   // #1470 — the welcome card would push the dashboard down in every capture that shows it.
-  await dismissWelcomeViaApi(api, adminToken);
+  // A release older than the card has no such endpoint.
+  await dismissWelcomeViaApi(api, adminToken).catch((e: Error) => {
+    console.warn(`  [warn] welcome card: ${e.message}`);
+  });
+
+  // Read notifications, so the bell does not show a "99+" badge in every capture. They are written
+  // asynchronously; give the last ones a moment to arrive.
+  await new Promise((r) => setTimeout(r, 5_000));
+  for (const token of [adminToken, reviewerToken]) {
+    const res = await api.post(`${apiB}/api/v1/notifications/read-all`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok()) console.warn(`  [warn] mark notifications read: ${res.status()}`);
+  }
 
   await api.dispose();
   return {
@@ -739,7 +805,10 @@ async function seedData() {
   };
 }
 
+let currentTheme: 'light' | 'dark' = 'light';
+
 async function setTheme(page: Page, theme: 'light' | 'dark') {
+  currentTheme = theme;
   await page.evaluate((t) => {
     const k = 'af-preferences';
     const raw = localStorage.getItem(k);
@@ -835,6 +904,14 @@ async function prepUsersInvite(page: Page) {
   await page.waitForTimeout(300);
 }
 
+async function prepUsersCreate(page: Page) {
+  await gotoAndSettle(page, '/admin/users');
+  await page.locator('.ant-dropdown-trigger', { has: page.locator('.anticon-plus') }).first().click();
+  await page.getByRole('menuitem', { name: /password/i }).first().click();
+  await page.locator('.ant-modal, .ant-drawer').first().waitFor({ state: 'visible' });
+  await page.waitForTimeout(500);
+}
+
 async function prepDatasourcesCreate(page: Page) {
   await gotoAndSettle(page, '/datasources/new');
   await page.waitForTimeout(500);
@@ -880,17 +957,10 @@ async function prepSystemSmtpEdit(page: Page) {
   const title = page.getByText('System SMTP', { exact: true }).first();
   await title.waitFor({ state: 'visible', timeout: 10_000 });
   await title.scrollIntoViewIfNeeded();
-  // The Edit button sits in a Space alongside the title. Scope to its
-  // wrapper: nearest ancestor whose textContent has both "System SMTP" and a
-  // button. Easiest: locate by role within the surrounding parent div.
-  const editBtn = title
-    .locator('xpath=ancestor::div[1]/..')
-    .getByRole('button', { name: /^Edit$/i });
-  if ((await editBtn.count()) > 0) {
-    await editBtn.first().click();
-    await page.locator('.ant-modal').first().waitFor({ state: 'visible' });
-    await page.waitForTimeout(300);
-  }
+  // By text: the button's accessible name also carries its icon's label ("edit Edit").
+  await page.locator('button', { hasText: /^Edit$/ }).first().click();
+  await page.locator('.ant-modal').first().waitFor({ state: 'visible' });
+  await page.waitForTimeout(300);
 }
 
 async function prepOAuth2Google(page: Page) {
@@ -911,24 +981,42 @@ async function prepSamlConfig(page: Page) {
   await page.waitForTimeout(500);
 }
 
+const EDITOR_SQL = `SELECT c.id, c.full_name, COUNT(o.id) AS order_count
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id, c.full_name
+ORDER BY order_count DESC
+LIMIT 25;`;
+
 async function prepEditor(page: Page) {
+  // The editor restores an unsent draft from this tab's sessionStorage and saves it again on the
+  // way out, so drop it after leaving the page and before opening it.
+  await gotoAndSettle(page, '/queries');
+  await page.evaluate(() => {
+    for (const k of Object.keys(sessionStorage)) {
+      if (k.startsWith('af-editor-draft:')) sessionStorage.removeItem(k);
+    }
+  });
   await gotoAndSettle(page, '/editor');
-  // Pick the seeded datasource if a select exists.
-  const dsSelect = page.locator('[data-testid="editor-datasource"]').or(page.locator('.ant-select').first());
-  if (await dsSelect.count()) {
-    try {
-      await dsSelect.first().click();
-      const opt = page.locator('.ant-select-item-option').filter({ hasText: /Sample Postgres/i }).first();
-      if (await opt.count()) await opt.click();
-    } catch { /* ignore — editor may render without a selector */ }
-  }
-  // Type sample SQL into CodeMirror.
+  await page.locator('.ant-select').first().click();
+  await page.locator('.ant-select-item-option').filter({ hasText: 'Shop analytics' }).first().click();
+  // The schema tree is the last thing to arrive; the editor is rebuilt with its completions then.
+  await page.getByText('login_events').first().waitFor({ state: 'visible', timeout: 15_000 });
+  await page.waitForTimeout(500);
   const cm = page.locator('.cm-content').first();
-  if (await cm.count()) {
-    await cm.click();
-    await page.keyboard.type('SELECT u.id, u.email, COUNT(q.id) AS query_count\nFROM users u\nLEFT JOIN query_requests q ON q.submitted_by = u.id\nGROUP BY u.id, u.email\nORDER BY query_count DESC\nLIMIT 25;', { delay: 1 });
-  }
-  await page.waitForTimeout(800);
+  await cm.click();
+  // insertText, not typing: keystrokes trigger auto-indent and bracket completion.
+  await page.keyboard.insertText(EDITOR_SQL);
+  const shown = (await page.locator('.cm-line').allTextContents()).join('\n');
+  if (shown.trim() !== EDITOR_SQL) throw new Error(`the editor shows something else:\n${shown}`);
+  await page.waitForTimeout(1_200);
+}
+
+async function prepEditorAnalyzed(page: Page) {
+  await prepEditor(page);
+  await page.getByRole('button', { name: /Analyze/ }).first().click();
+  await page.getByText(/Click Analyze to run/).waitFor({ state: 'hidden', timeout: 20_000 });
+  await page.waitForTimeout(1_500);
 }
 
 async function prepEditorSchedule(page: Page) {
@@ -1165,7 +1253,7 @@ async function prepApiConnectorLimits(page: Page, connectorId: string) {
   await usage.waitFor({ state: 'visible', timeout: 15_000 });
   await usage.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   // The usage chart draws itself in; let the animation finish.
-  await page.waitForTimeout(2_500);
+  await page.waitForTimeout(6_000);
 }
 
 async function prepDeploymentLinkedChanges(page: Page, requestId: string) {
@@ -1392,8 +1480,28 @@ async function main() {
   } else {
     seed = await seedData();
   }
+  if (process.env.SEED_ONLY) {
+    // Lets the captures run as several SKIP_SEED processes side by side, each with its own ONLY.
+    console.log(
+      [
+        'export SKIP_SEED=1',
+        `SEEDED_DATASOURCE_ID=${seed.datasourceId}`,
+        `SEEDED_DEPLOYMENT_PIPELINE_ID=${seed.deploymentPipelineId ?? ''}`,
+        `SEEDED_DEPLOYMENT_REQUEST_ID=${seed.deploymentRequestId ?? ''}`,
+        `SEEDED_VERIFICATION_REQUEST_ID=${seed.verificationRequestId ?? ''}`,
+        `SEEDED_LINKED_REQUEST_ID=${seed.linkedRequestId ?? ''}`,
+        `SEEDED_API_CONNECTOR_ID=${seed.apiConnectorId ?? ''}`,
+      ].join(' '),
+    );
+    return;
+  }
 
-  const browser = await chromium.launch();
+  // CAPTURE_HOST_RULES lets a stack on other host ports still look like the default one in the
+  // screenshots, e.g. "MAP localhost:5173 127.0.0.1:25173, MAP localhost:8080 127.0.0.1:28080".
+  const hostRules = process.env.CAPTURE_HOST_RULES;
+  const browser = await chromium.launch(
+    hostRules ? { args: [`--host-resolver-rules=${hostRules}`] } : {},
+  );
   const context = await browser.newContext({
     viewport: VIEWPORT,
     baseURL: BASE,
@@ -1416,6 +1524,22 @@ async function main() {
     });
   });
 
+  // The theme is saved on the account, so captures running side by side would switch each other's
+  // images between light and dark. Read the account's preferences, with this run's own theme, and
+  // write nothing back. A release older than the endpoint answers 404, which is passed on.
+  await context.route('**/api/v1/me/preferences', async (route) => {
+    // Sent by this script, not the browser, so CAPTURE_HOST_RULES does not apply: name the API.
+    const response = await route.fetch({
+      url: `${apiBase()}/api/v1/me/preferences`,
+      method: 'GET',
+      postData: undefined,
+    });
+    if (!response.ok()) return route.fulfill({ response });
+    const body = (await response.json()) as { preferences: Record<string, unknown> };
+    body.preferences = { ...body.preferences, 'ui.theme': currentTheme };
+    return route.fulfill({ response, json: body });
+  });
+
   await loginUi(page);
   // Prime af-preferences once. On a fresh browser the first write does not always stick — the
   // run's first capture then shows the setup-progress banner the preferences hide.
@@ -1429,6 +1553,7 @@ async function main() {
   const targets: Target[] = [
     // Admin pages
     { name: 'users-invite', prep: prepUsersInvite },
+    { name: 'users-create', prep: prepUsersCreate },
     { name: 'datasources-create', prep: prepDatasourcesCreate },
     { name: 'review-plans-create', prep: prepReviewPlansCreate },
     { name: 'review-plans-templates', prep: prepReviewPlansTemplates },
@@ -1439,7 +1564,7 @@ async function main() {
     { name: 'saml-config', prep: prepSamlConfig },
 
     // End-user pages
-    { name: 'editor', prep: prepEditor },
+    { name: 'editor', prep: prepEditorAnalyzed },
     { name: 'queries-list', prep: prepQueriesList },
     { name: 'editor-schedule', prep: prepEditorSchedule },
     { name: 'editor-query-templates', prep: prepEditorTemplates },
@@ -1584,7 +1709,7 @@ async function main() {
   }
 
   await browser.close();
-  console.log(`[done] PNGs in ${OUT_DIR}`);
+  console.log(`[done] screenshots in ${OUT_DIR}`);
 }
 
 main().catch((err) => {

@@ -735,10 +735,17 @@ Fonts are self-hosted in `fonts/` precisely so this policy can stay `'self'` —
 ### Product screenshots
 
 `images/docs/` holds **lossless WebP**, not PNG — pixel-identical to a PNG screenshot but
-~70% smaller — 4.3 MB across 102 files. They are written by
+~70% smaller — 4.5 MB across 106 files. They are written by
 [`e2e/screenshots/capture.ts`](../e2e/screenshots/capture.ts), which encodes through `sharp`
 because Playwright can only emit PNG/JPEG. **That script is the only writer** — do not add
 PNGs alongside, or the two formats will drift and the site will serve stale screenshots.
+
+The script shows an invented company, "Acme Shop", with its own small shop database — the same one
+as in the walkthrough video. How to run it, and how to get a released version number into the
+corner of the images, is in [`e2e/README.md`](../e2e/README.md) → "Website screenshots". After a
+run, **compare each `alt` text and caption with its new image**: numbers and names change with the
+seeded data, and nothing tests that they still agree. `node e2e/screenshots/list-alt-texts.mjs` prints
+them all, grouped by image.
 
 The directory is named `docs/` for historical reasons; since
 [#790](https://github.com/bablsoft/accessflow/issues/790) the marketing pages draw from it too,
