@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.notifications.internal.persistence.entity.Notific
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import com.bablsoft.accessflow.notifications.internal.strategy.EmailNotificationStrategy;
 import com.bablsoft.accessflow.notifications.internal.strategy.NotificationChannelStrategy;
+import com.bablsoft.accessflow.notifications.internal.strategy.SlackDirectMessageSender;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -36,7 +37,8 @@ import java.util.UUID;
  *
  * <p>A recipient's own settings (#1484) take them off the inbox and the email, which address people.
  * Every other channel belongs to the organization and gets the context as it was built. An email that a
- * recipient wants later goes to the {@link NotificationDigestQueue} instead (#1485).
+ * recipient wants later goes to the {@link NotificationDigestQueue} instead (#1485). A recipient can also
+ * ask for a personal Slack message, which is sent in addition to all of these (#1486).
  *
  * <p>The recipients' inbox rows are written first and commit by themselves, in
  * {@link UserNotificationService#recordForUsers}'s own transaction, as long as the caller holds
@@ -53,6 +55,7 @@ class NotificationDispatcher {
     private final SystemEmailFallback systemEmailFallback;
     private final NotificationDeliveryPlanner deliveryPlanner;
     private final NotificationDigestQueue digestQueue;
+    private final SlackDirectMessageSender slackDirectMessageSender;
     private final Clock clock;
     private final Map<NotificationChannelType, NotificationChannelStrategy> strategies;
 
@@ -63,6 +66,7 @@ class NotificationDispatcher {
                            SystemEmailFallback systemEmailFallback,
                            NotificationDeliveryPlanner deliveryPlanner,
                            NotificationDigestQueue digestQueue,
+                           SlackDirectMessageSender slackDirectMessageSender,
                            Clock clock,
                            List<NotificationChannelStrategy> strategyBeans) {
         this.contextBuilder = contextBuilder;
@@ -72,6 +76,7 @@ class NotificationDispatcher {
         this.systemEmailFallback = systemEmailFallback;
         this.deliveryPlanner = deliveryPlanner;
         this.digestQueue = digestQueue;
+        this.slackDirectMessageSender = slackDirectMessageSender;
         this.clock = clock;
         var map = new EnumMap<NotificationChannelType, NotificationChannelStrategy>(
                 NotificationChannelType.class);
@@ -178,8 +183,8 @@ class NotificationDispatcher {
         deliver(NotificationEventType.SENSITIVE_RESULT_EXPORTED, contextOpt.get());
     }
 
-    /** Dispatch an approved-erasure notification (AF-499) to the submitter's inbox. It reaches no
-     *  channel — see {@code resolveChannels}. */
+    /** Dispatch an approved-erasure notification (AF-499) to its submitter. It reaches no channel —
+     *  see {@code resolveChannels}. */
     void dispatchErasureApproved(ErasureRequestApprovedEvent event) {
         var contextOpt = contextBuilder.buildLifecycleErasure(event);
         if (contextOpt.isEmpty()) {
@@ -300,6 +305,15 @@ class NotificationDispatcher {
             }
         }
         maybeDeliverViaSystemSmtp(emailCtx, channels, emailChannelDelivered);
+        sendSlackDirectMessages(ctx, plan.slackDm());
+    }
+
+    private void sendSlackDirectMessages(NotificationContext ctx, Set<UUID> recipientIds) {
+        try {
+            slackDirectMessageSender.send(ctx, recipientIds);
+        } catch (RuntimeException ex) {
+            log.error("Failed to send {} as Slack direct messages", ctx.eventType(), ex);
+        }
     }
 
     /**
@@ -488,7 +502,7 @@ class NotificationDispatcher {
                     .toList();
         }
         if (eventType == NotificationEventType.ERASURE_APPROVED) {
-            // In-app only, like an approved access request: the notice is the submitter's own.
+            // No channel, like an approved access request: the notice is the submitter's own.
             // The context names the request's datasource, so without this rule the datasource's
             // review-plan channels would receive it, as a message laid out for a query.
             return List.of();

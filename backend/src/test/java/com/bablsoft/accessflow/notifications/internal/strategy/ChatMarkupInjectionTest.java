@@ -321,7 +321,8 @@ class ChatMarkupInjectionTest {
         var read = new int[3];
         SoftAssertions.assertSoftly(softly -> {
             for (var event : NotificationEventType.values()) {
-                for (var shape : List.of("", "deploymentRequestId", "attestationCampaignId", "dataBudget")) {
+                for (var shape : List.of("", "deploymentRequestId", "attestationCampaignId", "dataBudget",
+                        "apiRequestId")) {
                     var ctx = contextFullOfMarkup(event, shape);
                     var what = event + (shape.isEmpty() ? "" : " with " + shape);
                     read[0] += readSlack(softly, ctx, what);
@@ -331,7 +332,7 @@ class ChatMarkupInjectionTest {
             }
         });
         // Each event shows at least a name or a person; fewer would mean nothing was read.
-        var expected = NotificationEventType.values().length * 4;
+        var expected = NotificationEventType.values().length * 5;
         assertThat(read[0]).as("Slack fields read").isGreaterThan(expected);
         assertThat(read[1]).as("Discord fields read").isGreaterThan(expected);
         assertThat(read[2]).as("Teams facts read").isGreaterThan(expected);

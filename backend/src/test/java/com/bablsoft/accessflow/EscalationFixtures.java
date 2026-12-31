@@ -37,6 +37,8 @@ public final class EscalationFixtures {
                 + "(SELECT id FROM datasources WHERE organization_id IN " + orgs + ")");
         jdbc.execute("DELETE FROM datasources WHERE organization_id IN " + orgs);
         jdbc.execute("DELETE FROM review_plans WHERE organization_id IN " + orgs);
+        jdbc.execute("DELETE FROM user_slack_mapping WHERE organization_id IN " + orgs);
+        jdbc.execute("DELETE FROM slack_app_config WHERE organization_id IN " + orgs);
         jdbc.execute("DELETE FROM users WHERE organization_id IN " + orgs);
         jdbc.execute("DELETE FROM organizations WHERE name = '" + ORG_NAME + "'");
     }

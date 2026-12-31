@@ -5,17 +5,22 @@ import com.bablsoft.accessflow.notifications.api.NotificationCategoryPreferenceV
 import com.bablsoft.accessflow.notifications.api.NotificationPreferenceConcurrentUpdateException;
 import com.bablsoft.accessflow.notifications.api.NotificationPreferenceInvalidException;
 import com.bablsoft.accessflow.notifications.api.NotificationPreferenceInvalidException.Reason;
+import com.bablsoft.accessflow.notifications.api.SlackAppConfigService;
+import com.bablsoft.accessflow.notifications.api.SlackAppConfigView;
 import com.bablsoft.accessflow.notifications.api.UpdateNotificationPreferencesCommand;
 import com.bablsoft.accessflow.notifications.api.UpdateNotificationPreferencesCommand.CategoryPreference;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserNotificationCategoryPreferenceEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserNotificationPreferenceEntity;
+import com.bablsoft.accessflow.notifications.internal.persistence.entity.UserSlackMappingEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserNotificationCategoryPreferenceRepository;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserNotificationPreferenceRepository;
+import com.bablsoft.accessflow.notifications.internal.persistence.repo.UserSlackMappingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -65,6 +70,8 @@ class DefaultNotificationPreferenceServiceTest {
 
     @Mock UserNotificationPreferenceRepository preferences;
     @Mock UserNotificationCategoryPreferenceRepository categoryPreferences;
+    @Mock SlackAppConfigService slackAppConfigService;
+    @Mock UserSlackMappingRepository slackMappings;
     @Captor ArgumentCaptor<Iterable<UserNotificationCategoryPreferenceEntity>> savedCategories;
 
     private final UUID organizationId = UUID.randomUUID();
@@ -74,7 +81,7 @@ class DefaultNotificationPreferenceServiceTest {
     @BeforeEach
     void setUp() {
         service = new DefaultNotificationPreferenceService(preferences, categoryPreferences,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                slackAppConfigService, slackMappings, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(preferences.saveAndFlush(any())).thenAnswer(inv -> {
             UserNotificationPreferenceEntity row = inv.getArgument(0);
             if (row.getVersion() == null) {
@@ -137,6 +144,42 @@ class DefaultNotificationPreferenceServiceTest {
                         true, false, true, false));
         assertThat(view.categories()).filteredOn(c -> c.category() != MY_REQUESTS)
                 .allMatch(NotificationCategoryPreferenceView::inApp);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "active,   true,  true",
+            "active,   false, false",
+            "inactive, true,  false",
+            "none,     true,  false"})
+    void aSlackMessageNeedsAnActiveAppAndALinkedAccount(String app, boolean linked, boolean available) {
+        slack(app, linked);
+
+        assertThat(service.get(organizationId, userId).slackDmAvailable()).isEqualTo(available);
+        assertThat(service.update(organizationId, userId, new UpdateNotificationPreferencesCommand(
+                null, null, null, 8, 0, List.of())).slackDmAvailable()).isEqualTo(available);
+    }
+
+    @Test
+    void theSlackMessageCanBeSwitchedOnBeforeTheAccountIsLinked() {
+        slack("active", false);
+
+        var view = service.update(organizationId, userId, new UpdateNotificationPreferencesCommand(
+                null, null, null, 8, 0,
+                List.of(new CategoryPreference(MY_REQUESTS, true, IMMEDIATE, true, true))));
+
+        assertThat(view.slackDmAvailable()).isFalse();
+        assertThat(savedCategoryRows()).singleElement()
+                .satisfies(row -> assertThat(row.isSlackDm()).isTrue());
+    }
+
+    private void slack(String app, boolean linked) {
+        lenient().when(slackAppConfigService.get(organizationId)).thenReturn(app.equals("none")
+                ? Optional.empty()
+                : Optional.of(new SlackAppConfigView(UUID.randomUUID(), organizationId, "A1", "C1",
+                        app.equals("active"), true, true, NOW, NOW)));
+        lenient().when(slackMappings.findByUserId(userId))
+                .thenReturn(linked ? Optional.of(new UserSlackMappingEntity()) : Optional.empty());
     }
 
     /** A save that commits between the two reads must end in a 409, not in old categories that look new. */

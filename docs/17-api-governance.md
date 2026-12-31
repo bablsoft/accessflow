@@ -1738,7 +1738,9 @@ carries `outcome_unknown=true` when its outcome could not be saved; a synchronou
 Notifications add `API_REQUEST_SUBMITTED`/`_APPROVED`/`_EXECUTED`/`_FAILED` event types. The
 notifications module's `ApiNotificationListener` consumes `ApiRequestReadyForReviewEvent` (alert
 reviewers + admins) and `ApiRequestDecidedEvent` (alert the submitter; break-glass executions alert
-admins), delivered as in-app + chat notifications (Slack / Discord / Teams / Telegram).
+admins). They reach the inbox and, for a user who asked for one, a
+[personal Slack direct message](08-notifications.md#personal-direct-messages) (#1486). They reach no chat
+channel, because a connector's review plan binds none, and send no email.
 Four connector-scoped events go to every active org admin on every active org channel, email
 included: `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, `API_CONNECTOR_DRIFT` (a refresh recorded drift
 findings — a new revision, or a seen-before one reported again; #895), `API_CONNECTOR_UNHEALTHY` (the
