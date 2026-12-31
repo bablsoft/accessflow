@@ -3867,6 +3867,12 @@
     "profile": "Ajustes del perfil",
     "sign_out": "Cerrar sesión"
   },
+  "help_menu": {
+    "open": "Ayuda y visitas guiadas",
+    "documentation": "Documentación",
+    "shortcuts": "Atajos de teclado",
+    "ask_assistant": "Preguntar al asistente de ayuda"
+  },
   "drivers": {
     "list": {
       "title": "Controladores JDBC personalizados",
@@ -7879,7 +7885,6 @@
   },
   "shortcuts": {
     "title": "Atajos de teclado",
-    "open": "Mostrar atajos de teclado",
     "group_global": "En cualquier lugar",
     "group_navigation": "Ir a una página",
     "group_review": "Cola de revisión",

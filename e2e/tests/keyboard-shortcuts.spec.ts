@@ -51,7 +51,8 @@ test.describe('keyboard shortcuts (#1478)', () => {
       await page.keyboard.press('ControlOrMeta+Shift+F');
       await expect(editor).toContainText('SELECT');
 
-      await page.getByRole('button', { name: 'Show keyboard shortcuts' }).click();
+      await page.getByRole('button', { name: 'Help and tours' }).click();
+      await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
       await expect(sheet.getByText('Run a dry run')).toBeVisible();
       await expect(sheet.getByText('Format the SQL while editing it')).toBeVisible();
       // This datasource has no AI, so there is no analysis to run.

@@ -3867,6 +3867,12 @@
     "profile": "个人资料设置",
     "sign_out": "退出登录"
   },
+  "help_menu": {
+    "open": "帮助与导览",
+    "documentation": "文档",
+    "shortcuts": "键盘快捷键",
+    "ask_assistant": "询问帮助助手"
+  },
   "drivers": {
     "list": {
       "title": "自定义 JDBC 驱动",
@@ -7879,7 +7885,6 @@
   },
   "shortcuts": {
     "title": "键盘快捷键",
-    "open": "显示键盘快捷键",
     "group_global": "任意位置",
     "group_navigation": "前往页面",
     "group_review": "审核队列",

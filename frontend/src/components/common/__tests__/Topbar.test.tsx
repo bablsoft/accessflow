@@ -26,6 +26,11 @@ vi.mock('@/api/notifications', () => ({
   },
 }));
 
+vi.mock('@/api/helpChat', async () => {
+  const actual = await vi.importActual<typeof import('@/api/helpChat')>('@/api/helpChat');
+  return { ...actual, fetchHelpChatAvailability: vi.fn().mockResolvedValue({ enabled: false }) };
+});
+
 const { Topbar } = await import('../Topbar');
 const { useAuthStore } = await import('@/store/authStore');
 const { websocketManager } = await import('@/realtime/websocketManager');
@@ -58,6 +63,13 @@ describe('Topbar', () => {
     expect(screen.queryByText(/enterprise/i)).toBeNull();
   });
 
+  it('has one Help button, between the notifications and the user menu', () => {
+    render(wrap(<Topbar onOpenMobileNav={vi.fn()} onOpenCommandPalette={vi.fn()} />));
+    const labels = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(labels.slice(-3)).toEqual(['Notifications', 'Help and tours', 'Open user menu']);
+    expect(labels.filter((label) => /help|shortcuts/i.test(label ?? ''))).toHaveLength(1);
+  });
+
   it('renders the notification bell, user menu trigger, and theme toggle', () => {
     render(wrap(<Topbar onOpenMobileNav={vi.fn()} onOpenCommandPalette={vi.fn()} />));
     expect(screen.getByLabelText('Notifications')).toBeInTheDocument();
@@ -68,7 +80,7 @@ describe('Topbar', () => {
 });
 
 describe('Topbar — keyboard shortcuts', () => {
-  it('opens the cheat sheet from its button', async () => {
+  it('opens the cheat sheet from the Help menu', async () => {
     render(
       wrap(
         <ShortcutProvider>
@@ -77,7 +89,8 @@ describe('Topbar — keyboard shortcuts', () => {
         </ShortcutProvider>,
       ),
     );
-    fireEvent.click(screen.getByLabelText('Show keyboard shortcuts'));
+    fireEvent.click(screen.getByLabelText('Help and tours'));
+    fireEvent.click(await screen.findByText('Keyboard shortcuts'));
     expect(await screen.findByText('Show this list')).toBeInTheDocument();
   });
 });

@@ -3,7 +3,6 @@ import {
   LogoutOutlined,
   MenuOutlined,
   MoonOutlined,
-  QuestionCircleOutlined,
   RightOutlined,
   SearchOutlined,
   SunOutlined,
@@ -15,8 +14,8 @@ import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
+import { HelpMenu } from '@/components/help/HelpMenu';
 import { shortcutHint } from '@/shortcuts/definitions';
-import { useShortcutSheet } from '@/shortcuts/useShortcut';
 import { buildNavGroups, settingsNavItem } from './Sidebar';
 import {
   activeNavEntry,
@@ -44,7 +43,6 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const connection = useConnectionStatus();
-  const { setOpen: setShortcutsOpen } = useShortcutSheet();
   const switchedOffWork = useSwitchedOffSurfaceWork(user);
   const settingsHub: NavEntry | null = isSettingsHub(location.pathname)
     ? { item: settingsNavItem(t) }
@@ -112,17 +110,6 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
         <span className="af-topbar-search-label">{t('command.open')}</span>
         <span className="kbd" aria-hidden>{shortcutHint('palette.open')}</span>
       </button>
-      <Tooltip title={t('shortcuts.open')}>
-        <button
-          type="button"
-          className="af-icon-btn hide-mobile"
-          aria-label={t('shortcuts.open')}
-          aria-haspopup="dialog"
-          onClick={() => setShortcutsOpen(true)}
-        >
-          <QuestionCircleOutlined />
-        </button>
-      </Tooltip>
       {connection !== 'idle' && (
         <Tooltip title={t(`realtime_status.${connection}`)}>
           <span
@@ -152,6 +139,7 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
       </div>
       <LanguageSwitcher />
       <NotificationBell />
+      <HelpMenu />
       <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
         <button
           className="af-user-menu-trigger"

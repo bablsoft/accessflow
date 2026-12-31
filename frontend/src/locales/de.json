@@ -3867,6 +3867,12 @@
     "profile": "Profileinstellungen",
     "sign_out": "Abmelden"
   },
+  "help_menu": {
+    "open": "Hilfe und Touren",
+    "documentation": "Dokumentation",
+    "shortcuts": "Tastenkürzel",
+    "ask_assistant": "Hilfe-Assistent fragen"
+  },
   "drivers": {
     "list": {
       "title": "Benutzerdefinierte JDBC-Treiber",
@@ -7879,7 +7885,6 @@
   },
   "shortcuts": {
     "title": "Tastenkürzel",
-    "open": "Tastenkürzel anzeigen",
     "group_global": "Überall",
     "group_navigation": "Zu einer Seite wechseln",
     "group_review": "Prüfungswarteschlange",
