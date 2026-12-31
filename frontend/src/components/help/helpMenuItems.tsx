@@ -1,7 +1,9 @@
 import type { MenuProps } from 'antd';
 import type { TFunction } from 'i18next';
 import { DOCS_BASE_URL } from '@/config/docs';
+import type { TourDef } from '@/components/tour/tourRegistry';
 import { shortcutHint } from '@/shortcuts/definitions';
+import type { TourId } from '@/types/api';
 
 export interface HelpMenuContext {
   t: TFunction;
@@ -10,6 +12,10 @@ export interface HelpMenuContext {
   /** Whether the welcome card has anything to say to this user, and can be brought back. */
   welcomeAvailable: boolean;
   showWelcome: () => void;
+  /** The tours to offer to this user, none on a narrow screen. */
+  tours: readonly TourDef[];
+  pathname: string;
+  startTour: (id: TourId) => void;
   openShortcuts: () => void;
   openAssistant: () => void;
 }
@@ -20,12 +26,32 @@ export function buildHelpMenuItems({
   assistantEnabled,
   welcomeAvailable,
   showWelcome,
+  tours,
+  pathname,
+  startTour,
   openShortcuts,
   openAssistant,
 }: HelpMenuContext): NonNullable<MenuProps['items']> {
+  const here = tours.filter(({ route }) => route === pathname);
+  const elsewhere = tours.filter(({ route }) => route !== pathname);
   return [
     ...(welcomeAvailable
       ? [{ key: 'getting-started', label: t('help_menu.getting_started'), onClick: showWelcome }]
+      : []),
+    ...(tours.length > 0
+      ? [
+          {
+            type: 'group' as const,
+            key: 'tours',
+            label: t('help_menu.tours'),
+            children: [...here, ...elsewhere].map((tour) => ({
+              key: `tour-${tour.id}`,
+              label: t(here.includes(tour) ? 'help_menu.tour_this_page' : `tour.${tour.id}.name`),
+              onClick: () => startTour(tour.id),
+            })),
+          },
+          { type: 'divider' as const },
+        ]
       : []),
     {
       key: 'documentation',

@@ -3889,14 +3889,57 @@
       "first_query": "Open editor",
       "review_queue": "Open queue"
     },
+    "take_tour": "Take the tour",
     "dismiss": "Dismiss"
   },
   "help_menu": {
     "getting_started": "Getting started",
+    "tours": "Guided tours",
+    "tour_this_page": "Tour this page",
     "open": "Help and tours",
     "documentation": "Documentation",
     "shortcuts": "Keyboard shortcuts",
     "ask_assistant": "Ask the help assistant"
+  },
+  "tour": {
+    "unavailable": "There is nothing to show on this page right now. Try the tour again later.",
+    "controls": {
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Finish",
+      "progress": "Step {{current}} of {{total}}"
+    },
+    "dashboard": {
+      "name": "Dashboard",
+      "dashboard_tiles": {
+        "title": "Your numbers at a glance",
+        "body": "These tiles count what is waiting for you and what you have in progress. Select one to see what is behind the number."
+      },
+      "dashboard_widgets": {
+        "title": "Your widgets",
+        "body": "Drag a widget by the handle in its corner to move it. The buttons on it change its width or collapse it."
+      },
+      "dashboard_customize": {
+        "title": "Choose what you see",
+        "body": "Show or hide widgets here. You can always go back to the default layout."
+      },
+      "nav_sidebar": {
+        "title": "Find your way around",
+        "body": "The menu takes you to the pages you work with. While it is expanded, you can pin the ones you need most."
+      },
+      "topbar_search": {
+        "title": "Jump anywhere",
+        "body": "Find a page by its name and go straight to it."
+      },
+      "topbar_notifications": {
+        "title": "Notifications",
+        "body": "The bell tells you when a request needs you or has been decided. The number on it counts what you have not read."
+      },
+      "topbar_help": {
+        "title": "Help is always here",
+        "body": "You can replay this tour from this menu at any time. The documentation is here too."
+      }
+    }
   },
   "drivers": {
     "list": {

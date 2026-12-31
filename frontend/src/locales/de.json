@@ -3889,14 +3889,57 @@
       "first_query": "Editor öffnen",
       "review_queue": "Warteschlange öffnen"
     },
+    "take_tour": "Tour starten",
     "dismiss": "Ausblenden"
   },
   "help_menu": {
     "getting_started": "Erste Schritte",
+    "tours": "Geführte Touren",
+    "tour_this_page": "Tour zu dieser Seite",
     "open": "Hilfe und Touren",
     "documentation": "Dokumentation",
     "shortcuts": "Tastenkürzel",
     "ask_assistant": "Hilfe-Assistent fragen"
+  },
+  "tour": {
+    "unavailable": "Auf dieser Seite gibt es gerade nichts zu zeigen. Versuchen Sie die Tour später noch einmal.",
+    "controls": {
+      "previous": "Zurück",
+      "next": "Weiter",
+      "finish": "Fertig",
+      "progress": "Schritt {{current}} von {{total}}"
+    },
+    "dashboard": {
+      "name": "Dashboard",
+      "dashboard_tiles": {
+        "title": "Ihre Zahlen auf einen Blick",
+        "body": "Diese Kacheln zählen, was auf Sie wartet und was Sie in Bearbeitung haben. Wählen Sie eine aus, um zu sehen, was hinter der Zahl steckt."
+      },
+      "dashboard_widgets": {
+        "title": "Ihre Widgets",
+        "body": "Ziehen Sie ein Widget am Griff in der Ecke, um es zu verschieben. Mit seinen Schaltflächen ändern Sie die Breite oder klappen es ein."
+      },
+      "dashboard_customize": {
+        "title": "Bestimmen Sie, was Sie sehen",
+        "body": "Hier blenden Sie Widgets ein oder aus. Zum Standardlayout können Sie jederzeit zurückkehren."
+      },
+      "nav_sidebar": {
+        "title": "So finden Sie sich zurecht",
+        "body": "Über das Menü erreichen Sie die Seiten, mit denen Sie arbeiten. Ist es ausgeklappt, können Sie die wichtigsten anheften."
+      },
+      "topbar_search": {
+        "title": "Direkt ans Ziel",
+        "body": "Suchen Sie eine Seite nach ihrem Namen und öffnen Sie sie direkt."
+      },
+      "topbar_notifications": {
+        "title": "Benachrichtigungen",
+        "body": "Die Glocke meldet, wenn eine Anfrage Sie braucht oder entschieden wurde. Die Zahl zeigt, wie viel Sie noch nicht gelesen haben."
+      },
+      "topbar_help": {
+        "title": "Hilfe ist immer hier",
+        "body": "Über dieses Menü können Sie die Tour jederzeit wiederholen. Auch die Dokumentation finden Sie hier."
+      }
+    }
   },
   "drivers": {
     "list": {

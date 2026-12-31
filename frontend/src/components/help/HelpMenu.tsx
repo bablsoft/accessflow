@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Dropdown, type MenuProps } from 'antd';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchHelpChatAvailability, helpChatKeys } from '@/api/helpChat';
+import { tourAnchor } from '@/components/tour/tourAnchor';
+import { useAvailableTours, useTour } from '@/components/tour/useTour';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
 import { normalizeKey } from '@/shortcuts/definitions';
 import { useShortcutSheet } from '@/shortcuts/useShortcut';
@@ -18,7 +20,8 @@ import { buildHelpMenuItems } from './helpMenuItems';
 export function HelpMenu() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  // State rather than a ref, because the entries below are built while rendering.
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const { setOpen: setShortcutsOpen } = useShortcutSheet();
   const setHelpChatOpen = usePreferencesStore((s) => s.setHelpChatOpen);
 
@@ -42,6 +45,10 @@ export function HelpMenu() {
     [user, t],
   );
 
+  const { pathname } = useLocation();
+  const tours = useAvailableTours();
+  const { startTour } = useTour();
+
   const items = buildHelpMenuItems({
     t,
     welcomeAvailable: ready && hasWelcome,
@@ -49,6 +56,9 @@ export function HelpMenu() {
       restoreWelcome();
       navigate('/dashboard');
     },
+    tours,
+    pathname,
+    startTour: (id) => startTour(id, button),
     assistantEnabled: availability?.enabled === true,
     openShortcuts: () => setShortcutsOpen(true),
     openAssistant: () => setHelpChatOpen(true),
@@ -58,7 +68,7 @@ export function HelpMenu() {
   // an entry opens returns it there too.
   const onOpenChange = (next: boolean) => {
     setOpen(next);
-    if (!next && document.activeElement?.closest('[role="menu"]')) buttonRef.current?.focus();
+    if (!next && document.activeElement?.closest('[role="menu"]')) button?.focus();
   };
 
   // The focus has moved on by the time the browser acts on the Enter that chose an entry. It would
@@ -86,7 +96,8 @@ export function HelpMenu() {
       autoFocus
     >
       <button
-        ref={buttonRef}
+        {...tourAnchor('topbar-help')}
+        ref={setButton}
         type="button"
         className="af-icon-btn"
         aria-label={t('help_menu.open')}

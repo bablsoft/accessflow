@@ -3,6 +3,7 @@ import { CheckCircleFilled } from '@ant-design/icons';
 import { Button } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useAvailableTours, useTour } from '@/components/tour/useTour';
 import { useGettingStarted } from '@/hooks/useGettingStarted';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
 import { usePendingReviewCounts } from '@/hooks/usePendingReviewCounts';
@@ -34,6 +35,8 @@ export function GettingStartedCard() {
   const { visible, personas, steps } = useGettingStarted();
   const { state, dismissWelcome } = useOnboardingState();
   const cardRef = useRef<HTMLElement>(null);
+  const { startTour } = useTour();
+  const tourOffered = useAvailableTours().some(({ id }) => id === 'dashboard');
 
   // The Help menu can bring the card back while the user is further down this page. It navigates
   // here each time it is chosen, which changes `visit`.
@@ -45,14 +48,27 @@ export function GettingStartedCard() {
   if (!visible || !user) return null;
 
   return (
-    <section ref={cardRef} className="af-getting-started" aria-label={t('onboarding.card_aria')}>
+    <section
+      ref={cardRef}
+      className="af-getting-started"
+      aria-label={t('onboarding.card_aria')}
+      tabIndex={-1}
+    >
       <header className="af-getting-started-header">
         <h2 className="af-getting-started-title">
           {t('onboarding.welcome.title', { name: userDisplay(user.display_name, user.email) })}
         </h2>
-        <Button size="small" type="text" onClick={dismissWelcome}>
-          {t('onboarding.dismiss')}
-        </Button>
+        <div className="af-getting-started-actions">
+          {tourOffered && !state.tours_seen.includes('dashboard') && (
+            // The button is gone once the tour is seen, so the focus comes back to the card.
+            <Button size="small" onClick={() => startTour('dashboard', cardRef.current)}>
+              {t('onboarding.take_tour')}
+            </Button>
+          )}
+          <Button size="small" type="text" onClick={dismissWelcome}>
+            {t('onboarding.dismiss')}
+          </Button>
+        </div>
       </header>
       <div className="af-getting-started-intro">
         {personas.requester && <p>{t('onboarding.welcome.requester')}</p>}

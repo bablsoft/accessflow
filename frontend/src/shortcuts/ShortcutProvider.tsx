@@ -6,7 +6,7 @@ import { createShortcutStore, type ShortcutStore } from './shortcutStore';
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="combobox"]';
 /** Worked with the keyboard, where a stray `A` must not approve the row behind them. */
 const POPUPS = '[role="menu"], .af-column-chooser, .af-saved-views';
-const OPEN_MODAL = '.ant-modal-wrap:not([style*="display: none"])';
+const OPEN_MODAL = '.ant-modal-wrap:not([style*="display: none"]), .ant-tour';
 const MODIFIER_KEYS = ['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'];
 const SEQUENCE_TIMEOUT_MS = 1000;
 

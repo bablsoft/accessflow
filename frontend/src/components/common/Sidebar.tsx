@@ -80,6 +80,7 @@ import { userDisplay } from '@/utils/userDisplay';
 import { roleLabel } from '@/utils/enumLabels';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { transitions } from '@/motion/transitions';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { Avatar } from './Avatar';
 import {
   activeNavEntry,
@@ -426,7 +427,10 @@ export function Sidebar({
 
   return (
     <>
-      <aside className={`af-sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}>
+      <aside
+        {...tourAnchor('nav-sidebar')}
+        className={`af-sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}
+      >
         <div className="af-sidebar-brand">
           <LogoMark size={26} className="af-logo-mark" />
           {!collapsed && (
