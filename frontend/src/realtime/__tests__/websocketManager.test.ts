@@ -43,6 +43,7 @@ class FakeWebSocket {
 
 vi.stubEnv('VITE_WS_URL', 'ws://test.local/ws');
 
+const { datasourceKeys } = await import('@/api/datasources');
 const { websocketManager } = await import('../websocketManager');
 
 function makeQueryClient(): { client: QueryClient; spy: ReturnType<typeof vi.fn> } {
@@ -318,6 +319,7 @@ describe('websocketManager', () => {
       data: { access_request_id: 'x-1', old_status: 'PENDING', new_status: 'APPROVED' },
     });
     expect(spy).toHaveBeenCalledWith({ queryKey: ['access-requests'] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: datasourceKeys.lists() });
   });
 
   it('an API_REQUEST_SUBMITTED notification refreshes the API review queue (#772)', () => {

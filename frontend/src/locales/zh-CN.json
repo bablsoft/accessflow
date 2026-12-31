@@ -3867,7 +3867,32 @@
     "profile": "个人资料设置",
     "sign_out": "退出登录"
   },
+  "onboarding": {
+    "card_aria": "入门",
+    "welcome": {
+      "title": "欢迎使用 AccessFlow，{{name}}",
+      "requester": "您在这里使用您的数据库。您的请求会先经过检查，其中一些需要等待他人批准。",
+      "reviewer": "您审核他人的请求：在执行之前批准或拒绝它们。",
+      "admin": "您是 AccessFlow 的管理员。在设置完成之前，页面顶部的清单会显示剩余的步骤。"
+    },
+    "steps": {
+      "datasource_access": "获取数据源的访问权限",
+      "datasource_access_pending": "您有一个访问申请正在等待处理。",
+      "first_query": "提交您的第一个查询",
+      "review_queue": "打开您的审核队列",
+      "review_queue_waiting_one": "有 {{count}} 个请求等待您处理。",
+      "review_queue_waiting_other": "有 {{count}} 个请求等待您处理。"
+    },
+    "step_done": "已完成",
+    "step_action": {
+      "datasource_access": "申请访问",
+      "first_query": "打开编辑器",
+      "review_queue": "打开队列"
+    },
+    "dismiss": "关闭"
+  },
   "help_menu": {
+    "getting_started": "入门",
     "open": "帮助与导览",
     "documentation": "文档",
     "shortcuts": "键盘快捷键",

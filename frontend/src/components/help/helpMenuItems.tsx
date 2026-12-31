@@ -7,6 +7,9 @@ export interface HelpMenuContext {
   t: TFunction;
   /** Whether the organization has the help assistant switched on. */
   assistantEnabled: boolean;
+  /** Whether the welcome card has anything to say to this user, and can be brought back. */
+  welcomeAvailable: boolean;
+  showWelcome: () => void;
   openShortcuts: () => void;
   openAssistant: () => void;
 }
@@ -15,10 +18,15 @@ export interface HelpMenuContext {
 export function buildHelpMenuItems({
   t,
   assistantEnabled,
+  welcomeAvailable,
+  showWelcome,
   openShortcuts,
   openAssistant,
 }: HelpMenuContext): NonNullable<MenuProps['items']> {
   return [
+    ...(welcomeAvailable
+      ? [{ key: 'getting-started', label: t('help_menu.getting_started'), onClick: showWelcome }]
+      : []),
     {
       key: 'documentation',
       label: (

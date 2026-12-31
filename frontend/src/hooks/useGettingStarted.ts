@@ -1,0 +1,119 @@
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { accessRequestKeys, listMyAccessRequests } from '@/api/accessRequests';
+import { dashboardKeys, fetchDashboardSummary } from '@/api/dashboard';
+import { datasourceKeys, listDatasources } from '@/api/datasources';
+import { useOnboardingState } from '@/hooks/useOnboardingState';
+import { useAuthStore } from '@/store/authStore';
+import { hasAnyPermission } from '@/utils/permissions';
+import { navEntryVisible, resolvePersonas, type Personas } from '@/utils/personas';
+
+export type GettingStartedStepId = 'datasource_access' | 'first_query' | 'review_queue';
+
+export interface GettingStartedStep {
+  id: GettingStartedStepId;
+  labelKey: string;
+  hintKey?: string;
+  done: boolean;
+  to: string;
+}
+
+export interface GettingStarted {
+  visible: boolean;
+  personas: Personas;
+  steps: GettingStartedStep[];
+}
+
+const NO_PERSONAS: Personas = { requester: false, reviewer: false, admin: false };
+
+const DATASOURCE_PROBE = { size: 1 } as const;
+// Only a pending one: the list also holds declined and expired requests.
+const ACCESS_REQUEST_PROBE = { status: 'PENDING', size: 1 } as const;
+
+/**
+ * The first steps of the signed-in user (#1470), ticked from what they have already done. A step
+ * whose page the sidebar does not offer them is left out, and so is one that could not be checked.
+ */
+export function useGettingStarted(): GettingStarted {
+  const { t } = useTranslation();
+  const user = useAuthStore((s) => s.user);
+  const { state, ready } = useOnboardingState();
+
+  const { personas, needsAccess, hasEditor } = useMemo(
+    () => ({
+      personas: user ? resolvePersonas(user, t) : NO_PERSONAS,
+      // The holders of these two are listed every datasource there is. When they have none, there is
+      // none to ask for either: the setup checklist tells them to add one.
+      needsAccess:
+        user !== null &&
+        navEntryVisible(user, t, 'request-access') &&
+        !hasAnyPermission(user, ['QUERY_ADMIN', 'DATASOURCE_MANAGE']),
+      hasEditor: user !== null && navEntryVisible(user, t, 'editor'),
+    }),
+    [user, t],
+  );
+
+  const wanted = ready && state.welcome_dismissed !== true;
+
+  const datasources = useQuery({
+    queryKey: datasourceKeys.list(DATASOURCE_PROBE),
+    queryFn: () => listDatasources(DATASOURCE_PROBE),
+    enabled: wanted && needsAccess,
+  });
+  const noDatasource = datasources.data?.total_elements === 0;
+  const pendingAccess = useQuery({
+    queryKey: accessRequestKeys.mine(ACCESS_REQUEST_PROBE),
+    queryFn: () => listMyAccessRequests(ACCESS_REQUEST_PROBE),
+    enabled: wanted && needsAccess && noDatasource,
+  });
+  // The dashboard's own cache entry, so it costs no request.
+  const summary = useQuery({
+    queryKey: dashboardKeys.summary(),
+    queryFn: fetchDashboardSummary,
+    enabled: wanted && hasEditor,
+  });
+
+  const steps: GettingStartedStep[] = [];
+  if (needsAccess && datasources.data) {
+    steps.push({
+      id: 'datasource_access',
+      labelKey: 'onboarding.steps.datasource_access',
+      ...(noDatasource &&
+        (pendingAccess.data?.total_elements ?? 0) > 0 && {
+          hintKey: 'onboarding.steps.datasource_access_pending',
+        }),
+      done: !noDatasource,
+      to: '/access-requests',
+    });
+  }
+  if (hasEditor && summary.data) {
+    steps.push({
+      id: 'first_query',
+      labelKey: 'onboarding.steps.first_query',
+      done: summary.data.status_counts.some(({ count }) => count > 0),
+      to: '/editor',
+    });
+  }
+  if (personas.reviewer) {
+    steps.push({
+      id: 'review_queue',
+      labelKey: 'onboarding.steps.review_queue',
+      done: state.steps.includes('review_queue'),
+      to: '/reviews',
+    });
+  }
+
+  const settled =
+    !(needsAccess && datasources.isPending) &&
+    !(needsAccess && noDatasource && pendingAccess.isPending) &&
+    !(hasEditor && summary.isPending);
+  const restored = state.welcome_dismissed === false;
+  const hasPersona = personas.requester || personas.reviewer || personas.admin;
+
+  return {
+    visible: wanted && hasPersona && settled && (restored || steps.some((step) => !step.done)),
+    personas,
+    steps,
+  };
+}

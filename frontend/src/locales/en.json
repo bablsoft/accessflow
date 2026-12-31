@@ -3867,7 +3867,32 @@
     "profile": "Profile settings",
     "sign_out": "Sign out"
   },
+  "onboarding": {
+    "card_aria": "Getting started",
+    "welcome": {
+      "title": "Welcome to AccessFlow, {{name}}",
+      "requester": "This is where you work with your databases. Your requests are checked first, and some of them wait for a colleague's approval.",
+      "reviewer": "You review other people's requests: approve or reject them before they run.",
+      "admin": "You administer AccessFlow. While setup is unfinished, a checklist at the top of the page shows what is left."
+    },
+    "steps": {
+      "datasource_access": "Get access to a datasource",
+      "datasource_access_pending": "You have an access request waiting for a decision.",
+      "first_query": "Submit your first query",
+      "review_queue": "Open your review queue",
+      "review_queue_waiting_one": "{{count}} request is waiting for you.",
+      "review_queue_waiting_other": "{{count}} requests are waiting for you."
+    },
+    "step_done": "Done",
+    "step_action": {
+      "datasource_access": "Request access",
+      "first_query": "Open editor",
+      "review_queue": "Open queue"
+    },
+    "dismiss": "Dismiss"
+  },
   "help_menu": {
+    "getting_started": "Getting started",
     "open": "Help and tours",
     "documentation": "Documentation",
     "shortcuts": "Keyboard shortcuts",
