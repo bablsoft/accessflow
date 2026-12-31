@@ -4,9 +4,13 @@ import com.bablsoft.accessflow.notifications.api.NotificationChannelConfigExcept
 import com.bablsoft.accessflow.notifications.api.NotificationChannelNotFoundException;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelSecretRequiredException;
 import com.bablsoft.accessflow.notifications.api.NotificationDeliveryException;
+import com.bablsoft.accessflow.notifications.api.NotificationPreferenceConcurrentUpdateException;
+import com.bablsoft.accessflow.notifications.api.NotificationPreferenceInvalidException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.MessageSource;
@@ -67,5 +71,26 @@ class NotificationsExceptionHandlerTest {
         assertThat(pd.getStatus()).isEqualTo(502);
         assertThat(pd.getProperties()).containsEntry("error", "NOTIFICATION_DELIVERY_FAILED");
         assertThat(pd.getDetail()).isEqualTo("error.notification_delivery_failed");
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void refusedPreferencesMapTo422WithTheReason(NotificationPreferenceInvalidException.Reason reason) {
+        var pd = handler.handlePreferencesInvalid(new NotificationPreferenceInvalidException(reason));
+        var wire = reason.name().toLowerCase(Locale.ROOT);
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getProperties())
+                .containsEntry("error", "NOTIFICATION_PREFERENCES_INVALID")
+                .containsEntry("reason", wire)
+                .containsKey("timestamp");
+        assertThat(pd.getDetail()).isEqualTo("error.notification_preferences." + wire);
+    }
+
+    @Test
+    void concurrentPreferenceUpdateMapsTo409() {
+        var pd = handler.handlePreferencesConcurrentUpdate(new NotificationPreferenceConcurrentUpdateException());
+        assertThat(pd.getStatus()).isEqualTo(409);
+        assertThat(pd.getProperties()).containsEntry("error", "NOTIFICATION_PREFERENCES_CONCURRENT_UPDATE");
+        assertThat(pd.getDetail()).isEqualTo("error.notification_preferences.concurrent_update");
     }
 }

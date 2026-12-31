@@ -67,4 +67,14 @@ class NotificationCategoriesTest {
         assertThat(NotificationCategories.digestible(category)).isEqualTo(digestible);
         assertThat(NotificationCategories.locked(category)).isEqualTo(locked);
     }
+
+    /** The two events {@link WebPushNotificationListener} pushes. */
+    @Test
+    void webPushIsSupportedForTheCategoryOfThePushedEventsOnly() {
+        assertThat(NotificationCategories.of(QUERY_SUBMITTED)).contains(NotificationCategory.REVIEW_REQUESTS);
+        assertThat(NotificationCategories.of(REVIEW_STAGE_ADVANCED))
+                .contains(NotificationCategory.REVIEW_REQUESTS);
+        assertThat(NotificationCategory.values()).filteredOn(NotificationCategories::pushSupported)
+                .containsExactly(NotificationCategory.REVIEW_REQUESTS);
+    }
 }
