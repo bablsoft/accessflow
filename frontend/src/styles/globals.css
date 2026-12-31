@@ -146,11 +146,32 @@ label[for] {
   cursor: pointer;
 }
 
+/* A guided tour scrolls to its target. The space is the padding of a page body, so a target at the
+   top of an unscrolled page stays where it is. No specificity: a tall target asks for more. */
+:where([data-tour]) {
+  scroll-margin-top: 20px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+
+  /* AntD measures a popup right after moving it from its hidden spot. The duration above would turn
+     that move into a transition, so the popup would be measured, and then placed, off-screen. The
+     placeholder is what a tour's panel is aligned to. */
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-mentions-dropdown,
+  .ant-menu-submenu-popup,
+  .ant-popover,
+  .ant-tooltip,
+  .ant-tour,
+  .ant-tour-target-placeholder {
+    transition-property: none !important;
   }
 }

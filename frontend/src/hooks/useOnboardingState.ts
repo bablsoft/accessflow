@@ -14,7 +14,12 @@ import type { MePreferences, OnboardingState, OnboardingStepId, TourId } from '@
 export const ONBOARDING_KEY = 'onboarding.state';
 
 const STEP_IDS: readonly OnboardingStepId[] = ['review_queue'];
-const TOUR_IDS: readonly TourId[] = ['dashboard', 'editor', 'reviews'];
+// A record, so that a new id does not compile until it is here: an id left out reads as not seen.
+const TOUR_IDS = Object.keys({
+  dashboard: true,
+  editor: true,
+  reviews: true,
+} satisfies Record<TourId, true>) as TourId[];
 
 type JsonObject = Record<string, unknown>;
 
