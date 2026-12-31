@@ -10,9 +10,12 @@ import com.bablsoft.accessflow.notifications.internal.push.WebPushSender;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
-import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.time.Clock;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,8 +26,10 @@ import java.util.function.Supplier;
  * (AF-444). Runs alongside the channel-based {@code NotificationDispatcher} but on the per-user
  * subscription model: it resolves the same recipients the {@code QUERY_SUBMITTED} channel
  * notification would target, looks up each recipient's stored subscriptions, and pushes a deep
- * link to the {@code /reviews/{id}/decide} step-up landing. Entirely best-effort — any failure is
- * logged and never affects the workflow transition.
+ * link to the {@code /reviews/{id}/decide} step-up landing. A recipient who turned push off, or is in
+ * their quiet hours, is left out (#1484). Entirely best-effort — any failure is
+ * logged and never affects the workflow transition. No handler opens a transaction, so none is held
+ * while the push services answer.
  *
  * <p>Lives in {@code notifications.internal} (not {@code .push}) so it can reach the package-private
  * {@link NotificationContextBuilder} that already encapsulates recipient resolution.
@@ -39,15 +44,19 @@ class WebPushNotificationListener {
     private final WebPushSender webPushSender;
     private final NotificationsProperties properties;
     private final MessageSource messageSource;
+    private final NotificationDeliveryPlanner deliveryPlanner;
+    private final Clock clock;
 
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onQueryReadyForReview(QueryReadyForReviewEvent event) {
         push(event.queryRequestId(), () -> contextBuilder
                 .build(NotificationEventType.QUERY_SUBMITTED, event.queryRequestId(), null, null, null));
     }
 
     /** #1365: the next stage's approvers get the same review-request push when a stage completes. */
-    @ApplicationModuleListener
+    @Async
+    @TransactionalEventListener
     void onReviewStageAdvanced(QueryReviewStageAdvancedEvent event) {
         push(event.queryRequestId(), () -> contextBuilder
                 .buildStageAdvanced(event.queryRequestId(), event.completedStage()));
@@ -59,7 +68,10 @@ class WebPushNotificationListener {
             if (context == null || context.recipients().isEmpty()) {
                 return;
             }
-            var recipientIds = context.recipients().stream().map(RecipientView::userId).toList();
+            var recipientIds = List.copyOf(deliveryPlanner.plan(context, clock.instant()).push());
+            if (recipientIds.isEmpty()) {
+                return;
+            }
             var subscriptions = subscriptionRepository.findByUserIdIn(recipientIds);
             if (subscriptions.isEmpty()) {
                 return;

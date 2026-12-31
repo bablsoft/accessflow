@@ -9,6 +9,8 @@ import com.bablsoft.accessflow.access.events.AccessGrantRevokedEvent;
 import com.bablsoft.accessflow.access.events.AccessRequestApprovedEvent;
 import com.bablsoft.accessflow.access.events.AccessRequestRejectedEvent;
 import com.bablsoft.accessflow.access.events.AccessRequestSubmittedEvent;
+import com.bablsoft.accessflow.notifications.api.NotificationCategory;
+import com.bablsoft.accessflow.notifications.api.NotificationEmailMode;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,7 +19,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -37,8 +41,10 @@ class AccessNotificationListenerTest {
 
     private AccessNotificationListener listener() {
         return new AccessNotificationListener(accessRequestLookupService, userNotificationService,
-                new ObjectMapper());
+                new ObjectMapper(), NotificationPreferenceFixtures.planner(storedPreferences));
     }
+
+    private final Map<UUID, EffectiveNotificationPreferences> storedPreferences = new HashMap<>();
 
     private final UUID requestId = UUID.randomUUID();
     private final UUID requesterId = UUID.randomUUID();
@@ -187,5 +193,39 @@ class AccessNotificationListenerTest {
 
         verify(userNotificationService, never())
                 .recordForUsers(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aReviewerWithTheBellOffIsLeftOut() {
+        var muted = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        bellOff(muted, NotificationCategory.REVIEW_REQUESTS);
+        when(accessRequestLookupService.findById(requestId))
+                .thenReturn(Optional.of(view(AccessGrantStatus.PENDING)));
+        when(accessRequestLookupService.findReviewerRecipients(requestId))
+                .thenReturn(Set.of(muted, other));
+
+        listener().onAccessRequestSubmitted(new AccessRequestSubmittedEvent(requestId, requesterId));
+
+        verify(userNotificationService).recordForUsers(
+                eq(NotificationEventType.ACCESS_REQUEST_SUBMITTED), eq(Set.of(other)),
+                eq(organizationId), eq(null), eq(null), eq(null), any());
+    }
+
+    @Test
+    void nothingIsRecordedWhenTheOnlyRecipientTurnedTheBellOff() {
+        bellOff(requesterId, NotificationCategory.ACCESS_AND_LIMITS);
+        when(accessRequestLookupService.findById(requestId))
+                .thenReturn(Optional.of(view(AccessGrantStatus.APPROVED)));
+
+        listener().onAccessRequestApproved(new AccessRequestApprovedEvent(requestId, UUID.randomUUID()));
+
+        verify(userNotificationService, never())
+                .recordForUsers(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    private void bellOff(UUID userId, NotificationCategory category) {
+        storedPreferences.put(userId, NotificationPreferenceFixtures.with(NotificationPreferenceFixtures
+                .choice(category, false, NotificationEmailMode.IMMEDIATE, true, false)));
     }
 }

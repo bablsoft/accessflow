@@ -17,8 +17,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Clock;
+import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +32,9 @@ import java.util.UUID;
  * <p>All per-channel exceptions are caught individually so a misconfigured channel cannot
  * affect any other delivery, and listeners can swallow the dispatcher's own exceptions to
  * keep the workflow state machine isolated from notification failures.
+ *
+ * <p>A recipient's own settings (#1484) take them off the inbox and the email, which address people.
+ * Every other channel belongs to the organization and gets the context as it was built.
  *
  * <p>The recipients' inbox rows are written first and commit by themselves, in
  * {@link UserNotificationService#recordForUsers}'s own transaction, as long as the caller holds
@@ -45,6 +49,8 @@ class NotificationDispatcher {
     private final UserNotificationService userNotificationService;
     private final ObjectMapper objectMapper;
     private final SystemEmailFallback systemEmailFallback;
+    private final NotificationDeliveryPlanner deliveryPlanner;
+    private final Clock clock;
     private final Map<NotificationChannelType, NotificationChannelStrategy> strategies;
 
     NotificationDispatcher(NotificationContextBuilder contextBuilder,
@@ -52,12 +58,16 @@ class NotificationDispatcher {
                            UserNotificationService userNotificationService,
                            ObjectMapper objectMapper,
                            SystemEmailFallback systemEmailFallback,
+                           NotificationDeliveryPlanner deliveryPlanner,
+                           Clock clock,
                            List<NotificationChannelStrategy> strategyBeans) {
         this.contextBuilder = contextBuilder;
         this.channelRepository = channelRepository;
         this.userNotificationService = userNotificationService;
         this.objectMapper = objectMapper;
         this.systemEmailFallback = systemEmailFallback;
+        this.deliveryPlanner = deliveryPlanner;
+        this.clock = clock;
         var map = new EnumMap<NotificationChannelType, NotificationChannelStrategy>(
                 NotificationChannelType.class);
         for (NotificationChannelStrategy strategy : strategyBeans) {
@@ -256,8 +266,12 @@ class NotificationDispatcher {
     }
 
     private void deliver(NotificationEventType eventType, NotificationContext ctx) {
-        recordInAppNotifications(ctx);
+        var plan = deliveryPlanner.plan(ctx, clock.instant());
+        recordInAppNotifications(ctx, plan.inApp());
         var channels = resolveChannels(eventType, ctx);
+        var emailCtx = ctx.withRecipients(emailRecipients(plan));
+        boolean nobodyWantsEmail = emailCtx.recipients().isEmpty()
+                && ctx.recipients() != null && !ctx.recipients().isEmpty();
         boolean emailChannelDelivered = false;
         for (NotificationChannelEntity channel : channels) {
             var strategy = strategies.get(channel.getChannelType());
@@ -265,9 +279,13 @@ class NotificationDispatcher {
                 log.warn("No strategy registered for channel type {}", channel.getChannelType());
                 continue;
             }
+            boolean email = channel.getChannelType() == NotificationChannelType.EMAIL;
+            if (email && nobodyWantsEmail) {
+                continue;
+            }
             try {
-                strategy.deliver(ctx, channel);
-                if (channel.getChannelType() == NotificationChannelType.EMAIL) {
+                strategy.deliver(email ? emailCtx : ctx, channel);
+                if (email) {
                     emailChannelDelivered = true;
                 }
             } catch (RuntimeException ex) {
@@ -275,7 +293,14 @@ class NotificationDispatcher {
                         eventType, channel.getId(), channel.getChannelType(), ex);
             }
         }
-        maybeDeliverViaSystemSmtp(ctx, channels, emailChannelDelivered);
+        maybeDeliverViaSystemSmtp(emailCtx, channels, emailChannelDelivered);
+    }
+
+    /** Until #1485 queues them, held emails go out at once. */
+    private static List<RecipientView> emailRecipients(DeliveryPlan plan) {
+        var recipients = new ArrayList<>(plan.emailNow());
+        plan.emailHeld().forEach(held -> recipients.add(held.recipient()));
+        return recipients;
     }
 
     private void maybeDeliverViaSystemSmtp(NotificationContext ctx,
@@ -289,7 +314,7 @@ class NotificationDispatcher {
         if (hasAnyEmailChannel) {
             return;
         }
-        if (ctx.recipients() == null || ctx.recipients().isEmpty()) {
+        if (ctx.recipients().isEmpty()) {
             return;
         }
         if (!EmailNotificationStrategy.hasTemplateFor(ctx)) {
@@ -298,18 +323,9 @@ class NotificationDispatcher {
         systemEmailFallback.deliverIfPossible(ctx);
     }
 
-    private void recordInAppNotifications(NotificationContext ctx) {
+    private void recordInAppNotifications(NotificationContext ctx, Set<UUID> recipientIds) {
         if (ctx.eventType() == NotificationEventType.TEST) {
             return;
-        }
-        if (ctx.recipients() == null || ctx.recipients().isEmpty()) {
-            return;
-        }
-        Set<UUID> recipientIds = new LinkedHashSet<>();
-        for (RecipientView r : ctx.recipients()) {
-            if (r.userId() != null) {
-                recipientIds.add(r.userId());
-            }
         }
         if (recipientIds.isEmpty()) {
             return;
@@ -350,7 +366,7 @@ class NotificationDispatcher {
         if (ctx.deploymentOutcome() != null) {
             payload.put("outcome", ctx.deploymentOutcome().name());
         }
-        // #1026: the bell is the one surface every recipient gets, so it names the failed check.
+        // #1026: the bell does not depend on a configured channel, so it names the failed check.
         if (ctx.eventType() == NotificationEventType.DEPLOYMENT_VERIFICATION_FAILED
                 && ctx.deploymentDecisionReason() != null) {
             payload.put("verification_detail", ctx.deploymentDecisionReason());

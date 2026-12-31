@@ -142,6 +142,23 @@ public record NotificationContext(
                                     boolean changeTicketRequired, String activeFreezeReason) {
     }
 
+    /** The same notification for other recipients. */
+    NotificationContext withRecipients(List<RecipientView> recipients) {
+        return new NotificationContext(eventType, organizationId, queryRequestId, queryType, fullSqlText,
+                sqlPreview200, sqlPreview300, riskLevel, riskScore, aiSummary, datasourceId, datasourceName,
+                submittedByUserId, submitterEmail, submitterDisplayName, justification, reviewerUserId,
+                reviewerDisplayName, reviewerComment, reviewUrl, recipients, occurredAt, locale,
+                approvalTimeoutHours, anomalyId, anomalyFeature, anomalyScore, anomalyObservedValue,
+                anomalyBaselineMean, anomalyUserLabel, digest, attestationCampaignId,
+                attestationCampaignName, attestationDueAt, apiRequestId, executionStatus,
+                executionRowsAffected, executionDurationMs, grantResourceKind, grantDaysSinceLastUse,
+                grantRecommendation, exportFormat, exportClassifications, exportTrigger,
+                deploymentRequestId, environmentName, deploymentVersion, deploymentOutcome,
+                deploymentDecisionReason, schemaChangePromotionId, schemaChangeSetName, schemaChangeStatus,
+                schemaChangeErrorMessage, driftNewFindingCount, dataBudget, deployment,
+                apiSchemaAutoAccepted, emergencyAccess);
+    }
+
     /**
      * The connector-scoped API-governance events (#895). They carry the connector id in
      * {@code datasourceId}, its name in {@code datasourceName} and the event detail (finding count

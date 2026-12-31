@@ -2396,7 +2396,10 @@ The audit table records `USER_PASSWORD_RESET_REQUESTED` when the requester resol
 
 In-app notification inbox rows, persisted per recipient. Each domain event that the
 notifications module dispatches also writes one row per recipient here so the bell-icon
-inbox can show history, unread counts, and act on individual entries. The
+inbox can show history, unread counts, and act on individual entries. A recipient who turned
+the bell off for the event's category gets no row, unless the notification is
+[mandatory](08-notifications.md#personal-preferences) (#1484), so a missing row does not mean
+that somebody was not a recipient. The
 `event_type` mirrors the backend `NotificationEventType` enum — query, review, access,
 anomaly, API-request (`API_REQUEST_*`, `API_CONNECTOR_OAUTH2_TOKEN_FAILED`, AF-500), API-connector
 (`API_CONNECTOR_DRIFT`, `API_CONNECTOR_UNHEALTHY`, #895; `API_CONNECTOR_BUDGET_EXCEEDED`, #973;
@@ -2445,9 +2448,10 @@ default behaviour**: bell on, email immediately, web push on, no Slack direct me
 and no digest. Nothing is backfilled.
 
 Users read and replace their own settings through
-[`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483). **Delivery does not
-use them yet**: every notification is still sent as before until #1484 applies them, and nothing reads
-or writes `notification_digest_items` until #1485 adds the daily digest.
+[`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483), and
+[delivery applies them](08-notifications.md#personal-preferences) (#1484), except `slack_dm`, which has
+no effect until #1486. Nothing reads or writes `notification_digest_items` until #1485 adds the daily
+digest, so an email that should be held is sent immediately for now.
 
 A preference only removes one user from a personal delivery path. It never changes who may review a
 request, and it does not affect shared channels, webhooks, PagerDuty or ticketing. The table is
@@ -2481,12 +2485,13 @@ below, and the API stores no row for one that is set to them.
 | `in_app` | BOOLEAN NOT NULL DEFAULT TRUE — the bell |
 | `email_mode` | ENUM `notification_email_mode`, NOT NULL DEFAULT `IMMEDIATE` |
 | `push` | BOOLEAN NOT NULL DEFAULT TRUE — web push |
-| `slack_dm` | BOOLEAN NOT NULL DEFAULT FALSE — a personal Slack direct message |
+| `slack_dm` | BOOLEAN NOT NULL DEFAULT FALSE — a personal Slack direct message. No effect until #1486 |
 
 Primary key `(user_id, category)`. `CHECK (in_app OR email_mode <> 'OFF')`
 (`chk_user_notification_category_preferences_reachable`): the bell and email cannot both be off. The
-check looks at the settings only. Some event types never send an email (access requests and grants,
-API requests, approved erasures), so with the bell off those reach the user by neither path.
+check looks at the settings only. Some notifications never send an email (access requests and grants,
+API requests, approved erasures, and the escalations and reminders of a deployment review), so with the
+bell off those reach the user by neither path.
 
 **`notification_email_mode` values:** `IMMEDIATE`, `DAILY_DIGEST` (held for the daily digest) and
 `OFF`.

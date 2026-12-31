@@ -1,7 +1,9 @@
 package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.notifications.api.NotificationCategory;
+import com.bablsoft.accessflow.notifications.api.NotificationEmailMode;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
+import com.bablsoft.accessflow.notifications.api.UpdateNotificationPreferencesCommand.CategoryPreference;
 
 import java.util.Optional;
 
@@ -45,6 +47,11 @@ final class NotificationCategories {
             case REVIEW_REQUESTS, SECURITY_ALERTS -> false;
             case REVIEW_REMINDERS, MY_REQUESTS, ACCESS_AND_LIMITS, OPERATIONAL_ALERTS -> true;
         };
+    }
+
+    /** What a user who stored nothing for the category gets. */
+    static CategoryPreference defaults(NotificationCategory category) {
+        return new CategoryPreference(category, true, NotificationEmailMode.IMMEDIATE, true, false);
     }
 
     /** True for the category a user cannot mute. */
