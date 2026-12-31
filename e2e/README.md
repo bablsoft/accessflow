@@ -637,3 +637,37 @@ serial project on one), `npm run test:setup` against the setup-variant stack,
 and `npm run test:sso` against the SSO-variant stack (the variants manage
 their own stacks via their configs' `globalSetup`/`globalTeardown`). The job
 is part of the `CI Gate` aggregate, so it must be green for the gate to pass.
+
+## Website screenshots
+
+`screenshots/capture.ts` seeds an invented company and writes every image in
+`website/images/docs/`. It is not a test. `screenshots/docker-compose.screenshots.yml` gives the
+stack its names and lets you choose the images. Use the images of the release you are documenting:
+for one that is not published yet, build them instead (see below), or the corner shows `v0.0.0`.
+
+```bash
+cd e2e
+export CAPTURE_BACKEND_IMAGE=ghcr.io/bablsoft/accessflow-backend:2.10.0
+export CAPTURE_FRONTEND_IMAGE=ghcr.io/bablsoft/accessflow-frontend:2.10.0
+export CAPTURE_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export CAPTURE_JWT_PRIVATE_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
+export E2E_COMPOSE_PROJECT=afshots
+C="docker compose -p afshots -f docker-compose.e2e.yml -f screenshots/docker-compose.screenshots.yml"
+eval "$C up -d --wait --no-build"
+npx tsx screenshots/capture.ts
+eval "$C down -v"
+```
+
+- Before a release is published, build its images under tags of their own and use `--build` in
+  place of `--no-build`: `CAPTURE_APP_VERSION=2.11.0`,
+  `CAPTURE_BACKEND_IMAGE=accessflow-backend:capture`,
+  `CAPTURE_FRONTEND_IMAGE=accessflow-frontend:capture`.
+- Afterwards, look at every image and compare it with its description:
+  `node screenshots/list-alt-texts.mjs` prints each image with the alt texts and captions that use it.
+- The names are fixed, so every full run needs a fresh stack (`down -v` first).
+- `ONLY=dashboard,editor` limits the run to some screens. `SEED_ONLY=1` seeds, prints the ids and
+  stops; with those exported, several `ONLY=…` runs can work side by side.
+- If ports 5173, 8080 or 1080 are taken, remap them in one more compose file and set
+  `E2E_API_BASE`, `E2E_MAILCRAB_BASE` and
+  `CAPTURE_HOST_RULES="MAP localhost:5173 127.0.0.1:25173, MAP localhost:8080 127.0.0.1:28080"`.
+  The images then still show the default addresses.

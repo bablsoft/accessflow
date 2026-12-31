@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-30",
+      "dateModified": "2026-12-31",
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/datasources/",
       "image": "https://accessflow.io/og-image.png",
@@ -274,7 +274,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Datasources.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-30">30 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
         </header>
 
 <section class="docs-section">
@@ -308,7 +308,7 @@
                    alt="Add datasource wizard, step one (Database type), showing a grid of database tiles: PostgreSQL is marked Bundled, while MySQL, MariaDB, Oracle Database, Microsoft SQL Server and MongoDB are marked Will download."
                    loading="lazy" width="1440" height="900" />
             </picture>
-            <figcaption><code>/datasources/new</code> — five-step wizard: <em>Database type → Connection details → Connection test → Configuration → Access</em>.</figcaption>
+            <figcaption><code>/datasources/new</code>, step 1. The steps are <em>Database type → Connection details → Connection test → Configuration → Access</em>; the image is from 2.10.0, which does not have the Access step yet.</figcaption>
           </figure>
           <ol>
             <li><strong>Database type.</strong> Pick a bundled driver tile (PostgreSQL ships built-in; other drivers download on first use and are verified against a pinned SHA-256 checksum). Pick <em>Custom</em> to use a JDBC driver you uploaded under <em>Admin → Custom JDBC drivers</em>.</li>
@@ -433,7 +433,7 @@
             <picture>
               <source srcset="/images/docs/datasources-er-diagram-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/datasources-er-diagram-dark.webp"
-                   alt="Datasource settings page with the ER diagram tab active, showing table boxes for decision_hooks, api_requests, discovery_finding and datasources, each listing its columns and types, joined by lines for their foreign keys."
+                   alt="Datasource settings page with the ER diagram tab open: eight shop tables, among them customers, orders, order_items, products and payments, each listing its columns and types, joined by lines for their foreign keys."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/datasources/&lt;id&gt;/settings</code> → <em>ER diagram</em>. Auto-laid-out via dagre; node positions persist after manual edits.</figcaption>
@@ -462,7 +462,7 @@
             <picture>
               <source srcset="/images/docs/datasources-masking-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/datasources-masking-dark.webp"
-                   alt="The datasource Masking tab listing a per-column masking policy — column reference, strategy (email), and reveal-to roles."
+                   alt="The datasource Masking tab with one policy: the customers email column, the email-preserving strategy, revealed to one role."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/datasources/&lt;id&gt;/settings</code> → <em>Masking</em>. Per-column dynamic masking with role / group / user reveal conditions.</figcaption>
@@ -496,7 +496,7 @@
             <picture>
               <source srcset="/images/docs/datasources-row-security-light.webp" media="(prefers-color-scheme: light)" />
               <img src="/images/docs/datasources-row-security-dark.webp"
-                   alt="The datasource Row security tab listing a per-table predicate — table, column, operator, and a :user.id variable value, scoped by applies-to roles."
+                   alt="The datasource Row security tab with one policy: on the customers table, account_manager must equal the signed-in user&#39;s email, applied to everyone."
                    loading="lazy" width="1440" height="900" />
             </picture>
             <figcaption><code>/datasources/&lt;id&gt;/settings</code> → <em>Row security</em>. Per-table predicates injected into the parsed SQL; values bound as parameters.</figcaption>
