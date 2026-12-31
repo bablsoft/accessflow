@@ -3867,6 +3867,12 @@
     "profile": "Paramètres du profil",
     "sign_out": "Se déconnecter"
   },
+  "help_menu": {
+    "open": "Aide et visites guidées",
+    "documentation": "Documentation",
+    "shortcuts": "Raccourcis clavier",
+    "ask_assistant": "Interroger l’assistant d’aide"
+  },
   "drivers": {
     "list": {
       "title": "Pilotes JDBC personnalisés",
@@ -7879,7 +7885,6 @@
   },
   "shortcuts": {
     "title": "Raccourcis clavier",
-    "open": "Afficher les raccourcis clavier",
     "group_global": "Partout",
     "group_navigation": "Aller à une page",
     "group_review": "File de revue",

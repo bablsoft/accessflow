@@ -122,6 +122,24 @@ describe('ShortcutProvider', () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
+  it('is silent inside a menu, except for chords', () => {
+    const plain = vi.fn();
+    const chord = vi.fn();
+    render(
+      <ShortcutProvider>
+        <Use id="review.approve" run={plain} />
+        <Use id="nav.queries" run={plain} />
+        <Use id="palette.open" run={chord} />
+        <ul role="menu"><li role="menuitem" tabIndex={-1}>entry</li></ul>
+      </ShortcutProvider>,
+    );
+    const entry = screen.getByText('entry');
+    for (const key of ['a', 'g', 'q']) expect(press(key, {}, entry)).toBe(false);
+    expect(plain).not.toHaveBeenCalled();
+    press('k', { ctrlKey: true }, entry);
+    expect(chord).toHaveBeenCalledTimes(1);
+  });
+
   it('is silent while a modal is open, except for the command palette', () => {
     const other = vi.fn();
     const palette = vi.fn();

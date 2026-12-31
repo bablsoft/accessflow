@@ -195,3 +195,9 @@
     display: none;
   }
 }
+@media (max-width: 480px) {
+  /* The language button keeps its icon and its name; its text would push the user menu off a phone. */
+  .af-topbar .af-language-switcher-code {
+    display: none;
+  }
+}

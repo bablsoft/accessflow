@@ -4,8 +4,8 @@ import { ShortcutSheetContext, ShortcutStoreContext } from './shortcutContext';
 import { createShortcutStore, type ShortcutStore } from './shortcutStore';
 
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="combobox"]';
-/** Their popups are worked with the keyboard, where a stray `A` must not approve the row behind them. */
-const TOOLBAR_POPUPS = '.af-column-chooser, .af-saved-views';
+/** Worked with the keyboard, where a stray `A` must not approve the row behind them. */
+const POPUPS = '[role="menu"], .af-column-chooser, .af-saved-views';
 const OPEN_MODAL = '.ant-modal-wrap:not([style*="display: none"])';
 const MODIFIER_KEYS = ['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'];
 const SEQUENCE_TIMEOUT_MS = 1000;
@@ -50,7 +50,7 @@ function listen(store: ShortcutStore): () => void {
     setPending(null);
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest?.(`${TYPING}, ${TOOLBAR_POPUPS}`) || document.querySelector(OPEN_MODAL)) {
+    if (target?.closest?.(`${TYPING}, ${POPUPS}`) || document.querySelector(OPEN_MODAL)) {
       return;
     }
     const key = normalizeKey(event.key);
