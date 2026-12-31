@@ -117,6 +117,13 @@ accessflow-ui/
 │   │   ├── onboarding/
 │   │   │   └── GettingStartedCard.tsx # Welcome card and first steps on the dashboard (#1470)
 │   │   │
+│   │   ├── tour/                    # Guided tours (#1471)
+│   │   │   ├── tourRegistry.ts       # The tours, as data, and who is offered which
+│   │   │   ├── tourAnchor.ts         # The data-tour attribute of an element a step points at
+│   │   │   ├── tourContext.ts        # activeTourId, startTour, closeTour
+│   │   │   ├── useTour.ts            # useTour, useAvailableTours
+│   │   │   └── TourProvider.tsx      # Runs a tour; mounted once by AppLayout
+│   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
 │   │       ├── HelpMenu.tsx          # Top-bar Help menu (#1469); its entries come from helpMenuItems.tsx
 │   │       ├── HelpChatLauncher.tsx  # Fixed launcher; renders null unless availability.enabled
@@ -965,6 +972,8 @@ empty there is nothing to ask for.
 - The number of waiting reviews is a component of its own (`ReviewQueueHint`), because every
   `usePendingReviewCounts` observer polls. It is mounted only while that step is open.
 - The step actions are buttons, not links: e2e specs find the sidebar's links by a part of their name.
+- ***Take the tour*** starts the [dashboard tour](#guided-tours-componentstour-1471). It shows until
+  `tours_seen` holds `dashboard`, and not at ≤ 720px.
 
 ### AI configuration system prompt
 
@@ -1196,13 +1205,14 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   - **To add one**, define it, register a handler, and add its label to every locale file. Never add
     a page-level `keydown` listener.
 - **Help menu** (`components/help/HelpMenu.tsx`, #1469): the question-mark button, named *Help and
-  tours*. Offered to every signed-in user: *Documentation*
-  (`DOCS_BASE_URL`, in a new tab), *Keyboard shortcuts* (hidden at ≤ 720px) and, only while the
-  organization has the [help assistant](#in-app-help-chat-componentshelp-af-906) on, *Ask the help
-  assistant*, which opens the same panel as the floating launcher. *Getting started* comes first for a user
+  tours*. *Getting started* comes first, for a user
   who lands on the dashboard and to whom a persona applies: it brings back the
   [welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) and opens the dashboard. It is offered once
-  the onboarding state is read. The menu reads the launcher's
+  the onboarding state is read. *Guided tours* follows (hidden at ≤ 720px), with the [tours](#guided-tours-componentstour-1471)
+  of the user's pages; the one of the current page comes first, as *Tour this page*. Then, for every signed-in
+  user, *Documentation* (`DOCS_BASE_URL`, in a new tab), *Keyboard shortcuts* (hidden at ≤ 720px) and, only while
+  the organization has the [help assistant](#in-app-help-chat-componentshelp-af-906) on, *Ask the help
+  assistant*, which opens the same panel as the floating launcher. The menu reads the launcher's
   availability query, so it adds no request. To add an entry, extend `buildHelpMenuItems`
   (`helpMenuItems.tsx`). An entry that is a link also needs an `onClick` for the keyboard: the focus is
   on the menu item, so Enter does not reach the link inside it.
@@ -1217,6 +1227,50 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
 their own block on the icon rail. Between 721px and 1024px the sidebar is always the icon rail.
 The active entry's highlight is a shared-layout element (`layoutId`), so it slides between entries;
 the routed page fades in on navigation through `useEnterAnimation`, which does not remount it.
+
+### Guided tours (`components/tour/`, #1471)
+
+A tour is a series of short texts, each pointing at one element of a page. `TOURS` in
+`tourRegistry.ts` holds the tours as data; `TourProvider`, mounted by `AppLayout` around the shell, runs
+them with Ant Design's `Tour`. The dashboard's is the only one so far; the query editor and the review queue
+follow (#1472), and their ids are already in `TourId`.
+
+**A tour opens from a click, and from nothing else.** It covers the page and takes every click, so nobody,
+and no e2e spec, may find one they did not ask for. Call `startTour` from a click handler only. Which tour
+is open is React state that starts empty: there is no URL parameter, nothing is stored to start one later,
+and a first visit starts none. `tours_seen` ([onboarding state](#onboarding-state-1469)) decides whether the
+welcome card still offers the tour. It never opens one.
+
+- **Anchors.** `<div {...tourAnchor('dashboard-tiles')}>` puts `data-tour="dashboard-tiles"` on the element a
+  step points at. When the tour starts, a step whose anchor is missing or has no size is left out, so a
+  control the user's permissions hide costs them one step and the numbering has no gap. An anchor is part of
+  the page: whoever moves or removes the element updates the registry. `tourAnchor` has a file of its own to
+  avoid an import cycle: the sidebar uses it, and the registry reads the sidebar's entries.
+- **Who is offered a tour.** `useAvailableTours()` answers for every entry point: the tours of the pages in the
+  user's sidebar and of the page they land on, and none at ≤ 720px, where the sidebar is a drawer.
+- **Starting.** `startTour(id, returnFocusTo)` opens the tour's page if needed. Once there, it waits up to three
+  seconds for the first anchor. With fewer than two steps left it shows `tour.unavailable` and opens nothing.
+  Going on to another page ends the wait. A page with unsaved changes asks before it is left, so the request
+  travels in the state of that one navigation: *Discard changes* starts the tour, and after *Keep editing* no
+  later visit does.
+- **Closing.** Finish, the close button and Escape record the tour as seen. Leaving the page, narrowing the
+  window and `closeTour()` only take it off the screen. In every case the focus goes to `returnFocusTo`, unless
+  something else has it. `AppLayout` calls `closeTour()` before it opens the command palette, which would open
+  behind the mask, and closes the help assistant when a tour opens.
+- **Keyboard.** Ant Design handles Escape and the left and right arrow keys, but its mask stops only the mouse.
+  So `AppLayout` makes the shell `inert` while a tour is open, and the provider makes the panel a modal dialog
+  and puts the focus on *Next*: when the tour opens, and when the focused button disappears. The other keyboard
+  shortcuts rest, except ⌘K. The text is a live region, so each step is read out.
+- **Position.** Ant Design scrolls to a target only when it is outside the window, and measures it when the
+  window scrolls or changes size. A page scrolls inside the shell, so a target can be inside the window and
+  hidden by the page header. The provider therefore scrolls to every target itself, and has it measured again
+  when the page scrolls or grows, for example when the welcome card appears above the tiles. The jump is never
+  smooth: the target would be measured before the page has moved.
+- **To add a step**, put a `tourAnchor` on the element, add the step to `TOURS`, and add its `title` and `body`
+  to every locale file: two sentences at most, and only about what the anchor shows to everyone who gets the
+  step. A target taller than the screen needs a `scroll-margin-top` that leaves room for the panel, as
+  `.af-dashboard-grid` has. **To add a tour**, add its entry to `TOURS`, plus `tour.<id>.name`. A new id also goes
+  into `TourId` and into `TOUR_IDS` (`hooks/useOnboardingState.ts`). The Help menu lists the tour by itself.
 
 ### Language switcher
 
@@ -1557,7 +1611,7 @@ The drawer / save modal / load modal / detail drawer / diff view each ship a Vit
 - `tokens.css` also carries the scales: type (`--text-2xs` 11px … `--text-2xl` 24px — nothing below 11px), spacing (`--sp-*`, 4px grid), layout (`--gutter`, `--w-narrow`, `--w-text`, `--w-form`, `--w-reading`, `--w-ctl-*`), motion (`--dur-1/2/3` = 120/180/260ms, `--ease-out`, `--ease-in`, `--ease-in-out`) and stacking (`--z-*`). Use them instead of raw numbers.
 - **Utility classes.** `src/styles/utilities.css` holds single-property classes backed by those scales — `u-text-xs`, `u-fw-600`, `u-fg-muted`, `u-flex u-items-center u-gap-2`, `u-col`, `u-mb-4`, `u-p-4`, `u-w-full` and the like. Reach for them instead of a one-off `style={{ … }}` whenever the value is on a scale; they carry `!important` so they win over Ant Design's component rules the way an inline style did. A value that is not on a scale does not get a utility: keep it in a component stylesheet, or inline when it is computed at runtime. Tailwind stays reserved for the vendored charts.
 - The utilities also cover surfaces (`u-bg-elev`, `u-bg-sunken`, `u-border`, `u-border-t`, `u-rounded-md`), fixed control widths (`u-w-xs` … `u-w-xl` = 120 / 160 / 200 / 240 / 320px, tokens `--w-ctl-*`), reading widths (`u-max-w-xs` / `-text` / `-form` / `-reading` = 360 / 640 / 760 / 960px), axis padding (`u-px-*`, `u-py-*`, `u-pt-*`) and text behaviour (`u-uppercase`, `u-tracking-wide`, `u-pre-wrap`, `u-break-word`, `u-ellipsis`). `af-box` is the plain bordered box (surface background, hairline border, card radius) for a block that is not a `SurfaceCard`. What stays inline is what cannot be a class: values computed at runtime (status colours, a depth-based indent, a chart height) and one-off dimensions. ESLint fails on a hand-rolled page gutter or an off-scale font size in an inline style.
-- Motion: CSS transitions use the `--dur-*` / `--ease-*` tokens. For JS-driven animation, `src/motion/MotionProvider.tsx` wraps the app in `LazyMotion` (`domAnimation`) and `MotionConfig reducedMotion="user"`; animate with `m` from `motion/react-m` (never the full `motion` component, which `LazyMotion strict` rejects) and the presets in `src/motion/transitions.ts`. Animate `transform` and `opacity` only; exits are shorter than enters; staggers use `staggerDelay()`.
+- Motion: CSS transitions use the `--dur-*` / `--ease-*` tokens. For JS-driven animation, `src/motion/MotionProvider.tsx` wraps the app in `LazyMotion` (`domAnimation`) and `MotionConfig reducedMotion="user"`; animate with `m` from `motion/react-m` (never the full `motion` component, which `LazyMotion strict` rejects) and the presets in `src/motion/transitions.ts`. Animate `transform` and `opacity` only; exits are shorter than enters; staggers use `staggerDelay()`. Under `prefers-reduced-motion`, `globals.css` shortens every transition and animation to 0.01 ms and switches transitions off for AntD popups: a transition on a popup's position makes AntD measure it, and then place it, off-screen. Add the root class of any new popup type to that list.
 - Page structure comes from `src/components/layout`: `Page`, `PageBody` (`width="full|reading|form"`, the page's single scroller), `FilterBar` (+ `.Search`, `.Count`), `DataTable` (every table in the app: the Ant Design `Table` with `size="middle"` by default, a first-load `skeleton`, an `EmptyState` placeholder through `emptyTitle`, zero-based server paging, and rows that activate on click or Enter through `onRowActivate`; it passes every other `Table` prop through), `SurfaceCard`, `Section`, `StatusTag` and `useConfirm`. `AppLayout` renders the routed page inside `<main id="main-content">` behind a skip link and an `ErrorBoundary` that resets on navigation; lazy routes show `RouteFallback` while their chunk loads. An ESLint `no-restricted-syntax` warning flags hand-rolled page gutters and font sizes off the type scale.
 - Signed-out pages (login, first-run setup, invitation, forgot / reset password) share `components/auth/AuthLayout.tsx`: the brand row with the real `APP_VERSION`, one centred card (`.af-card`, also an e2e hook) headed by an `<h1>`, an optional public language switcher and footer. Pass `wide` for forms with more than a couple of fields.
 - Tabbed settings pages keep the active tab in `?tab=` through `hooks/useUrlTab` (an unknown value falls back to the first tab; the fallback is not written to the URL). `DatasourceSettingsPage` and `OAuth2ConfigPage` use it, alongside the pages that already read the parameter directly.
@@ -1706,8 +1760,8 @@ user's change.
 
 What a user has seen of the welcome card, the tours and the release notes is one value in the same
 preference document, `onboarding.state`. The
-[welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) uses `welcome_dismissed` and `steps`; the tours and
-the release-notes card come with the later parts of epic #1468.
+[welcome card](#gettingstartedcard-componentsonboardinggettingstartedcardtsx-1470) uses `welcome_dismissed` and `steps`, and the
+[tours](#guided-tours-componentstour-1471) write `tours_seen`. The release-notes card comes with a later part of epic #1468.
 
 ```json
 { "welcome_dismissed": true, "steps": ["review_queue"], "tours_seen": ["editor"], "whats_new_seen": "2.11.0" }

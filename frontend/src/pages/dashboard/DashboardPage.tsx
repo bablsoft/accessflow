@@ -35,6 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { GettingStartedCard } from '@/components/onboarding/GettingStartedCard';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { DashboardWidgetCard } from '@/components/dashboard/DashboardWidgetCard';
 import { StatTile, type StatTileTone } from '@/components/dashboard/StatTile';
 import { StatusBreakdown } from '@/components/dashboard/StatusBreakdown';
@@ -422,7 +423,9 @@ export default function DashboardPage() {
                 setCustomizeOpen(open);
               }}
             >
-              <Button icon={<SettingOutlined />}>{t('dashboard.customize')}</Button>
+              <Button {...tourAnchor('dashboard-customize')} icon={<SettingOutlined />}>
+                {t('dashboard.customize')}
+              </Button>
             </Dropdown>
             <Button icon={<ReloadOutlined />} onClick={refreshAll}>
               {t('common.refresh')}
@@ -447,7 +450,7 @@ export default function DashboardPage() {
           />
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={visibleIds} strategy={rectSortingStrategy}>
-              <div className="af-dashboard-grid">
+              <div {...tourAnchor('dashboard-widgets')} className="af-dashboard-grid">
                 {packed.map(({ id, span }) => {
                   const size = widgetSize(widgets, id);
                   return (
@@ -741,7 +744,7 @@ function SummaryCounts({
   };
   const hasBreakdown = summary.status_counts.some((c) => c.count > 0);
   return (
-    <div className="af-dashboard-stats">
+    <div {...tourAnchor('dashboard-tiles')} className="af-dashboard-stats">
       {tiles.map((tile, i) => {
         const card = cards[tile.key];
         return (

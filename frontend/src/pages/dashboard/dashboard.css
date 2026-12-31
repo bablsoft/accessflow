@@ -26,6 +26,8 @@
 .af-dashboard-grid {
   gap: var(--sp-4);
   align-items: stretch;
+  /* Taller than the screen: the panel of its tour step goes above it. */
+  scroll-margin-top: 200px;
 }
 
 .af-span-3 {

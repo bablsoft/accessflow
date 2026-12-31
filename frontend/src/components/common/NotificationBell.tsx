@@ -21,6 +21,7 @@ import {
   markNotificationRead,
   notificationKeys,
 } from '@/api/notifications';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { reviewHubPath } from '@/utils/reviewHubTabs';
@@ -258,6 +259,7 @@ export function NotificationBell() {
 
   return (
     <div
+      {...tourAnchor('topbar-notifications')}
       ref={anchorRef}
       className="af-notif-anchor"
       onKeyDown={onKeyDown}

@@ -210,6 +210,7 @@ export default defineConfig({
         'src/hooks/useOnboardingState.ts',
         'src/hooks/useGettingStarted.ts',
         'src/components/onboarding/GettingStartedCard.tsx',
+        'src/components/tour/*.{ts,tsx}',
         'src/hooks/useHelpChat.ts',
         'src/components/help/HelpMenu.tsx',
         'src/components/help/helpMenuItems.tsx',

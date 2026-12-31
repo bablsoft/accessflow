@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { TourContext } from '@/components/tour/tourContext';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import '@/i18n';
 import type { GettingStarted, GettingStartedStep } from '@/hooks/useGettingStarted';
 import type { OnboardingState } from '@/types/api';
+import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { useAuthStore } from '@/store/authStore';
 
-const { gettingStarted, onboarding, countsMock, dismissWelcome } = vi.hoisted(() => ({
+const { gettingStarted, onboarding, countsMock, dismissWelcome, startTour } = vi.hoisted(() => ({
   gettingStarted: { current: null as unknown },
   onboarding: { current: {} as unknown },
   countsMock: vi.fn(),
   dismissWelcome: vi.fn(),
+  startTour: vi.fn(),
 }));
 
 vi.mock('@/hooks/useGettingStarted', () => ({ useGettingStarted: () => gettingStarted.current }));
@@ -66,10 +69,12 @@ function renderCard(
     ...value,
     personas: { requester: false, reviewer: false, admin: false, ...value.personas },
   };
-  onboarding.current = state;
+  onboarding.current = { steps: [], tours_seen: [], ...state };
   render(
     <MemoryRouter initialEntries={['/dashboard']}>
-      <GettingStartedCard />
+      <TourContext.Provider value={{ activeTourId: null, startTour, closeTour: vi.fn() }}>
+        <GettingStartedCard />
+      </TourContext.Provider>
       <Probe />
     </MemoryRouter>,
   );
@@ -82,6 +87,7 @@ describe('GettingStartedCard', () => {
   beforeEach(() => {
     countsMock.mockReset().mockReturnValue({ total: 0 });
     dismissWelcome.mockReset();
+    startTour.mockReset();
     scrollIntoView.mockReset();
     Element.prototype.scrollIntoView = scrollIntoView;
     useAuthStore.setState({
@@ -187,6 +193,44 @@ describe('GettingStartedCard', () => {
     const card = renderCard({ steps: [access] })!;
     fireEvent.click(within(card).getByText('Dismiss'));
     expect(dismissWelcome).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the tour', () => {
+    const permissions = (list: string[]) =>
+      useAuthStore.setState((s) => ({ user: { ...s.user!, permissions: list } }));
+
+    it('starts from its button, and returns the focus to the card', () => {
+      permissions(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+      const card = renderCard({ steps: [access] })!;
+      fireEvent.click(within(card).getByText('Take the tour'));
+      expect(startTour).toHaveBeenCalledExactlyOnceWith('dashboard', card);
+      card.focus();
+      expect(card).toHaveFocus();
+    });
+
+    it('is not offered again once it is seen', () => {
+      permissions(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+      const card = renderCard({ steps: [access] }, { tours_seen: ['dashboard'] })!;
+      expect(within(card).queryByText('Take the tour')).toBeNull();
+    });
+
+    it('is still offered when another tour is seen', () => {
+      permissions(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+      const card = renderCard({ steps: [access] }, { tours_seen: ['editor'] })!;
+      expect(within(card).getByText('Take the tour')).toBeInTheDocument();
+    });
+
+    it('is not offered on a narrow screen', () => {
+      permissions(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+      const media = vi.spyOn(window, 'matchMedia').mockReturnValue({
+        matches: true,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      } as unknown as MediaQueryList);
+      const card = renderCard({ steps: [access] })!;
+      expect(within(card).queryByText('Take the tour')).toBeNull();
+      media.mockRestore();
+    });
   });
 
   it('does not move the page by itself', () => {

@@ -15,6 +15,12 @@
   gap: var(--sp-3);
 }
 
+.af-getting-started-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--sp-2);
+}
+
 .af-getting-started-title {
   min-width: 0;
   margin: 0;
