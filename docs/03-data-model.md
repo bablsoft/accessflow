@@ -2450,10 +2450,10 @@ and no digest. Nothing is backfilled.
 Users read and replace their own settings through
 [`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483), and
 [delivery applies them](08-notifications.md#personal-preferences) (#1484), except `slack_dm`, which has
-no effect until #1486. Nothing reads or writes `notification_digest_items` until #1485 adds the daily
-digest, so an email that should be held is sent immediately for now.
+no effect until #1486. Emails held for the daily digest or during quiet hours wait in
+[`notification_digest_items`](#notification_digest_items).
 
-A preference only removes one user from a personal delivery path. It never changes who may review a
+A preference only removes one user from a personal delivery path or holds their email. It never changes who may review a
 request, and it does not affect shared channels, webhooks, PagerDuty or ticketing. The table is
 separate from [`user_preferences`](#user_preferences), whose opaque document no notification decision
 may depend on, and from [`dashboard_digest_subscription`](#dashboard_digest_subscription), which is the
@@ -2520,7 +2520,10 @@ ordinary `API_REQUEST_EXECUTED` is `MY_REQUESTS`.
 ## notification_digest_items
 
 Emails held back for one user, either for the daily digest or until quiet hours end (#1482, V236).
-Storage only so far: the job that sends them is part of #1485.
+The notification dispatcher writes a row for each held email, and `NotificationDigestJob` (#1485) sends a
+user's due rows as one email and deletes them. Rows that are still unsent
+`accessflow.notifications.digest.max-age` after `deliver_after` are deleted unsent. See
+[Personal preferences](08-notifications.md#personal-preferences).
 
 | Column | Type / Notes |
 |--------|-------------|

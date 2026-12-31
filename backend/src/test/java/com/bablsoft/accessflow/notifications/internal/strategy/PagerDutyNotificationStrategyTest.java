@@ -80,7 +80,7 @@ class PagerDutyNotificationStrategyTest {
                 new NotificationsProperties.Retry(
                         Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3)),
                 null,
-                URI.create("http://127.0.0.1:" + port + "/"));
+                URI.create("http://127.0.0.1:" + port + "/"), null);
         strategy = new PagerDutyNotificationStrategy(
                 codec, payloadFactory, RestClient.create(),
                 taskScheduler, properties, channelRepository, eventPublisher);

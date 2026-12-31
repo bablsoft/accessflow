@@ -44,7 +44,7 @@ The dispatcher runs on virtual-thread executors. Most of the handlers that call 
 | `DATA_BUDGET_THRESHOLD_REACHED` | A recorded read carried a user across the warning threshold of one of their data budgets on a datasource (#942). Fired once per crossing — a read that stays above the mark never re-fires, and a read that jumps straight past the limit fires only `DATA_BUDGET_EXHAUSTED` | That user only. Org-wide channel fanout; never pages and never opens a ticket — a read quota is advisory, not an incident. The in-app row has no target column; its payload carries `datasource_id`, `budget` and `used_percent`, and the bell opens the query editor (`/editor`). | implemented |
 | `DATA_BUDGET_EXHAUSTED` | A recorded read used up one of a user's data budgets on a datasource (#942); further SELECTs are rejected or sent to review per the budget's breach action until usage falls back under the limit | That user **and** every active holder of `DATA_BUDGET_MANAGE` (system and custom roles), de-duplicated when the user is one. Org-wide channel fanout; never pages, never opens a ticket. Same in-app payload and `/editor` link as the warning. | implemented |
 | `QUERY_CHANGES_REQUESTED` | Reviewer requests changes | Query submitter | deferred — no event published yet |
-| `QUERY_EXECUTED` | A **recurring occurrence** completes (#627) — fired for both `EXECUTED` and `FAILED` occurrence outcomes; one-off executions do not notify | Query submitter, via the review plan's channels. Email carries the occurrence results as a `results.csv` attachment (successful SELECT occurrences only; post-mask values; capped at 10,000 rows with a truncation note row); chat channels get a summary with a link to the occurrence. PagerDuty and ticketing not-applicable (no trigger mapping). | implemented |
+| `QUERY_EXECUTED` | A **recurring occurrence** completes (#627) — fired for both `EXECUTED` and `FAILED` occurrence outcomes; one-off executions do not notify | Query submitter, via the review plan's channels. Email carries the occurrence results as a `results.csv` attachment, except in a [summary of held emails](#personal-preferences) (successful SELECT occurrences only; post-mask values; capped at 10,000 rows with a truncation note row); chat channels get a summary with a link to the occurrence. PagerDuty and ticketing not-applicable (no trigger mapping). | implemented |
 | `QUERY_FAILED` | Execution error | Query submitter + all ADMIN users | deferred — proxy executor not implemented |
 | `REVIEW_TIMEOUT` | Query has been `PENDING_REVIEW` past `approval_timeout_hours` (auto-rejected by `QueryTimeoutJob`) | Query submitter and every active ADMIN user in the org (de-duplicated when the submitter is themselves an admin) | implemented |
 | `REVIEW_ESCALATED` | A request has sat in `PENDING_REVIEW` past its plan's `escalation_after_hours` (#622). Fired **once** per request, before the hard timeout — `escalated_at` is stamped in the same transaction, so restarts and replicas cannot duplicate it. Distinct from `QUERY_ESCALATED`, which means a routing policy raised the approval bar at submission | Reviewers eligible at the request's **current** stage — the stage it is actually blocked on, not the plan's first, since a request idle for hours may already have cleared stage 1 — **plus** all active org admins, because the original reviewers not acting is the whole point. For a query, the human a service account submitted for is left out unless they are an admin (#1455). Pages via PagerDuty on the `REVIEW_STALLED` trigger; opens no ticket. Email is the query path only: API-request escalations deliver in-app and over chat, per the AF-500 convention. **Deployment reviews (#985)**: deployment review is single-stage, so the recipients are the eligible reviewers who have not decided plus all active org admins, never the submitter; fans out to every active org channel (a pipeline has no plan-channel binding) and does not email | implemented |
@@ -91,6 +91,7 @@ Email bodies are rendered using **Thymeleaf** HTML templates located in `resourc
 - `email/anomaly-detected.html` — `ANOMALY_DETECTED`
 - `email/break-glass-executed.html` — `BREAK_GLASS_EXECUTED` (AF-385; red emergency banner, the executing user, datasource, and SQL preview, with a CTA to the executed query / break-glass log)
 - `email/weekly-digest.html` — `WEEKLY_DIGEST` (AF-498; the week range, the four headline metrics — queries submitted, pending approvals, open anomalies, open suggestions — and a CTA to the dashboard)
+- `email/notification-digest.html` — no event of its own (#1485): the summary of one user's held emails, grouped by category, each line the subject the immediate email would have had, linked to its page. It lists at most 100 and then says how many more there are. See [Personal preferences](#personal-preferences)
 - `email/attestation-campaign-opened.html` — `ATTESTATION_CAMPAIGN_OPENED` (AF-384; the campaign name, due date, and a CTA to the recertification queue)
 - `email/review-escalated.html` — `REVIEW_ESCALATED` (#622; the plan's escalation window and how long the request has waited, with a CTA into the review queue)
 - `email/review-nudge.html` — `REVIEW_NUDGE` (#622; the same query summary as the ready-for-review mail, framed as a reminder)
@@ -702,7 +703,7 @@ The personal Slack direct message (`slack_dm`) can be saved too, but **it has no
 adds the delivery.
 
 A user who never saved anything is notified as if preferences did not exist. On these three paths a
-setting can only take a notification away, and not every event uses all three:
+setting can only take a notification away or hold its email, and not every event uses all three:
 
 - **Web push** is sent for `QUERY_SUBMITTED` and `REVIEW_STAGE_ADVANCED` only, so the push setting matters
   for `REVIEW_REQUESTS` alone today.
@@ -729,8 +730,35 @@ setting can only take a notification away, and not every event uses all three:
 **Quiet hours** are two local times in the user's time zone, or in UTC when none is set. The start is
 inside the window and the end is not, and the window may pass midnight (`22:00`–`07:00`). During quiet
 hours web push is dropped, not delayed. An email is *held*, and so is every email of a category in
-`DAILY_DIGEST` mode. **Nothing queues held emails yet, so they are sent immediately** until #1485 adds
-the queue and the daily summary.
+`DAILY_DIGEST` mode.
+
+**Held emails** arrive together as one summary (#1485). Each one waits in
+[`notification_digest_items`](03-data-model.md#notification_digest_items) until it is due:
+
+| Held because of | Due |
+|-----------------|-----|
+| `DAILY_DIGEST` | At the user's next digest hour, or when quiet hours end if the digest hour falls inside them |
+| Quiet hours | When they end |
+
+`NotificationDigestJob` sends each user everything that is due as one email, and then deletes it.
+
+- **It is only an email to that user.** The summary writes no inbox row, reaches no shared channel and
+  has no `NotificationEventType`. The inbox rows of the held notifications were written at once, as usual.
+- **It has no attachments.** A held `QUERY_EXECUTED` email links to the query instead of carrying
+  `results.csv`, so nothing is exported and no `RESULT_EXPORTED` audit row is written.
+- **It is sent** through the organization's oldest active `EMAIL` channel, or the system SMTP server when
+  there is none, in the organization's default language.
+- **Only an email that would have been sent is held.** An event without an email template, or a
+  notification with neither an `EMAIL` channel nor system SMTP to send it, is not queued.
+- **A failed send is retried** on every run. An email that still cannot be sent
+  `ACCESSFLOW_NOTIFICATIONS_DIGEST_MAX_AGE` (7 days) after it was due is dropped, and the job logs how many
+  were. It is always tried at least once, unless the organization's mail server already failed for
+  another user in the same run. The emails of a user who has been deactivated are dropped too.
+- **If an email cannot be queued, it is sent at once.**
+- **Later changes of the settings do not affect an email that is already held.** It arrives at the time set
+  when it was held, even if the user has since turned the category's email off.
+- **A summary says what happened, not what is still open.** A line keeps the subject from when the email
+  was held, so a reminder can be listed after someone else has decided the request.
 
 `NotificationDeliveryPlanner` makes these decisions. The dispatcher and the access and web push
 listeners each ask it when they deliver. If the preferences cannot be read, `NotificationPreferenceResolver`

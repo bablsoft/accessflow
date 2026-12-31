@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
+import org.springframework.data.domain.Limit;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -29,6 +30,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -269,6 +271,59 @@ class NotificationPreferencePersistenceIntegrationTest {
                 .extracting(UserNotificationCategoryPreferenceEntity::getUserId).containsExactly(bob);
         assertThat(digestItems.findById(gone)).isEmpty();
         assertThat(digestItems.findById(kept)).isPresent();
+    }
+
+    @Test
+    void findsTheUsersWithDueItemsPageByPage() {
+        var carol = EscalationFixtures.user(jdbc, organization);
+        for (var user : List.of(alice, bob, carol)) {
+            digestItems.saveAndFlush(digestItem(user));
+            digestItems.saveAndFlush(digestItem(user));
+        }
+        var dave = EscalationFixtures.user(jdbc, organization);
+        digestItems.saveAndFlush(digestItem(dave, NOW.plusSeconds(1)));
+
+        var first = digestItems.findDueUserIds(NOW, new UUID(0L, 0L), Limit.of(2));
+        var second = digestItems.findDueUserIds(NOW, first.getLast(), Limit.of(2));
+
+        assertThat(first).hasSize(2);
+        assertThat(second).hasSize(1);
+        assertThat(Stream.concat(first.stream(), second.stream()))
+                .containsExactlyInAnyOrder(alice, bob, carol);
+        assertThat(digestItems.findDueUserIds(NOW, second.getLast(), Limit.of(2))).isEmpty();
+    }
+
+    @Test
+    void readsOneUsersDueItemsOldestFirst() {
+        var later = digestItem(alice);
+        later.setCreatedAt(NOW.plusSeconds(5));
+        var earlier = digestItem(alice);
+        digestItems.saveAllAndFlush(List.of(later, earlier, digestItem(alice, NOW.plusSeconds(1)),
+                digestItem(bob)));
+
+        var due = new TransactionTemplate(transactionManager)
+                .execute(status -> digestItems.findDueForUpdate(alice, NOW));
+
+        assertThat(due).extracting(NotificationDigestItemEntity::getId)
+                .containsExactly(earlier.getId(), later.getId());
+    }
+
+    @Test
+    void deletesOnlyItemsThatWereDueBeforeTheCutoff() {
+        var old = digestItem(alice, NOW.minusSeconds(1));
+        var atTheCutoff = digestItem(alice, NOW);
+        digestItems.saveAllAndFlush(List.of(old, atTheCutoff));
+
+        assertThat(digestItems.deleteAllDueBefore(NOW)).isEqualTo(1);
+
+        assertThat(digestItems.findById(old.getId())).isEmpty();
+        assertThat(digestItems.findById(atTheCutoff.getId())).isPresent();
+    }
+
+    private NotificationDigestItemEntity digestItem(UUID userId, Instant deliverAfter) {
+        var item = digestItem(userId);
+        item.setDeliverAfter(deliverAfter);
+        return item;
     }
 
     private UserNotificationPreferenceEntity preference(UUID userId) {

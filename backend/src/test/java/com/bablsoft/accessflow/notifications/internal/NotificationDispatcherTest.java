@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.notifications.api.NotificationCategory;
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import com.bablsoft.accessflow.notifications.api.NotificationEmailMode;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
+import com.bablsoft.accessflow.notifications.internal.DeliveryPlan.HeldEmail;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import com.bablsoft.accessflow.notifications.internal.strategy.NotificationChannelStrategy;
@@ -48,6 +49,7 @@ class NotificationDispatcherTest {
     private NotificationChannelStrategy emailStrategy;
     private NotificationChannelStrategy webhookStrategy;
     private SystemEmailFallback systemEmailFallback;
+    private NotificationDigestQueue digestQueue;
     private NotificationDispatcher dispatcher;
     /** Empty unless a test stores something, so every other test shows what a user without settings gets. */
     private final Map<UUID, EffectiveNotificationPreferences> storedPreferences = new HashMap<>();
@@ -67,8 +69,9 @@ class NotificationDispatcherTest {
         webhookStrategy = mock(NotificationChannelStrategy.class);
         when(webhookStrategy.supports()).thenReturn(NotificationChannelType.WEBHOOK);
         systemEmailFallback = mock(SystemEmailFallback.class);
+        digestQueue = mock(NotificationDigestQueue.class);
         dispatcher = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
                 Clock.systemUTC(), List.of(emailStrategy, webhookStrategy));
     }
 
@@ -132,7 +135,7 @@ class NotificationDispatcherTest {
         var slackStrategy = mock(NotificationChannelStrategy.class);
         when(slackStrategy.supports()).thenReturn(NotificationChannelType.SLACK);
         var withSlack = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
                 Clock.systemUTC(), List.of(emailStrategy, webhookStrategy, slackStrategy));
         var owner = UUID.randomUUID();
         var event = digestEvent(owner);
@@ -463,7 +466,7 @@ class NotificationDispatcherTest {
     void unknownStrategyTypeIsSkipped() {
         // Build a dispatcher with NO registered strategies.
         var emptyDispatcher = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
                 Clock.systemUTC(), List.of());
         whenContextBuilds();
         var emailCh = channel(NotificationChannelType.EMAIL);
@@ -1354,9 +1357,8 @@ class NotificationDispatcherTest {
         verify(systemEmailFallback, never()).deliverIfPossible(any());
     }
 
-    /** Nothing queues a held email before #1485, so it must not get lost. */
     @Test
-    void aHeldEmailIsStillSentAtOnce() {
+    void aHeldEmailIsQueuedAndNotSent() {
         var digested = UUID.randomUUID();
         var quiet = UUID.randomUUID();
         var other = UUID.randomUUID();
@@ -1365,15 +1367,121 @@ class NotificationDispatcherTest {
         var ctx = approvedFor(digested, quiet, other);
         var emailCh = channel(NotificationChannelType.EMAIL);
         planChannels(emailCh);
-        var atNoon = new NotificationDispatcher(contextBuilder, channelRepository,
-                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner,
-                Clock.fixed(NotificationPreferenceFixtures.NOON, ZoneOffset.UTC), List.of(emailStrategy));
 
-        atNoon.dispatch(NotificationEventType.QUERY_APPROVED, queryRequestId, null, null, null);
+        dispatchApprovedAtNoon();
 
+        verify(digestQueue).enqueue(same(ctx), eq(List.of(
+                new HeldEmail(NotificationPreferenceFixtures.recipient(digested),
+                        Instant.parse("2027-01-01T08:00:00Z")),
+                new HeldEmail(NotificationPreferenceFixtures.recipient(quiet),
+                        Instant.parse("2026-12-31T13:00:00Z")))), eq(NotificationPreferenceFixtures.NOON));
+        assertThat(emailedThrough(emailCh)).containsExactly(NotificationPreferenceFixtures.recipient(other));
+        verifyRecordedFor(Set.of(digested, quiet, other));
+    }
+
+    @Test
+    void whereEveryEmailIsHeldNothingIsSentAndSharedChannelsStillGetTheNotification() {
+        var digested = UUID.randomUUID();
+        store(digested, true, NotificationEmailMode.DAILY_DIGEST);
+        var ctx = approvedFor(digested);
+        var webhookCh = channel(NotificationChannelType.WEBHOOK);
+        planChannels(channel(NotificationChannelType.EMAIL), webhookCh);
+
+        dispatchApproved();
+
+        verify(digestQueue).enqueue(same(ctx), any(), any());
+        verify(emailStrategy, never()).deliver(any(), any());
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+        verify(webhookStrategy).deliver(same(ctx), eq(webhookCh));
+    }
+
+    @Test
+    void theSystemSmtpServerIsReasonEnoughToQueue() {
+        var digested = UUID.randomUUID();
+        store(digested, true, NotificationEmailMode.DAILY_DIGEST);
+        var ctx = approvedFor(digested);
+        planChannels();
+        when(systemEmailFallback.isConfigured(orgId)).thenReturn(true);
+
+        dispatchApproved();
+
+        verify(digestQueue).enqueue(same(ctx), any(), any());
+        verify(systemEmailFallback, never()).deliverIfPossible(any());
+    }
+
+    @Test
+    void nothingIsQueuedWhereNoEmailCouldBeSent() {
+        var digested = UUID.randomUUID();
+        store(digested, true, NotificationEmailMode.DAILY_DIGEST);
+        approvedFor(digested);
+        planChannels(channel(NotificationChannelType.WEBHOOK));
+
+        dispatchApproved();
+
+        verify(digestQueue, never()).enqueue(any(), any(), any());
+    }
+
+    @Test
+    void anEventWithoutAnEmailIsNotQueued() {
+        var requester = UUID.randomUUID();
+        store(requester, true, NotificationEmailMode.DAILY_DIGEST);
+        var ctx = NotificationPreferenceFixtures.context(NotificationEventType.ERASURE_APPROVED, false,
+                List.of(NotificationPreferenceFixtures.recipient(requester)));
+        when(contextBuilder.buildLifecycleErasure(any())).thenReturn(Optional.of(ctx));
+        when(systemEmailFallback.isConfigured(any())).thenReturn(true);
+
+        dispatcher.dispatchErasureApproved(mock(ErasureRequestApprovedEvent.class));
+
+        verify(digestQueue, never()).enqueue(any(), any(), any());
+    }
+
+    @Test
+    void aMandatoryNotificationIsSentAtOnceAndNeverQueued() {
+        var admin = UUID.randomUUID();
+        storedPreferences.put(admin, NotificationPreferenceFixtures.mutedAndQuiet());
+        var ctx = NotificationPreferenceFixtures.context(NotificationEventType.AI_HIGH_RISK, false,
+                List.of(NotificationPreferenceFixtures.recipient(admin)));
+        when(contextBuilder.build(any(), eq(queryRequestId), any(), any(), any()))
+                .thenReturn(Optional.of(ctx));
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        when(channelRepository.findAllByOrganizationIdAndActiveTrue(ctx.organizationId()))
+                .thenReturn(List.of(emailCh));
+
+        dispatcherAtNoon().dispatch(NotificationEventType.AI_HIGH_RISK, queryRequestId, null, null, null);
+
+        verify(digestQueue, never()).enqueue(any(), any(), any());
+        assertThat(emailedThrough(emailCh)).containsExactly(NotificationPreferenceFixtures.recipient(admin));
+    }
+
+    @Test
+    void anEmailThatCannotBeQueuedIsSentAtOnce() {
+        var digested = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        store(digested, true, NotificationEmailMode.DAILY_DIGEST);
+        var ctx = approvedFor(digested, other);
+        var emailCh = channel(NotificationChannelType.EMAIL);
+        planChannels(emailCh);
+        doThrow(new IllegalStateException("database is down")).when(digestQueue).enqueue(any(), any(), any());
+
+        dispatchApproved();
+
+        assertThat(emailedThrough(emailCh)).containsExactlyInAnyOrderElementsOf(ctx.recipients());
+    }
+
+    private List<RecipientView> emailedThrough(NotificationChannelEntity channel) {
         var sent = ArgumentCaptor.forClass(NotificationContext.class);
-        verify(emailStrategy).deliver(sent.capture(), eq(emailCh));
-        assertThat(sent.getValue().recipients()).containsExactlyInAnyOrderElementsOf(ctx.recipients());
+        verify(emailStrategy).deliver(sent.capture(), eq(channel));
+        return sent.getValue().recipients();
+    }
+
+    private NotificationDispatcher dispatcherAtNoon() {
+        return new NotificationDispatcher(contextBuilder, channelRepository,
+                userNotificationService, new ObjectMapper(), systemEmailFallback, deliveryPlanner, digestQueue,
+                Clock.fixed(NotificationPreferenceFixtures.NOON, ZoneOffset.UTC), List.of(emailStrategy));
+    }
+
+    private void dispatchApprovedAtNoon() {
+        dispatcherAtNoon().dispatch(NotificationEventType.QUERY_APPROVED, queryRequestId, null, null, null);
     }
 
     private void store(UUID userId, boolean inApp, NotificationEmailMode emailMode) {

@@ -79,7 +79,7 @@ class WebhookNotificationStrategyTest {
                 new NotificationsProperties.Retry(
                         Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3)),
                 null,
-                null);
+                null, null);
         strategy = new WebhookNotificationStrategy(
                 codec, payloadFactory, NotificationsConfiguration.noRedirectRestClient(),
                 taskScheduler, properties, channelRepository, eventPublisher,

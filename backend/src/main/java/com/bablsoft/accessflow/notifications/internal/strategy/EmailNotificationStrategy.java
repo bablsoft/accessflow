@@ -79,7 +79,7 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
             return;
         }
         var sender = mailSenderFactory.create(config);
-        var subject = subject(ctx);
+        var subject = subjectFor(ctx);
         for (RecipientView recipient : ctx.recipients()) {
             var governed = resolveAttachment(ctx, recipient);
             var html = renderHtml(template, ctx, governed != null);
@@ -167,6 +167,15 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
                 : config.fromAddress();
         sendOne(sender, config, to, "AccessFlow notification test",
                 "<p>This is a test message from AccessFlow.</p>", null);
+    }
+
+    /**
+     * Send one user the summary of their held emails (#1485). It never carries an attachment: a query
+     * result leaves only with an immediate email, where the export policies are applied.
+     */
+    public void sendDigest(EmailChannelConfig config, RecipientView recipient, String subject,
+                           String html) {
+        sendOne(mailSenderFactory.create(config), config, recipient.email(), subject, html, null);
     }
 
     private void sendOne(JavaMailSender sender, EmailChannelConfig config, String to,
@@ -338,7 +347,8 @@ public class EmailNotificationStrategy implements NotificationChannelStrategy {
         };
     }
 
-    private String subject(NotificationContext ctx) {
+    /** The localized subject line of the email for this notification. */
+    public String subjectFor(NotificationContext ctx) {
         var key = subjectKey(ctx.eventType());
         var args = switch (ctx.eventType()) {
             case TEST -> null;
