@@ -34,6 +34,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -50,6 +51,7 @@ class DefaultExternalUserDirectoryServiceTest {
     @Mock QuotaService quotaService;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock SessionRevocationService sessionRevocationService;
+    @Mock NewUserGroupAssigner newUserGroupAssigner;
 
     DefaultExternalUserDirectoryService service;
 
@@ -59,7 +61,8 @@ class DefaultExternalUserDirectoryServiceTest {
     @BeforeEach
     void setUp() {
         service = new DefaultExternalUserDirectoryService(userRepository, organizationRepository,
-                roleRepository, quotaService, eventPublisher, sessionRevocationService);
+                roleRepository, quotaService, eventPublisher, sessionRevocationService,
+                newUserGroupAssigner);
         lenient().when(roleRepository.findByNameAndSystemTrue(any())).thenReturn(Optional.empty());
     }
 
@@ -81,6 +84,7 @@ class DefaultExternalUserDirectoryServiceTest {
         assertThat(view.active()).isTrue();
         assertThat(view.role()).isEqualTo(UserRoleType.ANALYST);
         verify(quotaService).checkUserQuota(orgId);
+        verify(newUserGroupAssigner).assign(argThat(u -> u.getId().equals(view.id())));
     }
 
     @Test
@@ -96,6 +100,8 @@ class DefaultExternalUserDirectoryServiceTest {
 
         assertThat(view.active()).isFalse();
         verify(quotaService, never()).checkUserQuota(any());
+        // There is no later "creation", so a user created as disabled joins the groups now (#1490).
+        verify(newUserGroupAssigner).assign(argThat(u -> u.getId().equals(view.id())));
     }
 
     @Test

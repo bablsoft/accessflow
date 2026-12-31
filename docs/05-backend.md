@@ -187,11 +187,46 @@ which:
    already exist as `source = 'MANUAL'` — manual memberships always win).
 
 This means renaming an AccessFlow group, removing a member manually, or removing a user
-from an IdP group all converge on the next login. SAML reads the multi-valued claim named in
+from an IdP group all converge on the next login, except where the user also holds a `MANUAL`
+row for the group, which stays. SAML reads the multi-valued claim named in
 `saml_config.attr_groups`; OAuth2 reuses the existing `OAuth2MembershipResolver` (which
 already handles GitHub `/user/orgs`, GitLab / Microsoft / OIDC `groups` claim, etc.) so
 allowlist checks and group sync share one resolution path. Failures during sync are logged
 at ERROR but do not block the login itself.
+
+### Default groups for new users (#1490)
+
+A group with `user_groups.default_for_new_users` is joined by every newly created person, who gets
+everything the group gives its members: its datasource and API connector grants and its reviewer
+assignments. The package-private `core.internal.NewUserGroupAssigner` does it in the transaction
+that creates the user, on all four paths that create a person:
+
+| Path | Entry point |
+|---|---|
+| Invitation accepted | `UserAdminService.createHumanUser` |
+| `POST /admin/users` | `UserAdminService.createHumanUser` |
+| First SAML / OAuth2 sign-in | `UserProvisioningService.findOrProvision`, new-user branch only |
+| SCIM create (a user created as disabled included) | `ExternalUserDirectoryService.createExternal` |
+
+`UserAdminService.createUser` assigns nothing, on purpose: the service-account admin service, the
+bootstrap reconcilers and the setup wizard create users through it. A new path that creates a
+person must call `createHumanUser`.
+
+- **Once, at creation.** Marking a group adds no existing user; unmarking it removes nobody.
+- **`MANUAL` rows.** `syncIdpMemberships` and `replaceMembersBySource` own only rows of their own
+  source, so neither sync removes a default membership. **A group whose members an IdP decides
+  should therefore not also be a default group:** a person who joined it by default stays a member
+  after the IdP drops them, until an admin removes them.
+- **Refused for a group with a `scim_external_id`.** Marking one is
+  `409 USER_GROUP_DEFAULT_SCIM_MANAGED`. When an IdP sets the external id on a group that is
+  already marked, the group keeps the flag, the assigner skips it from then on, and the people who
+  joined before stay. Once unmarked, it cannot be marked again. Nothing stops an admin from
+  marking a SCIM group that was pushed without an `externalId`, or a `group_mappings` target:
+  `core` cannot see those mappings.
+- **Audit.** The assigner publishes `core.events.UserDefaultGroupsAssignedEvent`, and
+  `AuditEventListener` writes one `USER_GROUP_MEMBER_ADDED` row per group after the commit: the
+  group is the resource, the actor is null, and the metadata carries `user_id` and
+  `trigger=default_group`.
 
 ### Asynchronous event listeners
 
@@ -5803,6 +5838,7 @@ Lives in `audit/`. Owns the `audit_log` table (entity + repository) and exposes 
    | `QueryReadyForReviewEvent` | `QUERY_REVIEW_REQUESTED` |
    | `QueryAutoApprovedEvent` | `QUERY_APPROVED` (system actor, `actor_id = NULL`, metadata `{"auto_approved": true}`) |
    | `DatasourceDeactivatedEvent` | `DATASOURCE_UPDATED` with metadata `{"change":"deactivated"}` |
+   | `UserDefaultGroupsAssignedEvent` | `USER_GROUP_MEMBER_ADDED`, one row per group, `actor_id = NULL`, metadata `{"user_id": "…", "trigger": "default_group"}` |
 
 `AuditAction` extends the doc enum with `QUERY_AI_FAILED` so the read API can filter for failed AI runs without parsing the JSONB metadata. `QUERY_AI_REANALYZE_REQUESTED` is written synchronously from `QueryReadController.reanalyze` whenever a reviewer or admin re-runs analysis through [`POST /queries/{id}/reanalyze`](04-api-spec.md#post-queriesidreanalyze--response-202); the row captures the caller's IP and User-Agent in addition to the standard fields.
 
@@ -6150,7 +6186,7 @@ Two consumers depend on it:
 
 1. **`notifications/internal/SystemEmailFallback`** — invoked by `NotificationDispatcher` after the per-channel loop. When the resolved channel list contains zero `EMAIL` rows AND the event has an email template AND at least one recipient wants the email, the fallback converts the system SMTP into an `EmailChannelConfig` and routes through `EmailNotificationStrategy.deliverInternal(ctx, config)` — the same code path as per-channel email. A `SystemSmtpDeliveryException` raised by the JavaMail send is caught and logged so the workflow state machine is unaffected.
 
-2. **`security/internal/DefaultUserInvitationService`** — implements the invitation lifecycle (entity `UserInvitationEntity`, repo `UserInvitationRepository`). On invite the service generates a 32-byte SecureRandom token, Base64URL-encodes it for the email, persists only its SHA-256 hex digest in `token_hash`, renders `templates/email/user-invitation.html` via the auto-configured `SpringTemplateEngine`, and dispatches through `SystemSmtpService.sendSystemEmail`. Accept hashes the inbound token, validates status + expiry, calls `UserAdminService.createUser` with the encoded password, and marks the row `ACCEPTED`. Status transitions: `PENDING → ACCEPTED` (terminal), `PENDING → REVOKED` (terminal, admin action), `PENDING → EXPIRED` (terminal; set lazily when a preview/accept request lands after `expires_at`). Resend rotates the token and resets `status` to `PENDING`.
+2. **`security/internal/DefaultUserInvitationService`** — implements the invitation lifecycle (entity `UserInvitationEntity`, repo `UserInvitationRepository`). On invite the service generates a 32-byte SecureRandom token, Base64URL-encodes it for the email, persists only its SHA-256 hex digest in `token_hash`, renders `templates/email/user-invitation.html` via the auto-configured `SpringTemplateEngine`, and dispatches through `SystemSmtpService.sendSystemEmail`. Accept hashes the inbound token, validates status + expiry, calls `UserAdminService.createHumanUser` with the encoded password (which also adds the person to the [default groups](#default-groups-for-new-users-1490)), and marks the row `ACCEPTED`. Status transitions: `PENDING → ACCEPTED` (terminal), `PENDING → REVOKED` (terminal, admin action), `PENDING → EXPIRED` (terminal; set lazily when a preview/accept request lands after `expires_at`). Resend rotates the token and resets `status` to `PENDING`.
 
 Configuration property: `accessflow.security.invitation.ttl` (ISO-8601 Duration, default `P7D`, env `ACCESSFLOW_SECURITY_INVITATION_TTL`). The accept-URL base is `accessflow.security.invitation.accept-base-url`, defaulting to `ACCESSFLOW_PUBLIC_BASE_URL`.
 

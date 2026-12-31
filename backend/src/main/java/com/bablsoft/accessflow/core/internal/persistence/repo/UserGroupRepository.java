@@ -26,6 +26,8 @@ public interface UserGroupRepository extends JpaRepository<UserGroupEntity, UUID
 
     List<UserGroupEntity> findAllByOrganization_IdAndIdIn(UUID organizationId, List<UUID> ids);
 
+    List<UserGroupEntity> findByOrganization_IdAndDefaultForNewUsersTrue(UUID organizationId);
+
     @Query("select g from UserGroupEntity g where g.organization.id = :organizationId "
             + "and lower(g.name) = lower(:name)")
     Optional<UserGroupEntity> findByOrganizationIdAndNameIgnoreCase(

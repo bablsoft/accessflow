@@ -4849,6 +4849,17 @@ All fields optional; omitted fields are unchanged. Same validation as create.
 
 User groups bundle reviewers so admins can assign reviewer access by group instead of per-user (see `/datasources/{id}/reviewers`). Groups can also be auto-synced from OAuth2 / SAML IdP claims via `group_mappings` on the IdP config.
 
+#### Default groups for new users
+
+A group with `default_for_new_users: true` (#1490) is joined by every newly created person, who gets the group's grants and reviewer assignments with it.
+
+- **Who:** a person created by accepting an invitation, by `POST /admin/users`, by an SSO sign-in that creates the account, or by a SCIM create. Service accounts, the bootstrap admin and the setup-wizard admin are never added.
+- **When:** once, at creation. Marking a group adds no existing user, and unmarking it removes nobody.
+- **How:** as a `MANUAL` membership, so SSO and SCIM group sync never remove it. It is audited as `USER_GROUP_MEMBER_ADDED` with no actor and `user_id` and `trigger=default_group` in the metadata.
+- **Not for a SCIM group:** a group with a SCIM `externalId` cannot be marked, and a marked group is skipped once an identity provider sets one. This API does not return the external id.
+
+See [docs/05-backend.md → "Default groups for new users"](05-backend.md#default-groups-for-new-users-1490) for how this interacts with an identity provider.
+
 #### GET /admin/groups — Query Parameters
 
 | Param | Type | Notes |
@@ -4869,6 +4880,7 @@ User groups bundle reviewers so admins can assign reviewer access by group inste
       "name": "Billing Reviewers",
       "description": "Reviews queries against prod-billing",
       "member_count": 3,
+      "default_for_new_users": false,
       "created_at": "2026-05-28T12:00:00Z",
       "updated_at": "2026-05-28T12:00:00Z"
     }
@@ -4883,8 +4895,10 @@ User groups bundle reviewers so admins can assign reviewer access by group inste
 #### POST /admin/groups — Request Body
 
 ```json
-{ "name": "Billing Reviewers", "description": "Reviews prod-billing" }
+{ "name": "Billing Reviewers", "description": "Reviews prod-billing", "default_for_new_users": false }
 ```
+
+`default_for_new_users` is optional and defaults to `false` (see [Default groups for new users](#default-groups-for-new-users)).
 
 **Response 201:** `UserGroup` envelope.
 **Response 409:** A group with this name already exists in the organization. `error: USER_GROUP_NAME_ALREADY_EXISTS`.
@@ -4897,10 +4911,14 @@ User groups bundle reviewers so admins can assign reviewer access by group inste
 #### PUT /admin/groups/{id} — Request Body
 
 ```json
-{ "name": "Billing Reviewers v2", "description": "Updated" }
+{ "name": "Billing Reviewers v2", "description": "Updated", "default_for_new_users": true }
 ```
 
-Both fields are optional. Renaming to a name already in use returns 409.
+All fields are optional, and an omitted field stays as it is.
+
+**Response 200:** `UserGroup` envelope.
+**Response 404:** `error: USER_GROUP_NOT_FOUND`.
+**Response 409:** `error: USER_GROUP_NAME_ALREADY_EXISTS` when the new name is already in use, or `USER_GROUP_DEFAULT_SCIM_MANAGED` when the request marks a group that has a SCIM `externalId` as [default for new users](#default-groups-for-new-users). Sending `true` for a group that is already marked is accepted, so a client that sends the whole group back can still rename one that got its `externalId` later.
 
 #### DELETE /admin/groups/{id}
 
@@ -4928,7 +4946,7 @@ Deletes the group and cascades to memberships and `datasource_reviewers` rows th
 }
 ```
 
-`source` is `MANUAL` for admin-added members and `IDP` for memberships synced from a SAML/OAuth2 login. `principal_type` (`HUMAN` / `SERVICE_ACCOUNT`, #875) lets the group page badge a service account that was added as a member.
+`source` is `MANUAL` for admin-added members and for default groups joined at creation, `IDP` for memberships synced from a SAML/OAuth2 login, and `SCIM` for members an identity provider pushed over SCIM. `principal_type` (`HUMAN` / `SERVICE_ACCOUNT`, #875) lets the group page badge a service account that was added as a member.
 
 #### POST /admin/groups/{id}/members — Request Body
 

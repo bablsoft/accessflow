@@ -13,7 +13,17 @@ public interface UserAdminService {
     PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType, String q,
                                      PageRequest pageRequest);
 
+    /**
+     * Creates a user and nothing else. The service-account, bootstrap and setup-wizard paths write
+     * through it; a path that creates a person calls {@link #createHumanUser}.
+     */
     UserView createUser(CreateUserCommand command);
+
+    /**
+     * {@link #createUser} for a person (#1490): the new user also joins every group of the
+     * organization marked as default for new users, in the same transaction.
+     */
+    UserView createHumanUser(CreateUserCommand command);
 
     UserView updateUser(UUID id, UUID organizationId, UUID currentUserId, UpdateUserCommand command);
 

@@ -188,7 +188,7 @@ class DefaultUserInvitationService implements UserInvitationService {
         if (resolvedDisplayName == null) {
             resolvedDisplayName = entity.getDisplayName();
         }
-        var created = userAdminService.createUser(new CreateUserCommand(
+        var created = userAdminService.createHumanUser(new CreateUserCommand(
                 entity.getOrganizationId(),
                 entity.getEmail(),
                 resolvedDisplayName,

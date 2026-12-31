@@ -23,7 +23,8 @@ class UserGroupDtoMappersTest {
     @Test
     void userGroupResponseFromViewCopiesAllFields() {
         var view = new UserGroupView(UUID.randomUUID(), UUID.randomUUID(), "Eng", "desc", 7L,
-                Instant.parse("2026-05-28T12:00:00Z"), Instant.parse("2026-05-28T13:00:00Z"));
+                Instant.parse("2026-05-28T12:00:00Z"), Instant.parse("2026-05-28T13:00:00Z"),
+                null, true);
 
         var response = UserGroupResponse.from(view);
 
@@ -32,6 +33,7 @@ class UserGroupDtoMappersTest {
         assertThat(response.name()).isEqualTo("Eng");
         assertThat(response.description()).isEqualTo("desc");
         assertThat(response.memberCount()).isEqualTo(7L);
+        assertThat(response.defaultForNewUsers()).isTrue();
         assertThat(response.createdAt()).isEqualTo(view.createdAt());
         assertThat(response.updatedAt()).isEqualTo(view.updatedAt());
     }
@@ -90,14 +92,16 @@ class UserGroupDtoMappersTest {
 
     @Test
     void createUserGroupRequestRoundTrips() {
-        var request = new CreateUserGroupRequest("Eng", "desc");
+        var request = new CreateUserGroupRequest("Eng", "desc", true);
+        assertThat(request.defaultForNewUsers()).isTrue();
         assertThat(request.name()).isEqualTo("Eng");
         assertThat(request.description()).isEqualTo("desc");
     }
 
     @Test
     void updateUserGroupRequestRoundTrips() {
-        var request = new UpdateUserGroupRequest("New name", null);
+        var request = new UpdateUserGroupRequest("New name", null, null);
+        assertThat(request.defaultForNewUsers()).isNull();
         assertThat(request.name()).isEqualTo("New name");
         assertThat(request.description()).isNull();
     }

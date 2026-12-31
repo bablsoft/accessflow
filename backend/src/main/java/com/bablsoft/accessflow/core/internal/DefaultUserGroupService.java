@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.PrincipalType;
 import com.bablsoft.accessflow.core.api.TextSearch;
 import com.bablsoft.accessflow.core.api.UpdateUserGroupCommand;
+import com.bablsoft.accessflow.core.api.UserGroupDefaultScimManagedException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipView;
@@ -99,6 +100,7 @@ class DefaultUserGroupService implements UserGroupService {
         entity.setName(normalizedName);
         entity.setDescription(command.description());
         entity.setScimExternalId(command.scimExternalId());
+        applyDefaultForNewUsers(entity, command.defaultForNewUsers());
         entity.setCreatedAt(Instant.now());
         entity.setUpdatedAt(entity.getCreatedAt());
         return toView(userGroupRepository.save(entity), 0L);
@@ -127,6 +129,7 @@ class DefaultUserGroupService implements UserGroupService {
             entity.setScimExternalId(
                     command.scimExternalId().isBlank() ? null : command.scimExternalId());
         }
+        applyDefaultForNewUsers(entity, command.defaultForNewUsers());
         entity.setUpdatedAt(Instant.now());
         return toView(entity, membershipRepository.countByGroup_Id(groupId));
     }
@@ -311,6 +314,20 @@ class DefaultUserGroupService implements UserGroupService {
         return membershipRepository.findGroupIdsForUser(userId);
     }
 
+    /**
+     * Only turning the flag on is refused for a SCIM-managed group: a group SCIM claimed after it
+     * was marked must stay editable for a caller that sends the whole object back (#1490).
+     */
+    private static void applyDefaultForNewUsers(UserGroupEntity entity, Boolean requested) {
+        if (requested == null || requested == entity.isDefaultForNewUsers()) {
+            return;
+        }
+        if (requested && entity.getScimExternalId() != null) {
+            throw new UserGroupDefaultScimManagedException(entity.getId());
+        }
+        entity.setDefaultForNewUsers(requested);
+    }
+
     private UserGroupEntity loadInOrganization(UUID groupId, UUID organizationId) {
         var entity = userGroupRepository.findById(groupId)
                 .orElseThrow(() -> new UserGroupNotFoundException(groupId));
@@ -338,7 +355,8 @@ class DefaultUserGroupService implements UserGroupService {
                 memberCount,
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
-                entity.getScimExternalId());
+                entity.getScimExternalId(),
+                entity.isDefaultForNewUsers());
     }
 
     private static UserGroupMembershipView toMembershipView(UserGroupMembershipEntity entity) {

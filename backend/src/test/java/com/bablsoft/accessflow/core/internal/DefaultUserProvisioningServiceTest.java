@@ -33,6 +33,7 @@ class DefaultUserProvisioningServiceTest {
     @Mock UserRepository userRepository;
     @Mock OrganizationRepository organizationRepository;
     @Mock RoleRepository roleRepository;
+    @Mock NewUserGroupAssigner newUserGroupAssigner;
 
     private DefaultUserProvisioningService service;
     private final UUID orgId = UUID.randomUUID();
@@ -40,7 +41,7 @@ class DefaultUserProvisioningServiceTest {
     @BeforeEach
     void setUp() {
         service = new DefaultUserProvisioningService(userRepository, organizationRepository,
-                roleRepository);
+                roleRepository, newUserGroupAssigner);
     }
 
     @Test
@@ -53,6 +54,7 @@ class DefaultUserProvisioningServiceTest {
 
         assertThat(view.id()).isEqualTo(existing.getId());
         verify(userRepository, org.mockito.Mockito.never()).save(any());
+        verify(newUserGroupAssigner, org.mockito.Mockito.never()).assign(any());
     }
 
     @Test
@@ -113,6 +115,7 @@ class DefaultUserProvisioningServiceTest {
         verify(userRepository).save(captor.capture());
         assertThat(captor.getValue().getPasswordHash()).isNull();
         assertThat(captor.getValue().isActive()).isTrue();
+        verify(newUserGroupAssigner).assign(captor.getValue());
     }
 
     private UserEntity newUser(String email, AuthProviderType authProvider) {

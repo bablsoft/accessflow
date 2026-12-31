@@ -227,7 +227,8 @@ SSO. Implemented by the standalone `scim` module.
   fire and end `FAILED` instead (a recurring series halts) — see
   [docs/05-backend.md → deferred-run recheck](05-backend.md#deferred-run-recheck).
 - **Group provenance.** SCIM-pushed memberships carry `source = SCIM` in
-  `user_group_memberships`, disjoint from admin `MANUAL` rows and SSO-login `IDP` rows — no
+  `user_group_memberships`, disjoint from `MANUAL` rows (added by an admin, or by a
+  [default group](05-backend.md#default-groups-for-new-users-1490)) and SSO-login `IDP` rows — no
   path can overwrite another's memberships. Deleting a group over SCIM cascades its
   memberships **and** its group-based grants (`datasource_group_permissions`,
   `api_connector_group_permissions`) — the correct semantics for "group removed at the IdP",

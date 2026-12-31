@@ -5,10 +5,12 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PrincipalType;
 import com.bablsoft.accessflow.core.api.SortOrder;
 import com.bablsoft.accessflow.core.api.UpdateUserGroupCommand;
+import com.bablsoft.accessflow.core.api.UserGroupDefaultScimManagedException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
+import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
@@ -41,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -140,6 +143,85 @@ class DefaultUserGroupServiceTest {
         assertThat(view.name()).isEqualTo("Ops");
         assertThat(view.description()).isEqualTo("Ops team");
         assertThat(view.memberCount()).isZero();
+    }
+
+    @Test
+    void createGroupIsNotADefaultGroupUnlessAsked() {
+        stubCreate();
+
+        assertThat(service.createGroup(new CreateUserGroupCommand(orgId, "Ops", null))
+                .defaultForNewUsers()).isFalse();
+        assertThat(service.createGroup(new CreateUserGroupCommand(orgId, "Dev", null, null, false))
+                .defaultForNewUsers()).isFalse();
+        assertThat(service.createGroup(new CreateUserGroupCommand(orgId, "All", null, null, true))
+                .defaultForNewUsers()).isTrue();
+    }
+
+    @Test
+    void createGroupRefusesADefaultGroupWithAScimExternalId() {
+        stubCreate();
+
+        assertThatThrownBy(() -> service.createGroup(
+                new CreateUserGroupCommand(orgId, "Ops", null, "ext-1", true)))
+                .isInstanceOf(UserGroupDefaultScimManagedException.class);
+        verify(userGroupRepository, never()).save(any());
+    }
+
+    @Test
+    void updateGroupSetsAndClearsTheDefaultFlagAndLeavesItWhenOmitted() {
+        var group = group("Engineers");
+        when(userGroupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+
+        assertThat(update(group, true).defaultForNewUsers()).isTrue();
+        assertThat(update(group, null).defaultForNewUsers()).isTrue();
+        assertThat(update(group, false).defaultForNewUsers()).isFalse();
+        assertThat(group.isDefaultForNewUsers()).isFalse();
+        verify(membershipRepository, never()).save(any());
+        verify(membershipRepository, never()).delete(any());
+    }
+
+    @Test
+    void updateGroupRefusesToMarkAScimManagedGroup() {
+        var group = group("Engineers");
+        group.setScimExternalId("ext-1");
+        when(userGroupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+
+        assertThatThrownBy(() -> update(group, true))
+                .isInstanceOfSatisfying(UserGroupDefaultScimManagedException.class,
+                        ex -> assertThat(ex.groupId()).isEqualTo(group.getId()));
+        assertThat(group.isDefaultForNewUsers()).isFalse();
+    }
+
+    @Test
+    void updateGroupChecksTheScimExternalIdSetInTheSameCommand() {
+        var group = group("Engineers");
+        when(userGroupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+
+        assertThatThrownBy(() -> service.updateGroup(group.getId(), orgId,
+                new UpdateUserGroupCommand(null, null, "ext-1", true)))
+                .isInstanceOf(UserGroupDefaultScimManagedException.class);
+    }
+
+    @Test
+    void updateGroupAcceptsAnUnchangedFlagOnAGroupScimClaimedLater() {
+        var group = group("Engineers");
+        group.setDefaultForNewUsers(true);
+        group.setScimExternalId("ext-1");
+        when(userGroupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+
+        assertThat(update(group, true).defaultForNewUsers()).isTrue();
+        assertThat(update(group, false).defaultForNewUsers()).isFalse();
+    }
+
+    @Test
+    void syncIdpMembershipsKeepsADefaultGroupMembership() {
+        var userId = UUID.randomUUID();
+        when(membershipRepository.findAllByUser_Id(userId)).thenReturn(List.of(
+                membership(userId, UUID.randomUUID(), UserGroupMembershipSource.MANUAL)));
+
+        service.syncIdpMemberships(userId, orgId, Set.of());
+
+        verify(membershipRepository, never()).delete(any());
     }
 
     @Test
@@ -451,6 +533,19 @@ class DefaultUserGroupServiceTest {
 
         assertThat(result).isEmpty();
         verify(membershipRepository).delete(legacyRow);
+    }
+
+    private void stubCreate() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        lenient().when(userGroupRepository.save(any(UserGroupEntity.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private UserGroupView update(UserGroupEntity group, Boolean defaultForNewUsers) {
+        return service.updateGroup(group.getId(), orgId,
+                new UpdateUserGroupCommand(null, null, null, defaultForNewUsers));
     }
 
     private UserGroupEntity group(String name) {

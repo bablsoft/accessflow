@@ -26,12 +26,14 @@ import com.bablsoft.accessflow.core.events.SecretReferenceResolvedEvent;
 import com.bablsoft.accessflow.core.events.QueryAutoApprovedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
 import com.bablsoft.accessflow.core.events.QueryTimedOutEvent;
+import com.bablsoft.accessflow.core.events.UserDefaultGroupsAssignedEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -334,6 +336,30 @@ class AuditEventListenerTest {
         assertThat(entry.metadata()).containsEntry("auto_rejected", true);
         assertThat(entry.metadata()).containsEntry("reason", "approval_timeout");
         assertThat(entry.metadata()).containsEntry("timeout_hours", 24);
+    }
+
+    @Test
+    void onUserDefaultGroupsAssignedRecordsOneRowPerGroupEvenWhenOneFails() {
+        var userId = UUID.randomUUID();
+        var groupIds = Set.of(UUID.randomUUID(), UUID.randomUUID());
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        when(auditLogService.record(captor.capture()))
+                .thenThrow(new IllegalStateException("audit down"))
+                .thenReturn(UUID.randomUUID());
+
+        listener.onUserDefaultGroupsAssigned(
+                new UserDefaultGroupsAssignedEvent(userId, organizationId, groupIds));
+
+        assertThat(captor.getAllValues()).extracting(AuditEntry::resourceId)
+                .containsExactlyInAnyOrderElementsOf(groupIds);
+        assertThat(captor.getAllValues()).allSatisfy(entry -> {
+            assertThat(entry.action()).isEqualTo(AuditAction.USER_GROUP_MEMBER_ADDED);
+            assertThat(entry.resourceType()).isEqualTo(AuditResourceType.USER_GROUP);
+            assertThat(entry.organizationId()).isEqualTo(organizationId);
+            assertThat(entry.actorId()).isNull();
+            assertThat(entry.metadata()).containsExactlyInAnyOrderEntriesOf(
+                    Map.of("user_id", userId.toString(), "trigger", "default_group"));
+        });
     }
 
     @Test
