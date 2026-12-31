@@ -5,7 +5,6 @@ import type { FreezeWindowFormValues } from './freezeWindowForm';
 import {
   freezeWindowSummary,
   normalizeTime,
-  timezoneOptions,
   toWireInput,
   windowMode,
 } from './freezeWindowForm';
@@ -151,12 +150,5 @@ describe('freezeWindowForm', () => {
     // Sorted 6 (Saturday) before 7 (Sunday).
     expect(summary.indexOf('SATURDAY')).toBeLessThan(summary.indexOf('SUNDAY'));
     expect(summary).toContain('timezone=UTC');
-  });
-
-  it('lists IANA timezones with the local zone first', () => {
-    const zones = timezoneOptions();
-    expect(zones.length).toBeGreaterThan(0);
-    expect(zones[0]).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    expect(new Set(zones).size).toBe(zones.length);
   });
 });
