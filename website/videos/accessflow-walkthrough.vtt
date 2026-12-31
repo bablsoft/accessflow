@@ -1,0 +1,91 @@
+WEBVTT
+
+00:00:00.600 --> 00:00:04.516
+Someone on your team needs production data. So you share a password,
+
+00:00:04.536 --> 00:00:06.700
+or they open a ticket and wait.
+
+00:00:07.136 --> 00:00:10.810
+AccessFlow gives you a safer way. Here is how it works.
+
+00:00:11.130 --> 00:00:16.230
+AccessFlow sits between people and your databases. An admin, here it's Maya,
+
+00:00:16.250 --> 00:00:20.433
+connects a database once. The password stays in AccessFlow,
+
+00:00:20.453 --> 00:00:22.177
+so nobody else needs it.
+
+00:00:22.230 --> 00:00:24.706
+Maya hides the customers' email addresses.
+
+00:00:24.726 --> 00:00:28.827
+And sets one simple rule: reading data needs an AI check,
+
+00:00:28.847 --> 00:00:31.070
+but every change needs a person.
+
+00:00:31.192 --> 00:00:36.757
+This is Leo, an analyst. A customer says that order 1042 is stuck,
+
+00:00:36.777 --> 00:00:40.497
+so Leo writes a normal query, and says why it is needed.
+
+00:00:40.550 --> 00:00:44.594
+The AI checks the query before it runs. This one looks safe,
+
+00:00:44.614 --> 00:00:46.662
+so it is approved right away.
+
+00:00:46.785 --> 00:00:50.062
+And here is the result. The order is still processing.
+
+00:00:50.082 --> 00:00:53.384
+The email address is hidden, because of Maya's rule.
+
+00:00:53.507 --> 00:00:56.842
+Now Leo wants to fix the order. But there is a mistake:
+
+00:00:56.862 --> 00:01:01.509
+this update has no WHERE clause, so it would change every order in the shop.
+
+00:01:01.529 --> 00:01:05.238
+A built-in check spots it right away, before anyone runs it.
+
+00:01:05.361 --> 00:01:08.919
+Leo adds the missing condition, and sends it for review.
+
+00:01:08.971 --> 00:01:13.526
+Priya is the reviewer. The request shows who is asking, why,
+
+00:01:13.546 --> 00:01:16.663
+the exact query, and what the AI thinks.
+
+00:01:16.716 --> 00:01:21.806
+Priya approves it. Nobody can approve their own request, not even an admin.
+
+00:01:21.859 --> 00:01:26.018
+Now Leo can run it. One row changed, exactly as planned.
+
+00:01:26.038 --> 00:01:29.536
+Every step is in the audit log. The entries are linked together,
+
+00:01:29.556 --> 00:01:33.033
+so if someone changes one later, this check will show it.
+
+00:01:33.353 --> 00:01:36.630
+The same idea works for API calls, for deployments,
+
+00:01:36.650 --> 00:01:39.906
+and for AI agents that connect through MCP.
+
+00:01:39.959 --> 00:01:42.273
+AccessFlow is free and open source,
+
+00:01:42.293 --> 00:01:45.084
+and you can start it with Docker in a few minutes.
+
+00:01:45.137 --> 00:01:47.906
+Find it at accessflow.io.

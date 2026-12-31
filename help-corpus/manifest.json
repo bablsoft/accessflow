@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "6d18582eacad",
-  "generatedAt": "2026-12-31T08:24:24.562Z",
-  "sourceCommit": "b276d69ebeb04c22a593fd31a10a9f0d34e9b69c",
-  "chunkCount": 736,
-  "sha256": "6d18582eacad90d51158932c180161f3923328432af50b09ba0a87c310bbb23d",
+  "corpusVersion": "a2f5a09a0d4b",
+  "generatedAt": "2026-12-31T09:07:23.943Z",
+  "sourceCommit": "2f8081b49a2f262ca659ac614044bd6cad2f7c92",
+  "chunkCount": 737,
+  "sha256": "a2f5a09a0d4b4c884fec8311b622f72ebc7f9262aefc9d9d81ff30beebff3d87",
   "quickReferenceSha256": "8905659f68e98b24cfe50564b1ad169cd36972f2d5e448c02c9a212f4321c872",
   "sources": [
     {
@@ -420,8 +420,8 @@
       "title": "Governed database, API & deployment access, built for engineers",
       "url": "https://accessflow.io/",
       "section": "Overview",
-      "chunks": 19,
-      "sha256": "f4ccfaae37aa4103810bc63bbf2f2932abdd2ecf17b90d156f07e3e1937f664c"
+      "chunks": 20,
+      "sha256": "6ca78f88589f86660f128d6f2f6170ada86662e1f370c62a9bfb9bdd61f9f432"
     },
     {
       "path": "website/security/index.html",

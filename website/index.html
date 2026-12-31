@@ -71,7 +71,7 @@
         "operatingSystem": "Linux, macOS, Windows (Docker)",
         "softwareVersion": "2.10.0",
         "datePublished": "2026-04-30",
-        "dateModified": "2026-12-30",
+        "dateModified": "2026-12-31",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "image": "https://accessflow.io/og-image.png",
         "screenshot": "https://accessflow.io/images/docs/dashboard-light.webp",
@@ -133,7 +133,22 @@
         "primaryImageOfPage": "https://accessflow.io/og-image.png",
         "inLanguage": "en",
         "datePublished": "2026-05-14",
-        "dateModified": "2026-12-30"
+        "dateModified": "2026-12-31",
+        "video": { "@id": "https://accessflow.io/#walkthrough" }
+      },
+      {
+        "@type": "VideoObject",
+        "@id": "https://accessflow.io/#walkthrough",
+        "name": "AccessFlow walkthrough: safe access to production data",
+        "description": "An analyst reads one order with the customer's email address hidden, is warned about an UPDATE without a WHERE clause, and a reviewer approves the corrected change. Shown in the real application with made-up data.",
+        "thumbnailUrl": "https://accessflow.io/videos/accessflow-walkthrough.webp",
+        "contentUrl": "https://accessflow.io/videos/accessflow-walkthrough.mp4",
+        "uploadDate": "2026-12-31T12:00:00Z",
+        "duration": "PT1M49S",
+        "inLanguage": "en",
+        "isFamilyFriendly": true,
+        "transcript": "Someone on your team needs production data. So you share a password, or they open a ticket and wait. AccessFlow gives you a safer way. Here is how it works. AccessFlow sits between people and your databases. An admin, here it's Maya, connects a database once. The password stays in AccessFlow, so nobody else needs it. Maya hides the customers' email addresses. And sets one simple rule: reading data needs an AI check, but every change needs a person. This is Leo, an analyst. A customer says that order 1042 is stuck, so Leo writes a normal query, and says why it is needed. The AI checks the query before it runs. This one looks safe, so it is approved right away. And here is the result. The order is still processing. The email address is hidden, because of Maya's rule. Now Leo wants to fix the order. But there is a mistake: this update has no WHERE clause, so it would change every order in the shop. A built-in check spots it right away, before anyone runs it. Leo adds the missing condition, and sends it for review. Priya is the reviewer. The request shows who is asking, why, the exact query, and what the AI thinks. Priya approves it. Nobody can approve their own request, not even an admin. Now Leo can run it. One row changed, exactly as planned. Every step is in the audit log. The entries are linked together, so if someone changes one later, this check will show it. The same idea works for API calls, for deployments, and for AI agents that connect through MCP. AccessFlow is free and open source, and you can start it with Docker in a few minutes. Find it at accessflow.io.",
+        "publisher": { "@id": "https://accessflow.io/#org" }
       }
     ]
   }
@@ -317,6 +332,28 @@
             <dd>Anthropic · OpenAI · Ollama · OpenAI-compatible · Hugging Face · Voyage AI embeddings</dd>
           </div>
         </dl>
+      </div>
+    </section>
+
+    <!-- Walkthrough video. app.js downloads the whole file on the first click and plays it
+         from memory: the host answers no byte-range requests, so a plain URL cannot be skipped through. -->
+    <section class="walkthrough scroll-pad" id="video">
+      <div class="wrap">
+        <div class="section-head section-head-center">
+          <span class="eyebrow">Video</span>
+          <h2>See it work in under two minutes.</h2>
+        </div>
+        <figure class="walkthrough-figure">
+          <div class="walkthrough-frame" data-walkthrough>
+            <video controls preload="none" playsinline width="1920" height="1080"
+                   src="/videos/accessflow-walkthrough.mp4" poster="/videos/accessflow-walkthrough.webp"
+                   aria-label="AccessFlow walkthrough, 1 minute 49 seconds, with English subtitles">
+              <track kind="captions" src="/videos/accessflow-walkthrough.vtt" srclang="en" label="English" />
+              <a href="/videos/accessflow-walkthrough.mp4">Download</a>
+            </video>
+          </div>
+          <figcaption>An analyst almost changes every order, and is warned in time. Real application, made-up data, computer-generated voice.</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -933,7 +970,6 @@
         <div class="section-head">
           <span class="eyebrow">Common questions</span>
           <h2>AccessFlow FAQ — what people ask before they install it.</h2>
-          <p>Short answers, with links onward to the pages that cover each properly.</p>
         </div>
         <div class="qa-list">
           <details class="qa-item" open>
@@ -985,7 +1021,7 @@
         <div class="section-head teaser">
           <span class="eyebrow">Roadmap</span>
           <h2>Where the platform is headed.</h2>
-          <p>The full capability map — everything available now, per-milestone scope, and what's planned — is on the <a class="prose-link" href="/roadmap/">AccessFlow roadmap →</a></p>
+          <p>What's available and what's planned is on the <a class="prose-link" href="/roadmap/">AccessFlow roadmap →</a></p>
         </div>
       </div>
     </section>

@@ -479,6 +479,50 @@
     });
   }
 
+  // The host answers a Range request with the whole file and a 200, so Chrome and Firefox
+  // cannot skip ahead in the video, and Apple requires byte ranges for media on iOS. On the first
+  // click the file is fetched once and played from a blob: URL. Without JavaScript the native player remains.
+  function initWalkthrough() {
+    var frame = document.querySelector('[data-walkthrough]');
+    var video = frame && frame.querySelector('video');
+    if (!video || !window.fetch || !window.URL) return;
+
+    var src = video.getAttribute('src');
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'walkthrough-play';
+    button.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg><span></span>';
+    var label = button.querySelector('span');
+    label.textContent = 'Play video (1:49)';
+    video.controls = false;
+    video.removeAttribute('src');
+    frame.appendChild(button);
+
+    function start(url) {
+      video.src = url;
+      video.controls = true;
+      button.remove();
+      video.focus();
+      // A slow download can outlive the click's permission to play with sound; the native
+      // controls are visible by then, so the visitor presses play once more.
+      var playing = video.play();
+      if (playing) playing.catch(function () {});
+    }
+
+    button.addEventListener('click', function () {
+      if (button.getAttribute('aria-disabled')) return;
+      button.setAttribute('aria-disabled', 'true');
+      label.textContent = 'Loading video…';
+      fetch(src)
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.blob();
+        })
+        .then(function (blob) { start(URL.createObjectURL(blob)); })
+        .catch(function () { start(src); });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     forwardLegacyDocsAnchor();
     initInstallTabs();
@@ -488,5 +532,6 @@
     initThemeToggle();
     initSidebarFallback();
     initFigureLinks();
+    initWalkthrough();
   });
 })();
