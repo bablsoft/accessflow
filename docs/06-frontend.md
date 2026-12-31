@@ -121,7 +121,7 @@ accessflow-ui/
 │   │   │   ├── tourRegistry.ts       # The tours, as data, and who is offered which
 │   │   │   ├── tourAnchor.ts         # The data-tour attribute of an element a step points at
 │   │   │   ├── tourContext.ts        # activeTourId, startTour, closeTour
-│   │   │   ├── useTour.ts            # useTour, useAvailableTours
+│   │   │   ├── useTour.ts            # useTour, useTourOpen, useAvailableTours
 │   │   │   └── TourProvider.tsx      # Runs a tour; mounted once by AppLayout
 │   │   │
 │   │   └── help/                    # In-app documentation help chat (AF-906)
@@ -274,6 +274,8 @@ rail, and the template drawer/modals; the hook owns the transient authoring stat
 staleness, syntax, template choreography). `QueryEditorPage` keeps the page concerns (datasource
 selection, justification, schedule, `submission_reason`, submit + break-glass) and the group
 builder's `GroupMemberEditDrawer` mounts the very same panel, so the two surfaces never drift.
+The `data-tour` attributes on the page and the panel are what the [editor tour](#guided-tours-componentstour-1471)
+points at; a refactor keeps them.
 Features:
 
 - **Datasource selector** — dropdown of datasources the user has access to, loads schema tree on selection
@@ -313,6 +315,9 @@ Features:
 | `api` | `API_REQUEST_REVIEW` | `apis` | `ApiReviewsTab` (`pages/apigov/`) | `/api-reviews` |
 | `deployments` | `DEPLOYMENT_REVIEW` | `deployments` | `PendingDeploymentsTab` (`pages/deployments/DeploymentReviewTabs.tsx`) | `/deployment-reviews` |
 | `rollbacks` | `DEPLOYMENT_REVIEW` | `deployments` | `RollbackReviewsTab` (same file) | `/deployment-reviews?tab=rollbacks` |
+
+The `data-tour` attributes on the tab bar, the lists, the previews and the *Shortcuts* and *Push approvals* buttons
+are what the [review tour](#guided-tours-componentstour-1471) points at; a refactor keeps them.
 
 - The tab registry (`TABS` in `ReviewHubPage.tsx`) plus `REVIEW_HUB_TAB_PERMISSION` and
   `REVIEW_HUB_TAB_DOMAIN` in the pure `utils/reviewHubTabs.ts` are the places a new queue is added;
@@ -362,7 +367,7 @@ Available to users holding `QUERY_REVIEW`:
 - Quick approve inline on the row. Reject opens `RejectModal` ([components/review/RejectModal.tsx](../frontend/src/components/review/RejectModal.tsx)) — a comment is required (the confirm button stays disabled until the textarea is non-whitespace), mirroring the backend `@NotBlank` constraint on `POST /reviews/{id}/reject`.
 - Selecting one or more rows reveals a **sticky action bar** above the table with "Approve selected", "Reject selected", "Request changes", and "Clear selection". Each button opens the shared `BulkDecisionModal` ([components/review/BulkDecisionModal.tsx](../frontend/src/components/review/BulkDecisionModal.tsx)), which collects one comment to apply to every selected query and submits to `POST /api/v1/reviews/bulk`. After submit, successful rows leave the queue; failed rows stay selected with a per-row status tag (Forbidden / Not pending review / Not found) so the reviewer can retry.
 - Row click opens the full detail page (`/queries/:id`) below 1440px; the row-actions column buttons stop propagation so they don't trigger navigation. At ≥ 1440px the queue is a **split view**: a click selects the row and `QueryReviewPreview` (`components/review/triage/`) shows its SQL, justification, AI summary and blocking-rule count beside the list, with Approve / Reject and an *Open full details* link; double-click or `Enter` opens the detail page. The preview is built from the queue payload — no extra request.
-- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` or the `TriageShortcuts` button opens the cheat sheet. The keys are entries of the [shortcut registry](#keyboard-shortcuts), which decides when they are left alone; the hook itself leaves `Enter` to a sortable header, and `Enter`, `A` and `R` alone when no request is selected. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
+- **Keyboard triage** (`useTriageKeys`, shared with the API and Deployments tabs): `J`/`↓` and `K`/`↑` move the selection (highlighted with `af-triage-row-active`), `Enter` opens, `A` approves, `R` rejects (opening the comment modal), `?` or the `TriageShortcuts` button opens the cheat sheet. The keys are entries of the [shortcut registry](#keyboard-shortcuts), which decides when they are left alone; every caller also turns them off while a [guided tour](#guided-tours-componentstour-1471) is open. The hook itself leaves `Enter` to a sortable header, and `Enter`, `A` and `R` alone when no request is selected. On the API and Deployments tabs `A` and `R` open the existing comment modal rather than deciding at once. The request-group review queue (`RequestGroupReviewQueuePage`) uses the same hook. On the Deployments tab the decision keys do nothing on the reviewer's own submission, matching the disabled row buttons.
 - **Preview and optimistic decisions on every hub tab.** The API requests and Deployments tabs share the query tab's split view through the generic `ReviewPreview` (`components/review/triage/`), fed from the queue payload, and remove a decided row through `useOptimisticRemoval` (snapshot in `onMutate`, restored in `onError`). Their decisions still go through the comment modal; the comment travels in the mutation variables, not component state.
 - **Optimistic decisions.** Approve and reject remove the row from the cached queue in `onMutate` and move the selection to its neighbour (`nextActiveId`); `onError` restores the snapshot and shows the server's reason; `onSettled` invalidates. A completed rejection is announced with `message.success` — it is a successful action, not an error.
 - There is no sub-filter. The *Assigned to you* / *All pending* switch was removed (#1364): the endpoint already returns only what the caller can act on, and *Assigned to you* was merely the first eight rows of the same list. *Recently decided* went earlier, as no endpoint backs it.
@@ -951,7 +956,9 @@ decides what it shows:
 |---|---|---|---|
 | Get access to a datasource | `request-access`, and the user holds neither `QUERY_ADMIN` nor `DATASOURCE_MANAGE` | `GET /datasources?size=1` reports at least one | `/access-requests` |
 | Submit your first query | `editor` | the `status_counts` of the dashboard summary add up to more than zero | `/editor` |
+| Take a tour of the query editor (#1472) | `editor`, above 720px, and the user is not still waiting for a first datasource | `tours_seen` holds `editor` | the `editor` [tour](#guided-tours-componentstour-1471) |
 | Open your review queue | `reviews` | `steps` holds `review_queue`, which `ReviewHubPage` records | `/reviews` |
+| Take a tour of the review queue (#1472) | `reviews`, above 720px | `tours_seen` holds `reviews` | the `reviews` tour |
 
 The administrator persona adds a sentence and no step, because `SetupProgressWidget` owns its steps. An
 administrator who also queries or reviews, as the built-in Admin role does, gets those steps. The first one
@@ -961,7 +968,9 @@ empty there is nothing to ask for.
 - **Visibility.** Nothing shows until the onboarding state is read and every step has its answer, so a page
   load does not flash the card. Then `welcome_dismissed` decides: `true` hides it, `false` (brought back with
   *Getting started* in the Help menu) shows it even with every step done, and absent shows it while a step
-  is open. A user to whom no persona applies never gets it.
+  other than a tour is open. A tour the user has not taken does not keep the card on the page: its step is listed
+  while the card shows for another reason, and ticks once the tour is seen. A user to whom no persona applies
+  never gets the card.
 - **Requests.** At most two are added to a dashboard load: the datasource count and, only when that is zero,
   the user's pending access requests (`status=PENDING`), for the hint under the first step. The summary
   comes from the page's own cache entry. Once the card is dismissed, neither is sent.
@@ -1232,8 +1241,19 @@ the routed page fades in on navigation through `useEnterAnimation`, which does n
 
 A tour is a series of short texts, each pointing at one element of a page. `TOURS` in
 `tourRegistry.ts` holds the tours as data; `TourProvider`, mounted by `AppLayout` around the shell, runs
-them with Ant Design's `Tour`. The dashboard's is the only one so far; the query editor and the review queue
-follow (#1472), and their ids are already in `TourId`.
+them with Ant Design's `Tour`. There are three:
+
+| Tour | Page | Anchors, in order |
+|---|---|---|
+| `dashboard` | `/dashboard` | `dashboard-tiles`, `dashboard-widgets`, `dashboard-customize`, `nav-sidebar`, `topbar-search`, `topbar-notifications`, `topbar-help` |
+| `editor` (#1472) | `/editor` | `editor-schema`, `editor-sql`, `editor-rail`, `editor-analyze`, `editor-justification`, `editor-submit` |
+| `reviews` (#1472) | `/reviews` | `reviews-tabs`, `reviews-list`, `reviews-preview`, `reviews-shortcuts`, `reviews-push` |
+
+Not everyone gets every step, because an anchor that is not there is left out. The editor has no schema column at
+≤ 900px, and no *Analyze* button on a datasource without AI. In the review queue the preview needs 1440px and a
+queue that is not empty, the push button is on *Queries* only, and *Rollbacks* has the tabs and the list alone.
+
+The *Break glass* button is deliberately not a step: emergency access is not something to teach in passing.
 
 **A tour opens from a click, and from nothing else.** It covers the page and takes every click, so nobody,
 and no e2e spec, may find one they did not ask for. Call `startTour` from a click handler only. Which tour
@@ -1249,18 +1269,26 @@ welcome card still offers the tour. It never opens one.
 - **Who is offered a tour.** `useAvailableTours()` answers for every entry point: the tours of the pages in the
   user's sidebar and of the page they land on, and none at ≤ 720px, where the sidebar is a drawer.
 - **Starting.** `startTour(id, returnFocusTo)` opens the tour's page if needed. Once there, it waits up to three
-  seconds for the first anchor. With fewer than two steps left it shows `tour.unavailable` and opens nothing.
-  Going on to another page ends the wait. A page with unsaved changes asks before it is left, so the request
-  travels in the state of that one navigation: *Discard changes* starts the tour, and after *Keep editing* no
-  later visit does.
+  seconds for the page to be ready (`pageReady`): the anchor named in the tour's `waitFor`, or else the first
+  one, is on the page and holds no loading skeleton. The editor waits for `editor-sql`, because a narrow window
+  hides its first anchor. The review queue waits for `reviews-list`: its tabs are there before the queue is
+  loaded, and until then there is no preview to point at. With fewer than two steps left it shows
+  `tour.unavailable` and opens nothing. Going on to another page ends the wait. A page with unsaved changes asks
+  before it is left, so the request travels in the state of that one navigation: *Discard changes* starts the
+  tour, and after *Keep editing* no later visit does.
 - **Closing.** Finish, the close button and Escape record the tour as seen. Leaving the page, narrowing the
-  window and `closeTour()` only take it off the screen. In every case the focus goes to `returnFocusTo`, unless
-  something else has it. `AppLayout` calls `closeTour()` before it opens the command palette, which would open
-  behind the mask, and closes the help assistant when a tour opens.
+  window and `closeTour()` only take it off the screen. In every case the focus goes to `returnFocusTo`, or to
+  `#main-content` when that is no longer on the page, unless something else has it. `AppLayout` calls
+  `closeTour()` before it opens the command palette, which would open behind the mask, and closes the help
+  assistant when a tour opens.
 - **Keyboard.** Ant Design handles Escape and the left and right arrow keys, but its mask stops only the mouse.
   So `AppLayout` makes the shell `inert` while a tour is open, and the provider makes the panel a modal dialog
   and puts the focus on *Next*: when the tour opens, and when the focused button disappears. The other keyboard
   shortcuts rest, except ⌘K. The text is a live region, so each step is read out.
+- **Review keys.** A single `A` approves the selected request on the *Queries* tab, so two things stop it.
+  `ShortcutProvider` ignores the shortcuts while it finds a tour panel in the document, and every caller of
+  `useTriageKeys` passes `enabled: !tourOpen` from `useTourOpen()`, which does not depend on how the panel is
+  rendered. A new page with decision keys does the same.
 - **Position.** Ant Design scrolls to a target only when it is outside the window, and measures it when the
   window scrolls or changes size. A page scrolls inside the shell, so a target can be inside the window and
   hidden by the page header. The provider therefore scrolls to every target itself, and has it measured again

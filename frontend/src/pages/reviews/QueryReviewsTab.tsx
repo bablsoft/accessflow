@@ -23,6 +23,8 @@ import {
   useTriageKeys,
 } from '@/components/review/triage';
 import '@/components/review/triage/triage.css';
+import { tourAnchor } from '@/components/tour/tourAnchor';
+import { useTourOpen } from '@/components/tour/useTour';
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
@@ -198,6 +200,7 @@ export function QueryReviewsTab() {
     onSettled: (_data, _err, vars) => invalidateAfterDecision(vars.id),
   });
 
+  const tourOpen = useTourOpen();
   useTriageKeys({
     ids: list.map((q) => q.id),
     activeId: active?.id ?? null,
@@ -205,6 +208,7 @@ export function QueryReviewsTab() {
     onOpen: (id) => navigate(`/queries/${id}`),
     onApprove: (id) => approve.mutate(id),
     onReject: setRejectTargetId,
+    enabled: !tourOpen,
   });
 
   const bulk = useMutation({
@@ -440,7 +444,7 @@ export function QueryReviewsTab() {
         <TriageShortcuts />
       </div>
       <div className={`af-triage${list.length > 0 ? ' af-triage--split' : ''}`}>
-      <div className="af-triage-list">
+      <div {...tourAnchor('reviews-list')} className="af-triage-list">
         {selected.length > 0 && (
           <div
             role="toolbar"
@@ -525,7 +529,7 @@ export function QueryReviewsTab() {
         )}
       </div>
       {split && list.length > 0 && (
-        <aside className="af-triage-preview">
+        <aside {...tourAnchor('reviews-preview')} className="af-triage-preview">
           <QueryReviewPreview
             item={active}
             onApprove={(id) => approve.mutate(id)}

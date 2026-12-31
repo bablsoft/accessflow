@@ -14,7 +14,7 @@ import {
 import '@/i18n';
 import type { OnboardingState } from '@/types/api';
 import { tourAnchor } from '../tourAnchor';
-import { useTour } from '../useTour';
+import { useTour, useTourOpen } from '../useTour';
 
 const { onboarding, markTourSeen } = vi.hoisted(() => ({
   onboarding: { current: {} as unknown },
@@ -42,14 +42,20 @@ const SIDEBAR = 'Find your way around';
 const HELP = 'Help is always here';
 const UNAVAILABLE = /There is nothing to show on this page right now/;
 
+const EDITOR_SQL = 'Write your query';
+const LIST = 'Your queue';
+
 function Shell({ anchors, children }: { anchors: string[]; children?: React.ReactNode }) {
   const { activeTourId, startTour, closeTour } = useTour();
+  const tourOpen = useTourOpen();
   const navigate = useNavigate();
   return (
     <>
       <output data-testid="active">{activeTourId ?? 'none'}</output>
+      <output data-testid="open">{String(tourOpen)}</output>
       <button type="button" onClick={() => startTour('dashboard')}>start</button>
-      <button type="button" onClick={() => startTour('editor')}>start a tour that does not exist</button>
+      <button type="button" onClick={() => startTour('editor')}>start the editor tour</button>
+      <button type="button" onClick={() => startTour('reviews')}>start the review tour</button>
       <button
         type="button"
         onClick={() => startTour('dashboard', document.getElementById('elsewhere'))}
@@ -195,12 +201,68 @@ describe('TourProvider', () => {
     expect(markTourSeen).not.toHaveBeenCalled();
   });
 
-  it('ignores a tour this version does not have', async () => {
-    renderShell();
-    click('start a tour that does not exist');
-    await wait(50);
-    expect(overlay()).toBeNull();
-    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+  it('tells the page whether a tour is open', async () => {
+    await open();
+    expect(screen.getByTestId('open')).toHaveTextContent('true');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByTestId('open')).toHaveTextContent('false');
+  });
+
+  describe('waits for what the tour names, not for its first step', () => {
+    const renderPage = (url: string, children: React.ReactNode) => {
+      const ui = (content: React.ReactNode) => (
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <MemoryRouter initialEntries={[url]}>
+              <TourProvider>
+                <Shell anchors={[]}>{content}</Shell>
+              </TourProvider>
+            </MemoryRouter>
+          </App>
+        </ConfigProvider>
+      );
+      const view = render(ui(children));
+      return { setPage: (content: React.ReactNode) => view.rerender(ui(content)) };
+    };
+
+    it('the editor without its schema column, which a narrow window hides', async () => {
+      // The clock stands still, so a start that waited for the column would never end.
+      vi.spyOn(performance, 'now').mockReturnValue(0);
+      renderPage(
+        '/editor',
+        <>
+          <div {...tourAnchor('editor-sql')} />
+          <div {...tourAnchor('editor-submit')} />
+        </>,
+      );
+      click('start the editor tour');
+      expect(await screen.findByText(EDITOR_SQL)).toBeInTheDocument();
+    });
+
+    it('the review queue until it is loaded, so that the preview is not left out', async () => {
+      const { setPage } = renderPage(
+        '/reviews',
+        <>
+          <div {...tourAnchor('reviews-tabs')} />
+          <div {...tourAnchor('reviews-list')}>
+            <div className="ant-skeleton" />
+          </div>
+        </>,
+      );
+      click('start the review tour');
+      await wait(60);
+      expect(overlay()).toBeNull();
+      setPage(
+        <>
+          <div {...tourAnchor('reviews-tabs')} />
+          <div {...tourAnchor('reviews-list')} />
+          <div {...tourAnchor('reviews-preview')} />
+        </>,
+      );
+      expect(await screen.findByText('Step 1 of 3')).toBeInTheDocument();
+      click('Next');
+      expect(await screen.findByText(LIST)).toBeInTheDocument();
+    });
   });
 
   it('does not start on a narrow screen', async () => {
@@ -244,6 +306,25 @@ describe('TourProvider', () => {
     await screen.findByText(TILES);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(document.getElementById('elsewhere')).toHaveFocus();
+  });
+
+  it('gives the focus to the page when what started the tour is on another one', async () => {
+    renderShell();
+    const main = document.createElement('main');
+    main.id = 'main-content';
+    main.tabIndex = -1;
+    const step = document.createElement('button');
+    document.body.append(main, step);
+    try {
+      step.focus();
+      click('start');
+      await screen.findByText(TILES);
+      step.remove();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(main).toHaveFocus();
+    } finally {
+      main.remove();
+    }
   });
 
   describe('closes without counting as seen', () => {

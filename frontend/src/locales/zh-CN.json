@@ -3879,15 +3879,19 @@
       "datasource_access": "获取数据源的访问权限",
       "datasource_access_pending": "您有一个访问申请正在等待处理。",
       "first_query": "提交您的第一个查询",
+      "editor_tour": "开始 SQL 编辑器导览",
       "review_queue": "打开您的审核队列",
       "review_queue_waiting_one": "有 {{count}} 个请求等待您处理。",
-      "review_queue_waiting_other": "有 {{count}} 个请求等待您处理。"
+      "review_queue_waiting_other": "有 {{count}} 个请求等待您处理。",
+      "reviews_tour": "开始审核队列导览"
     },
     "step_done": "已完成",
     "step_action": {
       "datasource_access": "申请访问",
       "first_query": "打开编辑器",
-      "review_queue": "打开队列"
+      "editor_tour": "编辑器导览",
+      "review_queue": "打开队列",
+      "reviews_tour": "队列导览"
     },
     "take_tour": "开始导览",
     "dismiss": "关闭"
@@ -3938,6 +3942,56 @@
       "topbar_help": {
         "title": "帮助始终在这里",
         "body": "您可以随时从此菜单重新观看本导览。文档也在这里。"
+      }
+    },
+    "editor": {
+      "name": "SQL 编辑器",
+      "editor_schema": {
+        "title": "选择数据源",
+        "body": "选择要查询的数据源。下方列出您有权访问的表和列。"
+      },
+      "editor_sql": {
+        "title": "编写查询",
+        "body": "在此编写或粘贴您的查询。如果数据源支持，编辑器上方的输入栏可以根据简单的描述起草查询。"
+      },
+      "editor_rail": {
+        "title": "提交前先检查",
+        "body": "在试运行、基于以往查询的建议和 AI 分析（如果数据源支持）之间切换。结果会显示在这里。"
+      },
+      "editor_analyze": {
+        "title": "进行分析",
+        "body": "AI 会查找查询中的风险，并说明可以改进的地方。当前文本分析完成后即可提交。"
+      },
+      "editor_justification": {
+        "title": "说明用途",
+        "body": "审核人会在做出决定前阅读此内容。清楚的理由可以省去他们的追问。"
+      },
+      "editor_submit": {
+        "title": "提交查询",
+        "body": "查询会先经过检查，然后可能需要等待审核人批准。您可以从查询历史中打开它，查看当前状态和下一步操作。"
+      }
+    },
+    "reviews": {
+      "name": "审核队列",
+      "reviews_tabs": {
+        "title": "每类请求一个标签页",
+        "body": "每个标签页包含一类您可以审核的请求。上面的数字是等待处理的数量。"
+      },
+      "reviews_list": {
+        "title": "您的队列",
+        "body": "等待决定的请求会列在这里。无论您是什么角色，都不能批准自己的请求。"
+      },
+      "reviews_preview": {
+        "title": "选中的请求",
+        "body": "查看请求的内容，以及 AI 评定的风险（如果已分析）。在底部批准或拒绝该请求。"
+      },
+      "reviews_shortcuts": {
+        "title": "用键盘做出决定",
+        "body": "按 J 或 K 移动，按 Enter 打开，按 A 批准，按 R 拒绝。此按钮会列出所有快捷键。"
+      },
+      "reviews_push": {
+        "title": "在浏览器中接收通知",
+        "body": "启用推送审批后，有查询等待您处理时，浏览器会通知您。您可以从通知直接前往审批。"
       }
     }
   },

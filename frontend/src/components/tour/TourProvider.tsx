@@ -15,10 +15,10 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useOnboardingState } from '@/hooks/useOnboardingState';
 import type { TourId } from '@/types/api';
 import { TourContext } from './tourContext';
-import { findAnchor, resolveSteps, TOURS, type TourDef, type TourStepDef } from './tourRegistry';
+import { findAnchor, pageReady, resolveSteps, TOURS, type TourDef, type TourStepDef } from './tourRegistry';
 import { TOO_NARROW_FOR_TOURS } from './useTour';
 
-/** A page is loaded on demand and may fetch before it shows what the first step points at. */
+/** A page is loaded on demand and may fetch before it shows what the tour is about. */
 const WAIT_MS = 3000;
 const MIN_STEPS = 2;
 
@@ -125,12 +125,12 @@ export function TourProvider({ children }: { children: ReactNode }) {
     setActive(null);
   }, []);
 
-  /** Waits for the page to show the first anchor, then opens. The page of the tour is the current one. */
+  /** Waits for the page to be ready, then opens. The page of the tour is the current one. */
   const openWhenReady = useCallback(
     (request: TourRequest) => {
       const deadline = performance.now() + WAIT_MS;
       const look = () => {
-        if (!findAnchor(request.def.steps[0]!.anchor) && performance.now() < deadline) {
+        if (!pageReady(request.def) && performance.now() < deadline) {
           frameRef.current = requestAnimationFrame(look);
           return;
         }
@@ -164,7 +164,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const startTour = useCallback(
     (id: TourId, returnFocusTo?: HTMLElement | null) => {
       const def = TOURS[id];
-      if (!def?.steps[0] || tooNarrow) return;
+      if (tooNarrow) return;
       closeTour();
       const request: TourRequest = {
         id,
@@ -189,7 +189,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!active) return;
     return () => {
-      if (document.activeElement === document.body) active.returnFocusTo?.focus();
+      if (document.activeElement !== document.body) return;
+      // What started the tour may be gone, as the welcome card is on another page.
+      const { returnFocusTo } = active;
+      const target = returnFocusTo?.isConnected
+        ? returnFocusTo
+        : document.getElementById('main-content');
+      target?.focus();
     };
   }, [active]);
 

@@ -661,10 +661,24 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     expect(submitQueryMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['with AI', baseDatasource, ['editor-analyze', 'editor-submit', 'editor-sql', 'editor-justification', 'editor-rail']],
+    ['without AI', aiOffDs, ['editor-submit', 'editor-sql', 'editor-justification', 'editor-rail']],
+  ])('marks what the tour points at on a datasource %s (#1472)', async (_case, ds, anchors) => {
+    listDatasourcesMock.mockResolvedValue(page([ds]));
+    const { container } = render(wrap(<QueryEditorPage />));
+    await screen.findByLabelText('sql-editor');
+    // The schema column is a stub here; `SchemaTree.test.tsx` has its anchor.
+    const found = [...container.querySelectorAll('[data-tour]')].map((el) => el.getAttribute('data-tour'));
+    expect(found).toEqual(anchors);
+    expect(container.querySelector('button[data-tour="editor-submit"]')).toHaveTextContent(/Submit for review/);
+  });
+
   it('points a user with no datasource at the access request form', async () => {
     listDatasourcesMock.mockResolvedValue(page([]));
     render(wrap(<QueryEditorPage />));
     expect(await screen.findByText('No datasource to query')).toBeInTheDocument();
+    expect(document.querySelector('[data-tour]')).toBeNull();
     expect(screen.getByText(/You do not have access to any datasource yet/)).toBeInTheDocument();
     expect(screen.queryByText(/add one to get started/)).not.toBeInTheDocument();
 

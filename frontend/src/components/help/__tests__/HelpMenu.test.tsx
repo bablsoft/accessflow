@@ -199,6 +199,19 @@ describe('HelpMenu', () => {
     expect(screen.getByTestId('path')).toHaveTextContent(path);
   });
 
+  it.each([
+    ['an analyst', SYSTEM_ROLE_PERMISSIONS.ANALYST, ['Dashboard', 'Query editor'], ['Review queue']],
+    ['a reviewer without the editor', ['QUERY_REVIEW'], ['Dashboard', 'Review queue'], ['Query editor']],
+  ])('offers %s the tours of their own pages only', async (_who, permissions, offered, missing) => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    signIn(permissions);
+    renderMenu();
+    fireEvent.click(button());
+    await screen.findByText('Guided tours');
+    offered.forEach((name) => expect(screen.getByText(name)).toBeInTheDocument());
+    missing.forEach((name) => expect(screen.queryByText(name)).toBeNull());
+  });
+
   it('offers no tour on a narrow screen', async () => {
     availabilityMock.mockResolvedValue({ enabled: false });
     signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST);

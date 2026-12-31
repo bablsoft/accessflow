@@ -77,7 +77,7 @@ describe('useGettingStarted', () => {
     signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST);
   });
 
-  it('gives a new requester two open steps', async () => {
+  it('gives a new requester two open steps, and no tour of an editor that is still empty', async () => {
     const result = setup();
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.personas).toEqual({ requester: true, reviewer: false, admin: false });
@@ -102,16 +102,17 @@ describe('useGettingStarted', () => {
     datasourcesMock.mockResolvedValue(page(3));
     const result = setup();
     await waitFor(() => expect(result.current.visible).toBe(true));
-    expect(done(result)).toEqual({ datasource_access: true, first_query: false });
+    expect(done(result)).toEqual({ datasource_access: true, first_query: false, editor_tour: false });
+    expect(result.current.steps[2]).toMatchObject({ id: 'editor_tour', tour: 'editor' });
     expect(accessMock).not.toHaveBeenCalled();
   });
 
-  it('counts a query in any status as the first one, and hides once every step is done', async () => {
+  it('counts a query in any status as the first one, and hides once only a tour is left', async () => {
     datasourcesMock.mockResolvedValue(page(1));
     summaryMock.mockResolvedValue(summary(1));
     const result = setup();
-    await waitFor(() => expect(result.current.steps).toHaveLength(2));
-    expect(done(result)).toEqual({ datasource_access: true, first_query: true });
+    await waitFor(() => expect(result.current.steps).toHaveLength(3));
+    expect(done(result)).toEqual({ datasource_access: true, first_query: true, editor_tour: false });
     expect(result.current.visible).toBe(false);
   });
 
@@ -126,19 +127,19 @@ describe('useGettingStarted', () => {
     signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST, { offers_access_requests: false });
     const noRequests = setup();
     await waitFor(() => expect(noRequests.current.visible).toBe(true));
-    expect(done(noRequests)).toEqual({ first_query: false });
+    expect(done(noRequests)).toEqual({ first_query: false, editor_tour: false });
     expect(datasourcesMock).not.toHaveBeenCalled();
   });
 
-  it('gives a role that only reviews the review step, ticked from the stored state', async () => {
+  it('gives a role that only reviews the review steps, ticked from the stored state', async () => {
     signIn(['QUERY_REVIEW']);
     const open = setup();
     expect(open.current.visible).toBe(true);
     expect(open.current.personas).toEqual({ requester: false, reviewer: true, admin: false });
-    expect(done(open)).toEqual({ review_queue: false });
+    expect(done(open)).toEqual({ review_queue: false, reviews_tour: false });
 
     const opened = setup({ steps: ['review_queue'] });
-    expect(done(opened)).toEqual({ review_queue: true });
+    expect(done(opened)).toEqual({ review_queue: true, reviews_tour: false });
     expect(opened.current.visible).toBe(false);
     await flush();
     expect(datasourcesMock).not.toHaveBeenCalled();
@@ -149,7 +150,38 @@ describe('useGettingStarted', () => {
     const result = setup();
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.personas).toEqual({ requester: true, reviewer: true, admin: true });
-    expect(done(result)).toEqual({ first_query: false, review_queue: false });
+    expect(result.current.steps.map(({ id }) => id)).toEqual([
+      'first_query',
+      'editor_tour',
+      'review_queue',
+      'reviews_tour',
+    ]);
+  });
+
+  it('ticks a tour once it is seen, each on its own', async () => {
+    signIn(SYSTEM_ROLE_PERMISSIONS.ADMIN);
+    const result = setup({ tours_seen: ['dashboard', 'reviews'] });
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(done(result)).toMatchObject({ editor_tour: false, reviews_tour: true });
+  });
+
+  it('has no tour step on a narrow screen', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(max-width: 720px)',
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      signIn(SYSTEM_ROLE_PERMISSIONS.ADMIN);
+      const result = setup();
+      await waitFor(() => expect(result.current.visible).toBe(true));
+      expect(done(result)).toEqual({ first_query: false, review_queue: false });
+    } finally {
+      media.mockRestore();
+    }
   });
 
   it.each(['QUERY_ADMIN', 'DATASOURCE_MANAGE'])(
@@ -158,7 +190,7 @@ describe('useGettingStarted', () => {
       signIn([...SYSTEM_ROLE_PERMISSIONS.ANALYST, permission]);
       const result = setup();
       await waitFor(() => expect(result.current.visible).toBe(true));
-      expect(done(result)).toEqual({ first_query: false });
+      expect(done(result)).toEqual({ first_query: false, editor_tour: false });
       expect(datasourcesMock).not.toHaveBeenCalled();
     },
   );
@@ -171,12 +203,12 @@ describe('useGettingStarted', () => {
     expect(summaryMock).not.toHaveBeenCalled();
   });
 
-  it('comes back when restored, also with every step done', async () => {
+  it('comes back when restored, also with only a tour left', async () => {
     datasourcesMock.mockResolvedValue(page(1));
     summaryMock.mockResolvedValue(summary(1));
     const result = setup({ welcome_dismissed: false });
     await waitFor(() => expect(result.current.visible).toBe(true));
-    expect(done(result)).toEqual({ datasource_access: true, first_query: true });
+    expect(done(result)).toEqual({ datasource_access: true, first_query: true, editor_tour: false });
   });
 
   it.each([
@@ -204,12 +236,13 @@ describe('useGettingStarted', () => {
     datasourcesMock.mockRejectedValue(new Error('down'));
     const result = setup();
     await waitFor(() => expect(result.current.visible).toBe(true));
-    expect(done(result)).toEqual({ first_query: false });
+    expect(done(result)).toEqual({ first_query: false, editor_tour: false });
 
     summaryMock.mockRejectedValue(new Error('down'));
     const nothing = setup();
     await flush();
-    expect(nothing.current).toMatchObject({ visible: false, steps: [] });
+    expect(nothing.current.visible).toBe(false);
+    expect(done(nothing)).toEqual({ editor_tour: false });
   });
 
   it('keeps the datasource step when only the pending requests could not be read', async () => {

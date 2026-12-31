@@ -19,6 +19,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RouteFallback } from '@/components/layout/RouteFallback';
 import { useAuthStore } from '@/store/authStore';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { usePresetKey } from '@/hooks/usePresetKey';
 import { clearEditorDraft, loadEditorDraft, saveEditorDraft } from './editorDraft';
@@ -406,6 +407,7 @@ function QueryEditor({
             </Button>
             {authoring.aiSupported && (
               <Button
+                {...tourAnchor('editor-analyze')}
                 icon={authoring.analyzing ? <LoadingOutlined /> : <ThunderboltOutlined />}
                 disabled={!authoring.canAnalyze}
                 onClick={authoring.analyze}
@@ -436,6 +438,7 @@ function QueryEditor({
               }
             >
               <Button
+                {...tourAnchor('editor-submit')}
                 type="primary"
                 icon={
                   submitMutation.isPending ? <LoadingOutlined /> : <PlayCircleOutlined />
@@ -528,7 +531,7 @@ function QueryEditor({
                 {t('editor.submit_disabled_needs_analysis_tooltip')}
               </div>
             )}
-            <div>
+            <div {...tourAnchor('editor-justification')}>
               <label
                 className="muted u-block u-text-xs u-fw-500 u-mb-1"
               >

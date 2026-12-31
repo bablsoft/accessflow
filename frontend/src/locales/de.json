@@ -3879,15 +3879,19 @@
       "datasource_access": "Zugriff auf eine Datenquelle erhalten",
       "datasource_access_pending": "Eine Ihrer Zugriffsanfragen wartet auf eine Entscheidung.",
       "first_query": "Erste Abfrage einreichen",
+      "editor_tour": "Tour durch den SQL-Editor machen",
       "review_queue": "Prüfungswarteschlange öffnen",
       "review_queue_waiting_one": "{{count}} Anfrage wartet auf Sie.",
-      "review_queue_waiting_other": "{{count}} Anfragen warten auf Sie."
+      "review_queue_waiting_other": "{{count}} Anfragen warten auf Sie.",
+      "reviews_tour": "Tour durch die Prüfungswarteschlange machen"
     },
     "step_done": "Erledigt",
     "step_action": {
       "datasource_access": "Zugriff anfragen",
       "first_query": "Editor öffnen",
-      "review_queue": "Warteschlange öffnen"
+      "editor_tour": "Editor-Tour starten",
+      "review_queue": "Warteschlange öffnen",
+      "reviews_tour": "Prüfungs-Tour starten"
     },
     "take_tour": "Tour starten",
     "dismiss": "Ausblenden"
@@ -3938,6 +3942,56 @@
       "topbar_help": {
         "title": "Hilfe ist immer hier",
         "body": "Über dieses Menü können Sie die Tour jederzeit wiederholen. Auch die Dokumentation finden Sie hier."
+      }
+    },
+    "editor": {
+      "name": "SQL-Editor",
+      "editor_schema": {
+        "title": "Datenquelle wählen",
+        "body": "Wählen Sie die Datenquelle, die Sie abfragen möchten. Darunter stehen die Tabellen und Spalten, auf die Sie Zugriff haben."
+      },
+      "editor_sql": {
+        "title": "Abfrage schreiben",
+        "body": "Schreiben Sie Ihre Abfrage hier oder fügen Sie sie ein. Wenn die Datenquelle es anbietet, entwirft die Leiste über dem Editor eine Abfrage aus einer einfachen Beschreibung."
+      },
+      "editor_rail": {
+        "title": "Vor dem Einreichen prüfen",
+        "body": "Wechseln Sie zwischen Probelauf, Vorschlägen aus früheren Abfragen und, wenn die Datenquelle sie anbietet, der KI-Analyse. Die Ergebnisse erscheinen hier."
+      },
+      "editor_analyze": {
+        "title": "Abfrage analysieren lassen",
+        "body": "Die KI sucht nach Risiken in Ihrer Abfrage und nennt Verbesserungen. Einreichen können Sie, sobald der aktuelle Text analysiert ist."
+      },
+      "editor_justification": {
+        "title": "Begründen Sie die Abfrage",
+        "body": "Prüfer lesen das, bevor sie entscheiden. Eine klare Begründung erspart ihnen eine Rückfrage."
+      },
+      "editor_submit": {
+        "title": "Abfrage einreichen",
+        "body": "Sie wird zuerst geprüft und wartet dann eventuell auf eine Genehmigung. Öffnen Sie sie im Abfrageverlauf, um ihren Stand und den nächsten Schritt zu sehen."
+      }
+    },
+    "reviews": {
+      "name": "Prüfungswarteschlange",
+      "reviews_tabs": {
+        "title": "Ein Tab pro Art von Anfrage",
+        "body": "Jeder Tab enthält eine Art von Anfrage, die Sie prüfen dürfen. Die Zahl zeigt, wie viele warten."
+      },
+      "reviews_list": {
+        "title": "Ihre Warteschlange",
+        "body": "Hier stehen Anfragen, die auf eine Entscheidung warten. Ihre eigene Anfrage können Sie nie genehmigen, egal welche Rolle Sie haben."
+      },
+      "reviews_preview": {
+        "title": "Die ausgewählte Anfrage",
+        "body": "Sehen Sie, was angefragt wurde und, falls analysiert, wie riskant die KI es einstuft. Unten genehmigen Sie die Anfrage oder lehnen sie ab."
+      },
+      "reviews_shortcuts": {
+        "title": "Mit der Tastatur entscheiden",
+        "body": "J und K bewegen die Auswahl, Enter öffnet, A genehmigt und R lehnt ab. Diese Schaltfläche zeigt alle Tastenkürzel."
+      },
+      "reviews_push": {
+        "title": "Im Browser benachrichtigt werden",
+        "body": "Mit aktivierten Push-Freigaben meldet Ihr Browser, wenn eine Abfrage auf Sie wartet. Aus der Benachrichtigung gelangen Sie direkt zur Entscheidung."
       }
     }
   },
