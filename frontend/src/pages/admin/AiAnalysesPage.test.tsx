@@ -1,10 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { usePreferencesStore } from '@/store/preferencesStore';
 import type { AiAnalysisStats, DatasourcePage } from '@/types/api';
 
 const { fetchAiAnalysisStatsMock, listDatasourcesMock } = vi.hoisted(() => ({
@@ -30,13 +31,29 @@ vi.mock('@/api/datasources', async () => {
   };
 });
 
+interface BarProps {
+  data: unknown[];
+  theme?: string;
+  xField: string;
+  yField: string;
+  sort?: { by: string; reverse: boolean };
+  axis: { x: { title: string }; y: { title: string } };
+}
+
 // Charts library is mocked so tests stay deterministic and don't try to render canvas.
 vi.mock('@ant-design/charts', () => ({
-  Line: ({ data }: { data: unknown[] }) => (
-    <div data-testid="ant-line-chart" data-points={data.length} />
+  Line: ({ data, theme }: { data: unknown[]; theme?: string }) => (
+    <div data-testid="ant-line-chart" data-points={data.length} data-theme={theme} />
   ),
-  Bar: ({ data }: { data: unknown[] }) => (
-    <div data-testid="ant-bar-chart" data-points={data.length} />
+  Bar: ({ data, theme, xField, yField, axis, sort }: BarProps) => (
+    <div
+      data-testid="ant-bar-chart"
+      data-points={data.length}
+      data-theme={theme}
+      data-fields={`${xField}/${yField}`}
+      data-sort={sort && `${sort.by}/${sort.reverse}`}
+      data-titles={`${axis.x.title}/${axis.y.title}`}
+    />
   ),
 }));
 
@@ -105,6 +122,7 @@ function wrap(node: ReactNode) {
 
 describe('AiAnalysesPage', () => {
   beforeEach(() => {
+    usePreferencesStore.setState({ theme: 'light' });
     fetchAiAnalysisStatsMock.mockReset();
     listDatasourcesMock.mockReset();
     listDatasourcesMock.mockResolvedValue(emptyDatasources());
@@ -134,6 +152,44 @@ describe('AiAnalysesPage', () => {
     expect(bars[1]).toHaveAttribute('data-points', '2');
     expect(bars[2]).toHaveAttribute('data-points', '4');
     expect(bars[3]).toHaveAttribute('data-points', '2');
+  });
+
+  it('gives every bar chart its category as xField and its value as yField', async () => {
+    fetchAiAnalysisStatsMock.mockResolvedValue(fullStats());
+
+    render(wrap(<AiAnalysesPage />));
+
+    const bars = await screen.findAllByTestId('ant-bar-chart');
+    expect(bars.map((b) => b.dataset.fields)).toEqual([
+      'category/count',
+      'submitter/count',
+      'model/value',
+      'model/latency',
+    ]);
+    expect(bars.map((b) => b.dataset.titles)).toEqual([
+      'Category/Analyses',
+      'Submitter/Analyses',
+      'Model/Tokens',
+      'Model/Avg latency (ms)',
+    ]);
+    // Largest first; the stacked token chart keeps the server's order.
+    expect(bars.map((b) => b.dataset.sort)).toEqual(['y/true', 'y/true', undefined, 'y/true']);
+  });
+
+  it('draws the charts in the app theme and follows a change', async () => {
+    fetchAiAnalysisStatsMock.mockResolvedValue(fullStats());
+    usePreferencesStore.setState({ theme: 'dark' });
+
+    render(wrap(<AiAnalysesPage />));
+
+    const charts = [
+      await screen.findByTestId('ant-line-chart'),
+      ...screen.getAllByTestId('ant-bar-chart'),
+    ];
+    charts.forEach((c) => expect(c).toHaveAttribute('data-theme', 'dark'));
+
+    act(() => usePreferencesStore.setState({ theme: 'light' }));
+    charts.forEach((c) => expect(c).toHaveAttribute('data-theme', 'light'));
   });
 
   it('shows an empty state when every series is empty', async () => {

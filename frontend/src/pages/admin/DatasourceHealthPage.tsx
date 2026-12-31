@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { datasourceHealthKeys, fetchDatasourceHealth } from '@/api/datasourceHealth';
 import { dbTypeLabel } from '@/utils/enumLabels';
+import { useChartTheme } from '@/hooks/useChartTheme';
 import type { DatasourceHealth } from '@/types/api';
 
 const PAGE_SIZE = 50;
@@ -84,6 +85,11 @@ export default function DatasourceHealthPage() {
   );
 }
 
+/** Percentiles are interpolated, so they arrive as values like 21.299999999999997. */
+function roundMs(ms: number | null | undefined): number | null {
+  return ms == null ? null : Math.round(ms * 10) / 10;
+}
+
 function HealthCard({ row }: { row: DatasourceHealth }) {
   const { t } = useTranslation();
   return (
@@ -117,12 +123,12 @@ function HealthCard({ row }: { row: DatasourceHealth }) {
           />
           <Statistic
             title={t('admin.datasource_health.execution_p50')}
-            value={row.execution_ms_p50 ?? '—'}
+            value={roundMs(row.execution_ms_p50) ?? '—'}
             suffix={row.execution_ms_p50 != null ? t('admin.datasource_health.unit_ms') : undefined}
           />
           <Statistic
             title={t('admin.datasource_health.execution_p95')}
-            value={row.execution_ms_p95 ?? '—'}
+            value={roundMs(row.execution_ms_p95) ?? '—'}
             suffix={row.execution_ms_p95 != null ? t('admin.datasource_health.unit_ms') : undefined}
           />
         </div>
@@ -153,6 +159,7 @@ function HealthCard({ row }: { row: DatasourceHealth }) {
 
 function PoolRing({ row }: { row: DatasourceHealth }) {
   const { t } = useTranslation();
+  const theme = useChartTheme();
   if (row.pool_active == null || row.pool_idle == null || row.pool_max == null) {
     return (
       <div
@@ -173,6 +180,7 @@ function PoolRing({ row }: { row: DatasourceHealth }) {
   return (
     <div data-testid="datasource-health-pool-ring" className="u-w-sm">
       <Pie
+        theme={theme}
         data={data}
         angleField="value"
         colorField="type"

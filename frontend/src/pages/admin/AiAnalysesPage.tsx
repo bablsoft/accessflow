@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
 import { aiAnalysesKeys, fetchAiAnalysisStats } from '@/api/admin';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
+import { useChartTheme } from '@/hooks/useChartTheme';
 import type {
   AiAnalysisIssueCategory,
   AiAnalysisModelStat,
@@ -161,6 +162,7 @@ export default function AiAnalysesPage() {
 
 function RiskScoreChart({ points }: { points: AiAnalysisRiskScorePoint[] }) {
   const { t } = useTranslation();
+  const theme = useChartTheme();
   if (points.length === 0) {
     return (
       <EmptyState
@@ -184,6 +186,7 @@ function RiskScoreChart({ points }: { points: AiAnalysisRiskScorePoint[] }) {
   ]);
   return (
     <Line
+      theme={theme}
       data={data}
       xField="date"
       yField="value"
@@ -199,8 +202,10 @@ function RiskScoreChart({ points }: { points: AiAnalysisRiskScorePoint[] }) {
   );
 }
 
+// A Bar is a transposed Column: xField is the category (drawn down the side), yField the value.
 function IssueCategoriesChart({ rows }: { rows: AiAnalysisIssueCategory[] }) {
   const { t } = useTranslation();
+  const theme = useChartTheme();
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -211,14 +216,15 @@ function IssueCategoriesChart({ rows }: { rows: AiAnalysisIssueCategory[] }) {
   }
   return (
     <Bar
+      theme={theme}
       data={rows}
-      xField="count"
-      yField="category"
+      xField="category"
+      yField="count"
       height={Math.max(220, rows.length * 32 + 40)}
-      sort={{ reverse: false }}
+      sort={{ by: 'y', reverse: true }}
       axis={{
-        x: { title: t('admin.ai_analyses.axis_count') },
-        y: { title: t('admin.ai_analyses.axis_category') },
+        x: { title: t('admin.ai_analyses.axis_category') },
+        y: { title: t('admin.ai_analyses.axis_count') },
       }}
     />
   );
@@ -226,6 +232,7 @@ function IssueCategoriesChart({ rows }: { rows: AiAnalysisIssueCategory[] }) {
 
 function CostPerModelChart({ rows }: { rows: AiAnalysisModelStat[] }) {
   const { t } = useTranslation();
+  const theme = useChartTheme();
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -249,16 +256,17 @@ function CostPerModelChart({ rows }: { rows: AiAnalysisModelStat[] }) {
   ]);
   return (
     <Bar
+      theme={theme}
       data={data}
-      xField="value"
-      yField="model"
+      xField="model"
+      yField="value"
       colorField="series"
       stack
       height={Math.max(220, rows.length * 40 + 40)}
       legend={{ color: { position: 'top' } }}
       axis={{
-        x: { title: t('admin.ai_analyses.axis_tokens') },
-        y: { title: t('admin.ai_analyses.axis_model') },
+        x: { title: t('admin.ai_analyses.axis_model') },
+        y: { title: t('admin.ai_analyses.axis_tokens') },
       }}
     />
   );
@@ -266,6 +274,7 @@ function CostPerModelChart({ rows }: { rows: AiAnalysisModelStat[] }) {
 
 function LatencyPerModelChart({ rows }: { rows: AiAnalysisModelStat[] }) {
   const { t } = useTranslation();
+  const theme = useChartTheme();
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -280,14 +289,15 @@ function LatencyPerModelChart({ rows }: { rows: AiAnalysisModelStat[] }) {
   }));
   return (
     <Bar
+      theme={theme}
       data={data}
-      xField="latency"
-      yField="model"
+      xField="model"
+      yField="latency"
       height={Math.max(220, rows.length * 40 + 40)}
-      sort={{ reverse: false }}
+      sort={{ by: 'y', reverse: true }}
       axis={{
-        x: { title: t('admin.ai_analyses.axis_latency_ms') },
-        y: { title: t('admin.ai_analyses.axis_model') },
+        x: { title: t('admin.ai_analyses.axis_model') },
+        y: { title: t('admin.ai_analyses.axis_latency_ms') },
       }}
     />
   );
@@ -295,6 +305,7 @@ function LatencyPerModelChart({ rows }: { rows: AiAnalysisModelStat[] }) {
 
 function TopSubmittersChart({ rows }: { rows: AiAnalysisTopSubmitter[] }) {
   const { t } = useTranslation();
+  const theme = useChartTheme();
   if (rows.length === 0) {
     return (
       <EmptyState
@@ -309,14 +320,15 @@ function TopSubmittersChart({ rows }: { rows: AiAnalysisTopSubmitter[] }) {
   }));
   return (
     <Bar
+      theme={theme}
       data={data}
-      xField="count"
-      yField="submitter"
+      xField="submitter"
+      yField="count"
       height={Math.max(220, rows.length * 32 + 40)}
-      sort={{ reverse: false }}
+      sort={{ by: 'y', reverse: true }}
       axis={{
-        x: { title: t('admin.ai_analyses.axis_count') },
-        y: { title: t('admin.ai_analyses.axis_submitter') },
+        x: { title: t('admin.ai_analyses.axis_submitter') },
+        y: { title: t('admin.ai_analyses.axis_count') },
       }}
     />
   );

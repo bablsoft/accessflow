@@ -778,6 +778,10 @@ first-half of the trends window, sharing the trends query cache), and a footer â
 on the open-queries tile `StatusBreakdown`, a proportional per-status bar of the summary's
 `status_counts` with a legend for the largest three.
 
+**`@ant-design/charts`.** These charts do not follow the app theme: pass `theme={useChartTheme()}`
+(`src/hooks/useChartTheme.ts`) to every one, or its labels are unreadable in dark mode. A `Bar` is a
+transposed `Column`, so `xField` is the category and `yField` the value.
+
 **Bklit charts (vendored).** The dashboard's charts are Bklit UI components vendored via the shadcn
 registry into `src/components/charts/` (see the CLAUDE.md tech-stack rows for the Tailwind scoping and
 the `@visx` alpha-pin exception): app code imports them only through the
