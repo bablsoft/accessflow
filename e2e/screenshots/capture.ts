@@ -492,6 +492,7 @@ async function seedData() {
           connectorId: connId,
           verb: 'GET',
           requestPath: '/items',
+          operationId: 'listItems',
           justification: 'Nightly stock reconciliation',
         });
         await waitForApiRequestStatus(api, reviewerToken, call.id, 'APPROVED', 20_000);
@@ -804,7 +805,10 @@ async function seedData() {
   };
 }
 
+let currentTheme: 'light' | 'dark' = 'light';
+
 async function setTheme(page: Page, theme: 'light' | 'dark') {
+  currentTheme = theme;
   await page.evaluate((t) => {
     const k = 'af-preferences';
     const raw = localStorage.getItem(k);
@@ -1518,6 +1522,17 @@ async function main() {
         chunk_count: 0,
       }),
     });
+  });
+
+  // The theme is saved on the account, so captures running side by side would switch each other's
+  // images between light and dark. Read the account's preferences, with this run's own theme, and
+  // write nothing back. A release older than the endpoint answers 404, which is passed on.
+  await context.route('**/api/v1/me/preferences', async (route) => {
+    const response = await route.fetch({ method: 'GET', postData: undefined });
+    if (!response.ok()) return route.fulfill({ response });
+    const body = (await response.json()) as { preferences: Record<string, unknown> };
+    body.preferences = { ...body.preferences, 'ui.theme': currentTheme };
+    return route.fulfill({ response, json: body });
   });
 
   await loginUi(page);

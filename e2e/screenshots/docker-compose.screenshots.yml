@@ -12,6 +12,9 @@ services:
   backend:
     image: ${CAPTURE_BACKEND_IMAGE:-accessflow-backend:e2e}
     environment:
+      # Not the published demo keys: the dashboard warns about those, rightly.
+      ENCRYPTION_KEY: ${CAPTURE_ENCRYPTION_KEY:?see e2e/README.md, Website screenshots}
+      JWT_PRIVATE_KEY: ${CAPTURE_JWT_PRIVATE_KEY:?see e2e/README.md, Website screenshots}
       ACCESSFLOW_BOOTSTRAP_ORGANIZATION_NAME: "Acme Shop"
       ACCESSFLOW_BOOTSTRAP_ADMIN_EMAIL: maya.chen@acme.example
       ACCESSFLOW_BOOTSTRAP_ADMIN_DISPLAY_NAME: "Maya Chen"

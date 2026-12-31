@@ -161,11 +161,15 @@ Do **not** use `npm run stack:up` for this. It shows `v0.0.0` in the corner of e
 cd e2e && npm ci
 export CAPTURE_APP_VERSION=X.Y.0
 export CAPTURE_BACKEND_IMAGE=accessflow-backend:capture CAPTURE_FRONTEND_IMAGE=accessflow-frontend:capture
+export CAPTURE_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export CAPTURE_JWT_PRIVATE_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
 export E2E_COMPOSE_PROJECT=afshots
 C="docker compose -p afshots -f docker-compose.e2e.yml -f screenshots/docker-compose.screenshots.yml"
 eval "$C down -v"
 eval "$C up -d --wait --build"
 ```
+
+The two generated keys matter: with the published demo keys, the dashboard shows critical configuration warnings, and that image is on the home page. Keep the same shell for the whole step, because `docker compose` needs these variables for every command.
 
 The names in the seed are fixed, so every full run needs a fresh stack. The stack listens on `localhost:5173`, `:8080` and `:1080`. If something else holds those ports, never stop it: remap this stack instead, as [`e2e/README.md`](../../e2e/README.md) → "Website screenshots" describes. The capture script knows the credentials.
 
@@ -193,8 +197,9 @@ detector needs a week of baseline. That is a capture-only carve-out; specs still
 API alone. The seed paces its submissions under the 30-per-minute AI guardrail, so a full run takes
 a few minutes longer than it used to.
 
-Per-target failures are **non-fatal by design** — the script logs `FAIL: <name>` and continues. Read
-the output for those lines; a silent gap otherwise looks like a successful run.
+Per-target and seed failures are **non-fatal by design** — the script logs `FAIL: <name>` or
+`[warn] …` and continues. Read the output for both, and fix them before going on: a `[warn]` in the
+seed leaves screens half empty, usually because the API became stricter since the last release; a silent gap otherwise looks like a successful run.
 
 #### 3c. Capture each page in light and dark
 

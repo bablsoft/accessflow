@@ -173,6 +173,8 @@ export async function submitApiRequestViaApi(
     connectorId: string;
     verb: string;
     requestPath: string;
+    /** The catalog operation this call is. A call that names none always goes to review. */
+    operationId?: string;
     justification?: string;
     headers?: Record<string, string>;
     /** Repeats the call until the end time (#979); the server refuses it together with a schedule. */
@@ -186,6 +188,7 @@ export async function submitApiRequestViaApi(
       verb: options.verb,
       request_path: options.requestPath,
       justification: options.justification ?? null,
+      ...(options.operationId === undefined ? {} : { operation_id: options.operationId }),
       ...(options.headers === undefined ? {} : { request_headers: options.headers }),
       ...(options.recurrence === undefined
         ? {}

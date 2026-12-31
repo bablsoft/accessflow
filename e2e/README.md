@@ -649,6 +649,8 @@ for one that is not published yet, build them instead (see below), or the corner
 cd e2e
 export CAPTURE_BACKEND_IMAGE=ghcr.io/bablsoft/accessflow-backend:2.10.0
 export CAPTURE_FRONTEND_IMAGE=ghcr.io/bablsoft/accessflow-frontend:2.10.0
+export CAPTURE_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export CAPTURE_JWT_PRIVATE_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
 export E2E_COMPOSE_PROJECT=afshots
 C="docker compose -p afshots -f docker-compose.e2e.yml -f screenshots/docker-compose.screenshots.yml"
 eval "$C up -d --wait --no-build"

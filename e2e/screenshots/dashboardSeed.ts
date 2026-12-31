@@ -323,6 +323,7 @@ export async function seedDashboard(ctx: DashboardSeedContext): Promise<void> {
           connectorId,
           verb: 'GET',
           requestPath: '/items',
+          operationId: 'listItems',
           justification: 'Stock check before the replenishment run',
         });
         await waitForApiRequestStatus(api, adminToken, call.id, 'APPROVED', 20_000);
