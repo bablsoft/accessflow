@@ -637,3 +637,29 @@ serial project on one), `npm run test:setup` against the setup-variant stack,
 and `npm run test:sso` against the SSO-variant stack (the variants manage
 their own stacks via their configs' `globalSetup`/`globalTeardown`). The job
 is part of the `CI Gate` aggregate, so it must be green for the gate to pass.
+
+## Website screenshots
+
+`screenshots/capture.ts` seeds an invented company and writes every image in
+`website/images/docs/`. It is not a test. `screenshots/docker-compose.screenshots.yml` gives the
+stack its names and lets you choose the images. Use the images of the release you are documenting:
+a locally built frontend shows `v0.0.0` unless you build it with `--build-arg APP_VERSION=<version>`.
+
+```bash
+cd e2e
+export CAPTURE_BACKEND_IMAGE=ghcr.io/bablsoft/accessflow-backend:2.10.0
+export CAPTURE_FRONTEND_IMAGE=ghcr.io/bablsoft/accessflow-frontend:2.10.0
+export E2E_COMPOSE_PROJECT=afshots
+C="docker compose -p afshots -f docker-compose.e2e.yml -f screenshots/docker-compose.screenshots.yml"
+eval "$C up -d --wait --no-build"
+npx tsx screenshots/capture.ts
+eval "$C down -v"
+```
+
+- The names are fixed, so every full run needs a fresh stack (`down -v` first).
+- `ONLY=dashboard,editor` limits the run to some screens. `SEED_ONLY=1` seeds, prints the ids and
+  stops; with those exported, several `ONLY=…` runs can work side by side.
+- If ports 5173, 8080 or 1080 are taken, remap them in one more compose file and set
+  `E2E_API_BASE`, `E2E_MAILCRAB_BASE` and
+  `CAPTURE_HOST_RULES="MAP localhost:5173 127.0.0.1:25173, MAP localhost:8080 127.0.0.1:28080"`.
+  The images then still show the default addresses.
