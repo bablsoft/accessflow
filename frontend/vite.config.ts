@@ -227,6 +227,7 @@ export default defineConfig({
         'src/components/help/HelpChatMarkdown.tsx',
         'src/components/help/helpMarkdown.ts',
         'src/components/help/routeLabel.ts',
+        'src/pages/editor/editorTabs.ts',
         'src/pages/admin/helpAgentRetrieval.ts',
         'src/components/dashboard/ConfigurationHealthWidget.tsx',
         'src/pages/admin/checkup/CheckupTags.tsx',

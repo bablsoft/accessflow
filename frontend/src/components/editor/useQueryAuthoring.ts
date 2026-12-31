@@ -26,10 +26,27 @@ export type SqlChangeSource =
   | 'template'
   | 'generated';
 
+/**
+ * The transient state a host can keep while the hook is unmounted. For memory only: an analysis is
+ * server data and must not be written to storage.
+ */
+export interface AuthoringSnapshot {
+  analysis: AiAnalysis | null;
+  /** The SQL `analysis` ran against. */
+  analyzedSql: string | null;
+  dryRunResult: QueryDryRunResult | null;
+  /** The SQL `dryRunResult` ran against. */
+  dryRunSql: string | null;
+  syntax: string | undefined;
+  rightPanel: RightPanel;
+}
+
 export interface UseQueryAuthoringArgs {
   ds: Datasource | null;
   sql: string;
   onSqlChange: (next: string, source: SqlChangeSource) => void;
+  /** An earlier `snapshot()` to start from; read on mount only. */
+  initial?: AuthoringSnapshot;
 }
 
 /**
@@ -81,15 +98,24 @@ export interface QueryAuthoring {
   /** Loads a draft mined from the org's approved history (#776); provenance HISTORY_SUGGESTION. */
   applyHistorySuggestion: (suggestionSql: string) => void;
   applyGenerated: (generatedSql: string, generatedSyntax?: string) => void;
+  /** The state to pass back as `initial` when the hook is mounted again. */
+  snapshot: () => AuthoringSnapshot;
 }
 
-export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArgs): QueryAuthoring {
+export function useQueryAuthoring({
+  ds,
+  sql,
+  onSqlChange,
+  initial,
+}: UseQueryAuthoringArgs): QueryAuthoring {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [analyzedSql, setAnalyzedSql] = useState<string | null>(null);
-  const [dryRunSql, setDryRunSql] = useState<string | null>(null);
-  const [rightPanel, setRightPanel] = useState<RightPanel>('ai');
-  const [syntax, setSyntax] = useState<string | undefined>(undefined);
+  const [analysis, setAnalysis] = useState(initial?.analysis ?? null);
+  const [analyzedSql, setAnalyzedSql] = useState(initial?.analyzedSql ?? null);
+  const [dryRunResult, setDryRunResult] = useState(initial?.dryRunResult ?? null);
+  const [dryRunSql, setDryRunSql] = useState(initial?.dryRunSql ?? null);
+  const [rightPanel, setRightPanel] = useState<RightPanel>(initial?.rightPanel ?? 'ai');
+  const [syntax, setSyntax] = useState(initial?.syntax);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<QueryTemplate | null>(null);
@@ -97,7 +123,8 @@ export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArg
 
   const analyzeMutation = useMutation({
     mutationFn: (sqlToAnalyze: string) => analyzeOnly({ datasource_id: ds!.id, sql: sqlToAnalyze }),
-    onSuccess: (_data, sqlToAnalyze) => {
+    onSuccess: (data, sqlToAnalyze) => {
+      setAnalysis(data);
       // Remember the exact SQL this analysis ran against so we can detect staleness later.
       setAnalyzedSql(sqlToAnalyze);
     },
@@ -108,7 +135,8 @@ export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArg
 
   const dryRunMutation = useMutation({
     mutationFn: (sqlToRun: string) => dryRunQuery({ datasource_id: ds!.id, sql: sqlToRun }),
-    onSuccess: (_data, sqlToRun) => {
+    onSuccess: (data, sqlToRun) => {
+      setDryRunResult(data);
       setDryRunSql(sqlToRun);
     },
     onError: (err) => {
@@ -136,14 +164,12 @@ export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArg
     !!ds && mode.supportsTextToSql && ds.text_to_sql_enabled && !!ds.ai_config_id;
   const sqlNonEmpty = sql.trim().length > 0;
 
-  const analysis = analyzeMutation.data ?? null;
   // Stale = an analysis exists but the live SQL has diverged from what it ran against. We keep it
   // on screen (so the user can still read the risks and apply remaining suggestions) but mark it.
   const analysisStale = !!analysis && analyzedSql !== sql.trim();
   const hasFreshAnalysis = !!analysis && !analysisStale;
   const canAnalyze = aiSupported && sqlNonEmpty && !analyzeMutation.isPending;
 
-  const dryRunResult = dryRunMutation.data ?? null;
   const dryRunning = dryRunMutation.isPending;
   const dryRunStale = !!dryRunResult && dryRunSql !== sql.trim();
   const canDryRun = sqlNonEmpty && !dryRunning;
@@ -159,7 +185,11 @@ export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArg
     analysisStale,
     hasFreshAnalysis,
     canAnalyze,
-    analyze: () => analyzeMutation.mutate(sql.trim()),
+    analyze: () => {
+      // A new run replaces the old result at once, so a failed one leaves nothing to submit on.
+      setAnalysis(null);
+      analyzeMutation.mutate(sql.trim());
+    },
     dryRunning,
     dryRunResult,
     dryRunStale,
@@ -167,6 +197,7 @@ export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArg
     sqlReview,
     dryRun: () => {
       setRightPanel('plan');
+      setDryRunResult(null);
       dryRunMutation.mutate(sql.trim());
     },
     rightPanel,
@@ -208,5 +239,6 @@ export function useQueryAuthoring({ ds, sql, onSqlChange }: UseQueryAuthoringArg
       }
       handleSqlChange(generatedSql, 'generated');
     },
+    snapshot: () => ({ analysis, analyzedSql, dryRunResult, dryRunSql, syntax, rightPanel }),
   };
 }

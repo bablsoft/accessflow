@@ -994,7 +994,7 @@ async function prepEditor(page: Page) {
   await gotoAndSettle(page, '/queries');
   await page.evaluate(() => {
     for (const k of Object.keys(sessionStorage)) {
-      if (k.startsWith('af-editor-draft:')) sessionStorage.removeItem(k);
+      if (k.startsWith('af-editor-tabs:')) sessionStorage.removeItem(k);
     }
   });
   await gotoAndSettle(page, '/editor');
