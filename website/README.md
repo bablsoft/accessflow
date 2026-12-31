@@ -329,7 +329,8 @@ Search** (the streamed `POST /snippet-chat-completions` on `chat.accessflow.io`)
 from the indexed docs. Nothing else leaves the page — the widget fetches no images or fonts,
 and its "Powered by" footer is hidden. The public version of this is [`privacy/`](privacy/), which
 also covers what the Cloudflare dashboard decides and no file here shows: AI Search caches answers for
-48 hours, and its AI Gateway logs questions and answers until they are deleted. **Update that page in the
+48 hours, and logging is turned off on its AI Gateway (it is on by default, so a new gateway needs it
+turned off again). **Update that page in the
 same change** when you change those settings, add a third-party origin, store something new in the
 browser, or add a request a self-hosted install makes on its own.
 
