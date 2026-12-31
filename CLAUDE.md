@@ -286,7 +286,7 @@ in `i18n/messages.properties`; Bean Validation uses `message = "{key}"`; handler
 `application.yml` carries no secrets — `${ENV_VAR}` placeholders only.
 
 **The operator reference is [docs/09-deployment.md](docs/09-deployment.md) — the single
-authoritative copy of all ~168 env vars.** Don't duplicate it here; grep it instead.
+authoritative copy of all ~280 env vars.** Don't duplicate it here; grep it instead.
 
 Adding a knob: bind `accessflow.<module>.<kebab-name>` on a `<Module>Properties` record in
 `<module>/internal/config/`; use an ISO-8601 `Duration` for cadences with the default inline
@@ -693,7 +693,7 @@ carries the same contract for the pre-flight cost estimate — `null`/empty subs
 - All notification delivery is **async and non-blocking** — failures must not affect query workflow state.
 - `NotificationDispatcher` listens to Spring `ApplicationEvent` objects; never called synchronously from the workflow engine.
 - A handler that calls `NotificationDispatcher` opens no transaction — so it is never an `@ApplicationModuleListener` — and is `@Async` whenever it waits for a commit. The dispatcher writes the in-app rows first: inside a handler-wide transaction an exception that crosses a `@Transactional` method rolls them back even when it is caught, and in an after-commit callback without `@Async` they are never committed (`NotificationHandlerTransactionTest`; [docs/08-notifications.md](docs/08-notifications.md) → "In-app Inbox").
-- Personal preferences (#1484) take a user off the inbox, the email and web push; they never change who the recipients are, who may review, or what a shared channel gets. `NotificationDeliveryPlanner` is the only place that applies them, a mandatory notification (`MandatoryNotifications`, decided per context) ignores them, and a failed lookup delivers as if none were stored. A handler that asks the planner holds no transaction either, like one that calls the dispatcher ([docs/08-notifications.md](docs/08-notifications.md) → "Personal preferences").
+- Personal preferences (#1484) take a user off the inbox, the email and web push; they never change who the recipients are, who may review, or what a shared channel gets. `NotificationDeliveryPlanner` is the only place that applies them, a mandatory notification (`MandatoryNotifications`, decided per context) ignores them, and a failed lookup delivers as if none were stored. An email held for the daily digest or quiet hours goes to `notification_digest_items`, and `NotificationDigestJob` sends one summary per user (#1485) — straight to the mailbox, never through the dispatcher, with no `NotificationEventType` and no attachment. A handler that asks the planner holds no transaction either, like one that calls the dispatcher ([docs/08-notifications.md](docs/08-notifications.md) → "Personal preferences").
 - Email bodies use Thymeleaf templates in `resources/templates/email/` — one template per event type.
 - Slack messages use Block Kit format (see `docs/08-notifications.md`).
 - Webhooks must include `X-AccessFlow-Signature: sha256=<HMAC-SHA256>` on every delivery.

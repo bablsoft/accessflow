@@ -367,6 +367,11 @@ accessflow:
       first: ${ACCESSFLOW_NOTIFICATIONS_RETRY_FIRST:PT30S}
       second: ${ACCESSFLOW_NOTIFICATIONS_RETRY_SECOND:PT2M}
       third: ${ACCESSFLOW_NOTIFICATIONS_RETRY_THIRD:PT10M}
+    # Emails held for a daily digest or until quiet hours end (#1485): how often the job looks for due
+    # ones, and how long an email that could not be sent is retried before it is dropped.
+    digest:
+      poll-interval: ${ACCESSFLOW_NOTIFICATIONS_DIGEST_POLL_INTERVAL:PT5M}
+      max-age: ${ACCESSFLOW_NOTIFICATIONS_DIGEST_MAX_AGE:P7D}
     slack:
       # TTL of the one-time Slack account-link code generated for `/accessflow link <code>`.
       link-code-ttl: ${ACCESSFLOW_NOTIFICATIONS_SLACK_LINK_CODE_TTL:PT10M}

@@ -3,11 +3,11 @@ package com.bablsoft.accessflow.notifications.internal;
 import com.bablsoft.accessflow.notifications.api.NotificationCategory;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.DeliveryPlan.HeldEmail;
-import com.bablsoft.accessflow.notifications.internal.DeliveryPlan.HeldReason;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -31,6 +31,9 @@ import static com.bablsoft.accessflow.notifications.internal.NotificationPrefere
 import static org.assertj.core.api.Assertions.assertThat;
 
 class NotificationDeliveryPlannerTest {
+
+    private static final Instant TOMORROW_AT_EIGHT = Instant.parse("2027-01-01T08:00:00Z");
+    private static final Instant END_OF_QUIET_HOURS = Instant.parse("2026-12-31T13:00:00Z");
 
     private final Map<UUID, EffectiveNotificationPreferences> stored = new HashMap<>();
     private final NotificationDeliveryPlanner planner = NotificationPreferenceFixtures.planner(stored);
@@ -92,8 +95,8 @@ class NotificationDeliveryPlannerTest {
 
         assertThat(plan.emailNow()).isEmpty();
         assertThat(plan.emailHeld()).containsExactly(
-                new HeldEmail(recipient(alice), HeldReason.DIGEST),
-                new HeldEmail(recipient(bob), HeldReason.DIGEST));
+                new HeldEmail(recipient(alice), TOMORROW_AT_EIGHT),
+                new HeldEmail(recipient(bob), TOMORROW_AT_EIGHT));
     }
 
     @Test
@@ -105,7 +108,7 @@ class NotificationDeliveryPlannerTest {
         assertThat(plan.inApp()).containsExactly(alice);
         assertThat(plan.emailNow()).isEmpty();
         assertThat(plan.emailHeld())
-                .containsExactly(new HeldEmail(recipient(alice), HeldReason.QUIET_HOURS));
+                .containsExactly(new HeldEmail(recipient(alice), END_OF_QUIET_HOURS));
         assertThat(plan.push()).isEmpty();
         assertThat(plan.slackDm()).isEmpty();
     }
@@ -142,7 +145,7 @@ class NotificationDeliveryPlannerTest {
         assertThat(plan.inApp()).containsExactly(bob, carol, dave);
         assertThat(plan.emailNow()).containsExactly(recipient(alice), recipient(dave));
         assertThat(plan.emailHeld())
-                .containsExactly(new HeldEmail(recipient(carol), HeldReason.QUIET_HOURS));
+                .containsExactly(new HeldEmail(recipient(carol), END_OF_QUIET_HOURS));
         assertThat(plan.push()).containsExactly(bob, dave);
         assertThat(plan.slackDm()).containsExactly(alice);
     }

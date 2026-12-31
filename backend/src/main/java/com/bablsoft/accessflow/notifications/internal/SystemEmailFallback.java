@@ -8,6 +8,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.Optional;
+import java.util.UUID;
+
 /**
  * Routes email notification events through the organization's system SMTP when no per-channel
  * EMAIL configuration is configured. Failures are isolated from the workflow state machine.
@@ -26,17 +29,27 @@ class SystemEmailFallback {
         }
         try {
             // Resolving decrypts the stored password, which throws once the encryption key changed.
-            var sendingConfig = systemSmtpService.resolveSendingConfig(ctx.organizationId()).orElse(null);
-            if (sendingConfig == null) {
+            var config = resolveConfig(ctx.organizationId()).orElse(null);
+            if (config == null) {
                 log.debug("System SMTP fallback skipped for {} on query {} — not configured for org {}",
                         ctx.eventType(), ctx.queryRequestId(), ctx.organizationId());
                 return;
             }
-            emailStrategy.deliverInternal(ctx, toEmailChannelConfig(sendingConfig));
+            emailStrategy.deliverInternal(ctx, config);
         } catch (RuntimeException ex) {
             log.error("System SMTP fallback delivery failed for {} on query {} in org {}",
                     ctx.eventType(), ctx.queryRequestId(), ctx.organizationId(), ex);
         }
+    }
+
+    /** Does not decrypt the stored password, unlike {@link #resolveConfig}. */
+    boolean isConfigured(UUID organizationId) {
+        return systemSmtpService.findForOrganization(organizationId).isPresent();
+    }
+
+    Optional<EmailChannelConfig> resolveConfig(UUID organizationId) {
+        return systemSmtpService.resolveSendingConfig(organizationId)
+                .map(SystemEmailFallback::toEmailChannelConfig);
     }
 
     private static EmailChannelConfig toEmailChannelConfig(SystemSmtpSendingConfig c) {

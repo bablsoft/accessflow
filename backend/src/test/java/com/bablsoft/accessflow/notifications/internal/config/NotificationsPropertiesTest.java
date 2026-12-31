@@ -37,7 +37,7 @@ class NotificationsPropertiesTest {
     @Test
     void propertiesFallsBackToDefaultRetryWhenNull() {
         var props = new NotificationsProperties(
-                URI.create("https://app.example.test"), null, null, null);
+                URI.create("https://app.example.test"), null, null, null, null);
         assertThat(props.retry()).isNotNull();
         assertThat(props.retry().first()).isEqualTo(Duration.ofSeconds(30));
     }
@@ -47,35 +47,35 @@ class NotificationsPropertiesTest {
         var custom = new NotificationsProperties.Retry(
                 Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3));
         var props = new NotificationsProperties(
-                URI.create("https://app.example.test"), custom, null, null);
+                URI.create("https://app.example.test"), custom, null, null, null);
         assertThat(props.retry()).isSameAs(custom);
     }
 
     @Test
     void telegramBaseUrlDefaultsToPublicApi() {
         var props = new NotificationsProperties(
-                URI.create("https://app.example.test"), null, null, null);
+                URI.create("https://app.example.test"), null, null, null, null);
         assertThat(props.telegramApiBaseUrl().toString()).isEqualTo("https://api.telegram.org/");
     }
 
     @Test
     void telegramBaseUrlAppendsTrailingSlash() {
         var props = new NotificationsProperties(URI.create("https://app.example.test"), null,
-                URI.create("https://proxy.example/tg"), null);
+                URI.create("https://proxy.example/tg"), null, null);
         assertThat(props.telegramApiBaseUrl().toString()).isEqualTo("https://proxy.example/tg/");
     }
 
     @Test
     void telegramBaseUrlPreservesExistingTrailingSlash() {
         var props = new NotificationsProperties(URI.create("https://app.example.test"), null,
-                URI.create("https://proxy.example/tg/"), null);
+                URI.create("https://proxy.example/tg/"), null, null);
         assertThat(props.telegramApiBaseUrl().toString()).isEqualTo("https://proxy.example/tg/");
     }
 
     @Test
     void pagerDutyBaseUrlDefaultsToPublicApi() {
         var props = new NotificationsProperties(
-                URI.create("https://app.example.test"), null, null, null);
+                URI.create("https://app.example.test"), null, null, null, null);
         assertThat(props.pagerDutyApiBaseUrl().toString())
                 .isEqualTo("https://events.pagerduty.com/");
     }
@@ -83,14 +83,41 @@ class NotificationsPropertiesTest {
     @Test
     void pagerDutyBaseUrlAppendsTrailingSlash() {
         var props = new NotificationsProperties(URI.create("https://app.example.test"), null,
-                null, URI.create("https://proxy.example/pd"));
+                null, URI.create("https://proxy.example/pd"), null);
         assertThat(props.pagerDutyApiBaseUrl().toString()).isEqualTo("https://proxy.example/pd/");
     }
 
     @Test
     void pagerDutyBaseUrlPreservesExistingTrailingSlash() {
         var props = new NotificationsProperties(URI.create("https://app.example.test"), null,
-                null, URI.create("https://proxy.example/pd/"));
+                null, URI.create("https://proxy.example/pd/"), null);
         assertThat(props.pagerDutyApiBaseUrl().toString()).isEqualTo("https://proxy.example/pd/");
+    }
+
+    @Test
+    void digestDefaultsToFiveMinutesAndSevenDays() {
+        var props = new NotificationsProperties(
+                URI.create("https://app.example.test"), null, null, null, null);
+        assertThat(props.digest().pollInterval()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(props.digest().maxAge()).isEqualTo(Duration.ofDays(7));
+    }
+
+    @Test
+    void digestKeepsExplicitValues() {
+        var custom = new NotificationsProperties.Digest(Duration.ofSeconds(1), Duration.ofDays(2));
+        var props = new NotificationsProperties(
+                URI.create("https://app.example.test"), null, null, null, custom);
+        assertThat(props.digest()).isSameAs(custom);
+        assertThat(custom.pollInterval()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(custom.maxAge()).isEqualTo(Duration.ofDays(2));
+    }
+
+    /** It would drop every email the moment it is due. */
+    @Test
+    void aDigestMaxAgeThatIsNotPositiveFallsBackToTheDefault() {
+        assertThat(new NotificationsProperties.Digest(null, Duration.ZERO).maxAge())
+                .isEqualTo(Duration.ofDays(7));
+        assertThat(new NotificationsProperties.Digest(null, Duration.ofDays(-1)).maxAge())
+                .isEqualTo(Duration.ofDays(7));
     }
 }

@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.notifications.internal.strategy;
 
+import com.bablsoft.accessflow.notifications.internal.NotificationDigestDispatchService.Group;
+import com.bablsoft.accessflow.notifications.internal.NotificationDigestDispatchService.Line;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.thymeleaf.context.Context;
@@ -150,5 +152,34 @@ class EmailTemplateRenderingTest {
                 .contains("HIGH")
                 .contains("(score 85)")
                 .contains("Review in AccessFlow");
+    }
+
+    @Test
+    void notificationDigestListsTheLinesUnderTheirCategoryAndEscapesThem() {
+        var html = renderDigest(Locale.ENGLISH, 0);
+
+        assertThat(html).containsSubsequence("Your AccessFlow notifications",
+                "My requests", "href=\"https://app.example.com/queries/1\"", "Query approved on &lt;b&gt;prod",
+                "Operational alerts", "Drift found", "Open in AccessFlow");
+        assertThat(html).doesNotContain("<b>").doesNotContain("more</a>");
+        assertThat(html).contains("<span>Drift found</span>");
+    }
+
+    @Test
+    void notificationDigestSaysHowManyLinesItLeftOut() {
+        assertThat(renderDigest(Locale.ENGLISH, 5)).contains("and 5 more")
+                .contains("href=\"https://app.example.com/dashboard\"");
+        assertThat(renderDigest(Locale.FRENCH, 5)).contains("et 5 de plus").contains("Vos notifications");
+    }
+
+    private static String renderDigest(Locale locale, int more) {
+        var ctx = new Context(locale);
+        ctx.setVariable("groups", java.util.List.of(
+                new Group("My requests", java.util.List.of(
+                        new Line("Query approved on <b>prod", "https://app.example.com/queries/1"))),
+                new Group("Operational alerts", java.util.List.of(new Line("Drift found", null)))));
+        ctx.setVariable("moreCount", more);
+        ctx.setVariable("appUrl", "https://app.example.com/dashboard");
+        return buildEngine().process("email/notification-digest", ctx);
     }
 }

@@ -2,7 +2,6 @@ package com.bablsoft.accessflow.notifications.internal;
 
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.DeliveryPlan.HeldEmail;
-import com.bablsoft.accessflow.notifications.internal.DeliveryPlan.HeldReason;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -54,10 +53,12 @@ class NotificationDeliveryPlanner {
             } else {
                 switch (choice.emailMode()) {
                     case OFF -> { }
-                    case DAILY_DIGEST -> emailHeld.add(new HeldEmail(recipient, HeldReason.DIGEST));
+                    case DAILY_DIGEST -> emailHeld.add(new HeldEmail(recipient,
+                            DigestSchedule.nextDigestAt(now, preference)));
                     case IMMEDIATE -> {
                         if (quiet) {
-                            emailHeld.add(new HeldEmail(recipient, HeldReason.QUIET_HOURS));
+                            emailHeld.add(new HeldEmail(recipient,
+                                    DigestSchedule.quietHoursEnd(now, preference)));
                         } else {
                             emailNow.add(recipient);
                         }
