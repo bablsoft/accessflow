@@ -39,6 +39,12 @@ class UserQueryServiceImpl implements UserQueryService {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean existsByEmailInOrganization(UUID organizationId, String email) {
+        return userRepository.existsInOrganizationByEmail(organizationId, email);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<UserView> findByIds(Collection<UUID> ids) {
         if (ids.isEmpty()) {
             return List.of();

@@ -10,6 +10,12 @@ public interface UserQueryService {
     Optional<UserView> findByEmail(String email);
     Optional<UserView> findById(UUID id);
 
+    /**
+     * Whether a user of this organization has the email, in any letter case: active or not, person or
+     * service account. It says nothing about other organizations (#1491).
+     */
+    boolean existsByEmailInOrganization(UUID organizationId, String email);
+
     /** Batch counterpart of {@link #findById} — one query for a page's worth of ids. */
     List<UserView> findByIds(Collection<UUID> ids);
     List<UserView> findByOrganizationAndRole(UUID organizationId, UserRoleType role);

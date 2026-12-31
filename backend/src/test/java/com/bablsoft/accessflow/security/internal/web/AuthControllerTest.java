@@ -361,8 +361,9 @@ class AuthControllerTest {
     void acceptInvitationReturns201AndAudits() {
         var newUserId = UUID.randomUUID();
         var orgId = UUID.randomUUID();
+        var groupId = UUID.randomUUID();
         when(userInvitationService.acceptInvitation(any(), any(), any()))
-                .thenReturn(new com.bablsoft.accessflow.security.api.AcceptedInvitation(newUserId, orgId));
+                .thenReturn(new com.bablsoft.accessflow.security.api.AcceptedInvitation(newUserId, orgId, List.of(groupId)));
 
         var resp = controller.acceptInvitation("raw-token",
                 new com.bablsoft.accessflow.security.internal.web.model.AcceptInvitationRequest(
@@ -370,7 +371,11 @@ class AuthControllerTest {
                 auditContext);
 
         assertThat(resp.getStatusCode().value()).isEqualTo(201);
-        verify(auditLogService).record(any(AuditEntry.class));
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().actorId()).isEqualTo(newUserId);
+        assertThat(entry.getValue().metadata()).containsEntry("source", "invitation")
+                .containsEntry("group_ids", List.of(groupId.toString()));
     }
 
     @Test

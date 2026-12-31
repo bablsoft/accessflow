@@ -22,6 +22,15 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID>, JpaSpec
 
     boolean existsByEmail(String email);
 
+    /** Any letter case; both sides are lowered by the database, which folds some letters unlike Java. */
+    @Query("""
+            select count(u) > 0 from UserEntity u
+            where u.organization.id = :organizationId
+              and lower(u.email) = lower(cast(:email as string))
+            """)
+    boolean existsInOrganizationByEmail(@Param("organizationId") UUID organizationId,
+                                        @Param("email") String email);
+
     boolean existsByRoleAndActive(UserRoleType role, boolean active);
 
     long countByOrganization_IdAndActiveTrue(UUID organizationId);

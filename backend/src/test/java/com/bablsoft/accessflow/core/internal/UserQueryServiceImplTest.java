@@ -54,6 +54,15 @@ class UserQueryServiceImplTest {
     }
 
     @Test
+    void existsByEmailInOrganizationAsksForThatOrganizationOnly() {
+        var orgId = UUID.randomUUID();
+        when(userRepository.existsInOrganizationByEmail(orgId, "Alice@example.com")).thenReturn(true);
+
+        assertThat(service.existsByEmailInOrganization(orgId, "Alice@example.com")).isTrue();
+        assertThat(service.existsByEmailInOrganization(UUID.randomUUID(), "Alice@example.com")).isFalse();
+    }
+
+    @Test
     void findByIdDelegatesToRepository() {
         var id = UUID.randomUUID();
         when(userRepository.findById(id)).thenReturn(Optional.empty());
