@@ -536,7 +536,7 @@ const ROUTES = [
   ['/access-requests', 'Ask for access to a datasource, or track a request already made.'],
   ['/lifecycle/erasure', 'Right-to-erasure requests over personal data.'],
   ['/lifecycle/erasure-reviews', 'Review queue for erasure requests.'],
-  ['/profile', 'Own account: display name, password, two-factor (TOTP), review delegation while you are away, API keys, Slack account link.', 'the user menu behind your avatar, top right'],
+  ['/profile', 'Own account: display name, password, two-factor (TOTP), review delegation while you are away, API keys, Slack account link, notifications.', 'the user menu behind your avatar, top right'],
   ['/setup', 'First-run wizard.', 'shown automatically on a fresh install, until an active administrator exists; there is no menu entry for it'],
   ['/login', 'Sign in with password, OAuth 2.0 / OIDC or SAML 2.0 SSO.', 'where anyone who is not signed in is sent'],
   ['/forgot-password', 'Ask for a password-reset email.', 'the forgotten-password link on the sign-in screen'],
@@ -954,6 +954,8 @@ const CONTROL_VOCABULARY = [
     controls: [
       ['user_menu.profile', 'menu entry', 'Opens the profile screen, from the avatar menu at the top right.'],
       ['user_menu.sign_out', 'menu entry', 'Ends the session, from that same menu.'],
+      ['profile.notifications.title', 'card', 'Per category: in-app, email, push or Slack message. Security alerts always arrive in-app and by email, at once.'],
+      ['profile.notifications.label_quiet_hours', 'switch', 'Between two times: no push or Slack, and emails wait. Not for security alerts.'],
     ],
   },
 ];

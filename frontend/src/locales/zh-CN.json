@@ -3852,6 +3852,50 @@
       "label_reason": "原因（可选）",
       "reason_placeholder": "年假",
       "validation_reason": "原因最多 500 个字符"
+    },
+    "notifications": {
+      "title": "通知",
+      "scope_note": "这些设置只对你自己生效。Slack 频道、Webhook、PagerDuty 和工单等共享渠道由管理员管理，不受影响。你的设置不会改变你可以审核的内容。",
+      "load_error": "无法加载你的通知设置",
+      "save_error": "无法保存你的通知设置",
+      "saved": "通知设置已保存",
+      "reloaded_after_conflict": "你的通知设置已在别处更改，现在显示的是最新设置。请重新进行更改。",
+      "col_category": "类别",
+      "col_in_app": "应用内",
+      "col_email": "邮件",
+      "col_push": "推送",
+      "col_slack_dm": "Slack 消息",
+      "cell_label": "{{category}}：{{path}}",
+      "locked": "安全警报始终会立即通过应用内和邮件送达。",
+      "push_unsupported": "此类别没有推送",
+      "no_delivery_path": "应用内和邮件不能同时关闭",
+      "delivery_note": "每个类别必须保留应用内或邮件中的一种。有些通知（例如访问请求）只显示在应用内：关闭应用内后，你将收不到它们。",
+      "slack_note": "Slack 消息会直接发送给你，在你开启之前保持关闭。访问请求和授权从不发送到 Slack。",
+      "slack_unavailable": "如需同时接收 Slack 私信，你的 Slack 账户必须已在上方卡片中关联，且你的组织需要有已启用的 Slack 应用。关联后请刷新此页面。",
+      "timing_title": "免打扰时段和每日摘要",
+      "label_timezone": "时区",
+      "help_timezone": "用于免打扰时段和每日摘要。",
+      "label_quiet_hours": "免打扰时段",
+      "help_quiet_hours": "免打扰时段内，你不会收到推送和 Slack 消息。邮件会暂存，之后合并为一封摘要送达。安全警报不受免打扰时段影响。",
+      "label_quiet_start": "开始",
+      "label_quiet_end": "结束",
+      "quiet_hours_empty": "免打扰时段的开始和结束时间不能相同",
+      "label_digest_hour": "每日摘要时间",
+      "help_digest_hour": "所有设为“每日摘要”的类别会在此时间合并为一封邮件送达；如果该时间处于免打扰时段内，则在时段结束时送达。",
+      "related_title": "其他通知设置",
+      "related_description": "这些设置立即生效，无需保存。",
+      "weekly_digest_help": "你的仪表板的每周摘要。仪表板上也有同一个开关。",
+      "weekly_digest_load_error": "无法加载每周摘要设置",
+      "push_help": "仅对等待你审核的数据库查询发送推送。需要在你使用的每个浏览器中开启；此按钮仅对当前浏览器生效。",
+      "push_browser_unsupported": "此浏览器不支持推送通知。",
+      "category_description": {
+        "REVIEW_REQUESTS": "有人需要你批准。",
+        "REVIEW_REMINDERS": "未完成审核的提醒和升级，以及已超时的查询（包括你自己的）。",
+        "MY_REQUESTS": "对你的请求的决定，以及 API 调用、架构变更和周期性查询的结果。",
+        "ACCESS_AND_LIMITS": "你的访问请求、已到期或被撤销的授权和数据预算。",
+        "OPERATIONAL_ALERTS": "API 连接器问题、架构漂移、未使用的访问权限和失败的部署。",
+        "SECURITY_ALERTS": "紧急访问、高风险查询、异常和敏感导出。"
+      }
     }
   },
   "totp_login": {
@@ -4978,6 +5022,19 @@
       "PASSED": "通过",
       "FAILED": "发现问题",
       "ERROR": "无法检查"
+    },
+    "notification_category": {
+      "REVIEW_REQUESTS": "审核请求",
+      "REVIEW_REMINDERS": "审核提醒",
+      "MY_REQUESTS": "我的请求",
+      "ACCESS_AND_LIMITS": "访问与限额",
+      "OPERATIONAL_ALERTS": "运行警报",
+      "SECURITY_ALERTS": "安全警报"
+    },
+    "notification_email_mode": {
+      "IMMEDIATE": "立即",
+      "DAILY_DIGEST": "每日摘要",
+      "OFF": "关闭"
     }
   },
   "resubmission": {

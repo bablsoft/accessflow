@@ -77,12 +77,3 @@ export function freezeWindowSummary(t: TFunction, window: DeploymentFreezeWindow
     timezone: window.timezone ?? 'UTC',
   });
 }
-
-/** The IANA zone list for the timezone select, with the browser's own zone first. */
-export function timezoneOptions(): string[] {
-  const zones =
-    typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC'];
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const rest = zones.filter((z) => z !== local);
-  return local ? [local, ...rest] : [...zones];
-}

@@ -192,6 +192,8 @@ Buttons and fields on the main screens (quote these labels verbatim)
   Profile (/profile)
     "Profile settings" — menu entry. Opens the profile screen, from the avatar menu at the top right.
     "Sign out" — menu entry. Ends the session, from that same menu.
+    "Notifications" — card. Per category: in-app, email, push or Slack message. Security alerts always arrive in-app and by email, at once.
+    "Quiet hours" — switch. Between two times: no push or Slack, and emails wait. Not for security alerts.
 
 Screens outside the menu sections
   / — Lands on the dashboard once signed in. How you get there: the application root; signing in lands here.
@@ -210,7 +212,7 @@ Screens outside the menu sections
   /reviews?tab=deployments — The deployment queue; ?tab=rollbacks is the rollback worklist. How you get there: the Deployments tab of the Review queue — the older /deployment-reviews URL redirects here.
   /deployment-versions/:pipelineId — The same matrix for one pipeline, plus per-environment history. How you get there: open a pipeline from Version Matrix.
   /deployment-metrics/:pipelineId — The same metrics for one pipeline. How you get there: the Metrics button on Deployments, or the Metrics tab of a pipeline.
-  /profile — Own account: display name, password, two-factor (TOTP), review delegation while you are away, API keys, Slack account link. How you get there: the user menu behind your avatar, top right.
+  /profile — Own account: display name, password, two-factor (TOTP), review delegation while you are away, API keys, Slack account link, notifications. How you get there: the user menu behind your avatar, top right.
   /setup — First-run wizard. How you get there: shown automatically on a fresh install, until an active administrator exists; there is no menu entry for it.
   /login — Sign in with password, OAuth 2.0 / OIDC or SAML 2.0 SSO. How you get there: where anyone who is not signed in is sent.
   /forgot-password — Ask for a password-reset email. How you get there: the forgotten-password link on the sign-in screen.

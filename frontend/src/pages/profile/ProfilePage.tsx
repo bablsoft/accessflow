@@ -12,6 +12,7 @@ import { TwoFactorSection } from './sections/TwoFactorSection';
 import { ApiKeysSection } from './sections/ApiKeysSection';
 import { ReviewDelegationSection } from './sections/ReviewDelegationSection';
 import { SlackLinkSection } from './sections/SlackLinkSection';
+import { NotificationPreferencesSection } from './sections/NotificationPreferencesSection';
 
 export function ProfilePage() {
   const { t } = useTranslation();
@@ -89,6 +90,10 @@ export function ProfilePage() {
 
             <Card title={t('profile.slack.title')}>
               {isLoading || !profile ? <Skeleton active /> : <SlackLinkSection />}
+            </Card>
+
+            <Card title={t('profile.notifications.title')}>
+              {isLoading || !profile ? <Skeleton active /> : <NotificationPreferencesSection />}
             </Card>
           </Space>
         </div>

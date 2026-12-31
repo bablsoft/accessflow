@@ -3852,6 +3852,50 @@
       "label_reason": "Motivo (opcional)",
       "reason_placeholder": "Vacaciones",
       "validation_reason": "El motivo debe tener como máximo 500 caracteres"
+    },
+    "notifications": {
+      "title": "Notificaciones",
+      "scope_note": "Estos ajustes solo se aplican a ti. Los canales compartidos, como los canales de Slack, los webhooks, PagerDuty y los tickets, los gestiona un administrador y no se ven afectados. Tus ajustes nunca cambian lo que puedes revisar.",
+      "load_error": "No se pudieron cargar tus ajustes de notificaciones",
+      "save_error": "No se pudieron guardar tus ajustes de notificaciones",
+      "saved": "Ajustes de notificaciones guardados",
+      "reloaded_after_conflict": "Tus ajustes de notificaciones se cambiaron en otro lugar y ahora se muestran los más recientes. Vuelve a hacer tus cambios.",
+      "col_category": "Categoría",
+      "col_in_app": "En la aplicación",
+      "col_email": "Correo",
+      "col_push": "Push",
+      "col_slack_dm": "Mensaje de Slack",
+      "cell_label": "{{category}}: {{path}}",
+      "locked": "Las alertas de seguridad te llegan siempre en la aplicación y por correo, sin retraso.",
+      "push_unsupported": "Sin push para esta categoría",
+      "no_delivery_path": "«En la aplicación» y el correo no pueden estar desactivados a la vez",
+      "delivery_note": "«En la aplicación» o el correo debe seguir activado en cada categoría. Algunas notificaciones, como las solicitudes de acceso, solo aparecen en la aplicación: si desactivas esa vía, no las recibirás.",
+      "slack_note": "Los mensajes de Slack te llegan directamente y están desactivados hasta que los actives. Las solicitudes y concesiones de acceso nunca se envían a Slack.",
+      "slack_unavailable": "Para recibir también mensajes directos de Slack, tu cuenta de Slack debe estar vinculada en la tarjeta de arriba y tu organización necesita una aplicación de Slack activa. Recarga esta página después de vincularla.",
+      "timing_title": "Horas de silencio y resumen diario",
+      "label_timezone": "Zona horaria",
+      "help_timezone": "Se usa para las horas de silencio y el resumen diario.",
+      "label_quiet_hours": "Horas de silencio",
+      "help_quiet_hours": "Durante las horas de silencio no recibes push ni mensajes de Slack. Los correos esperan y llegan después en un solo resumen. Las alertas de seguridad ignoran las horas de silencio.",
+      "label_quiet_start": "Desde",
+      "label_quiet_end": "Hasta",
+      "quiet_hours_empty": "Las horas de silencio no pueden empezar y terminar a la misma hora",
+      "label_digest_hour": "Hora del resumen diario",
+      "help_digest_hour": "Todas las categorías con «Resumen diario» llegan en un solo correo a esta hora, o al terminar las horas de silencio si cae dentro de ellas.",
+      "related_title": "Otros ajustes de notificaciones",
+      "related_description": "Se aplican al momento, sin guardar.",
+      "weekly_digest_help": "Un resumen semanal de tu panel. El mismo interruptor está en el panel.",
+      "weekly_digest_load_error": "No se pudo cargar el ajuste del resumen semanal",
+      "push_help": "Push solo se envía para consultas de base de datos que esperan tu revisión. Hay que activarlo en cada navegador que uses; este botón es solo para este navegador.",
+      "push_browser_unsupported": "Este navegador no admite notificaciones push.",
+      "category_description": {
+        "REVIEW_REQUESTS": "Alguien necesita tu aprobación.",
+        "REVIEW_REMINDERS": "Recordatorios y escalados de revisiones abiertas, y consultas vencidas, incluidas las tuyas.",
+        "MY_REQUESTS": "Decisiones sobre tus solicitudes y el resultado de llamadas a API, cambios de esquema y consultas recurrentes.",
+        "ACCESS_AND_LIMITS": "Tus solicitudes de acceso, los accesos que terminan y los presupuestos de datos.",
+        "OPERATIONAL_ALERTS": "Problemas con conectores de API, desfase de esquema, accesos sin uso y despliegues fallidos.",
+        "SECURITY_ALERTS": "Accesos de emergencia, consultas de alto riesgo, anomalías y exportaciones sensibles."
+      }
     }
   },
   "totp_login": {
@@ -4978,6 +5022,19 @@
       "PASSED": "Superada",
       "FAILED": "Problema encontrado",
       "ERROR": "No se pudo comprobar"
+    },
+    "notification_category": {
+      "REVIEW_REQUESTS": "Solicitudes de revisión",
+      "REVIEW_REMINDERS": "Recordatorios de revisión",
+      "MY_REQUESTS": "Mis solicitudes",
+      "ACCESS_AND_LIMITS": "Acceso y límites",
+      "OPERATIONAL_ALERTS": "Alertas operativas",
+      "SECURITY_ALERTS": "Alertas de seguridad"
+    },
+    "notification_email_mode": {
+      "IMMEDIATE": "Al momento",
+      "DAILY_DIGEST": "Resumen diario",
+      "OFF": "Desactivado"
     }
   },
   "resubmission": {

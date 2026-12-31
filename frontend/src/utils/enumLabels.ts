@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
+  NotificationCategory,
+  NotificationEmailMode,
   ConfigurationCheckStatus,
   ConfigurationSeverity,
   DataChangeAfterState,
@@ -1469,3 +1471,17 @@ export const dataChangeUnrecordedReasonLabel = (
   t: TFunction,
   v: DataChangeUnrecordedReason,
 ): string => t(`enums.data_change_unrecorded_reason.${v}` as const);
+
+// ── Personal notification preferences (#1481) ────────────────────────────────
+
+export const NOTIFICATION_EMAIL_MODES: readonly NotificationEmailMode[] = [
+  'IMMEDIATE',
+  'DAILY_DIGEST',
+  'OFF',
+] as const;
+
+export const notificationCategoryLabel = (t: TFunction, v: NotificationCategory): string =>
+  t(`enums.notification_category.${v}` as const);
+
+export const notificationEmailModeLabel = (t: TFunction, v: NotificationEmailMode): string =>
+  t(`enums.notification_email_mode.${v}` as const);

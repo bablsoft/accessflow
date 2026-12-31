@@ -31,7 +31,7 @@ import {
   toUpdateInput,
   type DeploymentRoutingPolicyFormValues,
 } from './deploymentRoutingPolicyForm';
-import { timezoneOptions } from './freezeWindowForm';
+import { timezoneOptions } from '@/utils/timezones';
 import type {
   DeploymentRoutingAction,
   DeploymentRoutingPolicy,

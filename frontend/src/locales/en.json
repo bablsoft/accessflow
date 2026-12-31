@@ -3852,6 +3852,50 @@
       "label_reason": "Reason (optional)",
       "reason_placeholder": "Annual leave",
       "validation_reason": "The reason must be at most 500 characters"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "scope_note": "These settings apply only to you. Shared channels such as Slack channels, webhooks, PagerDuty and tickets are managed by an administrator and are not affected. Your settings never change what you may review.",
+      "load_error": "Your notification settings could not be loaded",
+      "save_error": "Your notification settings could not be saved",
+      "saved": "Notification settings saved",
+      "reloaded_after_conflict": "Your notification settings were changed somewhere else, so the latest ones are shown now. Make your changes again.",
+      "col_category": "Category",
+      "col_in_app": "In-app",
+      "col_email": "Email",
+      "col_push": "Push",
+      "col_slack_dm": "Slack message",
+      "cell_label": "{{category}}: {{path}}",
+      "locked": "Security alerts always reach you in-app and by email, without delay.",
+      "push_unsupported": "No push for this category",
+      "no_delivery_path": "In-app and email cannot both be off",
+      "delivery_note": "In-app or email must stay on for each category. Some notifications, such as access requests, appear only in the app: with in-app off you do not get them.",
+      "slack_note": "Slack messages come to you directly and are off until you switch them on. Access requests and grants are never sent to Slack.",
+      "slack_unavailable": "To get direct Slack messages too, your Slack account must be linked in the card above, and your organization needs an active Slack app. Reload this page after linking.",
+      "timing_title": "Quiet hours and daily digest",
+      "label_timezone": "Time zone",
+      "help_timezone": "Used for quiet hours and the daily digest.",
+      "label_quiet_hours": "Quiet hours",
+      "help_quiet_hours": "During quiet hours you get no push or Slack messages. Emails wait and arrive as one summary afterwards. Security alerts ignore quiet hours.",
+      "label_quiet_start": "From",
+      "label_quiet_end": "To",
+      "quiet_hours_empty": "Quiet hours cannot start and end at the same time",
+      "label_digest_hour": "Daily digest time",
+      "help_digest_hour": "All categories set to “Daily digest” arrive in one email at this time, or when quiet hours end if it falls inside them.",
+      "related_title": "Other notification settings",
+      "related_description": "These take effect at once, without Save.",
+      "weekly_digest_help": "A weekly summary of your dashboard. The same switch is on the dashboard.",
+      "weekly_digest_load_error": "The weekly digest setting could not be loaded",
+      "push_help": "Push is sent only for database queries waiting for your review. It has to be switched on in each browser you use; this button is for this browser only.",
+      "push_browser_unsupported": "This browser does not support push notifications.",
+      "category_description": {
+        "REVIEW_REQUESTS": "Someone needs your approval.",
+        "REVIEW_REMINDERS": "Reminders and escalations of open reviews, and queries that timed out, including your own.",
+        "MY_REQUESTS": "Decisions on your requests, and the outcome of API calls, schema changes and recurring queries.",
+        "ACCESS_AND_LIMITS": "Your access requests, grants that end, and data budgets.",
+        "OPERATIONAL_ALERTS": "Problems with API connectors, schema drift, unused access and failed deployments.",
+        "SECURITY_ALERTS": "Emergency access, high-risk queries, anomalies and sensitive exports."
+      }
     }
   },
   "totp_login": {
@@ -5016,6 +5060,19 @@
       "PASSED": "Passed",
       "FAILED": "Problem found",
       "ERROR": "Could not be checked"
+    },
+    "notification_category": {
+      "REVIEW_REQUESTS": "Review requests",
+      "REVIEW_REMINDERS": "Review reminders",
+      "MY_REQUESTS": "My requests",
+      "ACCESS_AND_LIMITS": "Access and limits",
+      "OPERATIONAL_ALERTS": "Operational alerts",
+      "SECURITY_ALERTS": "Security alerts"
+    },
+    "notification_email_mode": {
+      "IMMEDIATE": "Immediately",
+      "DAILY_DIGEST": "Daily digest",
+      "OFF": "Off"
     }
   },
   "resubmission": {

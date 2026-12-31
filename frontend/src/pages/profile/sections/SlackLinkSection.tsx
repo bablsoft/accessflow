@@ -9,6 +9,7 @@ import {
   slackLinkKeys,
   unlinkSlack,
 } from '@/api/slack';
+import { notificationPreferenceKeys } from '@/api/notificationPreferences';
 import type { SlackLinkCode } from '@/types/api';
 import { profileErrorMessage } from '@/utils/apiErrors';
 
@@ -34,6 +35,8 @@ export function SlackLinkSection() {
     onSuccess: () => {
       setIssued(null);
       void queryClient.invalidateQueries({ queryKey: slackLinkKeys.all });
+      // Slack messages can no longer be delivered, so the notification settings drop their column.
+      void queryClient.invalidateQueries({ queryKey: notificationPreferenceKeys.all });
       message.success(t('profile.slack.unlink_success'));
     },
     onError: (err) => message.error(profileErrorMessage(err)),
