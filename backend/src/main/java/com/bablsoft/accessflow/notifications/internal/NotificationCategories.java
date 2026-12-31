@@ -51,4 +51,9 @@ final class NotificationCategories {
     static boolean locked(NotificationCategory category) {
         return category == NotificationCategory.SECURITY_ALERTS;
     }
+
+    /** True where an event sends a web push. {@link WebPushNotificationListener} handles two, both here. */
+    static boolean pushSupported(NotificationCategory category) {
+        return category == NotificationCategory.REVIEW_REQUESTS;
+    }
 }

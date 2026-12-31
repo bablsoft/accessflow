@@ -2444,8 +2444,10 @@ A user's personal notification settings: quiet hours, their time zone and the da
 default behaviour**: bell on, email immediately, web push on, no Slack direct message, no quiet hours
 and no digest. Nothing is backfilled.
 
-**Storage only so far.** No code reads or writes this table, `user_notification_category_preferences`
-or `notification_digest_items` yet, so every notification is still delivered as before.
+Users read and replace their own settings through
+[`/me/notification-preferences`](04-api-spec.md#notification-preferences) (#1483). **Delivery does not
+use them yet**: every notification is still sent as before until #1484 applies them, and nothing reads
+or writes `notification_digest_items` until #1485 adds the daily digest.
 
 A preference only removes one user from a personal delivery path. It never changes who may review a
 request, and it does not affect shared channels, webhooks, PagerDuty or ticketing. The table is
@@ -2461,7 +2463,7 @@ opt-in for the weekly dashboard digest.
 | `quiet_hours_start` / `quiet_hours_end` | TIME, nullable — local times in `timezone`. Both or neither (`chk_user_notification_preferences_quiet_hours`). The window may wrap midnight |
 | `digest_hour` | SMALLINT NOT NULL DEFAULT 8 — the local hour the daily digest is sent, 0–23 (`chk_user_notification_preferences_digest_hour`) |
 | `created_at` / `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT `now()` |
-| `version` | BIGINT NOT NULL DEFAULT 0 — optimistic lock |
+| `version` | BIGINT NOT NULL DEFAULT 0 — optimistic lock. The API reports this value plus one, so that its `0` always means that no row exists |
 
 Index: `idx_user_notification_preferences_organization` on `(organization_id)`.
 
@@ -2470,7 +2472,7 @@ Index: `idx_user_notification_preferences_organization` on `(organization_id)`.
 ## user_notification_category_preferences
 
 One row per category a user has changed (#1482, V236). A category without a row keeps the defaults
-below. Storage only so far, like `user_notification_preferences`.
+below, and the API stores no row for one that is set to them.
 
 | Column | Type / Notes |
 |--------|-------------|
@@ -2492,7 +2494,7 @@ API requests, approved erasures), so with the bell off those reach the user by n
 **`notification_category` values.** Every `NotificationEventType` belongs to exactly one category,
 except `WEEKLY_DIGEST` and `TEST`, which have none and are never filtered. The mapping is
 `notifications.internal.NotificationCategories`, which also holds the two rules in the last column. The
-database does not enforce them.
+database does not enforce them; the API does (#1483).
 
 | Category | Event types | Daily digest allowed |
 |---|---|---|

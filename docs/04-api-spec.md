@@ -9971,7 +9971,8 @@ Every content-changing save (create, or an update that actually changes the body
 ## Notification Endpoints
 
 In-app notification inbox for the authenticated caller. All endpoints require a valid JWT;
-no role is required — every authenticated user can read and manage their own inbox.
+no role is required — every authenticated user can read and manage their own inbox. The caller's
+delivery settings are under [Notification preferences](#notification-preferences).
 
 | Method | Path | Status |
 |--------|------|--------|
@@ -10076,6 +10077,108 @@ Returns 204 on success. The scope is always the caller's own rows: the endpoint 
 body and no id list, and ownership is enforced by a `user_id` predicate on the delete, so
 another user's notifications can never be reached. Deleting an empty inbox is a success,
 not a 404 — the endpoint is idempotent.
+
+### Notification preferences
+
+The caller's own delivery settings (#1483, epic #1481). Available to any authenticated user, and only
+for their own settings: the user is the caller, there is no user id in the path or the body, and there
+is no admin endpoint. Writes are not audited.
+
+| Method | Path | Status |
+|--------|------|--------|
+| `GET` | `/me/notification-preferences` | 200, always. Defaults when nothing is stored |
+| `PUT` | `/me/notification-preferences` | 200. Replaces every setting; 409 on a stale `version` |
+
+**The settings are stored but not applied yet.** Every notification is still delivered as before: #1484
+applies them to delivery, and #1485 adds the daily digest. A preference never changes who may review a request, and it does not affect shared channels,
+webhooks, PagerDuty or ticketing.
+
+#### GET /me/notification-preferences — Response 200
+
+`categories` always holds all six categories, in this order. The example is what a user who never saved
+anything gets:
+
+```json
+{
+  "digest_hour": 8,
+  "version": 0,
+  "slack_dm_available": false,
+  "categories": [
+    { "category": "REVIEW_REQUESTS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": false, "locked": false, "digestible": false, "push_supported": true },
+    { "category": "REVIEW_REMINDERS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": false, "locked": false, "digestible": true, "push_supported": false },
+    { "category": "MY_REQUESTS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": false, "locked": false, "digestible": true, "push_supported": false },
+    { "category": "ACCESS_AND_LIMITS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": false, "locked": false, "digestible": true, "push_supported": false },
+    { "category": "OPERATIONAL_ALERTS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": false, "locked": false, "digestible": true, "push_supported": false },
+    { "category": "SECURITY_ALERTS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": false, "locked": true, "digestible": false, "push_supported": false }
+  ]
+}
+```
+
+| Field | Notes |
+|---|---|
+| `timezone` | IANA zone id for `quiet_hours` and `digest_hour`. Left out of the response when not set, which means UTC |
+| `quiet_hours` | `{ "start": "22:00", "end": "07:00" }`, local times to the minute. The window may wrap midnight. Left out of the response when not set |
+| `digest_hour` | Local hour the daily digest is sent, 0–23 |
+| `version` | `0` when nothing is stored, and higher after every save. Send it back in the `PUT` |
+| `slack_dm_available` | Read-only. Whether a personal Slack direct message can be delivered. Always `false` until #1486 |
+| `categories[].in_app` | The bell |
+| `categories[].email_mode` | `IMMEDIATE`, `DAILY_DIGEST` or `OFF` |
+| `categories[].push` | Web push |
+| `categories[].slack_dm` | A personal Slack direct message |
+| `categories[].locked` | Read-only. `true` for `SECURITY_ALERTS`: the bell, email and web push cannot be changed |
+| `categories[].digestible` | Read-only. Whether `DAILY_DIGEST` is allowed |
+| `categories[].push_supported` | Read-only. Whether any event of the category sends a web push today |
+
+Which events belong to which category is listed in
+[03-data-model.md → user_notification_category_preferences](03-data-model.md#user_notification_category_preferences).
+
+#### PUT /me/notification-preferences
+
+Replaces all settings.
+
+- **Required:** `digest_hour`, `version` and `categories`, and every field of a listed category. A missing
+  one is a 400; it does not fall back to a default.
+- **Optional:** `timezone` and `quiet_hours`. Leaving one out, or sending `null`, clears it.
+- **A category that is not listed goes back to its default.** An empty `categories` resets all six.
+- **Unknown fields are ignored.** A client can send back the response it read, read-only fields included.
+  A misspelled optional field is ignored too, so the setting it was meant for is cleared.
+
+**Request:**
+```json
+{
+  "timezone": "Europe/Berlin",
+  "quiet_hours": { "start": "22:00", "end": "07:00" },
+  "digest_hour": 17,
+  "version": 0,
+  "categories": [
+    { "category": "MY_REQUESTS", "in_app": true, "email_mode": "DAILY_DIGEST", "push": false, "slack_dm": false },
+    { "category": "SECURITY_ALERTS", "in_app": true, "email_mode": "IMMEDIATE", "push": true, "slack_dm": true }
+  ]
+}
+```
+
+**Response 200** has the same shape as GET and holds the stored settings with the new `version`.
+
+**Errors.** A refused request changes nothing.
+
+| Code | Status | Cause |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | A required field is missing, `digest_hour` is not 0–23, `timezone` is over 64 characters, `quiet_hours` has only one bound or a time that is not `HH:mm`, there are more than six categories, or the body is not readable JSON (including an unknown category or email mode) |
+| `NOTIFICATION_PREFERENCES_INVALID` | 422 | The settings break a rule; see `reason` |
+| `NOTIFICATION_PREFERENCES_CONCURRENT_UPDATE` | 409 | The settings were saved since `version` was read. Read them again before saving |
+
+The rules are checked before the version. `NOTIFICATION_PREFERENCES_INVALID` carries one `reason`, the first
+rule that failed; for `SECURITY_ALERTS` that is `locked_category` before the two rules below it:
+
+| `reason` | Cause |
+|---|---|
+| `unknown_timezone` | `timezone` is not a known zone id. Ids are case-sensitive. A fixed offset such as `+02:00` is accepted |
+| `quiet_hours_incomplete` | Quiet hours have a start or an end, but not both. This endpoint answers that with the 400 above |
+| `quiet_hours_empty` | Quiet hours start and end at the same time |
+| `duplicate_category` | A category is listed more than once |
+| `locked_category` | The bell, email or web push of `SECURITY_ALERTS` differs from the default. Its `slack_dm` can be changed |
+| `digest_not_allowed` | `DAILY_DIGEST` for a category that is not `digestible` |
+| `no_delivery_path` | The bell and email of a category are both off |
 
 ---
 
@@ -12682,6 +12785,8 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `POOL_INITIALIZATION_FAILED` | 503 | `PoolInitializationException` | HikariCP could not open a pool to the customer database (bad credentials, host unreachable, etc.). |
 | `QUERY_CONCURRENCY_LIMIT` | 503 | `QueryConcurrencyLimitExceededException` | The global in-flight execution budget (`ACCESSFLOW_PROXY_EXECUTION_MAX_CONCURRENT`, #49) stayed saturated past the acquire timeout — retry later. |
 | `USER_NOTIFICATION_NOT_FOUND` | 404 | `UserNotificationNotFoundException` | The notification id does not belong to the authenticated caller. |
+| `NOTIFICATION_PREFERENCES_INVALID` | 422 | `NotificationPreferenceInvalidException` | The caller's notification settings break a rule of [`/me/notification-preferences`](#notification-preferences). Body includes `reason` (#1483). |
+| `NOTIFICATION_PREFERENCES_CONCURRENT_UPDATE` | 409 | `NotificationPreferenceConcurrentUpdateException` | The caller's notification settings were saved since `version` was read (#1483). |
 | `UNSUPPORTED_LANGUAGE` | 400 | `UnsupportedLanguageException` | A BCP-47 code in a localization request is not one of the eight supported languages. Body includes `language`. |
 | `LANGUAGE_NOT_IN_ALLOWED_LIST` | 400 | `LanguageNotInAllowedListException` | User attempted to pick a language that is not in the org's `available_languages`. Body includes `language`. |
 | `USER_PREFERENCE_INVALID` | 400 | `UserPreferenceInvalidException` | A key, a value or the resulting document was refused by [`/me/preferences`](#me-preferences-mepreferences). Body includes `reason`, and `key` when a single key is at fault. |

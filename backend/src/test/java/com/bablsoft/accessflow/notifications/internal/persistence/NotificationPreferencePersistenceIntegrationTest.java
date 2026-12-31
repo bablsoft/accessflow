@@ -99,6 +99,20 @@ class NotificationPreferencePersistenceIntegrationTest {
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class);
     }
 
+    /** What decides the race between two first saves (#1483): the second must insert, not update. */
+    @Test
+    void aSecondFirstSaveFailsOnThePrimaryKey() {
+        var winner = preference(alice);
+        winner.setTimezone("Europe/Berlin");
+        preferences.saveAndFlush(winner);
+
+        assertThatThrownBy(() -> preferences.saveAndFlush(preference(alice)))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("user_notification_preferences_pkey");
+
+        assertThat(preferences.findById(alice).orElseThrow().getTimezone()).isEqualTo("Europe/Berlin");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"REVIEW_REQUESTS", "REVIEW_REMINDERS", "MY_REQUESTS", "ACCESS_AND_LIMITS",
             "OPERATIONAL_ALERTS", "SECURITY_ALERTS"})

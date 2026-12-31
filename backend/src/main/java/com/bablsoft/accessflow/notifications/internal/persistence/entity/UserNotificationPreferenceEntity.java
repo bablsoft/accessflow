@@ -54,7 +54,12 @@ public class UserNotificationPreferenceEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
+    /**
+     * A wrapper on purpose: null is how Spring Data knows that the row is new, since the id is assigned.
+     * With a primitive it merges, and a first save that lost the race would overwrite the winner's row
+     * instead of failing on the primary key.
+     */
     @Version
     @Column(nullable = false)
-    private long version;
+    private Long version;
 }
