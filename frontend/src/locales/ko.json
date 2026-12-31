@@ -3889,14 +3889,57 @@
       "first_query": "편집기 열기",
       "review_queue": "대기열 열기"
     },
+    "take_tour": "둘러보기 시작",
     "dismiss": "닫기"
   },
   "help_menu": {
     "getting_started": "시작하기",
+    "tours": "둘러보기",
+    "tour_this_page": "이 페이지 둘러보기",
     "open": "도움말 및 둘러보기",
     "documentation": "문서",
     "shortcuts": "키보드 단축키",
     "ask_assistant": "도움말 도우미에게 질문하기"
+  },
+  "tour": {
+    "unavailable": "지금은 이 페이지에서 보여 드릴 내용이 없습니다. 나중에 다시 시도하세요.",
+    "controls": {
+      "previous": "이전",
+      "next": "다음",
+      "finish": "완료",
+      "progress": "{{total}}단계 중 {{current}}단계"
+    },
+    "dashboard": {
+      "name": "대시보드",
+      "dashboard_tiles": {
+        "title": "한눈에 보는 내 현황",
+        "body": "이 타일은 나를 기다리는 항목과 진행 중인 항목의 수를 보여 줍니다. 타일을 선택하면 해당 내용을 볼 수 있습니다."
+      },
+      "dashboard_widgets": {
+        "title": "내 위젯",
+        "body": "위젯 모서리의 손잡이를 끌어 위치를 옮기세요. 위젯의 버튼으로 너비를 바꾸거나 접을 수 있습니다."
+      },
+      "dashboard_customize": {
+        "title": "표시할 항목 선택",
+        "body": "여기에서 위젯을 표시하거나 숨깁니다. 언제든지 기본 레이아웃으로 되돌릴 수 있습니다."
+      },
+      "nav_sidebar": {
+        "title": "메뉴 살펴보기",
+        "body": "메뉴에서 작업하는 페이지로 이동할 수 있습니다. 메뉴가 펼쳐져 있으면 자주 쓰는 페이지를 고정할 수 있습니다."
+      },
+      "topbar_search": {
+        "title": "어디로든 바로 이동",
+        "body": "페이지를 이름으로 검색해 바로 이동하세요."
+      },
+      "topbar_notifications": {
+        "title": "알림",
+        "body": "내가 처리해야 할 요청이 있거나 요청이 결정되면 종 아이콘이 알려 줍니다. 숫자는 읽지 않은 알림 수입니다."
+      },
+      "topbar_help": {
+        "title": "도움말은 항상 여기에",
+        "body": "이 메뉴에서 언제든지 둘러보기를 다시 볼 수 있습니다. 문서도 여기에 있습니다."
+      }
+    }
   },
   "drivers": {
     "list": {

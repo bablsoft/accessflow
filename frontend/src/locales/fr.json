@@ -3889,14 +3889,57 @@
       "first_query": "Ouvrir l'éditeur",
       "review_queue": "Ouvrir la file"
     },
+    "take_tour": "Suivre la visite guidée",
     "dismiss": "Masquer"
   },
   "help_menu": {
     "getting_started": "Premiers pas",
+    "tours": "Visites guidées",
+    "tour_this_page": "Visite guidée de cette page",
     "open": "Aide et visites guidées",
     "documentation": "Documentation",
     "shortcuts": "Raccourcis clavier",
     "ask_assistant": "Interroger l’assistant d’aide"
+  },
+  "tour": {
+    "unavailable": "Il n’y a rien à montrer sur cette page pour le moment. Réessayez la visite plus tard.",
+    "controls": {
+      "previous": "Précédent",
+      "next": "Suivant",
+      "finish": "Terminer",
+      "progress": "Étape {{current}} sur {{total}}"
+    },
+    "dashboard": {
+      "name": "Tableau de bord",
+      "dashboard_tiles": {
+        "title": "Vos chiffres en un coup d’œil",
+        "body": "Ces tuiles comptent ce qui vous attend et ce que vous avez en cours. Sélectionnez-en une pour voir ce qui se cache derrière le chiffre."
+      },
+      "dashboard_widgets": {
+        "title": "Vos widgets",
+        "body": "Faites glisser un widget par la poignée située dans son coin pour le déplacer. Ses boutons changent sa largeur ou le réduisent."
+      },
+      "dashboard_customize": {
+        "title": "Choisissez ce que vous voyez",
+        "body": "Affichez ou masquez des widgets ici. Vous pouvez toujours revenir à la disposition par défaut."
+      },
+      "nav_sidebar": {
+        "title": "Repérez-vous",
+        "body": "Le menu vous mène aux pages avec lesquelles vous travaillez. Lorsqu’il est déplié, vous pouvez épingler celles dont vous avez le plus besoin."
+      },
+      "topbar_search": {
+        "title": "Accédez à tout",
+        "body": "Cherchez une page par son nom et ouvrez-la directement."
+      },
+      "topbar_notifications": {
+        "title": "Notifications",
+        "body": "La cloche vous prévient lorsqu’une demande a besoin de vous ou a été traitée. Le nombre indique ce que vous n’avez pas lu."
+      },
+      "topbar_help": {
+        "title": "L’aide est toujours ici",
+        "body": "Vous pouvez refaire cette visite depuis ce menu à tout moment. La documentation s’y trouve aussi."
+      }
+    }
   },
   "drivers": {
     "list": {

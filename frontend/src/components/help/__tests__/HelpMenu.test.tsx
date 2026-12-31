@@ -4,11 +4,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import '@/i18n';
+import { TourContext } from '@/components/tour/tourContext';
+import type { TourDef } from '@/components/tour/tourRegistry';
 import { DOCS_BASE_URL } from '@/config/docs';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { buildHelpMenuItems } from '../helpMenuItems';
 
-const { availabilityMock, patchMock } = vi.hoisted(() => ({
+const { availabilityMock, patchMock, startTour } = vi.hoisted(() => ({
+  startTour: vi.fn(),
   availabilityMock: vi.fn(),
   patchMock: vi.fn(),
 }));
@@ -50,14 +53,16 @@ function signIn(permissions: string[] | null) {
   });
 }
 
-function renderMenu(withLauncher = false, preferencesRead = false) {
+function renderMenu(withLauncher = false, preferencesRead = false, path = '/queries') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (preferencesRead) client.setQueryData(preferenceKeys.me(), { preferences: {} });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/queries']}>
+      <MemoryRouter initialEntries={[path]}>
         <ShortcutProvider>
-          <HelpMenu />
+          <TourContext.Provider value={{ activeTourId: null, startTour, closeTour: vi.fn() }}>
+            <HelpMenu />
+          </TourContext.Provider>
           <ShortcutCheatSheet />
           {withLauncher && <HelpChatLauncher />}
           <Path />
@@ -72,6 +77,7 @@ const button = () => screen.getByLabelText('Help and tours');
 describe('HelpMenu', () => {
   beforeEach(() => {
     availabilityMock.mockReset();
+    startTour.mockReset();
     patchMock.mockReset().mockResolvedValue({ preferences: {} });
     signIn(null);
     usePreferencesStore.setState({ helpChatOpen: false });
@@ -178,6 +184,38 @@ describe('HelpMenu', () => {
     expect(screen.queryByText('Getting started') !== null).toBe(offered);
   });
 
+  it.each([
+    ['/queries', 'Dashboard'],
+    ['/dashboard', 'Tour this page'],
+  ])('starts the tour from %s, and names it %s', async (path, label) => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+    renderMenu(false, false, path);
+    fireEvent.click(button());
+    expect(await screen.findByText('Guided tours')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(label));
+    // The button gets the focus back when the tour closes: the entry is gone by then.
+    expect(startTour).toHaveBeenCalledExactlyOnceWith('dashboard', button());
+    expect(screen.getByTestId('path')).toHaveTextContent(path);
+  });
+
+  it('offers no tour on a narrow screen', async () => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(max-width: 720px)',
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    renderMenu();
+    fireEvent.click(button());
+    await screen.findByText('Documentation');
+    expect(screen.queryByText('Guided tours')).toBeNull();
+  });
+
   it('gives the focus back to its button when it closes', async () => {
     availabilityMock.mockResolvedValue({ enabled: false });
     renderMenu();
@@ -192,12 +230,21 @@ describe('HelpMenu', () => {
 
 describe('buildHelpMenuItems', () => {
   const t = ((key: string) => key) as unknown as TFunction;
-  const build = (assistantEnabled: boolean, welcomeAvailable = false) =>
+  const tour = (id: TourDef['id']): TourDef => ({ id, route: `/${id}`, navId: id, steps: [] });
+  const build = (
+    assistantEnabled: boolean,
+    welcomeAvailable = false,
+    tours: TourDef[] = [],
+    pathname = '/queries',
+  ) =>
     buildHelpMenuItems({
       t,
       assistantEnabled,
       welcomeAvailable,
       showWelcome: vi.fn(),
+      tours,
+      pathname,
+      startTour,
       openShortcuts: vi.fn(),
       openAssistant: vi.fn(),
     });
@@ -210,6 +257,22 @@ describe('buildHelpMenuItems', () => {
       'documentation',
       'shortcuts',
       'assistant',
+    ]);
+  });
+
+  it('lists the tours after the welcome card, the one of this page first', () => {
+    const items = build(false, true, [tour('dashboard'), tour('editor')], '/editor');
+    expect(items.map((item) => item?.key ?? item?.type)).toEqual([
+      'getting-started',
+      'tours',
+      'divider',
+      'documentation',
+      'shortcuts',
+    ]);
+    const { children } = items[1] as { children: { key: string; label: string }[] };
+    expect(children.map(({ key, label }) => [key, label])).toEqual([
+      ['tour-editor', 'help_menu.tour_this_page'],
+      ['tour-dashboard', 'tour.dashboard.name'],
     ]);
   });
 

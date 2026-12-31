@@ -15,6 +15,7 @@ import { usePreferencesStore } from '@/store/preferencesStore';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
 import { HelpMenu } from '@/components/help/HelpMenu';
+import { tourAnchor } from '@/components/tour/tourAnchor';
 import { shortcutHint } from '@/shortcuts/definitions';
 import { buildNavGroups, settingsNavItem } from './Sidebar';
 import {
@@ -105,7 +106,12 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
       ) : (
         <div className="af-topbar-crumbs" />
       )}
-      <button type="button" className="af-topbar-search" onClick={onOpenCommandPalette}>
+      <button
+        {...tourAnchor('topbar-search')}
+        type="button"
+        className="af-topbar-search"
+        onClick={onOpenCommandPalette}
+      >
         <SearchOutlined aria-hidden />
         <span className="af-topbar-search-label">{t('command.open')}</span>
         <span className="kbd" aria-hidden>{shortcutHint('palette.open')}</span>

@@ -837,6 +837,22 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(exportSummary).toHaveBeenCalledWith('PDF'));
   });
 
+  it('has what the tour points at once the tiles are loaded, not on their skeleton (#1471)', async () => {
+    let load = (_value: DashboardSummary) => undefined as void;
+    fetchSummary.mockReturnValue(new Promise((resolve) => { load = resolve; }));
+    const { container } = renderPage();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-tour="dashboard-tiles"]')).toBeNull();
+    load(summary());
+    await screen.findByTestId('dashboard-stat-pending');
+    const anchors = [...container.querySelectorAll('[data-tour]')];
+    expect(anchors.map((el) => el.getAttribute('data-tour')).sort()).toEqual([
+      'dashboard-customize',
+      'dashboard-tiles',
+      'dashboard-widgets',
+    ]);
+  });
+
   it('shows an error block with retry when the summary fails', async () => {
     fetchSummary.mockRejectedValue(new Error('boom'));
     renderPage();

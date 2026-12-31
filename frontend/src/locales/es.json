@@ -3889,14 +3889,57 @@
       "first_query": "Abrir editor",
       "review_queue": "Abrir cola"
     },
+    "take_tour": "Hacer la visita guiada",
     "dismiss": "Descartar"
   },
   "help_menu": {
     "getting_started": "Primeros pasos",
+    "tours": "Visitas guiadas",
+    "tour_this_page": "Visita guiada de esta página",
     "open": "Ayuda y visitas guiadas",
     "documentation": "Documentación",
     "shortcuts": "Atajos de teclado",
     "ask_assistant": "Preguntar al asistente de ayuda"
+  },
+  "tour": {
+    "unavailable": "Ahora mismo no hay nada que mostrar en esta página. Vuelve a intentar la visita más tarde.",
+    "controls": {
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "finish": "Finalizar",
+      "progress": "Paso {{current}} de {{total}}"
+    },
+    "dashboard": {
+      "name": "Panel",
+      "dashboard_tiles": {
+        "title": "Tus cifras de un vistazo",
+        "body": "Estas tarjetas cuentan lo que te espera y lo que tienes en curso. Selecciona una para ver qué hay detrás de la cifra."
+      },
+      "dashboard_widgets": {
+        "title": "Tus widgets",
+        "body": "Arrastra un widget por el asa de su esquina para moverlo. Sus botones cambian el ancho o lo contraen."
+      },
+      "dashboard_customize": {
+        "title": "Elige lo que ves",
+        "body": "Muestra u oculta widgets aquí. Siempre puedes volver al diseño predeterminado."
+      },
+      "nav_sidebar": {
+        "title": "Oriéntate",
+        "body": "El menú te lleva a las páginas con las que trabajas. Cuando está desplegado, puedes fijar las que más necesitas."
+      },
+      "topbar_search": {
+        "title": "Ve a cualquier parte",
+        "body": "Busca una página por su nombre y ve directamente a ella."
+      },
+      "topbar_notifications": {
+        "title": "Notificaciones",
+        "body": "La campana te avisa cuando una solicitud te necesita o ya se ha decidido. El número indica lo que no has leído."
+      },
+      "topbar_help": {
+        "title": "La ayuda siempre está aquí",
+        "body": "Puedes repetir esta visita desde este menú cuando quieras. La documentación también está aquí."
+      }
+    }
   },
   "drivers": {
     "list": {

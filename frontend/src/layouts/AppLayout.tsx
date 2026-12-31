@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { buildNavGroups, Sidebar } from '@/components/common/Sidebar';
@@ -9,6 +10,8 @@ import { useEnterAnimation } from '@/motion/useEnterAnimation';
 import { SetupProgressWidget } from '@/components/common/SetupProgressWidget';
 import { Topbar } from '@/components/common/Topbar';
 import { HelpChatLauncher } from '@/components/help/HelpChatLauncher';
+import { TourProvider } from '@/components/tour/TourProvider';
+import { useTour } from '@/components/tour/useTour';
 import { RealtimeBridge } from '@/realtime/RealtimeBridge';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { useAuthStore } from '@/store/authStore';
@@ -33,7 +36,9 @@ function NavShortcut({ id, to }: { id: ShortcutId; to: string }) {
 export function AppLayout() {
   return (
     <ShortcutProvider>
-      <AppShell />
+      <TourProvider>
+        <AppShell />
+      </TourProvider>
     </ShortcutProvider>
   );
 }
@@ -73,18 +78,35 @@ function AppShell() {
     if (activeNavId) recordNavVisit(activeNavId);
   }, [activeNavId, recordNavVisit]);
 
+  const { activeTourId, closeTour } = useTour();
   const setPalette = (next: boolean) => {
     // One overlay at a time: ⌘K also works while the cheat sheet is open.
-    if (next) sheet.setOpen(false);
+    if (next) {
+      sheet.setOpen(false);
+      // It would open behind the mask of a tour. Closed first, so that the tour has given the focus
+      // back before the palette takes it.
+      flushSync(closeTour);
+    }
     setPaletteOpen(next);
   };
+  // Shortcuts rest while a tour is open, but the sheet can open while one waits for its page.
+  useEffect(() => {
+    if (sheet.open) closeTour();
+  }, [sheet.open, closeTour]);
+  // Its panel is outside the shell, so it would cover the targets and still take the focus.
+  const setHelpChatOpen = usePreferencesStore((s) => s.setHelpChatOpen);
+  useEffect(() => {
+    if (activeTourId) setHelpChatOpen(false);
+  }, [activeTourId, setHelpChatOpen]);
+
   useShortcut('palette.open', () => setPalette(!paletteOpen), { enabled: user !== null });
   useShortcut('palette.open_slash', () => setPalette(true), { enabled: user !== null });
 
   if (!user) return null;
 
   return (
-    <div className="af-app-shell">
+    // The mask of a tour stops the mouse only.
+    <div className="af-app-shell" inert={activeTourId !== null}>
       <a className="af-skip-link" href="#main-content">
         {t('common.skip_to_content')}
       </a>

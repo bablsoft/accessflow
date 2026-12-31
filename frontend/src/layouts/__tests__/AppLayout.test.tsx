@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -83,6 +83,9 @@ vi.mock('@/components/common/Topbar', () => ({
 
 const { useAuthStore } = await import('@/store/authStore');
 const { AppLayout } = await import('../AppLayout');
+const { useTour } = await import('@/components/tour/useTour');
+const { usePreferencesStore } = await import('@/store/preferencesStore');
+const { tourAnchor } = await import('@/components/tour/tourAnchor');
 
 const reviewerUser: AuthUser = {
   id: 'u-1',
@@ -143,16 +146,28 @@ function Here() {
   return <output data-testid="here">{useLocation().pathname}</output>;
 }
 
-function wrap(node: ReactNode) {
+function TourPage() {
+  const { startTour } = useTour();
+  return (
+    <>
+      <button type="button" onClick={() => startTour('dashboard')}>start-tour</button>
+      <div {...tourAnchor('dashboard-tiles')} />
+      <div {...tourAnchor('topbar-help')} />
+    </>
+  );
+}
+
+function wrap(node: ReactNode, path = '/queries') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/queries']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={node}>
             <Route path="/queries" element={<div data-testid="page" />} />
+            <Route path="/dashboard" element={<TourPage />} />
             <Route path="*" element={<Here />} />
           </Route>
         </Routes>
@@ -248,7 +263,6 @@ describe('AppLayout — shell behaviour', () => {
   beforeEach(async () => {
     allQueuesEmpty();
     useAuthStore.setState({ user: adminUser, accessToken: 'jwt-test' });
-    const { usePreferencesStore } = await import('@/store/preferencesStore');
     usePreferencesStore.setState({ navRecent: [], sidebarCollapsed: false });
   });
 
@@ -283,6 +297,73 @@ describe('AppLayout — shell behaviour', () => {
     await waitFor(() => expect(modal.className).toMatch(/leave/));
   });
 
+  describe('while a tour is open', () => {
+    beforeEach(async () => {
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+        left: 0, top: 0, right: 9, bottom: 9, width: 9, height: 9, x: 0, y: 0,
+      } as DOMRect);
+      Element.prototype.scrollIntoView = vi.fn();
+      usePreferencesStore.setState({ helpChatOpen: true });
+      render(wrap(<AppLayout />, '/dashboard'));
+      screen.getByText('start-tour').focus();
+      fireEvent.click(screen.getByText('start-tour'));
+      await screen.findByText('Your numbers at a glance');
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+
+    const shell = () => document.querySelector('.af-app-shell');
+    const mask = () => document.querySelector('.ant-tour-mask');
+
+    it('keeps the keyboard out of the page behind it', async () => {
+      expect(shell()).toHaveAttribute('inert');
+      fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() => expect(mask()).toBeNull());
+      expect(shell()).not.toHaveAttribute('inert');
+    });
+
+    it('gives way to the command palette, which would open behind it', async () => {
+      await waitFor(() => expect(screen.getByText('start-tour')).not.toHaveFocus());
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      expect(mask()).toBeNull();
+      expect(screen.getByTestId('palette-mock').dataset.open).toBe('true');
+      // Given back before the palette, a mock here, takes it.
+      expect(screen.getByText('start-tour')).toHaveFocus();
+    });
+
+    it('puts the help assistant away, whose panel is outside the page', () => {
+      expect(usePreferencesStore.getState().helpChatOpen).toBe(false);
+    });
+
+    it('rests the shortcuts', () => {
+      fireEvent.keyDown(window, { key: '?', shiftKey: true });
+      fireEvent.keyDown(window, { key: 'g' });
+      fireEvent.keyDown(window, { key: 's' });
+      expect(mask()).not.toBeNull();
+      expect(document.querySelector('.ant-modal')).toBeNull();
+    });
+  });
+
+  it('ends the wait of a tour when the cheat sheet opens meanwhile', async () => {
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 9, bottom: 9, width: 9, height: 9, x: 0, y: 0,
+    } as DOMRect);
+    try {
+      render(wrap(<AppLayout />, '/dashboard'));
+      fireEvent.click(screen.getByText('start-tour'));
+      fireEvent.keyDown(window, { key: '?', shiftKey: true });
+      await screen.findByText('Go to the query history');
+      // Longer than the tour needs to open.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      expect(document.querySelector('.ant-tour-mask')).toBeNull();
+    } finally {
+      box.mockRestore();
+    }
+  });
+
   it('jumps to a destination in the menu with a g sequence', () => {
     render(wrap(<AppLayout />));
     fireEvent.keyDown(window, { key: 'g' });
@@ -303,7 +384,6 @@ describe('AppLayout — shell behaviour', () => {
   });
 
   it('records the visited destination and wraps the page in the main landmark', async () => {
-    const { usePreferencesStore } = await import('@/store/preferencesStore');
     render(wrap(<AppLayout />));
     expect(usePreferencesStore.getState().navRecent).toEqual(['queries']);
     expect(screen.getByRole('main')).toContainElement(screen.getByTestId('page'));
@@ -311,7 +391,6 @@ describe('AppLayout — shell behaviour', () => {
   });
 
   it('applies the preferences the server keeps for the user (#1504)', async () => {
-    const { usePreferencesStore } = await import('@/store/preferencesStore');
     usePreferencesStore.setState({ dashboardTrendsRange: '30d', syncDirty: [] });
     render(wrap(<AppLayout />));
     await waitFor(() => {
