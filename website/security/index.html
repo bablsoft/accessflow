@@ -65,7 +65,7 @@
         "inLanguage": "en",
         "articleSection": "Security",
         "datePublished": "2026-08-29",
-        "dateModified": "2026-12-20",
+        "dateModified": "2026-12-31",
         "url": "https://accessflow.io/security/",
         "mainEntityOfPage": "https://accessflow.io/security/",
         "image": "https://accessflow.io/og-image.png",
@@ -436,19 +436,21 @@
         </section>
 
         <section class="docs-section scroll-pad" id="data-handling">
-          <h2>What AccessFlow keeps, and what it never touches</h2>
+          <h2>What AccessFlow keeps</h2>
           <p>
             The last question is the simplest: sitting in the middle of every query, how much of
-            the data does the proxy keep? None of it. Results stream through; what is written down
-            is the request and the decision.
+            the data does the proxy keep? The request, the decision, and the last result of each read query. All
+            of it stays in your own AccessFlow database.
           </p>
           <div class="qa-grid">
             <div class="qa-item">
               <h3>Does AccessFlow store or copy my data?</h3>
               <p>
-                No. AccessFlow proxies queries and streams results back without persisting them.
-                Its own database stores the query text, the approval decisions, and audit metadata —
-                row counts and timings, not rows. Datasource credentials are AES-256-GCM encrypted,
+                It does not copy your tables. It does save the last result of each read query and the response
+                of each API call, after masking and up to the size limits you set, so that people can open
+                and export them later. They are stored in AccessFlow's own database, which runs on your
+                servers, and stay there as long as the request does. That database also holds the query text, the approval decisions and the
+                audit log, which records row counts and timings, not rows. Datasource credentials are AES-256-GCM encrypted,
                 or held in Vault, AWS Secrets Manager, or Azure Key Vault.
               </p>
             </div>

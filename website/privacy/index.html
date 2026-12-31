@@ -287,11 +287,11 @@
           <p>
             The site is hosted by Cloudflare, a company in the United States. To send you a page and to
             protect the site from attacks, Cloudflare processes technical data such as your IP address,
-            your browser type and the page you asked for.
+            your browser type and the page you asked for. Cloudflare decides how long it keeps this.
           </p>
           <p>
-            We also use Cloudflare Web Analytics to see how many people visit, which pages they read and
-            how fast those pages load. It sets no cookies and stores nothing in your browser. We only see totals,
+            We also use Cloudflare Web Analytics to see how many people visit, which pages they read, which site and country they come from, what kind of browser and device they
+            use, and how fast pages load. It sets no cookies and stores nothing in your browser. We only see totals,
             going back up to six months, not individual visitors.
           </p>
         </section>
@@ -309,7 +309,9 @@
             <li>The answer can be kept for up to 48 hours and shown again to someone who asks a similar
               question.</li>
             <li>Questions and answers can also be stored in a log in our Cloudflare account, together with the time and
-              the browser type. They stay there until we delete them. We do not read this log.</li>
+              the browser type. They stay there until we delete them. We do not
+              use this log to learn about visitors, and would only open it to fix a problem or to answer a request
+              like the ones <a class="prose-link" href="#rights">described below</a>.</li>
             <li>Cloudflare states that it
               <a class="prose-link" href="https://developers.cloudflare.com/workers-ai/platform/data-usage/">does not use this content to train AI models</a>.</li>
           </ul>
@@ -324,8 +326,9 @@
           <ul>
             <li><strong>Light or dark theme</strong>, if you choose one with the button. It stays until you clear your
               browser data.</li>
-            <li><strong>The chat conversation</strong>, so that it is still there on the next page. It is removed when you
-              close the tab.</li>
+            <li><strong>The chat</strong>: whether it is open, and the conversation if there is one, so that it is still
+              there on the next page. Your browser removes it when you close the tab, unless you reopen that
+              tab.</li>
           </ul>
         </section>
 
@@ -350,17 +353,20 @@
             responsible for the data in it. On its own, it contacts the outside world for these things:
           </p>
           <ul>
-            <li><strong>Checking for a new version.</strong> At most once a day it reads a small file from this website.
-              The request contains no information about your installation, but as with any request, Cloudflare
-              sees the IP address it comes from. Turn it off with
+            <li><strong>Checking for a new version.</strong> About once a day, and after a restart, each running copy
+              reads a small file from this website. The request does not say who you are, which version you run or
+              how you use it. As with any request, Cloudflare sees the IP address it comes from, and also the Java
+              version. Turn it off with
               <code>ACCESSFLOW_UPDATES_ENABLED=false</code>.</li>
             <li><strong>Downloading database connectors</strong> when you install or first use one. The files come from
-              GitHub and from Maven Central, a public software library. Turn it off with
-              <code>ACCESSFLOW_DRIVERS_OFFLINE=true</code>.</li>
+              GitHub and from Maven Central, a public software library, and both see your server's IP address. You can turn this off with
+              <code>ACCESSFLOW_DRIVERS_OFFLINE=true</code>, but then you have to
+              <a class="prose-link" href="/docs/configuration/connectors/">provide the files yourself</a>.</li>
           </ul>
           <p>
-            Everything else depends on what you connect. If you turn on AI analysis, for example, the query and
-            table details go to the AI provider you choose, not to us.
+            Everything else depends on what you and your users turn on. With AI analysis, the query and table
+            details go to the AI provider you choose. If someone turns on browser notifications, encrypted
+            messages go through the service of their browser's maker. None of this comes to us.
             <a class="prose-link" href="/security/#data-handling">How AccessFlow handles data</a>.
           </p>
         </section>
@@ -369,8 +375,7 @@
           <h2>Your rights</h2>
           <p>
             You can ask what we have stored about you, and ask us to correct or delete it. Write to
-            <a class="prose-link" href="mailto:hello@accessflow.io">hello@accessflow.io</a>. The chat log contains no
-            names or accounts, so tell us roughly when you wrote and what you asked, so that we can find it.
+            <a class="prose-link" href="mailto:hello@accessflow.io">hello@accessflow.io</a>. We do not know who wrote a chat message, so tell us roughly when you wrote and what you asked, so that we can find it.
           </p>
           <p>
             We process this data because we have a legitimate interest in running the site, protecting it
