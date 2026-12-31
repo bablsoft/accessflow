@@ -93,6 +93,9 @@ const EXCLUDED_PREFIXES = [
   // from their documentation. Not documentation of this application — an in-app help answer
   // must never restate them — and five ~1,200-word pages would push the chunk count past MAX_CHUNKS.
   'website/compare/',
+  // About the people and the website, not about using the application.
+  'website/about/',
+  'website/privacy/',
 ];
 const EXCLUDED_FILES = [
   'website/404.html',                    // error page, no prose

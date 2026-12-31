@@ -180,6 +180,8 @@ website/
 ├── use-cases/       # Topic page — the seven persona use cases and their mocks (AF-785)
 ├── roadmap/         # Topic page — available-now grid, milestone context, planned band (AF-786)
 ├── changelog/       # Topic page — one anchored section per stable release, newest first (#836)
+├── about/           # Who makes it, why, funding, contact
+├── privacy/         # What the site, the chat bubble and a self-hosted install send where
 ├── features/        # Topic hub — all 12 capabilities, grouped by governance area (AF-787)
 │   ├── database-access-governance/  # Deep dive — proxy, AI, review, grouping, lifecycle (AF-788)
 │   ├── api-access-governance/       # Deep dive — connectors, catalog, masking (AF-788)
@@ -325,7 +327,11 @@ fresh chat, never to a broken page.
 Visitor privacy, stated plainly: **a question typed into the bubble is sent to Cloudflare AI
 Search** (the streamed `POST /snippet-chat-completions` on `chat.accessflow.io`) and answered
 from the indexed docs. Nothing else leaves the page — the widget fetches no images or fonts,
-and its "Powered by" footer is hidden.
+and its "Powered by" footer is hidden. The public version of this is [`privacy/`](privacy/), which
+also covers what the Cloudflare dashboard decides and no file here shows: AI Search caches answers for
+48 hours, and its AI Gateway logs questions and answers until they are deleted. **Update that page in the
+same change** when you change those settings, add a third-party origin, store something new in the
+browser, or add a request a self-hosted install makes on its own.
 
 To bump the widget, change the `/assets/vX.Y.Z/` segment of `CHAT_SCRIPT` in `app.js`,
 `curl -I` the new URL to confirm the custom domain serves it (the `@cloudflare/ai-search-snippet`
@@ -391,7 +397,7 @@ Every HTML page ships a full SEO meta block — canonical URL, Open Graph, Twitt
 `theme-color`, and a JSON-LD `@graph`. The page-specific node is `WebPage` on the homepage;
 `TechArticle` on each docs chapter, on `/security/`, on `/ai-agents/` and on the three
 `/features/` spokes; `CollectionPage` + `ItemList` on the `/connectors/`, `/use-cases/`, `/features/` and
-`/compare/` catalog pages; plain `WebPage` on `/roadmap/`, `/changelog/` and the four
+`/compare/` catalog pages; `AboutPage` on `/about/`; plain `WebPage` on `/roadmap/`, `/changelog/`, `/privacy/` and the four
 `/compare/` comparison pages (they are not tutorials). Every page except the homepage
 also carries a `BreadcrumbList`.
 
@@ -612,7 +618,7 @@ by the `/docs/guides/` hub, which is an entry point a visitor browses rather tha
 arrive at; the remaining ten chapters, the eight under `/docs/configuration/`, `/docs/iac/` and
 `/docs/integrations/`, at 0.7 alongside the thirteen individual guides, since each answers a question only some deployments
 ask; `/roadmap/` and `/changelog/` at 0.6, since they report
-status rather than competing for a query. A new page fails CI until someone picks its tier in
+status rather than competing for a query; `/about/` at 0.5 and `/privacy/` at 0.3. A new page fails CI until someone picks its tier in
 `SITEMAP_PRIORITY`.
 
 Meta descriptions must stay **≤ 160 rendered characters** — past that Google truncates the

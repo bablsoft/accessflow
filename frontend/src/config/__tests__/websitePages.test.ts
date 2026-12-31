@@ -106,6 +106,9 @@ const SPOKE_URLS = [
  * The /compare/ hub sits at 0.8 with the other topic pages a visitor navigates to;
  * its four comparison pages at 0.7, since each answers one question the way a guide
  * or a connector page does.
+ *
+ * /about/ at 0.5 and /privacy/ at 0.3: people look them up to decide whether to trust
+ * the project, and neither competes for a search.
  */
 /**
  * The competitor comparison pages. They are trust pages, not ads: every claim about
@@ -161,6 +164,8 @@ const SITEMAP_PRIORITY = {
   '/docs/integrations/': '0.7',
   '/roadmap/': '0.6',
   '/changelog/': '0.6',
+  '/about/': '0.5',
+  '/privacy/': '0.3',
   '/connectors/postgresql/': '0.7',
   '/connectors/mysql/': '0.7',
   '/connectors/mariadb/': '0.7',
@@ -639,7 +644,7 @@ describe('website pages', () => {
 
       // And the graph has to point at it, or the list floats unattached.
       const page = graph.find((n) =>
-        ['TechArticle', 'CollectionPage', 'WebPage'].includes(n['@type']),
+        ['TechArticle', 'CollectionPage', 'WebPage', 'AboutPage'].includes(n['@type']),
       );
       expect(page?.breadcrumb?.['@id'], `${rel(f)} page node breadcrumb`).toBe(crumbs!['@id']);
     }

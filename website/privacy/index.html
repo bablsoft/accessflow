@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy — AccessFlow</title>
+  <meta name="description" content="What accessflow.io collects when you visit, use the chat assistant or write to us, how long it is kept, and what a self-hosted AccessFlow sends out." />
+
+  <link rel="canonical" href="https://accessflow.io/privacy/" />
+  <meta name="robots" content="index, follow" />
+  <meta name="author" content="bablsoft" />
+  <meta name="theme-color" content="#080A11" />
+  <meta name="color-scheme" content="dark light" />
+
+<script>
+    // Prevent FOUC: apply persisted theme before first paint.
+    (function () {
+      try {
+        var t = localStorage.getItem('accessflow.theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) { /* private mode — ignore */ }
+    })();
+  </script>
+
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="AccessFlow" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Privacy — AccessFlow" />
+  <meta property="og:description" content="What accessflow.io collects when you visit, use the chat assistant or write to us, how long it is kept, and what a self-hosted AccessFlow sends out." />
+  <meta property="og:url" content="https://accessflow.io/privacy/" />
+  <meta property="og:image" content="https://accessflow.io/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="AccessFlow — governed database, API &amp; deployment access, built for engineers." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Privacy — AccessFlow" />
+  <meta name="twitter:description" content="What accessflow.io collects when you visit, use the chat assistant or write to us, how long it is kept, and what a self-hosted AccessFlow sends out." />
+  <meta name="twitter:image" content="https://accessflow.io/og-image.png" />
+
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/app.js" defer></script>
+  <script src="/vendor/motion-15.0.2.min.js" defer></script>
+  <script src="/motion.js" defer></script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://accessflow.io/privacy/#page",
+        "breadcrumb": {
+          "@id": "https://accessflow.io/privacy/#breadcrumb"
+        },
+        "name": "Privacy — AccessFlow",
+        "headline": "What this website and AccessFlow know about you",
+        "description": "What accessflow.io collects when you visit, use the chat assistant or write to us, how long it is kept, and what a self-hosted AccessFlow sends out.",
+        "inLanguage": "en",
+        "datePublished": "2026-12-31",
+        "dateModified": "2026-12-31",
+        "url": "https://accessflow.io/privacy/",
+        "image": "https://accessflow.io/og-image.png",
+        "isPartOf": {
+          "@id": "https://accessflow.io/#website"
+        },
+        "about": {
+          "@id": "https://accessflow.io/#website"
+        },
+        "author": {
+          "@id": "https://accessflow.io/#org"
+        },
+        "publisher": {
+          "@id": "https://accessflow.io/#org"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://accessflow.io/privacy/#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "AccessFlow",
+            "item": "https://accessflow.io/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Privacy",
+            "item": "https://accessflow.io/privacy/"
+          }
+        ]
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://accessflow.io/#org",
+        "name": "bablsoft",
+        "alternateName": "bablsoft (maker of AccessFlow)",
+        "url": "https://accessflow.io/",
+        "logo": "https://accessflow.io/logo.png",
+        "description": "bablsoft builds AccessFlow, an open-source access proxy that puts AI review, human approval workflows and a tamper-evident audit log in front of databases, cloud data warehouses, outbound APIs and CI/CD deployments.",
+        "sameAs": [
+          "https://github.com/bablsoft"
+        ]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://accessflow.io/#software",
+        "name": "AccessFlow",
+        "alternateName": [
+          "AccessFlow by bablsoft",
+          "bablsoft AccessFlow"
+        ],
+        "sameAs": [
+          "https://github.com/bablsoft/accessflow",
+          "https://x.com/AccessFlowIO"
+        ],
+        "url": "https://accessflow.io/",
+        "applicationCategory": "DeveloperApplication",
+        "publisher": {
+          "@id": "https://accessflow.io/#org"
+        }
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://accessflow.io/#website",
+        "url": "https://accessflow.io/",
+        "name": "AccessFlow",
+        "publisher": {
+          "@id": "https://accessflow.io/#org"
+        },
+        "inLanguage": "en"
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+
+<header class="nav">
+    <div class="wrap nav-inner">
+      <a href="/#top" class="logo">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+            <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </span>
+        accessflow
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/features/">Features</a>
+        <a href="/connectors/">Connectors</a>
+        <a href="/use-cases/">Use cases</a>
+        <a href="/security/">Security</a>
+        <a href="/roadmap/">Roadmap</a>
+        <a href="/docs/">Docs</a>
+      </nav>
+      <details class="nav-mobile">
+        <summary aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20" height="20" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </summary>
+        <nav class="nav-mobile-panel" aria-label="Mobile primary">
+          <a href="/features/">Features</a>
+          <a href="/connectors/">Connectors</a>
+          <a href="/use-cases/">Use cases</a>
+          <a href="/security/">Security</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/docs/">Docs</a>
+          <div class="nav-mobile-divider" aria-hidden="true"></div>
+          <a href="/#install">Quick start</a>
+          <button class="theme-toggle nav-mobile-theme" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false">
+            <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+            <span class="nav-mobile-theme-label">Switch theme</span>
+          </button>
+        </nav>
+      </details>
+      <div class="nav-right">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false" title="Toggle theme">
+          <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="gh-stars" href="https://github.com/bablsoft/accessflow" aria-label="View on GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
+            <path d="M12 2C6.5 2 2 6.6 2 12.3c0 4.5 2.9 8.4 7 9.7.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.6-1.2-4.6-5.1 0-1.1.4-2 1-2.8-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1.1.8-.2 1.7-.3 2.5-.3.9 0 1.7.1 2.5.3 1.9-1.4 2.8-1.1 2.8-1.1.5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.8 0 3.9-2.3 4.8-4.6 5 .4.3.7 1 .7 1.9v2.8c0 .3.2.6.7.5 4.1-1.4 7-5.2 7-9.7C22 6.6 17.5 2 12 2z"/>
+          </svg>
+          bablsoft/accessflow
+        </a>
+        <a href="/#install" class="btn btn-ghost">Quick start</a>
+        <a href="/#install" class="btn btn-primary">
+          Get AccessFlow
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="wrap docs-layout">
+
+      <aside class="docs-sidebar" aria-label="Page table of contents">
+        <details class="docs-sidebar-mobile">
+          <summary>On this page</summary>
+          <nav class="docs-toc">
+            <p class="docs-toc-label">Privacy</p>
+            <a href="#summary">In short</a>
+            <a href="#responsible">Who is responsible</a>
+            <a href="#visiting">When you visit the website</a>
+            <a href="#chat">When you use the chat assistant</a>
+            <a href="#browser">What is stored in your browser</a>
+            <a href="#email">When you write to us</a>
+            <a href="#product">When you run AccessFlow yourself</a>
+            <a href="#rights">Your rights</a>
+            <a href="#changes">Changes to this page</a>
+            <p class="docs-toc-label">Related</p>
+            <a href="/about/">About</a>
+            <a href="/security/">Security architecture</a>
+          </nav>
+        </details>
+      </aside>
+
+      <article class="docs-content">
+
+        <header class="docs-hero docs-hero-product">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li><a href="/">AccessFlow</a></li>
+              <li><span aria-current="page">Privacy</span></li>
+            </ol>
+          </nav>
+          <span class="eyebrow">Privacy</span>
+          <h1>What this website and AccessFlow know about you</h1>
+          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p>
+            This page explains what happens to your data when you visit accessflow.io, use the chat assistant or write to us, and what AccessFlow sends out when you run it yourself.
+          </p>
+        </header>
+
+        <section class="docs-section scroll-pad" id="summary">
+          <h2>In short</h2>
+          <ul>
+            <li>There are no ads, no accounts and no tracking cookies on this website.</li>
+            <li>We count visits with Cloudflare Web Analytics, which does not use cookies.</li>
+            <li>What you type into the chat assistant is sent to Cloudflare and can be stored there.
+              Please do not enter anything confidential.</li>
+            <li>If you run AccessFlow yourself, your queries, data and users stay with you. We do not receive
+              them.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section scroll-pad" id="responsible">
+          <h2>Who is responsible</h2>
+          <p>
+            Tigran Babloyan, in Armenia, is responsible for this website. For any privacy question, write
+            to <a class="prose-link" href="mailto:hello@accessflow.io">hello@accessflow.io</a>.
+            <a class="prose-link" href="/about/">More about who makes AccessFlow</a>.
+          </p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="visiting">
+          <h2>When you visit the website</h2>
+          <p>
+            The site is hosted by Cloudflare, a company in the United States. To send you a page and to
+            protect the site from attacks, Cloudflare processes technical data such as your IP address,
+            your browser type and the page you asked for.
+          </p>
+          <p>
+            We also use Cloudflare Web Analytics to see how many people visit, which pages they read and
+            how fast those pages load. It sets no cookies and stores nothing in your browser. We only see totals,
+            going back up to six months, not individual visitors.
+          </p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="chat">
+          <h2>When you use the chat assistant</h2>
+          <p>
+            The chat button at the bottom right opens an AI assistant that answers from our
+            documentation. It runs on Cloudflare. Nothing you type is sent until you submit it. Then this
+            happens:
+          </p>
+          <ul>
+            <li>Your question and the earlier messages of the conversation go to Cloudflare, where an AI
+              model writes the answer.</li>
+            <li>The answer can be kept for up to 48 hours and shown again to someone who asks a similar
+              question.</li>
+            <li>Questions and answers can also be stored in a log in our Cloudflare account, together with the time and
+              the browser type. They stay there until we delete them. We do not read this log.</li>
+            <li>Cloudflare states that it
+              <a class="prose-link" href="https://developers.cloudflare.com/workers-ai/platform/data-usage/">does not use this content to train AI models</a>.</li>
+          </ul>
+          <p>
+            <strong>Do not enter passwords, customer data or real queries.</strong> The assistant is not needed to
+            read the documentation, and its answers can be wrong.
+          </p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="browser">
+          <h2>What is stored in your browser</h2>
+          <ul>
+            <li><strong>Light or dark theme</strong>, if you choose one with the button. It stays until you clear your
+              browser data.</li>
+            <li><strong>The chat conversation</strong>, so that it is still there on the next page. It is removed when you
+              close the tab.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section scroll-pad" id="email">
+          <h2>When you write to us</h2>
+          <p>
+            We receive your address and your message and use them to answer you. Emails to
+            hello@accessflow.io pass through Cloudflare and are forwarded to a private mailbox at an email provider.
+            We keep them for as long as we need them for the conversation. You can ask us to delete them at any
+            time.
+          </p>
+          <p>
+            What you post on GitHub is public, and GitHub's own privacy rules apply there. The same goes for
+            other sites we link to.
+          </p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="product">
+          <h2>When you run AccessFlow yourself</h2>
+          <p>
+            AccessFlow runs on your own servers and does not report usage to us. Whoever runs it is
+            responsible for the data in it. On its own, it contacts the outside world for these things:
+          </p>
+          <ul>
+            <li><strong>Checking for a new version.</strong> At most once a day it reads a small file from this website.
+              The request contains no information about your installation, but as with any request, Cloudflare
+              sees the IP address it comes from. Turn it off with
+              <code>ACCESSFLOW_UPDATES_ENABLED=false</code>.</li>
+            <li><strong>Downloading database connectors</strong> when you install or first use one. The files come from
+              GitHub and from Maven Central, a public software library. Turn it off with
+              <code>ACCESSFLOW_DRIVERS_OFFLINE=true</code>.</li>
+          </ul>
+          <p>
+            Everything else depends on what you connect. If you turn on AI analysis, for example, the query and
+            table details go to the AI provider you choose, not to us.
+            <a class="prose-link" href="/security/#data-handling">How AccessFlow handles data</a>.
+          </p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="rights">
+          <h2>Your rights</h2>
+          <p>
+            You can ask what we have stored about you, and ask us to correct or delete it. Write to
+            <a class="prose-link" href="mailto:hello@accessflow.io">hello@accessflow.io</a>. The chat log contains no
+            names or accounts, so tell us roughly when you wrote and what you asked, so that we can find it.
+          </p>
+          <p>
+            We process this data because we have a legitimate interest in running the site, protecting it
+            and answering people. Cloudflare may process it in the United States and other
+            countries, as described in
+            <a class="prose-link" href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.
+            If you think we handle your data wrongly, you can also complain to the data protection authority where you
+            live.
+          </p>
+        </section>
+
+        <section class="docs-section scroll-pad" id="changes">
+          <h2>Changes to this page</h2>
+          <p>
+            We update this page when something changes. The website is part of our public code, so you can
+            see <a class="prose-link" href="https://github.com/bablsoft/accessflow/commits/main/website/privacy/index.html">every earlier version on GitHub</a>.
+          </p>
+        </section>
+
+      </article>
+    </div>
+  </main>
+
+<footer>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a href="/#top" class="logo">
+            <span class="logo-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="3" width="20" height="6" rx="1" stroke="currentColor" stroke-width="1.6" />
+                <rect x="2" y="15" width="20" height="6" rx="1" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 9v2M12 9v2M16 9v2" stroke="currentColor" stroke-width="1.6" />
+                <path d="M8 13v2M12 13v2M16 13v2" class="logo-accent" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+            </span>
+            accessflow
+          </a>
+          <p class="footer-tag">Open-source database &amp; API access governance. Self-hosted, AI-assisted, audit-ready.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="/features/">Features</a></li>
+            <li><a href="/features/database-access-governance/">Database governance</a></li>
+            <li><a href="/features/api-access-governance/">API governance</a></li>
+            <li><a href="/features/deployment-governance/">Deployment governance</a></li>
+            <li><a href="/connectors/">Connectors</a></li>
+            <li><a href="/use-cases/">Use cases</a></li>
+            <li><a href="/security/">Security</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/roadmap/">Roadmap</a></li>
+            <li><a href="/changelog/">Changelog</a></li>
+            <li><a href="/ai-agents/">AI agents</a></li>
+            <li><a href="/#install">Quick start</a></li>
+            <li><a href="/#questions">Questions</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Compare</h3>
+          <ul>
+            <li><a href="/compare/">All comparisons</a></li>
+            <li><a href="/compare/accessflow-vs-bytebase/">vs Bytebase</a></li>
+            <li><a href="/compare/accessflow-vs-hoop-dev/">vs hoop.dev</a></li>
+            <li><a href="/compare/open-source-strongdm-alternative/">StrongDM alternative</a></li>
+            <li><a href="/compare/open-source-teleport-database-access-alternative/">Teleport alternative</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Docs</h3>
+          <ul>
+            <li><a href="/docs/">User documentation</a></li>
+            <li><a href="/docs/install/">Install &amp; first run</a></li>
+            <li><a href="/docs/guides/">Guides</a></li>
+            <li><a href="/docs/configuration/auth/">Auth &amp; SSO</a></li>
+            <li><a href="/docs/workflows/">End-user workflows</a></li>
+            <li><a href="/docs/iac/">Infrastructure as Code</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/docs/04-api-spec.md">REST API (GitHub)</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Community</h3>
+          <ul>
+            <li><a href="/about/">About</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow">GitHub</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/discussions">Discussions</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues">Issues</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/CLAUDE.md">Agent rulebook</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Legal</h3>
+          <ul>
+            <li><a href="/privacy/">Privacy</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/blob/main/LICENSE.md">Apache 2.0 license</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/security">Security policy</a></li>
+            <li><a href="https://github.com/bablsoft/accessflow/issues/new">Report an issue</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bar">
+        <span>© 2026 AccessFlow contributors · Apache 2.0</span>
+        <span class="footer-social">
+          <a href="https://x.com/AccessFlowIO" aria-label="AccessFlow on X" title="AccessFlow on X">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+          </a>
+        </span>
+        <span class="status"><span class="status-dot" aria-hidden="true"></span> v2.10 generally available</span>
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>
