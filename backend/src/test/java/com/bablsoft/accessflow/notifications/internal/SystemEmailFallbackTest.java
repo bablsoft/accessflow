@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.RiskLevel;
 import com.bablsoft.accessflow.core.api.SystemSmtpSendingConfig;
 import com.bablsoft.accessflow.core.api.SystemSmtpService;
+import com.bablsoft.accessflow.core.api.SystemSmtpView;
 import com.bablsoft.accessflow.notifications.api.NotificationEventType;
 import com.bablsoft.accessflow.notifications.internal.codec.EmailChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.strategy.EmailNotificationStrategy;
@@ -111,5 +112,28 @@ class SystemEmailFallbackTest {
                 URI.create("https://app.example.test/queries/x"),
                 List.of(new RecipientView(UUID.randomUUID(), "a@example.com", "A")),
                 Instant.now(), "en", null);
+    }
+
+    @Test
+    void isConfiguredAsksWithoutDecryptingThePassword() {
+        assertThat(fallback.isConfigured(orgId)).isFalse();
+
+        when(systemSmtpService.findForOrganization(orgId))
+                .thenReturn(Optional.of(org.mockito.Mockito.mock(SystemSmtpView.class)));
+
+        assertThat(fallback.isConfigured(orgId)).isTrue();
+        verify(systemSmtpService, never()).resolveSendingConfig(orgId);
+    }
+
+    @Test
+    void resolveConfigIsTheConfigurationOfAnImmediateSend() {
+        assertThat(fallback.resolveConfig(orgId)).isEmpty();
+
+        when(systemSmtpService.resolveSendingConfig(orgId)).thenReturn(Optional.of(
+                new SystemSmtpSendingConfig(orgId, "smtp.example.com", 587, "user", "secret",
+                        true, "from@example.com", "From")));
+
+        assertThat(fallback.resolveConfig(orgId)).contains(new EmailChannelConfig(
+                "smtp.example.com", 587, "user", "secret", true, "from@example.com", "From"));
     }
 }

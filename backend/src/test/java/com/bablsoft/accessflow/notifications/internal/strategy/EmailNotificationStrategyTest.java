@@ -662,4 +662,44 @@ class EmailNotificationStrategyTest {
                 locale,
                 approvalTimeoutHours);
     }
+
+    @Test
+    void subjectForIsTheSubjectOfTheImmediateEmail() throws Exception {
+        var ctx = ctx(NotificationEventType.QUERY_APPROVED,
+                List.of(new RecipientView(UUID.randomUUID(), "alice@example.com", "Alice")));
+
+        strategy.deliver(ctx, channel());
+
+        var sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(sent.capture());
+        assertThat(strategy.subjectFor(ctx)).isEqualTo(sent.getValue().getSubject())
+                .isEqualTo("subject:notification.email.subject.query_approved");
+    }
+
+    @Test
+    void sendDigestMailsTheGivenBodyToTheOneRecipient() throws Exception {
+        var config = emailConfig("Sender Name");
+
+        strategy.sendDigest(config, new RecipientView(UUID.randomUUID(), "alice@example.com", "Alice"),
+                "Summary", "<p>two</p>");
+
+        verify(factory).create(config);
+        var sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(sent.capture());
+        assertThat(sent.getValue().getSubject()).isEqualTo("Summary");
+        assertThat(sent.getValue().getAllRecipients()).extracting(Object::toString)
+                .containsExactly("alice@example.com");
+        verify(csvRenderer, never()).render(any(), any(), any(), any());
+        verify(governanceService, never()).recordAttachmentExport(any(), any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void sendDigestReportsAFailedSend() {
+        doThrow(new org.springframework.mail.MailSendException("down")).when(sender).send(any(MimeMessage.class));
+
+        assertThatThrownBy(() -> strategy.sendDigest(emailConfig(null),
+                new RecipientView(UUID.randomUUID(), "alice@example.com", "Alice"), "Summary", "<p>two</p>"))
+                .isInstanceOf(NotificationDeliveryException.class);
+    }
 }

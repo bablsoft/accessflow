@@ -102,7 +102,7 @@ class ServiceNowNotificationStrategyTest {
                 URI.create("https://app.example.test"),
                 new NotificationsProperties.Retry(
                         Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(3)),
-                null, null);
+                null, null, null);
         strategy = new ServiceNowNotificationStrategy(
                 codec, JsonMapper.builder().build(), NotificationsConfiguration.noRedirectRestClient(), taskScheduler,
                 properties, channelRepository, eventPublisher, queryTicketService,

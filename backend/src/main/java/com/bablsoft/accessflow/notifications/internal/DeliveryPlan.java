@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.notifications.internal;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -11,11 +12,7 @@ import java.util.UUID;
 record DeliveryPlan(Set<UUID> inApp, List<RecipientView> emailNow, List<HeldEmail> emailHeld,
                     Set<UUID> push, Set<UUID> slackDm) {
 
-    record HeldEmail(RecipientView recipient, HeldReason reason) {
-    }
-
-    enum HeldReason {
-        DIGEST,
-        QUIET_HOURS
+    /** An email that waits for the recipient's digest or for the end of their quiet hours (#1485). */
+    record HeldEmail(RecipientView recipient, Instant deliverAfter) {
     }
 }

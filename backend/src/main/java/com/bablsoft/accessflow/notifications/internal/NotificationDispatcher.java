@@ -18,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -34,7 +35,8 @@ import java.util.UUID;
  * keep the workflow state machine isolated from notification failures.
  *
  * <p>A recipient's own settings (#1484) take them off the inbox and the email, which address people.
- * Every other channel belongs to the organization and gets the context as it was built.
+ * Every other channel belongs to the organization and gets the context as it was built. An email that a
+ * recipient wants later goes to the {@link NotificationDigestQueue} instead (#1485).
  *
  * <p>The recipients' inbox rows are written first and commit by themselves, in
  * {@link UserNotificationService#recordForUsers}'s own transaction, as long as the caller holds
@@ -50,6 +52,7 @@ class NotificationDispatcher {
     private final ObjectMapper objectMapper;
     private final SystemEmailFallback systemEmailFallback;
     private final NotificationDeliveryPlanner deliveryPlanner;
+    private final NotificationDigestQueue digestQueue;
     private final Clock clock;
     private final Map<NotificationChannelType, NotificationChannelStrategy> strategies;
 
@@ -59,6 +62,7 @@ class NotificationDispatcher {
                            ObjectMapper objectMapper,
                            SystemEmailFallback systemEmailFallback,
                            NotificationDeliveryPlanner deliveryPlanner,
+                           NotificationDigestQueue digestQueue,
                            Clock clock,
                            List<NotificationChannelStrategy> strategyBeans) {
         this.contextBuilder = contextBuilder;
@@ -67,6 +71,7 @@ class NotificationDispatcher {
         this.objectMapper = objectMapper;
         this.systemEmailFallback = systemEmailFallback;
         this.deliveryPlanner = deliveryPlanner;
+        this.digestQueue = digestQueue;
         this.clock = clock;
         var map = new EnumMap<NotificationChannelType, NotificationChannelStrategy>(
                 NotificationChannelType.class);
@@ -266,10 +271,11 @@ class NotificationDispatcher {
     }
 
     private void deliver(NotificationEventType eventType, NotificationContext ctx) {
-        var plan = deliveryPlanner.plan(ctx, clock.instant());
+        var now = clock.instant();
+        var plan = deliveryPlanner.plan(ctx, now);
         recordInAppNotifications(ctx, plan.inApp());
         var channels = resolveChannels(eventType, ctx);
-        var emailCtx = ctx.withRecipients(emailRecipients(plan));
+        var emailCtx = ctx.withRecipients(queueHeldEmails(ctx, plan, channels, now));
         boolean nobodyWantsEmail = emailCtx.recipients().isEmpty()
                 && ctx.recipients() != null && !ctx.recipients().isEmpty();
         boolean emailChannelDelivered = false;
@@ -296,11 +302,31 @@ class NotificationDispatcher {
         maybeDeliverViaSystemSmtp(emailCtx, channels, emailChannelDelivered);
     }
 
-    /** Until #1485 queues them, held emails go out at once. */
-    private static List<RecipientView> emailRecipients(DeliveryPlan plan) {
-        var recipients = new ArrayList<>(plan.emailNow());
-        plan.emailHeld().forEach(held -> recipients.add(held.recipient()));
-        return recipients;
+    /**
+     * Queues the held emails and returns who is emailed now. Without a way to send this email there is
+     * nothing to hold either: a digest must not mention what would never have been mailed.
+     */
+    private List<RecipientView> queueHeldEmails(NotificationContext ctx, DeliveryPlan plan,
+                                                List<NotificationChannelEntity> channels, Instant now) {
+        if (plan.emailHeld().isEmpty() || !EmailNotificationStrategy.hasTemplateFor(ctx)) {
+            return plan.emailNow();
+        }
+        try {
+            if (hasEmailChannel(channels) || systemEmailFallback.isConfigured(ctx.organizationId())) {
+                digestQueue.enqueue(ctx, plan.emailHeld(), now);
+            }
+            return plan.emailNow();
+        } catch (RuntimeException ex) {
+            log.error("Could not queue {} held email(s) for {}; sending them now",
+                    plan.emailHeld().size(), ctx.eventType(), ex);
+            var recipients = new ArrayList<>(plan.emailNow());
+            plan.emailHeld().forEach(held -> recipients.add(held.recipient()));
+            return recipients;
+        }
+    }
+
+    private static boolean hasEmailChannel(List<NotificationChannelEntity> channels) {
+        return channels.stream().anyMatch(c -> c.getChannelType() == NotificationChannelType.EMAIL);
     }
 
     private void maybeDeliverViaSystemSmtp(NotificationContext ctx,
@@ -309,9 +335,7 @@ class NotificationDispatcher {
         if (emailChannelDelivered) {
             return;
         }
-        boolean hasAnyEmailChannel = resolvedChannels.stream()
-                .anyMatch(c -> c.getChannelType() == NotificationChannelType.EMAIL);
-        if (hasAnyEmailChannel) {
+        if (hasEmailChannel(resolvedChannels)) {
             return;
         }
         if (ctx.recipients().isEmpty()) {

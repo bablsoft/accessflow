@@ -53,7 +53,7 @@ class WebPushNotificationListenerTest {
         webPushSender = mock(WebPushSender.class);
         messageSource = mock(MessageSource.class);
         var properties = new NotificationsProperties(URI.create("https://app.acme.test"), null, null,
-                null);
+                null, null);
         listener = new WebPushNotificationListener(contextBuilder, subscriptionRepository,
                 webPushSender, properties, messageSource,
                 NotificationPreferenceFixtures.planner(storedPreferences),

@@ -1503,6 +1503,8 @@ Tuning for approval-outcome prediction: a per-organization logistic model retrai
 | `ACCESSFLOW_NOTIFICATIONS_RETRY_FIRST` | Optional | `PT30S` | ISO-8601 duration — delay before the first webhook retry |
 | `ACCESSFLOW_NOTIFICATIONS_RETRY_SECOND` | Optional | `PT2M` | ISO-8601 duration — delay before the second webhook retry |
 | `ACCESSFLOW_NOTIFICATIONS_RETRY_THIRD` | Optional | `PT10M` | ISO-8601 duration — delay before the third (final) webhook retry |
+| `ACCESSFLOW_NOTIFICATIONS_DIGEST_POLL_INTERVAL` | Optional | `PT5M` | ISO-8601 duration (#1485). How often held emails (daily digest, quiet hours) are checked and sent. A summary can arrive this much later than the hour the user chose |
+| `ACCESSFLOW_NOTIFICATIONS_DIGEST_MAX_AGE` | Optional | `P7D` | ISO-8601 duration (#1485). How long after it was due a held email is still retried when it cannot be sent. After that it is dropped, with a warning in the log. Zero or a negative value means the default |
 | `ACCESSFLOW_NOTIFICATIONS_TELEGRAM_API_BASE_URL` | Optional | `https://api.telegram.org/` | Telegram Bot API base URL used by `TELEGRAM` notification channels. Override for air-gapped installs that route through an internal proxy. Trailing slash is added automatically when missing. |
 | `ACCESSFLOW_NOTIFICATIONS_PAGERDUTY_API_BASE_URL` | Optional | `https://events.pagerduty.com/` | PagerDuty Events API v2 base URL used by `PAGERDUTY` notification channels. Override for air-gapped installs that route through an internal proxy. Trailing slash is added automatically when missing. |
 | `ACCESSFLOW_NOTIFICATIONS_SLACK_LINK_CODE_TTL` | Optional | `PT10M` | ISO-8601 duration — TTL of the one-time Slack account-link code generated for `/accessflow link <code>` (stored single-use in Redis). |
