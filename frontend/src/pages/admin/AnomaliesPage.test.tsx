@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { usePreferencesStore } from '@/store/preferencesStore';
 import type { AnomalyPage, BehaviorAnomaly, DatasourcePage } from '@/types/api';
 
 const { listAnomaliesMock, acknowledgeAnomalyMock, dismissAnomalyMock, listDatasourcesMock } =
@@ -35,8 +36,8 @@ vi.mock('@/api/datasources', async () => {
 
 // Charts library mocked so tests stay deterministic and don't render canvas.
 vi.mock('@ant-design/charts', () => ({
-  Column: ({ data }: { data: unknown[] }) => (
-    <div data-testid="ant-column-chart" data-points={data.length} />
+  Column: ({ data, theme }: { data: unknown[]; theme?: string }) => (
+    <div data-testid="ant-column-chart" data-points={data.length} data-theme={theme} />
   ),
 }));
 
@@ -94,11 +95,21 @@ function wrap(node: ReactNode) {
 
 describe('AnomaliesPage', () => {
   beforeEach(() => {
+    usePreferencesStore.setState({ theme: 'light' });
     listAnomaliesMock.mockReset();
     acknowledgeAnomalyMock.mockReset();
     dismissAnomalyMock.mockReset();
     listDatasourcesMock.mockReset();
     listDatasourcesMock.mockResolvedValue(emptyDatasources());
+  });
+
+  it('draws the chart in the app theme', async () => {
+    usePreferencesStore.setState({ theme: 'dark' });
+    listAnomaliesMock.mockResolvedValue(pageOf([anomaly()]));
+
+    render(wrap(<AnomaliesPage />));
+
+    expect(await screen.findByTestId('ant-column-chart')).toHaveAttribute('data-theme', 'dark');
   });
 
   it('renders the page title, chart and a row when anomalies are present', async () => {

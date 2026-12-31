@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { usePreferencesStore } from '@/store/preferencesStore';
 import type { DatasourceHealth, DatasourceHealthPage } from '@/types/api';
 
 const { fetchDatasourceHealthMock } = vi.hoisted(() => ({
@@ -23,8 +24,8 @@ vi.mock('@/api/datasourceHealth', async () => {
 
 // Charts library is mocked so tests stay deterministic and don't try to render canvas.
 vi.mock('@ant-design/charts', () => ({
-  Pie: ({ data }: { data: unknown[] }) => (
-    <div data-testid="ant-pie-chart" data-slices={data.length} />
+  Pie: ({ data, theme }: { data: unknown[]; theme?: string }) => (
+    <div data-testid="ant-pie-chart" data-slices={data.length} data-theme={theme} />
   ),
 }));
 
@@ -67,7 +68,28 @@ function wrap(node: ReactNode) {
 
 describe('DatasourceHealthPage', () => {
   beforeEach(() => {
+    usePreferencesStore.setState({ theme: 'light' });
     fetchDatasourceHealthMock.mockReset();
+  });
+
+  it('rounds the execution times to one decimal', async () => {
+    fetchDatasourceHealthMock.mockResolvedValue(
+      page([row({ execution_ms_p50: 1234.56, execution_ms_p95: 21.299999999999997 })]),
+    );
+    render(wrap(<DatasourceHealthPage />));
+
+    const card = await screen.findByTestId('datasource-health-card');
+    expect(card).toHaveTextContent('1,234.6');
+    expect(card).toHaveTextContent('21.3');
+    expect(card).not.toHaveTextContent('21.29');
+  });
+
+  it('draws the pool ring in the app theme', async () => {
+    usePreferencesStore.setState({ theme: 'dark' });
+    fetchDatasourceHealthMock.mockResolvedValue(page([row()]));
+    render(wrap(<DatasourceHealthPage />));
+
+    expect(await screen.findByTestId('ant-pie-chart')).toHaveAttribute('data-theme', 'dark');
   });
 
   it('renders a card with the ring and stats per datasource', async () => {

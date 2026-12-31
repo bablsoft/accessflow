@@ -21,6 +21,7 @@ import { adminErrorMessage } from '@/utils/apiErrors';
 import { fmtDate, fmtNum, timeAgo } from '@/utils/dateFormat';
 import { userDisplay } from '@/utils/userDisplay';
 import { ANOMALY_STATUSES, anomalyStatusLabel, enumOptions } from '@/utils/enumLabels';
+import { useChartTheme } from '@/hooks/useChartTheme';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import type { AnomalyListFilters, BehaviorAnomaly, BehaviorAnomalyStatus } from '@/types/api';
 
@@ -31,6 +32,7 @@ export default function AnomaliesPage() {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const { subscribe } = useWebSocket();
+  const chartTheme = useChartTheme();
 
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState<BehaviorAnomalyStatus | 'all'>('OPEN');
@@ -220,6 +222,7 @@ export default function AnomaliesPage() {
           <Space orientation="vertical" size={20} className="u-w-full">
             <Card title={t('anomalies.chart_by_feature_title')} data-testid="anomalies-feature-chart">
               <Column
+                theme={chartTheme}
                 data={byFeature}
                 xField="feature"
                 yField="count"
