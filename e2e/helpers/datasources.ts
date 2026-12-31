@@ -1201,6 +1201,33 @@ export async function purgeMailcrab(request: APIRequestContext): Promise<void> {
   }
 }
 
+/**
+ * Every email Mailcrab holds for `recipient`, HTML and text body joined. Reads only: the mailbox is
+ * shared by all specs, so a parallel spec looks at its own user's mail instead of purging.
+ */
+export async function listMailBodies(
+  request: APIRequestContext,
+  recipient: string,
+): Promise<string[]> {
+  const listRes = await request.get(`${mailcrabBase()}/api/messages`);
+  if (!listRes.ok()) {
+    throw new Error(`Mailcrab list failed: ${listRes.status()} ${await listRes.text()}`);
+  }
+  const mine = ((await listRes.json()) as MailcrabSummary[]).filter((m) =>
+    recipientMatches(m, recipient),
+  );
+  return Promise.all(
+    mine.map(async ({ id }) => {
+      const res = await request.get(`${mailcrabBase()}/api/message/${id}`);
+      if (!res.ok()) {
+        throw new Error(`Mailcrab message ${id} failed: ${res.status()} ${await res.text()}`);
+      }
+      const detail = (await res.json()) as MailcrabMessage;
+      return `${detail.html ?? ''}\n${detail.text ?? ''}`;
+    }),
+  );
+}
+
 // Polls Mailcrab for the most recent email addressed to `recipient` and
 // extracts the one-time invitation token from the `/invite/{token}` URL in
 // the body.

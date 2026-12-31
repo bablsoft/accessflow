@@ -3852,6 +3852,50 @@
       "label_reason": "Motif (facultatif)",
       "reason_placeholder": "Congés annuels",
       "validation_reason": "Le motif ne doit pas dépasser 500 caractères"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "scope_note": "Ces réglages ne concernent que vous. Les canaux partagés, comme les canaux Slack, les webhooks, PagerDuty et les tickets, sont gérés par un administrateur et ne sont pas concernés. Vos réglages ne changent jamais ce que vous pouvez examiner.",
+      "load_error": "Impossible de charger vos réglages de notification",
+      "save_error": "Impossible d’enregistrer vos réglages de notification",
+      "saved": "Réglages de notification enregistrés",
+      "reloaded_after_conflict": "Vos réglages de notification ont été modifiés ailleurs ; les plus récents sont maintenant affichés. Refaites vos modifications.",
+      "col_category": "Catégorie",
+      "col_in_app": "Dans l’application",
+      "col_email": "E-mail",
+      "col_push": "Push",
+      "col_slack_dm": "Message Slack",
+      "cell_label": "{{category}} : {{path}}",
+      "locked": "Les alertes de sécurité vous parviennent toujours dans l’application et par e-mail, sans délai.",
+      "push_unsupported": "Pas de push pour cette catégorie",
+      "no_delivery_path": "« Dans l’application » et l’e-mail ne peuvent pas être désactivés tous les deux",
+      "delivery_note": "« Dans l’application » ou l’e-mail doit rester activé pour chaque catégorie. Certaines notifications, comme les demandes d’accès, n’apparaissent que dans l’application : si vous désactivez ce mode, vous ne les recevrez pas.",
+      "slack_note": "Les messages Slack vous parviennent directement et restent désactivés tant que vous ne les activez pas. Les demandes et octrois d’accès ne sont jamais envoyés sur Slack.",
+      "slack_unavailable": "Pour recevoir aussi des messages Slack directs, votre compte Slack doit être lié dans la carte ci-dessus et votre organisation doit disposer d’une application Slack active. Rechargez cette page après l’avoir lié.",
+      "timing_title": "Heures calmes et résumé quotidien",
+      "label_timezone": "Fuseau horaire",
+      "help_timezone": "Utilisé pour les heures calmes et le résumé quotidien.",
+      "label_quiet_hours": "Heures calmes",
+      "help_quiet_hours": "Pendant les heures calmes, vous ne recevez ni push ni message Slack. Les e-mails attendent et arrivent ensuite en un seul résumé. Les alertes de sécurité ignorent les heures calmes.",
+      "label_quiet_start": "De",
+      "label_quiet_end": "À",
+      "quiet_hours_empty": "Les heures calmes ne peuvent pas commencer et finir à la même heure",
+      "label_digest_hour": "Heure du résumé quotidien",
+      "help_digest_hour": "Toutes les catégories réglées sur « Résumé quotidien » arrivent dans un seul e-mail à cette heure, ou à la fin des heures calmes si elle tombe pendant celles-ci.",
+      "related_title": "Autres réglages de notification",
+      "related_description": "Ils s’appliquent immédiatement, sans enregistrer.",
+      "weekly_digest_help": "Un résumé hebdomadaire de votre tableau de bord. Le même interrupteur se trouve sur le tableau de bord.",
+      "weekly_digest_load_error": "Le réglage du résumé hebdomadaire n’a pas pu être chargé",
+      "push_help": "Le push n’est envoyé que pour les requêtes de base de données en attente de votre revue. Il doit être activé dans chaque navigateur que vous utilisez ; ce bouton ne concerne que ce navigateur.",
+      "push_browser_unsupported": "Ce navigateur ne prend pas en charge les notifications push.",
+      "category_description": {
+        "REVIEW_REQUESTS": "Quelqu’un a besoin de votre approbation.",
+        "REVIEW_REMINDERS": "Rappels et escalades des revues ouvertes, et requêtes expirées, y compris les vôtres.",
+        "MY_REQUESTS": "Décisions sur vos demandes, et résultat des appels d’API, des changements de schéma et des requêtes récurrentes.",
+        "ACCESS_AND_LIMITS": "Vos demandes d’accès, les accès qui prennent fin et les budgets de données.",
+        "OPERATIONAL_ALERTS": "Problèmes de connecteurs d’API, dérives de schéma, accès inutilisés et déploiements en échec.",
+        "SECURITY_ALERTS": "Accès d’urgence, requêtes à haut risque, anomalies et exports sensibles."
+      }
     }
   },
   "totp_login": {
@@ -4951,6 +4995,19 @@
       "PASSED": "Réussie",
       "FAILED": "Problème détecté",
       "ERROR": "N'a pas pu être vérifié"
+    },
+    "notification_category": {
+      "REVIEW_REQUESTS": "Demandes de revue",
+      "REVIEW_REMINDERS": "Rappels de revue",
+      "MY_REQUESTS": "Mes demandes",
+      "ACCESS_AND_LIMITS": "Accès et limites",
+      "OPERATIONAL_ALERTS": "Alertes opérationnelles",
+      "SECURITY_ALERTS": "Alertes de sécurité"
+    },
+    "notification_email_mode": {
+      "IMMEDIATE": "Immédiatement",
+      "DAILY_DIGEST": "Résumé quotidien",
+      "OFF": "Désactivé"
     }
   },
   "resubmission": {

@@ -22,9 +22,9 @@ import {
 } from '@/utils/enumLabels';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { timezoneOptions } from '@/utils/timezones';
 import {
   freezeWindowSummary,
-  timezoneOptions,
   toWireInput,
   windowMode,
   type FreezeWindowMode,

@@ -112,7 +112,10 @@ test.describe.serial('AF-362 — Slack integration', () => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await page.goto('/profile');
 
-    const slackCard = page.locator('.ant-card').filter({ hasText: 'Slack account' });
+    // By title: the Notifications card on the same page also mentions the Slack account (#1487).
+    const slackCard = page.locator('.ant-card').filter({
+      has: page.locator('.ant-card-head-title', { hasText: 'Slack account' }),
+    });
     await expect(slackCard).toBeVisible({ timeout: 10_000 });
 
     const codeResponse = page.waitForResponse(

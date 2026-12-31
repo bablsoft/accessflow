@@ -3852,6 +3852,50 @@
       "label_reason": "사유(선택 사항)",
       "reason_placeholder": "연차 휴가",
       "validation_reason": "사유는 최대 500자까지 입력할 수 있습니다"
+    },
+    "notifications": {
+      "title": "알림",
+      "scope_note": "이 설정은 본인에게만 적용됩니다. Slack 채널, 웹훅, PagerDuty, 티켓 같은 공유 채널은 관리자가 관리하며 영향을 받지 않습니다. 이 설정으로 검토할 수 있는 대상이 바뀌지는 않습니다.",
+      "load_error": "알림 설정을 불러올 수 없습니다",
+      "save_error": "알림 설정을 저장할 수 없습니다",
+      "saved": "알림 설정을 저장했습니다",
+      "reloaded_after_conflict": "알림 설정이 다른 곳에서 변경되어 최신 설정을 표시했습니다. 변경 내용을 다시 적용하세요.",
+      "col_category": "범주",
+      "col_in_app": "앱 내",
+      "col_email": "이메일",
+      "col_push": "푸시",
+      "col_slack_dm": "Slack 메시지",
+      "cell_label": "{{category}}: {{path}}",
+      "locked": "보안 경고는 항상 앱과 이메일로 지체 없이 전달됩니다.",
+      "push_unsupported": "이 범주에는 푸시가 없습니다",
+      "no_delivery_path": "앱 내 알림과 이메일을 모두 끌 수는 없습니다",
+      "delivery_note": "범주마다 앱 내 알림이나 이메일 중 하나는 켜져 있어야 합니다. 액세스 요청 같은 일부 알림은 앱에만 표시되므로 앱 내 알림을 끄면 받을 수 없습니다.",
+      "slack_note": "Slack 메시지는 본인에게 직접 전송되며 켜기 전까지는 꺼져 있습니다. 접근 요청과 접근 권한 부여는 Slack으로 전송되지 않습니다.",
+      "slack_unavailable": "Slack 다이렉트 메시지도 받으려면 위 카드에서 Slack 계정이 연결되어 있어야 하고, 조직에 활성화된 Slack 앱이 있어야 합니다. 연결한 후 이 페이지를 새로 고치세요.",
+      "timing_title": "방해 금지 시간 및 일일 요약",
+      "label_timezone": "시간대",
+      "help_timezone": "방해 금지 시간과 일일 요약에 사용됩니다.",
+      "label_quiet_hours": "방해 금지 시간",
+      "help_quiet_hours": "방해 금지 시간에는 푸시와 Slack 메시지를 받지 않습니다. 이메일은 보류되었다가 이후 하나의 요약으로 도착합니다. 보안 경고에는 방해 금지 시간이 적용되지 않습니다.",
+      "label_quiet_start": "시작",
+      "label_quiet_end": "종료",
+      "quiet_hours_empty": "방해 금지 시간의 시작과 종료는 같을 수 없습니다",
+      "label_digest_hour": "일일 요약 시각",
+      "help_digest_hour": "‘일일 요약’으로 설정한 모든 범주가 이 시각에 하나의 이메일로 도착합니다. 이 시각이 방해 금지 시간에 속하면 그 시간이 끝날 때 도착합니다.",
+      "related_title": "기타 알림 설정",
+      "related_description": "저장하지 않아도 바로 적용됩니다.",
+      "weekly_digest_help": "대시보드의 주간 요약입니다. 대시보드에도 같은 스위치가 있습니다.",
+      "weekly_digest_load_error": "주간 요약 설정을 불러올 수 없습니다",
+      "push_help": "푸시는 회원님의 검토를 기다리는 데이터베이스 쿼리에 대해서만 전송됩니다. 사용하는 브라우저마다 따로 켜야 하며, 이 버튼은 현재 브라우저에만 적용됩니다.",
+      "push_browser_unsupported": "이 브라우저는 푸시 알림을 지원하지 않습니다.",
+      "category_description": {
+        "REVIEW_REQUESTS": "누군가 회원님의 승인을 기다리고 있습니다.",
+        "REVIEW_REMINDERS": "열려 있는 검토의 미리 알림과 에스컬레이션, 그리고 회원님의 쿼리를 포함해 시간 초과된 쿼리입니다.",
+        "MY_REQUESTS": "회원님의 요청에 대한 결정과 API 호출, 스키마 변경, 반복 쿼리의 결과입니다.",
+        "ACCESS_AND_LIMITS": "회원님의 액세스 요청, 종료된 액세스 권한, 데이터 예산입니다.",
+        "OPERATIONAL_ALERTS": "API 커넥터 문제, 스키마 드리프트, 사용하지 않는 액세스 권한, 실패한 배포입니다.",
+        "SECURITY_ALERTS": "긴급 액세스, 고위험 쿼리, 이상 징후, 민감한 내보내기입니다."
+      }
     }
   },
   "totp_login": {
@@ -4989,6 +5033,19 @@
       "PASSED": "통과",
       "FAILED": "문제 발견",
       "ERROR": "점검하지 못함"
+    },
+    "notification_category": {
+      "REVIEW_REQUESTS": "검토 요청",
+      "REVIEW_REMINDERS": "검토 미리 알림",
+      "MY_REQUESTS": "내 요청",
+      "ACCESS_AND_LIMITS": "접근 및 한도",
+      "OPERATIONAL_ALERTS": "운영 경고",
+      "SECURITY_ALERTS": "보안 경고"
+    },
+    "notification_email_mode": {
+      "IMMEDIATE": "즉시",
+      "DAILY_DIGEST": "일일 요약",
+      "OFF": "끔"
     }
   },
   "resubmission": {

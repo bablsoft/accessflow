@@ -61,10 +61,8 @@ import {
   dashboardKeys,
   exportDashboardSummary,
   fetchDashboardSummary,
-  fetchDigestSubscription,
   fetchMyApiRequestTrends,
   fetchMyQueryTrends,
-  setDigestSubscription,
   type DashboardExportFormat,
 } from '@/api/dashboard';
 import { dailyTotals, halfWindowDelta, trendsFiltersForRange } from '@/utils/trendSeries';
@@ -77,6 +75,7 @@ import {
   widgetSpan,
   type DashboardTier,
 } from '@/utils/dashboardLayout';
+import { useDigestSubscription } from '@/hooks/useDigestSubscription';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { configurationCheckupKeys } from '@/api/admin';
 import { anomalyKeys } from '@/api/anomalies';
@@ -104,7 +103,7 @@ import {
 } from '@/hooks/useGovernanceDomains';
 import type { AuthUser } from '@/api/auth';
 import { hasAnyPermission, type Permission } from '@/utils/permissions';
-import { apiErrorMessage, dashboardErrorMessage } from '@/utils/apiErrors';
+import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';
 import type { DashboardSummary, MyQueryTrends, MyQueryTrendsFilters } from '@/types/api';
@@ -222,18 +221,7 @@ export default function DashboardPage() {
     queryFn: () => fetchMyApiRequestTrends(tileFilters),
     enabled: availableIds.includes('recentApiRequests'),
   });
-  const digestQuery = useQuery({
-    queryKey: dashboardKeys.digestSubscription(),
-    queryFn: fetchDigestSubscription,
-  });
-
-  const digestMutation = useMutation({
-    mutationFn: (enabled: boolean) => setDigestSubscription(enabled),
-    onSuccess: (data) => {
-      queryClient.setQueryData(dashboardKeys.digestSubscription(), data);
-    },
-    onError: (err) => message.error(dashboardErrorMessage(err)),
-  });
+  const { query: digestQuery, mutation: digestMutation } = useDigestSubscription();
 
   const exportMutation = useMutation({
     mutationFn: (format: DashboardExportFormat) => exportDashboardSummary(format),

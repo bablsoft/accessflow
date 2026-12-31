@@ -857,6 +857,58 @@ export interface SlackLinkStatus {
   slack_user_id: string | null;
 }
 
+// ── Personal notification preferences (#1481) ────────────────────────────────
+
+export type NotificationCategory =
+  | 'REVIEW_REQUESTS'
+  | 'REVIEW_REMINDERS'
+  | 'MY_REQUESTS'
+  | 'ACCESS_AND_LIMITS'
+  | 'OPERATIONAL_ALERTS'
+  | 'SECURITY_ALERTS';
+
+export type NotificationEmailMode = 'IMMEDIATE' | 'DAILY_DIGEST' | 'OFF';
+
+/** What the user may choose for one category. */
+export interface NotificationCategoryChoice {
+  in_app: boolean;
+  email_mode: NotificationEmailMode;
+  push: boolean;
+  slack_dm: boolean;
+}
+
+export interface NotificationCategoryPreference extends NotificationCategoryChoice {
+  category: NotificationCategory;
+  locked: boolean;
+  digestible: boolean;
+  push_supported: boolean;
+}
+
+/** Local times, `HH:mm`. The window may pass midnight. */
+export interface NotificationQuietHours {
+  start: string;
+  end: string;
+}
+
+export interface NotificationPreferences {
+  /** Left out when not set, which means UTC. */
+  timezone?: string | null;
+  /** Left out when not set. */
+  quiet_hours?: NotificationQuietHours | null;
+  digest_hour: number;
+  version: number;
+  slack_dm_available: boolean;
+  categories: NotificationCategoryPreference[];
+}
+
+export interface UpdateNotificationPreferencesInput {
+  timezone: string | null;
+  quiet_hours: NotificationQuietHours | null;
+  digest_hour: number;
+  version: number;
+  categories: ({ category: NotificationCategory } & NotificationCategoryChoice)[];
+}
+
 export interface OAuth2Config {
   id: string | null;
   organization_id: string;

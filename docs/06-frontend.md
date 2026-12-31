@@ -86,7 +86,7 @@ accessflow-ui/
 │   │   │   ├── ResubmissionBanner.tsx # Notice above an editor opened with ?resubmit=, and why nothing was loaded (#1458)
 │   │   │   ├── ResubmissionLinks.tsx # "Resubmission of …" / "Resubmitted as …" on the detail pages (#1458)
 │   │   │   ├── ReviewProgressCell.tsx # "N of M approvals" + who approved, on queue rows and the split-view preview (#1363)
-│   │   │   └── PushApprovalsToggle.tsx # Opt-in to push notifications for the review queue
+│   │   │   └── PushApprovalsToggle.tsx # Opt-in to push notifications, on the review queue and the profile page
 │   │   │
 │   │   ├── datasources/
 │   │   │   ├── DatasourceForm.tsx  # Create/edit datasource form
@@ -2718,7 +2718,7 @@ the backend `UpsertSlackAppConfigRequest` constraints.
 
 ### Profile page and 2FA
 
-`/profile` is composed of six Ant Design cards in `src/pages/profile/`:
+`/profile` is composed of seven Ant Design cards in `src/pages/profile/`:
 
 - `DisplayNameForm` — Ant `Form` with a single input bound to `useMutation(updateProfile)`. On success it invalidates `meKeys.current` and patches `authStore.user.display_name` so the top-bar reflects the new name immediately.
 - `ChangePasswordForm` — current / new / confirm fields (`min: 8, max: 128`). Hidden when `profile.auth_provider === 'SAML'`. On success the backend revokes all refresh tokens; the frontend explicitly calls `authStore.clear()` and navigates to `/login` so the user can re-authenticate cleanly.
@@ -2726,6 +2726,13 @@ the backend `UpsertSlackAppConfigRequest` constraints.
 - `ReviewDelegationSection` (#622) — out-of-office delegation. A delegate `Select` fed by `GET /me/review-delegations/candidates` (the admin user listing needs `USER_MANAGE`, which most reviewers lack), an optional scope, a `RangePicker` window, and two tables — granted and received — with revoke offered only while a delegation can still confer eligibility. Errors surface the server's localized `detail` through `apiErrorMessage`, since the backend names the specific rule that failed. Backed by `reviewDelegationKeys` in [frontend/src/api/reviewDelegations.ts](../frontend/src/api/reviewDelegations.ts).
 - `ApiKeysSection` (AF-286) — personal API keys for the MCP server and programmatic clients. An AntD `Table` (name / prefix / created / last used / expires / status — the status is derived, reading **Revoked**, **Expired** once `expires_at` has passed, else **Active**) with a per-row **Revoke** `Popconfirm`, a **Create API key** modal (required `name`, 1–100 chars, plus an optional **Expires** `DatePicker` with `showTime` whose past dates and hours are disabled — #824), and a second modal that shows the raw `af_…` value once, copyable. A blank expiry sends only `name`, so the key never expires. Backed by `apiKeysKeys` in [frontend/src/api/apiKeys.ts](../frontend/src/api/apiKeys.ts).
 - `TwoFactorSection` — branches on `profile.totp_enabled`. Enabled state shows a "Disable 2FA" button that opens `TotpDisableDialog` (password challenge). Disabled state opens `TotpEnrollmentDialog`, a 3-step `Steps` modal: (1) render the backend-supplied `qr_data_uri` in an `<img>` plus the raw secret for manual entry, (2) collect a 6-digit code and `POST /me/totp/confirm`, (3) display the 10 backup recovery codes with copy-to-clipboard and an explicit "I've saved these" acknowledgement before closing. SAML accounts see an info alert instead.
+- `NotificationPreferencesSection` (#1487) — the signed-in user's own delivery settings, backed by `notificationPreferenceKeys` in [frontend/src/api/notificationPreferences.ts](../frontend/src/api/notificationPreferences.ts) (`GET` / `PUT /me/notification-preferences`; rules in [docs/08-notifications.md](08-notifications.md) → "Personal preferences").
+  - **One form, one `PUT`.** A table of the six categories (in-app, email, push, Slack message), then time zone, quiet hours and digest time. The body carries the loaded `version`; a 409 replaces the unsaved edits with the latest settings and asks the user to make the changes again. A background refetch never replaces them: the newer copy is held back while the form is dirty, and a save cancels a read that is still running.
+  - **Hidden choices survive a save.** `toUpdateInput` in `notificationPreferencesForm.ts` starts from the loaded copy, because AntD's `onFinish` leaves out fields that have no control on screen (an unsupported push cell, the hidden Slack column).
+  - **What the server refuses is not offered.** *Daily digest* appears only for a `digestible` category, and in-app and email cannot both be off. In a `locked` category in-app and email are disabled; the Slack switch is not, because a personal Slack message only adds a delivery path.
+  - **Slack column.** Shown only while `slack_dm_available` is true. Unlinking in `SlackLinkSection` invalidates `notificationPreferenceKeys.all`, so the column disappears at once.
+  - **Time zone.** A stored zone wins. Without one the browser's zone is suggested, except when quiet hours or a digest are already stored: the server applies those in UTC, so UTC is shown.
+  - **Outside the form**, each saving itself: the weekly dashboard digest (`useDigestSubscription`, shared with `DashboardPage`) and `PushApprovalsToggle`, which is per browser.
 
 ### Two-stage TOTP login
 
@@ -2776,7 +2783,7 @@ but nothing else works offline: the review queue and every decision need the ser
 - **Subscription.** `hooks/usePushSubscription.ts` owns the opt-in: it requests notification permission,
   subscribes via the registered SW with the deployment VAPID key (`GET /push/vapid-public-key`), and
   registers / removes the subscription on the backend (`src/api/push.ts`). The
-  `components/review/PushApprovalsToggle` (on the review-queue header) drives it; it is hidden on
+  `components/review/PushApprovalsToggle` (on the review-queue header and the profile page) drives it; it is hidden on
   browsers without push support and disabled when notifications are blocked. Pure helpers
   (`urlBase64ToUint8Array`, `serializePushSubscription`) live in `src/utils/push.ts`.
 - **One-tap decide.** `pages/reviews/PushDecidePage.tsx` (`/reviews/:id/decide`) is the focused,

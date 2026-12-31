@@ -3852,6 +3852,50 @@
       "label_reason": "Grund (optional)",
       "reason_placeholder": "Jahresurlaub",
       "validation_reason": "Der Grund darf höchstens 500 Zeichen lang sein"
+    },
+    "notifications": {
+      "title": "Benachrichtigungen",
+      "scope_note": "Diese Einstellungen gelten nur für Sie. Gemeinsame Kanäle wie Slack-Kanäle, Webhooks, PagerDuty und Tickets verwaltet ein Administrator; sie sind nicht betroffen. Ihre Einstellungen ändern nie, was Sie prüfen dürfen.",
+      "load_error": "Ihre Benachrichtigungseinstellungen konnten nicht geladen werden",
+      "save_error": "Ihre Benachrichtigungseinstellungen konnten nicht gespeichert werden",
+      "saved": "Benachrichtigungseinstellungen gespeichert",
+      "reloaded_after_conflict": "Ihre Benachrichtigungseinstellungen wurden an anderer Stelle geändert. Jetzt wird der neueste Stand angezeigt; nehmen Sie Ihre Änderungen erneut vor.",
+      "col_category": "Kategorie",
+      "col_in_app": "In der App",
+      "col_email": "E-Mail",
+      "col_push": "Push",
+      "col_slack_dm": "Slack-Nachricht",
+      "cell_label": "{{category}}: {{path}}",
+      "locked": "Sicherheitswarnungen erreichen Sie immer in der App und per E-Mail, ohne Verzögerung.",
+      "push_unsupported": "Kein Push für diese Kategorie",
+      "no_delivery_path": "„In der App“ und E-Mail können nicht beide ausgeschaltet sein",
+      "delivery_note": "„In der App“ oder E-Mail muss für jede Kategorie eingeschaltet bleiben. Manche Benachrichtigungen, etwa Zugriffsanfragen, erscheinen nur in der App: Ist „In der App“ aus, erhalten Sie sie nicht.",
+      "slack_note": "Slack-Nachrichten gehen direkt an Sie und sind aus, bis Sie sie einschalten. Zugriffsanfragen und -freigaben werden nie an Slack gesendet.",
+      "slack_unavailable": "Um auch direkte Slack-Nachrichten zu erhalten, muss Ihr Slack-Konto in der Karte oben verknüpft sein, und Ihre Organisation braucht eine aktive Slack-App. Laden Sie diese Seite nach dem Verknüpfen neu.",
+      "timing_title": "Ruhezeiten und tägliche Zusammenfassung",
+      "label_timezone": "Zeitzone",
+      "help_timezone": "Gilt für die Ruhezeiten und die tägliche Zusammenfassung.",
+      "label_quiet_hours": "Ruhezeiten",
+      "help_quiet_hours": "Während der Ruhezeiten erhalten Sie weder Push- noch Slack-Nachrichten. E-Mails warten und kommen danach als eine Zusammenfassung. Sicherheitswarnungen ignorieren die Ruhezeiten.",
+      "label_quiet_start": "Von",
+      "label_quiet_end": "Bis",
+      "quiet_hours_empty": "Ruhezeiten können nicht zur selben Zeit beginnen und enden",
+      "label_digest_hour": "Uhrzeit der täglichen Zusammenfassung",
+      "help_digest_hour": "Alle Kategorien mit „Tägliche Zusammenfassung“ kommen um diese Uhrzeit in einer E-Mail, oder am Ende der Ruhezeiten, falls sie in diese fällt.",
+      "related_title": "Weitere Benachrichtigungseinstellungen",
+      "related_description": "Diese wirken sofort, ohne Speichern.",
+      "weekly_digest_help": "Eine wöchentliche Zusammenfassung Ihres Dashboards. Derselbe Schalter ist auf dem Dashboard.",
+      "weekly_digest_load_error": "Die Einstellung für die wöchentliche Zusammenfassung konnte nicht geladen werden",
+      "push_help": "Push wird nur für Datenbankabfragen gesendet, die auf Ihre Prüfung warten. Er muss in jedem Browser eingeschaltet werden, den Sie nutzen; diese Schaltfläche gilt nur für diesen Browser.",
+      "push_browser_unsupported": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
+      "category_description": {
+        "REVIEW_REQUESTS": "Jemand braucht Ihre Genehmigung.",
+        "REVIEW_REMINDERS": "Erinnerungen und Eskalationen bei offenen Prüfungen sowie abgelaufene Abfragen, auch Ihre eigenen.",
+        "MY_REQUESTS": "Entscheidungen über Ihre Anfragen und das Ergebnis von API-Aufrufen, Schemaänderungen und wiederkehrenden Abfragen.",
+        "ACCESS_AND_LIMITS": "Ihre Zugriffsanfragen, endende Freigaben und Datenbudgets.",
+        "OPERATIONAL_ALERTS": "Probleme mit API-Konnektoren, Schema-Drift, ungenutzter Zugriff und fehlgeschlagene Deployments.",
+        "SECURITY_ALERTS": "Notfallzugriff, Abfragen mit hohem Risiko, Anomalien und sensible Exporte."
+      }
     }
   },
   "totp_login": {
@@ -4951,6 +4995,19 @@
       "PASSED": "Bestanden",
       "FAILED": "Problem gefunden",
       "ERROR": "Konnte nicht geprüft werden"
+    },
+    "notification_category": {
+      "REVIEW_REQUESTS": "Prüfanfragen",
+      "REVIEW_REMINDERS": "Prüferinnerungen",
+      "MY_REQUESTS": "Meine Anfragen",
+      "ACCESS_AND_LIMITS": "Zugriff und Limits",
+      "OPERATIONAL_ALERTS": "Betriebswarnungen",
+      "SECURITY_ALERTS": "Sicherheitswarnungen"
+    },
+    "notification_email_mode": {
+      "IMMEDIATE": "Sofort",
+      "DAILY_DIGEST": "Tägliche Zusammenfassung",
+      "OFF": "Aus"
     }
   },
   "resubmission": {
