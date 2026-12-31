@@ -57,6 +57,7 @@ class UserAdminServiceImpl implements UserAdminService {
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final SessionRevocationService sessionRevocationService;
+    private final NewUserGroupAssigner newUserGroupAssigner;
 
     @Override
     @Transactional(readOnly = true)
@@ -70,6 +71,18 @@ class UserAdminServiceImpl implements UserAdminService {
     @Override
     @Transactional
     public UserView createUser(CreateUserCommand command) {
+        return toView(create(command));
+    }
+
+    @Override
+    @Transactional
+    public UserView createHumanUser(CreateUserCommand command) {
+        var entity = create(command);
+        newUserGroupAssigner.assign(entity);
+        return toView(entity);
+    }
+
+    private UserEntity create(CreateUserCommand command) {
         if (userRepository.existsByEmail(command.email())) {
             throw new EmailAlreadyExistsException(command.email());
         }
@@ -87,7 +100,7 @@ class UserAdminServiceImpl implements UserAdminService {
         entity.setActive(true);
         entity.setPlatformAdmin(command.platformAdmin());
 
-        return toView(userRepository.save(entity));
+        return userRepository.save(entity);
     }
 
     @Override

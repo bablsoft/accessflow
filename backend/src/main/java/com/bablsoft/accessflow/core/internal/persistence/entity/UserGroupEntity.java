@@ -39,6 +39,10 @@ public class UserGroupEntity {
     @Column(name = "scim_external_id", length = 255)
     private String scimExternalId;
 
+    // Newly created people join this group once, at creation (#1490).
+    @Column(name = "default_for_new_users", nullable = false)
+    private boolean defaultForNewUsers;
+
     @Version
     @Column(nullable = false)
     private long version;

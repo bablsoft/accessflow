@@ -2,7 +2,10 @@ package com.bablsoft.accessflow.security.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
+import com.bablsoft.accessflow.core.api.CreateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.PrincipalType;
+import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
+import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
@@ -47,6 +50,7 @@ class AdminUserControllerIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtService jwtService;
     @Autowired RefreshTokenStore refreshTokenStore;
+    @Autowired UserGroupService userGroupService;
 
     private MockMvcTester mvc;
     private OrganizationEntity primaryOrg;
@@ -166,6 +170,32 @@ class AdminUserControllerIntegrationTest {
 
         var saved = userRepository.findByEmail("new@example.com").orElseThrow();
         assertThat(passwordEncoder.matches("Password123!", saved.getPasswordHash())).isTrue();
+    }
+
+    @Test
+    void createUserJoinsTheDefaultGroups() {
+        var groupId = userGroupService.createGroup(new CreateUserGroupCommand(
+                primaryOrg.getId(), "Everyone", null, null, true)).id();
+        try {
+            var result = mvc.post().uri("/api/v1/admin/users")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            {"email":"joiner@example.com","password":"Password123!",
+                             "display_name":"Joiner","role":"ANALYST"}
+                            """)
+                    .exchange();
+
+            assertThat(result).hasStatus(201);
+            assertThat(userGroupService.listMembers(groupId, primaryOrg.getId())).singleElement()
+                    .satisfies(member -> {
+                        assertThat(member.userEmail()).isEqualTo("joiner@example.com");
+                        assertThat(member.source()).isEqualTo(UserGroupMembershipSourceType.MANUAL);
+                    });
+        } finally {
+            // The cleanup in setUp() deletes organizations without their groups.
+            userGroupService.deleteGroup(groupId, primaryOrg.getId());
+        }
     }
 
     @Test

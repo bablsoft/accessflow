@@ -95,7 +95,7 @@ class AdminUserController {
                 request.roleId(),
                 false
         );
-        var created = userAdminService.createUser(command);
+        var created = userAdminService.createHumanUser(command);
         recordAudit(AuditAction.USER_CREATED, created.id(), caller, auditContext,
                 Map.of("email", created.email(), "role", String.valueOf(created.roleName())));
         var response = AdminUserResponse.from(created);

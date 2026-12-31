@@ -8,6 +8,7 @@ import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.CreateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.UpdateUserGroupCommand;
 import com.bablsoft.accessflow.core.api.UserGroupService;
+import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.security.internal.web.model.AddUserGroupMemberRequest;
 import com.bablsoft.accessflow.security.internal.web.model.CreateUserGroupRequest;
@@ -83,10 +84,10 @@ class AdminUserGroupController {
                                                   RequestAuditContext auditContext) {
         var caller = currentClaims(authentication);
         var command = new CreateUserGroupCommand(caller.organizationId(), request.name(),
-                request.description());
+                request.description(), null, request.defaultForNewUsers());
         var created = userGroupService.createGroup(command);
         recordAudit(AuditAction.USER_GROUP_CREATED, created.id(), caller, auditContext,
-                Map.of("name", created.name()));
+                groupMetadata(created));
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
                 .buildAndExpand(created.id())
@@ -104,20 +105,22 @@ class AdminUserGroupController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update a user group's name or description")
+    @Operation(summary = "Update a user group's name, description or default-for-new-users flag")
     @ApiResponse(responseCode = "200", description = "Group updated")
     @ApiResponse(responseCode = "400", description = "Validation error")
     @ApiResponse(responseCode = "404", description = "Group not found")
-    @ApiResponse(responseCode = "409", description = "Name conflict with another group")
+    @ApiResponse(responseCode = "409", description = "Name conflict with another group, or a SCIM-managed "
+            + "group was marked as default for new users")
     UserGroupResponse updateGroup(@PathVariable UUID id,
                                   @Valid @RequestBody UpdateUserGroupRequest request,
                                   Authentication authentication,
                                   RequestAuditContext auditContext) {
         var caller = currentClaims(authentication);
-        var command = new UpdateUserGroupCommand(request.name(), request.description());
+        var command = new UpdateUserGroupCommand(request.name(), request.description(), null,
+                request.defaultForNewUsers());
         var updated = userGroupService.updateGroup(id, caller.organizationId(), command);
         recordAudit(AuditAction.USER_GROUP_UPDATED, id, caller, auditContext,
-                Map.of("name", updated.name()));
+                groupMetadata(updated));
         return UserGroupResponse.from(updated);
     }
 
@@ -172,6 +175,10 @@ class AdminUserGroupController {
         recordAudit(AuditAction.USER_GROUP_MEMBER_REMOVED, id, caller, auditContext,
                 Map.of("user_id", userId.toString()));
         return ResponseEntity.noContent().build();
+    }
+
+    private static Map<String, Object> groupMetadata(UserGroupView group) {
+        return Map.of("name", group.name(), "default_for_new_users", group.defaultForNewUsers());
     }
 
     private JwtClaims currentClaims(Authentication authentication) {

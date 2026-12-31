@@ -1198,6 +1198,7 @@ Named, organisation-scoped collections of users. Groups are used as the indirect
 | `name` | VARCHAR(128) NOT NULL — unique per `(organization_id, lower(name))` |
 | `description` | VARCHAR(512) NULL |
 | `scim_external_id` | VARCHAR(255), nullable (#621, V139) — the IdP-side SCIM `externalId`; partial unique index per org, mirroring `users.scim_external_id` |
+| `default_for_new_users` | BOOLEAN NOT NULL DEFAULT FALSE (#1490, V237) — every newly created person joins the group once, at creation. Changing it touches no existing membership. A group with a `scim_external_id` cannot be marked, and a marked group is skipped once an identity provider sets one |
 | `version` | BIGINT NOT NULL DEFAULT 0 — optimistic locking |
 | `created_at`, `updated_at` | TIMESTAMPTZ |
 
@@ -1209,7 +1210,7 @@ Composite-key join table that bundles users into groups.
 |--------|-------------|
 | `user_id` | FK → `users` ON DELETE CASCADE — part of PK |
 | `group_id` | FK → `user_groups` ON DELETE CASCADE — part of PK |
-| `source` | ENUM: `MANUAL` \| `IDP` \| `SCIM` — `IDP` rows are owned by the OAuth2 / SAML login sync flow; `MANUAL` rows are owned by admins via the API; `SCIM` rows (V140, #621) are owned by the IdP's SCIM provisioning engine |
+| `source` | ENUM: `MANUAL` \| `IDP` \| `SCIM` — `IDP` rows are owned by the OAuth2 / SAML login sync flow; `MANUAL` rows are owned by admins via the API and also cover the default groups a new person joins (#1490); `SCIM` rows (V140, #621) are owned by the IdP's SCIM provisioning engine |
 | `joined_at` | TIMESTAMPTZ |
 
 The SSO group-sync flow replaces only `source = 'IDP'` rows per user on each login; SCIM member operations touch only `source = 'SCIM'` rows. The **automated sync paths** are blind to each other — first source wins on membership, so neither sync can wipe or duplicate the other's rows (or MANUAL ones). The admin remove-member API is deliberately source-agnostic: an admin can remove any membership, including IDP/SCIM-owned rows (the owning sync will re-add it on its next push if the IdP still asserts it).
@@ -2077,6 +2078,8 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `USER_LOGIN` | Successful login |
 | `USER_LOGIN_FAILED` | Failed login attempt |
 | `USER_CREATED` | New user created |
+| `USER_GROUP_CREATED` / `USER_GROUP_UPDATED` | Admin creates / updates a user group. Resource: `user_group`; metadata `name` and `default_for_new_users` (#1490). |
+| `USER_GROUP_MEMBER_ADDED` | A user joined a group. Resource: `user_group`; metadata `user_id`. Null actor and `trigger=default_group` when a newly created person joined a default group (#1490). |
 | `USER_DEACTIVATED` | User account deactivated |
 | `API_KEY_CREATED` | A service-account API key was provisioned (e.g. by the `bootstrap` reconciler for CI/IaC — AF-452). Metadata: `email`, `api_key_name`, `role`. The raw key is never logged. |
 | `API_KEY_UPDATED` | A declared service-account API key was rotated in place. |

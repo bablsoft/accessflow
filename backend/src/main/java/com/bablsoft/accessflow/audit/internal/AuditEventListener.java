@@ -20,6 +20,7 @@ import com.bablsoft.accessflow.core.events.QueryAutoApprovedEvent;
 import com.bablsoft.accessflow.core.events.QueryAutoRejectedEvent;
 import com.bablsoft.accessflow.core.events.QueryReadyForReviewEvent;
 import com.bablsoft.accessflow.core.events.QueryTimedOutEvent;
+import com.bablsoft.accessflow.core.events.UserDefaultGroupsAssignedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -345,6 +346,29 @@ class AuditEventListener {
                     null));
         } catch (RuntimeException ex) {
             log.error("Audit write failed for DatasourceDeactivatedEvent {}", event.datasourceId(), ex);
+        }
+    }
+
+    @ApplicationModuleListener
+    void onUserDefaultGroupsAssigned(UserDefaultGroupsAssignedEvent event) {
+        for (var groupId : event.groupIds()) {
+            try {
+                var metadata = new HashMap<String, Object>();
+                metadata.put("user_id", event.userId().toString());
+                metadata.put("trigger", "default_group");
+                auditLogService.record(new AuditEntry(
+                        AuditAction.USER_GROUP_MEMBER_ADDED,
+                        AuditResourceType.USER_GROUP,
+                        groupId,
+                        event.organizationId(),
+                        null,
+                        metadata,
+                        null,
+                        null));
+            } catch (RuntimeException ex) {
+                log.error("Audit write failed for default group {} of new user {}",
+                        groupId, event.userId(), ex);
+            }
         }
     }
 

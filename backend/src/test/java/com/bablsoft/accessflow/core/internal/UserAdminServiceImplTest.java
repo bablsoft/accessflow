@@ -56,6 +56,7 @@ class UserAdminServiceImplTest {
     @Mock QuotaService quotaService;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock SessionRevocationService sessionRevocationService;
+    @Mock NewUserGroupAssigner newUserGroupAssigner;
     UserAdminServiceImpl service;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -68,7 +69,7 @@ class UserAdminServiceImplTest {
     void setUp() {
         service = new UserAdminServiceImpl(userRepository, organizationRepository, roleRepository,
                 rolePermissionRepository, quotaService, objectMapper, eventPublisher,
-                sessionRevocationService);
+                sessionRevocationService, newUserGroupAssigner);
         // System-role row missing → the service keeps the legacy enum-column behaviour.
         lenient().when(roleRepository.findByNameAndSystemTrue(any())).thenReturn(Optional.empty());
     }
@@ -151,6 +152,35 @@ class UserAdminServiceImplTest {
         assertThat(result.passwordHash()).isEqualTo("hashed-password");
         assertThat(result.platformAdmin()).isFalse();
         verify(quotaService).checkUserQuota(orgId);
+        // Service accounts, bootstrap and the setup wizard write through here (#1490).
+        verify(newUserGroupAssigner, never()).assign(any());
+    }
+
+    @Test
+    void createHumanUserCreatesTheUserAndAssignsTheDefaultGroups() {
+        var org = new OrganizationEntity();
+        org.setId(orgId);
+        var managed = buildUser(userId, orgId, "new@example.com", UserRoleType.REVIEWER);
+        when(userRepository.existsByEmail("new@example.com")).thenReturn(false);
+        when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
+        when(userRepository.save(any(UserEntity.class))).thenReturn(managed);
+
+        var result = service.createHumanUser(new CreateUserCommand(orgId, "new@example.com",
+                "New User", "hashed-password", UserRoleType.REVIEWER, false));
+
+        assertThat(result.id()).isEqualTo(userId);
+        verify(quotaService).checkUserQuota(orgId);
+        verify(newUserGroupAssigner).assign(managed);
+    }
+
+    @Test
+    void createHumanUserAssignsNothingWhenTheUserIsRefused() {
+        when(userRepository.existsByEmail("dup@example.com")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createHumanUser(new CreateUserCommand(orgId,
+                "dup@example.com", "Dup", "hash", UserRoleType.ANALYST, false)))
+                .isInstanceOf(com.bablsoft.accessflow.core.api.EmailAlreadyExistsException.class);
+        verify(newUserGroupAssigner, never()).assign(any());
     }
 
     @Test

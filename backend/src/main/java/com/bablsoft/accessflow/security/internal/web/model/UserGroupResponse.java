@@ -11,6 +11,7 @@ public record UserGroupResponse(
         String name,
         String description,
         long memberCount,
+        boolean defaultForNewUsers,
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -21,6 +22,7 @@ public record UserGroupResponse(
                 view.name(),
                 view.description(),
                 view.memberCount(),
+                view.defaultForNewUsers(),
                 view.createdAt(),
                 view.updatedAt()
         );

@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
@@ -369,6 +370,85 @@ class AdminUserGroupControllerIntegrationTest {
         assertThat(result).hasStatus(404);
         assertThat(result).bodyJson().extractingPath("$.error").asString()
                 .isEqualTo("USER_GROUP_MEMBERSHIP_NOT_FOUND");
+    }
+
+    @Test
+    void createGroupCarriesTheDefaultFlagAndAuditsIt() {
+        var created = mvc.post().uri("/api/v1/admin/groups")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"Everyone","default_for_new_users":true}
+                        """)
+                .exchange();
+
+        assertThat(created).hasStatus(201);
+        assertThat(created).bodyJson().extractingPath("$.default_for_new_users").asBoolean().isTrue();
+        assertThat(auditedDefaultFlags("USER_GROUP_CREATED")).containsExactly("true");
+        // Marking a group adds nobody who already exists.
+        assertThat(membershipRepository.count()).isZero();
+    }
+
+    @Test
+    void createGroupWithoutTheDefaultFlagIsNotADefaultGroup() {
+        var created = mvc.post().uri("/api/v1/admin/groups")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"Some"}
+                        """)
+                .exchange();
+
+        assertThat(created).hasStatus(201);
+        assertThat(created).bodyJson().extractingPath("$.default_for_new_users").asBoolean().isFalse();
+    }
+
+    @Test
+    void updateGroupSwitchesTheDefaultFlagWithoutTouchingMembers() {
+        var group = saveGroup("Everyone");
+        saveMembership(group, analyst, UserGroupMembershipSource.MANUAL);
+
+        assertThat(putGroup(group, "{\"default_for_new_users\":true}")).hasStatus(200)
+                .bodyJson().extractingPath("$.default_for_new_users").asBoolean().isTrue();
+        assertThat(putGroup(group, "{\"name\":\"All\"}")).hasStatus(200)
+                .bodyJson().extractingPath("$.default_for_new_users").asBoolean().isTrue();
+        assertThat(putGroup(group, "{\"default_for_new_users\":false}")).hasStatus(200)
+                .bodyJson().extractingPath("$.default_for_new_users").asBoolean().isFalse();
+
+        assertThat(auditedDefaultFlags("USER_GROUP_UPDATED"))
+                .containsExactlyInAnyOrder("true", "true", "false");
+        assertThat(membershipRepository.findAllByGroup_Id(group.getId())).hasSize(1);
+    }
+
+    @Test
+    void updateGroupRefusesToMarkAScimManagedGroup() {
+        var group = saveGroup("From IdP");
+        group.setScimExternalId("ext-1");
+        userGroupRepository.save(group);
+
+        var result = putGroup(group, "{\"name\":\"Renamed\",\"default_for_new_users\":true}");
+
+        assertThat(result).hasStatus(409);
+        assertThat(result).bodyJson().extractingPath("$.error").asString()
+                .isEqualTo("USER_GROUP_DEFAULT_SCIM_MANAGED");
+        var stored = userGroupRepository.findById(group.getId()).orElseThrow();
+        assertThat(stored.isDefaultForNewUsers()).isFalse();
+        assertThat(stored.getName()).isEqualTo("From IdP");
+    }
+
+    private MvcTestResult putGroup(UserGroupEntity group, String body) {
+        return mvc.put().uri("/api/v1/admin/groups/" + group.getId())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .exchange();
+    }
+
+    private List<String> auditedDefaultFlags(String action) {
+        return jdbcTemplate.queryForList("""
+                select metadata ->> 'default_for_new_users' from audit_log
+                 where organization_id = ? and action = ?
+                """, String.class, primaryOrg.getId(), action);
     }
 
     private OrganizationEntity saveOrg(String name, String slug) {

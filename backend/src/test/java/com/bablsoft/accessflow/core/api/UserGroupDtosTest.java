@@ -102,4 +102,26 @@ class UserGroupDtosTest {
         assertThat(ex.userId()).isEqualTo(userId);
         assertThat(ex.getMessage()).contains(userId.toString()).contains(groupId.toString());
     }
+
+    @Test
+    void defaultForNewUsersIsOffOrUnsetInTheShorterConstructors() {
+        var id = UUID.randomUUID();
+        var now = Instant.parse("2026-05-28T12:00:00Z");
+
+        assertThat(new UserGroupView(id, id, "Eng", null, 0L, now, now, "ext-1").defaultForNewUsers())
+                .isFalse();
+        assertThat(new UserGroupView(id, id, "Eng", null, 0L, now, now, null, true).defaultForNewUsers())
+                .isTrue();
+        assertThat(new CreateUserGroupCommand(id, "Eng", null, "ext-1").defaultForNewUsers()).isNull();
+        assertThat(new UpdateUserGroupCommand("Eng", null, "ext-1").defaultForNewUsers()).isNull();
+    }
+
+    @Test
+    void userGroupDefaultScimManagedCarriesId() {
+        var id = UUID.randomUUID();
+        var ex = new UserGroupDefaultScimManagedException(id);
+
+        assertThat(ex.groupId()).isEqualTo(id);
+        assertThat(ex.getMessage()).contains(id.toString());
+    }
 }

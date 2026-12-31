@@ -41,6 +41,7 @@ class DefaultExternalUserDirectoryService implements ExternalUserDirectoryServic
     private final QuotaService quotaService;
     private final ApplicationEventPublisher eventPublisher;
     private final SessionRevocationService sessionRevocationService;
+    private final NewUserGroupAssigner newUserGroupAssigner;
 
     @Override
     @Transactional
@@ -70,7 +71,9 @@ class DefaultExternalUserDirectoryService implements ExternalUserDirectoryServic
         entity.setScimExternalId(command.scimExternalId());
         entity.setActive(command.active());
         applySystemRole(entity, command.defaultRole());
-        return UserViews.toView(userRepository.save(entity));
+        var saved = userRepository.save(entity);
+        newUserGroupAssigner.assign(saved);
+        return UserViews.toView(saved);
     }
 
     @Override

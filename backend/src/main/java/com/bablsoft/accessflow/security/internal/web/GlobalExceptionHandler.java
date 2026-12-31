@@ -82,6 +82,7 @@ import com.bablsoft.accessflow.core.api.UnsupportedLanguageException;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
 import com.bablsoft.accessflow.core.api.UserPreferenceInvalidException;
+import com.bablsoft.accessflow.core.api.UserGroupDefaultScimManagedException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
@@ -1246,6 +1247,15 @@ class GlobalExceptionHandler {
     ProblemDetail handleUserGroupNameAlreadyExists(UserGroupNameAlreadyExistsException ex) {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, msg("error.user_group_name_already_exists"));
         pd.setProperty("error", "USER_GROUP_NAME_ALREADY_EXISTS");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(UserGroupDefaultScimManagedException.class)
+    ProblemDetail handleUserGroupDefaultScimManaged(UserGroupDefaultScimManagedException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                msg("error.user_group_default_scim_managed"));
+        pd.setProperty("error", "USER_GROUP_DEFAULT_SCIM_MANAGED");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

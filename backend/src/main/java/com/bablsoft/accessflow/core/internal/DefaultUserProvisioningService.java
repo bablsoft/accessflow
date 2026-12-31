@@ -25,6 +25,7 @@ class DefaultUserProvisioningService implements UserProvisioningService {
     private final UserRepository userRepository;
     private final OrganizationRepository organizationRepository;
     private final RoleRepository roleRepository;
+    private final NewUserGroupAssigner newUserGroupAssigner;
 
     @Override
     @Transactional
@@ -63,7 +64,9 @@ class DefaultUserProvisioningService implements UserProvisioningService {
         entity.setRole(defaultRole);
         entity.setRoleRef(roleRepository.findByNameAndSystemTrue(defaultRole.name()).orElse(null));
         entity.setActive(true);
-        return toView(userRepository.save(entity));
+        var saved = userRepository.save(entity);
+        newUserGroupAssigner.assign(saved);
+        return toView(saved);
     }
 
     private UserView toView(UserEntity entity) {

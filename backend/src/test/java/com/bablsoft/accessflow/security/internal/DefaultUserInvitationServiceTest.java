@@ -229,7 +229,7 @@ class DefaultUserInvitationServiceTest {
         when(repository.save(any(UserInvitationEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(passwordEncoder.encode("password1")).thenReturn("ENCODED");
         var newUserId = UUID.randomUUID();
-        when(userAdminService.createUser(any(CreateUserCommand.class))).thenReturn(
+        when(userAdminService.createHumanUser(any(CreateUserCommand.class))).thenReturn(
                 new UserView(newUserId, "alice@example.com", "Alice",
                         UserRoleType.ANALYST, orgId, true, AuthProviderType.LOCAL, "ENCODED",
                         null, null, false, null));
