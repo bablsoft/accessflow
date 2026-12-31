@@ -94,16 +94,22 @@ test.describe('sidebar navigation', () => {
   test('the Help menu works from the keyboard and hands the focus back (#1469)', async ({ page }) => {
     await login(page);
     const button = page.getByRole('button', { name: 'Help and tours' });
-    const documentation = page.getByRole('menuitem', { name: 'Documentation' });
+    const first = page.getByRole('menuitem', { name: 'Getting started' });
+    // The arrow keys focus the link inside this entry, not the entry around it.
+    const documentation = page.getByRole('menuitem', { name: 'Documentation' }).getByRole('link');
     const shortcuts = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
     const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
 
+    // Its first entry is offered once the preferences are read, and so is the welcome card.
+    await expect(page.getByRole('region', { name: 'Getting started' })).toBeVisible();
     await button.press('Enter');
-    await expect(documentation).toBeFocused();
+    await expect(first).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(button).toBeFocused();
 
     await button.press('Enter');
+    await expect(first).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     await expect(documentation).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(shortcuts).toBeFocused();

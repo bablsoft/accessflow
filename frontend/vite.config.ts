@@ -208,6 +208,8 @@ export default defineConfig({
         'src/hooks/usePendingReviewCounts.ts',
         'src/hooks/usePreferencesSync.ts',
         'src/hooks/useOnboardingState.ts',
+        'src/hooks/useGettingStarted.ts',
+        'src/components/onboarding/GettingStartedCard.tsx',
         'src/hooks/useHelpChat.ts',
         'src/components/help/HelpMenu.tsx',
         'src/components/help/helpMenuItems.tsx',

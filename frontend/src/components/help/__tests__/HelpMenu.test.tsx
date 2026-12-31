@@ -2,32 +2,67 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import '@/i18n';
 import { DOCS_BASE_URL } from '@/config/docs';
+import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { buildHelpMenuItems } from '../helpMenuItems';
 
-const { availabilityMock } = vi.hoisted(() => ({ availabilityMock: vi.fn() }));
+const { availabilityMock, patchMock } = vi.hoisted(() => ({
+  availabilityMock: vi.fn(),
+  patchMock: vi.fn(),
+}));
 
 vi.mock('@/api/helpChat', async () => {
   const actual = await vi.importActual<typeof import('@/api/helpChat')>('@/api/helpChat');
   return { ...actual, fetchHelpChatAvailability: availabilityMock };
 });
 
+vi.mock('@/api/preferences', async () => {
+  const actual = await vi.importActual<typeof import('@/api/preferences')>('@/api/preferences');
+  return { ...actual, patchMyPreferences: patchMock };
+});
+
+const { preferenceKeys } = await import('@/api/preferences');
+const { useAuthStore } = await import('@/store/authStore');
 const { HelpMenu } = await import('../HelpMenu');
 const { HelpChatLauncher } = await import('../HelpChatLauncher');
 const { ShortcutProvider } = await import('@/shortcuts/ShortcutProvider');
 const { ShortcutCheatSheet } = await import('@/shortcuts/ShortcutCheatSheet');
 const { usePreferencesStore } = await import('@/store/preferencesStore');
 
-function renderMenu(withLauncher = false) {
+const Path = () => <div data-testid="path">{useLocation().pathname}</div>;
+
+function signIn(permissions: string[] | null) {
+  useAuthStore.setState({
+    user: permissions && {
+      id: 'u-1',
+      email: 'dana@example.com',
+      display_name: 'Dana',
+      role: 'Custom',
+      role_id: null,
+      permissions,
+      auth_provider: 'LOCAL',
+      totp_enabled: false,
+      platform_admin: false,
+      preferred_language: null,
+    },
+  });
+}
+
+function renderMenu(withLauncher = false, preferencesRead = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (preferencesRead) client.setQueryData(preferenceKeys.me(), { preferences: {} });
   render(
     <QueryClientProvider client={client}>
-      <ShortcutProvider>
-        <HelpMenu />
-        <ShortcutCheatSheet />
-        {withLauncher && <HelpChatLauncher />}
-      </ShortcutProvider>
+      <MemoryRouter initialEntries={['/queries']}>
+        <ShortcutProvider>
+          <HelpMenu />
+          <ShortcutCheatSheet />
+          {withLauncher && <HelpChatLauncher />}
+          <Path />
+        </ShortcutProvider>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -37,6 +72,8 @@ const button = () => screen.getByLabelText('Help and tours');
 describe('HelpMenu', () => {
   beforeEach(() => {
     availabilityMock.mockReset();
+    patchMock.mockReset().mockResolvedValue({ preferences: {} });
+    signIn(null);
     usePreferencesStore.setState({ helpChatOpen: false });
   });
 
@@ -113,6 +150,34 @@ describe('HelpMenu', () => {
     expect(button()).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('brings the welcome card back and opens the dashboard (#1470)', async () => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    signIn(SYSTEM_ROLE_PERMISSIONS.ANALYST);
+    renderMenu(false, true);
+    fireEvent.click(button());
+    fireEvent.click(await screen.findByText('Getting started'));
+    expect(screen.getByTestId('path')).toHaveTextContent('/dashboard');
+    await waitFor(() =>
+      expect(patchMock).toHaveBeenCalledExactlyOnceWith({
+        'onboarding.state': { welcome_dismissed: false },
+      }),
+    );
+  });
+
+  it.each([
+    ['a role that only reviews, whose sidebar has no Dashboard entry', ['QUERY_REVIEW'], true, true],
+    ['a user while the preferences are not read', SYSTEM_ROLE_PERMISSIONS.ANALYST, false, false],
+    ['an auditor, who does not land on the dashboard', SYSTEM_ROLE_PERMISSIONS.AUDITOR, true, false],
+    ['a user the card has nothing to say to', ['AUDIT_LOG_VIEW'], true, false],
+  ])('offers the welcome card or not: %s', async (_who, permissions, read, offered) => {
+    availabilityMock.mockResolvedValue({ enabled: false });
+    signIn(permissions);
+    renderMenu(false, read);
+    fireEvent.click(button());
+    await screen.findByText('Documentation');
+    expect(screen.queryByText('Getting started') !== null).toBe(offered);
+  });
+
   it('gives the focus back to its button when it closes', async () => {
     availabilityMock.mockResolvedValue({ enabled: false });
     renderMenu();
@@ -127,12 +192,25 @@ describe('HelpMenu', () => {
 
 describe('buildHelpMenuItems', () => {
   const t = ((key: string) => key) as unknown as TFunction;
-  const build = (assistantEnabled: boolean) =>
-    buildHelpMenuItems({ t, assistantEnabled, openShortcuts: vi.fn(), openAssistant: vi.fn() });
+  const build = (assistantEnabled: boolean, welcomeAvailable = false) =>
+    buildHelpMenuItems({
+      t,
+      assistantEnabled,
+      welcomeAvailable,
+      showWelcome: vi.fn(),
+      openShortcuts: vi.fn(),
+      openAssistant: vi.fn(),
+    });
 
   it('lists the entries in order', () => {
     expect(build(false).map((item) => item?.key)).toEqual(['documentation', 'shortcuts']);
     expect(build(true).map((item) => item?.key)).toEqual(['documentation', 'shortcuts', 'assistant']);
+    expect(build(true, true).map((item) => item?.key)).toEqual([
+      'getting-started',
+      'documentation',
+      'shortcuts',
+      'assistant',
+    ]);
   });
 
   it('opens the documentation unless the link itself was clicked', () => {

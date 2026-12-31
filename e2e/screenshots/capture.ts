@@ -50,6 +50,7 @@ import {
   confirmDeploymentExecutionViaApi,
   reportDeploymentOutcomeViaApi,
 } from '../helpers/deployments';
+import { dismissWelcomeViaApi } from '../helpers/preferences';
 import { seedDashboard } from './dashboardSeed';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -723,6 +724,9 @@ async function seedData() {
   } catch (e) {
     console.warn(`  [warn] governance domains: ${(e as Error).message}`);
   }
+
+  // #1470 — the welcome card would push the dashboard down in every capture that shows it.
+  await dismissWelcomeViaApi(api, adminToken);
 
   await api.dispose();
   return {

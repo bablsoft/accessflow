@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Button, Skeleton, Space, Tabs } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { Navigate, useSearchParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { PushApprovalsToggle } from '@/components/review/PushApprovalsToggle';
 import { QueryReviewsTab } from '@/pages/reviews/QueryReviewsTab';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
+import { useOnboardingState } from '@/hooks/useOnboardingState';
 import { usePendingReviewCounts } from '@/hooks/usePendingReviewCounts';
 import { useAuthStore } from '@/store/authStore';
 import { reviewKeys } from '@/api/reviews';
@@ -71,6 +72,15 @@ export function ReviewHubPage() {
 
   const requested = searchParams.get('tab');
   const active = resolveReviewHubTab(requested, user, domains);
+
+  // The *Open your review queue* step of the welcome card (#1470). On a direct visit this page
+  // renders before the stored state is read, and until then nothing can be recorded.
+  const { ready, markStep } = useOnboardingState();
+  const opened = active !== null && ready;
+  useEffect(() => {
+    if (opened) markStep('review_queue');
+  }, [opened, markStep]);
+
   if (!active) return null;
   // A `?tab=` the viewer may not see (or that does not exist) is replaced, so the URL never
   // lies about what is on screen. A bare `/reviews` is left alone.

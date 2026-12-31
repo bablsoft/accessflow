@@ -33,6 +33,7 @@ import {
   ResubmissionUnavailable,
 } from '@/components/review/ResubmissionBanner';
 import { datasourceKeys, getDatasource, listDatasources } from '@/api/datasources';
+import { dashboardKeys } from '@/api/dashboard';
 import { breakGlassSubmit, getQuery, queryKeys, submitQuery } from '@/api/queries';
 import { getBreakGlassEligibility, meKeys } from '@/api/me';
 import { apiErrorMessage, datasourceAccessDenial } from '@/utils/apiErrors';
@@ -212,6 +213,13 @@ function QueryEditor({
     },
   });
 
+  const refreshAfterSubmission = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
+    // Read again now, not on the way back: the dashboard would first show its old numbers, and
+    // *Submit your first query* as still to do (#1470).
+    void queryClient.invalidateQueries({ queryKey: dashboardKeys.summary(), refetchType: 'all' });
+  };
+
   const submitMutation = useMutation({
     mutationFn: () =>
       submitQuery({
@@ -228,7 +236,7 @@ function QueryEditor({
     // The statement as submitted: the editor may have moved on by the time the answer arrives.
     onMutate: () => ({ sql }),
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
+      refreshAfterSubmission();
       // The original now names the query that replaced it.
       if (original) {
         void queryClient.invalidateQueries({
@@ -267,7 +275,7 @@ function QueryEditor({
     mutationFn: () =>
       breakGlassSubmit({ datasource_id: ds!.id, sql, justification: breakGlassJustification }),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
+      refreshAfterSubmission();
       clearEditorDraft(userId);
       message.success({ content: t('editor.break_glass_success'), duration: 2.5 });
       setBreakGlassOpen(false);

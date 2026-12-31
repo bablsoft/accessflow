@@ -1,12 +1,17 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Dropdown, type MenuProps } from 'antd';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { fetchHelpChatAvailability, helpChatKeys } from '@/api/helpChat';
+import { useOnboardingState } from '@/hooks/useOnboardingState';
 import { normalizeKey } from '@/shortcuts/definitions';
 import { useShortcutSheet } from '@/shortcuts/useShortcut';
+import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
+import { homePathForUser } from '@/utils/homePath';
+import { resolvePersonas } from '@/utils/personas';
 import { buildHelpMenuItems } from './helpMenuItems';
 
 /** The top-bar Help menu (#1469), offered to every signed-in user. */
@@ -24,8 +29,26 @@ export function HelpMenu() {
     staleTime: 5 * 60_000,
   });
 
+  // The card is on the dashboard, so it is offered to everyone who lands there. That includes a
+  // reviewer whose sidebar has no Dashboard entry.
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const { ready, restoreWelcome } = useOnboardingState();
+  const hasWelcome = useMemo(
+    () =>
+      user !== null &&
+      homePathForUser(user) === '/dashboard' &&
+      Object.values(resolvePersonas(user, t)).some(Boolean),
+    [user, t],
+  );
+
   const items = buildHelpMenuItems({
     t,
+    welcomeAvailable: ready && hasWelcome,
+    showWelcome: () => {
+      restoreWelcome();
+      navigate('/dashboard');
+    },
     assistantEnabled: availability?.enabled === true,
     openShortcuts: () => setShortcutsOpen(true),
     openAssistant: () => setHelpChatOpen(true),
