@@ -43,6 +43,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -143,15 +144,45 @@ class DefaultUserInvitationServiceTest {
     @Test
     void inviteRejectsALivePendingInvitationForTheSameEmail() {
         smtpConfigured();
+        var pending = pendingInvitation("alice@example.com");
         when(repository.findByEmailForUpdate(orgId, "alice@example.com", UserInvitationStatusType.PENDING))
-                .thenReturn(Optional.of(pendingInvitation("alice@example.com")));
+                .thenReturn(Optional.of(pending));
 
         assertThatThrownBy(() -> service.invite(
                 new InviteUserCommand(" alice@example.com ", null, UserRoleType.ANALYST),
                 orgId, invitedBy))
-                .isInstanceOf(DuplicatePendingInvitationException.class);
+                .isInstanceOfSatisfying(DuplicatePendingInvitationException.class, ex ->
+                        assertThat(ex.invitationId()).isEqualTo(pending.getId()));
         verify(repository, never()).save(any());
         verifyNoInteractions(quotaService);
+    }
+
+    @Test
+    void inviteThatLosesARaceIsADuplicateAndSendsNoEmail() {
+        smtpConfigured();
+        doThrow(new DataIntegrityViolationException("insert", new IllegalStateException(
+                "duplicate key value violates unique constraint \"uq_user_invitations_pending_email\"")))
+                .when(repository).flush();
+
+        assertThatThrownBy(() -> service.invite(
+                new InviteUserCommand("alice@example.com", null, UserRoleType.ANALYST), orgId, invitedBy))
+                .isInstanceOfSatisfying(DuplicatePendingInvitationException.class, ex ->
+                        assertThat(ex.invitationId()).isNull());
+        verify(systemSmtpService, never()).sendSystemEmail(any(), any(), any(), any());
+    }
+
+    @Test
+    void inviteDoesNotReportAnotherViolationAsADuplicate() {
+        smtpConfigured();
+        for (var cause : new String[]{"violates foreign key constraint \"fk_other\"", null}) {
+            doThrow(new DataIntegrityViolationException("insert", new IllegalStateException(cause)))
+                    .when(repository).flush();
+
+            assertThatThrownBy(() -> service.invite(
+                    new InviteUserCommand("alice@example.com", null, UserRoleType.ANALYST), orgId, invitedBy))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+        verify(systemSmtpService, never()).sendSystemEmail(any(), any(), any(), any());
     }
 
     @Test

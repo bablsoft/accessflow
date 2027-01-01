@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException;
 import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
 import com.bablsoft.accessflow.core.api.SystemSmtpSendingConfig;
 import com.bablsoft.accessflow.core.api.SystemSmtpService;
+import com.bablsoft.accessflow.core.api.SystemSmtpUnavailableException;
 import com.bablsoft.accessflow.core.api.SystemSmtpView;
 import com.bablsoft.accessflow.core.internal.persistence.entity.SystemSmtpConfigEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.SystemSmtpConfigRepository;
@@ -16,11 +17,15 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -162,9 +167,33 @@ class DefaultSystemSmtpService implements SystemSmtpService {
             sender.send(message);
         } catch (MessagingException | UnsupportedEncodingException ex) {
             throw new SystemSmtpDeliveryException("System email composition failed", ex);
+        } catch (MailAuthenticationException ex) {
+            throw new SystemSmtpUnavailableException("System SMTP server refused the login", ex);
+        } catch (MailSendException ex) {
+            if (isConnectionFailure(ex) || connectionBroke(ex)) {
+                throw new SystemSmtpUnavailableException("System SMTP server is unreachable", ex);
+            }
+            throw new SystemSmtpDeliveryException("System email delivery failed", ex);
         } catch (RuntimeException ex) {
             throw new SystemSmtpDeliveryException("System email delivery failed", ex);
         }
+    }
+
+    /**
+     * {@code JavaMailSenderImpl} reports a failed connection as the cause and as the failure of the
+     * message. A refused message has no cause, and a failed close is not a failure of the message.
+     */
+    private static boolean isConnectionFailure(MailSendException ex) {
+        return ex.getCause() != null && ex.getFailedMessages().containsValue(ex.getCause());
+    }
+
+    /**
+     * A timeout or a reset connection while the message is being sent comes from an
+     * {@link IOException}. A refusal is a reply of the server, so it has none.
+     */
+    private static boolean connectionBroke(MailSendException ex) {
+        return ex.getFailedMessages().values().stream()
+                .anyMatch(failure -> NestedExceptionUtils.getMostSpecificCause(failure) instanceof IOException);
     }
 
     private InternetAddress buildFrom(SystemSmtpSendingConfig config) throws UnsupportedEncodingException {

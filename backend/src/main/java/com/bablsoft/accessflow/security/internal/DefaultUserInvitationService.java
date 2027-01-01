@@ -37,6 +37,7 @@ import com.bablsoft.accessflow.security.internal.persistence.entity.UserInvitati
 import com.bablsoft.accessflow.security.internal.persistence.repo.UserInvitationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Sort.Direction;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -67,6 +68,7 @@ class DefaultUserInvitationService implements UserInvitationService {
 
     private static final int TOKEN_BYTES = 32;
     private static final int MAX_GROUPS = 20;
+    private static final String PENDING_EMAIL_INDEX = "uq_user_invitations_pending_email";
     private static final SecureRandom RANDOM = new SecureRandom();
     /** The entity also holds the hash of the invitation token. */
     private static final Set<String> SORTABLE_PROPERTIES =
@@ -101,7 +103,7 @@ class DefaultUserInvitationService implements UserInvitationService {
         }
         var groupIds = requireGroups(command, organizationId);
         if (pending != null && !isExpired(pending)) {
-            throw new DuplicatePendingInvitationException();
+            throw new DuplicatePendingInvitationException(pending.getId());
         }
         var entity = pending;
         if (entity == null) {
@@ -159,10 +161,28 @@ class DefaultUserInvitationService implements UserInvitationService {
         entity.setStatus(UserInvitationStatusType.PENDING);
         entity.setExpiresAt(clock.instant().plus(properties.ttl()));
         entity.setInvitedByUserId(invitedByUserId);
-        var saved = repository.save(entity);
+        var saved = saveBeforeSending(entity);
         sendInvitationEmail(saved.getOrganizationId(), saved, token);
         return new IssuedInvitation(toView(saved, groupsNamedBy(List.of(saved), saved.getOrganizationId())),
                 token);
+    }
+
+    /**
+     * Writes the row now rather than at commit: two first invitations of one email have no row to
+     * lock, so the unique index decides, and it must do so before the second email goes out.
+     */
+    private UserInvitationEntity saveBeforeSending(UserInvitationEntity entity) {
+        try {
+            var saved = repository.save(entity);
+            repository.flush();
+            return saved;
+        } catch (DataIntegrityViolationException ex) {
+            var cause = ex.getMostSpecificCause().getMessage();
+            if (cause != null && cause.contains(PENDING_EMAIL_INDEX)) {
+                throw new DuplicatePendingInvitationException();
+            }
+            throw ex;
+        }
     }
 
     @Override

@@ -4304,6 +4304,8 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | `DELETE` | `/admin/users/{id}` | Deactivate user |
 | `GET` | `/admin/users/invitations` | List user invitations (paginated); optional `status` and `q` filters (#1491) |
 | `POST` | `/admin/users/invitations` | Invite a user by email, optionally into user groups (#1491) |
+| `POST` | `/admin/users/invitations/bulk` | Invite up to 100 people; returns per-row outcomes (#1492) |
+| `POST` | `/admin/users/invitations/bulk-action` | Resend or revoke up to 100 invitations; returns per-id outcomes (#1492) |
 | `POST` | `/admin/users/invitations/{id}/resend` | Reissue the token and resend the invitation email |
 | `DELETE` | `/admin/users/invitations/{id}` | Revoke a pending invitation |
 | `GET` | `/admin/service-accounts` | List the organization's service accounts, paginated, newest first; optional `managed_by=UI|BOOTSTRAP` (#871) *(`SERVICE_ACCOUNT_MANAGE`)* |
@@ -6869,6 +6871,7 @@ The checks run in this order: system SMTP, existing member, groups, pending invi
 **Response 409:** `DUPLICATE_PENDING_INVITATION` — an invitation for this email is pending and has not expired.
 **Response 409:** `QUOTA_EXCEEDED` — the organization has no free seat. Not checked for a reissue.
 **Response 422:** `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE` — set up the system SMTP first.
+**Response 502:** `SYSTEM_SMTP_DELIVERY_FAILED` — the email could not be delivered, and no invitation is created or reissued.
 
 #### GET /admin/users/invitations
 
@@ -6885,11 +6888,118 @@ Rotates the token (the previous emailed link stops working) and resends the emai
 
 **Response 200:** Updated invitation record.
 **Response 404:** Invitation not found.
-**Response 422:** `INVITATION_ALREADY_ACCEPTED` or `INVITATION_REVOKED`.
+**Response 422:** `INVITATION_ALREADY_ACCEPTED`, `INVITATION_REVOKED` or `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE`.
+**Response 502:** `SYSTEM_SMTP_DELIVERY_FAILED` — the email could not be delivered. The invitation is unchanged.
 
 #### DELETE /admin/users/invitations/{id}
 
 **Response 204** on success. Marks the invitation as `REVOKED` — accepting with the existing token returns `INVITATION_REVOKED`.
+
+#### POST /admin/users/invitations/bulk
+
+Invites up to 100 people in one call (#1492). Each row is handled on its own, by the same rules as `POST /admin/users/invitations`: a row that fails leaves nothing behind and does not affect the others.
+
+**Request body:**
+```json
+{
+  "role_id": "uuid",
+  "group_ids": ["uuid"],
+  "invitations": [
+    { "email": "alice@example.com" },
+    { "email": "bob@example.com", "display_name": "Bob", "role_id": "uuid", "group_ids": [] }
+  ]
+}
+```
+
+| Field | Notes |
+|---|---|
+| `role_id` | **Required.** The role of every row that does not name its own. |
+| `group_ids` | Optional, at most 20. The user groups of every row that does not send its own list. |
+| `invitations` | **Required**, 1–100 rows. |
+| `invitations[].email` | The address to invite. Spaces around it are ignored. A missing or malformed address is reported on its row. |
+| `invitations[].display_name` | Optional, at most 255 characters. |
+| `invitations[].role_id` | Optional. Replaces the batch role. |
+| `invitations[].group_ids` | Optional, at most 20. When present it **replaces** the batch list, so `[]` means no groups for this row. |
+
+**Response 200:** one result per row, in request order.
+```json
+{
+  "results": [
+    { "email": "alice@example.com", "status": "INVITED", "invitation_id": "uuid" },
+    {
+      "email": "bob@example.com",
+      "status": "ALREADY_MEMBER",
+      "error_code": "INVITATION_EMAIL_ALREADY_MEMBER",
+      "error": "A user with this email is already a member of your organization"
+    }
+  ]
+}
+```
+
+| `status` | When | `error_code` |
+|---|---|---|
+| `INVITED` | The invitation was created, or an expired one was reissued. Carries `invitation_id`. | — |
+| `ALREADY_MEMBER` | A user of the caller's organization has this email. | `INVITATION_EMAIL_ALREADY_MEMBER` |
+| `ALREADY_INVITED` | An invitation for this email is pending and has not expired. Carries its `invitation_id`, except when another request created it at the same moment. | `DUPLICATE_PENDING_INVITATION` |
+| `INVALID` | The email is missing, malformed or longer than 255 characters; it repeats an earlier row in any letter case; or the role or a group is unknown or belongs to another organization. | `INVALID_EMAIL`, `DUPLICATE_IN_REQUEST`, `ROLE_NOT_FOUND`, `USER_GROUP_NOT_FOUND` |
+| `FAILED` | The organization has no free seat (not checked for a reissue), the email could not be delivered, or the database refused a value, such as a NUL character in `display_name`. | `QUOTA_EXCEEDED`, `EMAIL_DELIVERY_FAILED`, `INVITATION_NOT_SAVED` |
+
+`email` is echoed as it was sent and is absent when the row had none, so match rows by position. `error` is in the caller's language. As with a single invitation, an email used only in another organization is `INVITED`.
+
+A pending invitation does not take a seat. With one free seat, all 100 rows can be `INVITED`; the quota is checked again when each person accepts.
+
+**When the mail server cannot be reached, stops answering or refuses the login**, no further email is attempted. That row is `FAILED` with `EMAIL_DELIVERY_FAILED`, and so is every later row whose email is valid and not a repeat. Nothing else is checked for those later rows, so one of them may turn out to be a member, or to name an unknown role, when you send it again. A server that refuses one recipient fails only that row.
+
+Emails are sent one after another before the response, so a large batch can outlast the read timeout of a proxy in front of AccessFlow. The server still finishes the batch. Sending the same request again is safe: a person who was already invited is answered `ALREADY_INVITED` and gets no second email. That is also the way to recover from a `5xx`: an unexpected error ends the call, but the rows handled before it stay invited. If the same request fails again, send the rows that are not invited yet in smaller batches to find the one that causes it.
+
+These problems fail the whole call before any row is handled:
+
+**Response 400:** `VALIDATION_ERROR` — no rows or more than 100, no `role_id`, more than 20 groups in a list, or a `display_name` that is too long.
+**Response 403:** `INVITATION_GROUPS_FORBIDDEN` — the batch or any row names a group and the caller does not hold `GROUP_MANAGE`.
+**Response 422:** `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE` — set up the system SMTP first.
+
+#### POST /admin/users/invitations/bulk-action
+
+Resends or revokes up to 100 invitations (#1492), each on its own and by the rules of the single endpoints.
+
+**Request body:**
+```json
+{
+  "invitation_ids": ["uuid", "uuid"],
+  "action": "RESEND"
+}
+```
+
+`invitation_ids` is **required** (1–100 entries). `action` is **required**: `RESEND` or `REVOKE`. A repeated id is handled once and answered once.
+
+**Response 200:** one result per distinct id, in request order.
+```json
+{
+  "results": [
+    { "invitation_id": "uuid", "status": "SUCCESS" },
+    {
+      "invitation_id": "uuid",
+      "status": "INVALID_STATE",
+      "error_code": "INVITATION_ALREADY_ACCEPTED",
+      "error": "Invitation has already been accepted"
+    }
+  ]
+}
+```
+
+| `status` | When | `error_code` |
+|---|---|---|
+| `SUCCESS` | The invitation was resent or revoked. Revoking a revoked invitation also succeeds. | — |
+| `NOT_FOUND` | The invitation does not exist or belongs to another organization. | `INVITATION_NOT_FOUND` |
+| `INVALID_STATE` | The invitation was accepted, or a revoked one was to be resent. | `INVITATION_ALREADY_ACCEPTED`, `INVITATION_REVOKED` |
+| `FAILED` | The email could not be delivered. The invitation is unchanged. | `EMAIL_DELIVERY_FAILED` |
+
+When the mail server cannot be reached, stops answering or refuses the login, that id and every later one is `FAILED` without another attempt. Those later ids are not looked up, so `FAILED` does not say that the invitation exists or can be resent.
+
+A large `RESEND` can outlast the read timeout of a proxy, as a bulk invite can, but **repeating it is not harmless**: everyone gets another email, and the link in the previous one stops working. After a timeout the server still finishes the batch, so wait until the `expires_at` values in the list stop changing. Then repeat the call only for the invitations whose `expires_at` did not move. The same check helps after a `5xx`.
+
+**Response 400:** `VALIDATION_ERROR` — no ids or more than 100, or a missing or unknown `action`.
+**Response 422:** `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE` — for `RESEND` only; a revocation sends no email.
 
 ### Setup wizard (`/auth/setup`)
 

@@ -512,7 +512,8 @@ two different UUIDs.
 
 **Invitations (#1491):** adding a person to a user group grants everything the group grants, so an
 invitation that names groups needs `GROUP_MANAGE` like any other membership change; a custom role with
-only `USER_MANAGE` gets `403 INVITATION_GROUPS_FORBIDDEN` and can still invite without groups. The
+only `USER_MANAGE` gets `403 INVITATION_GROUPS_FORBIDDEN` and can still invite without groups. For
+that role a bulk invite (#1492) is refused as a whole when its batch list or any row names a group. The
 answer `409 INVITATION_EMAIL_ALREADY_MEMBER` is given only for the caller's own organization: an email
 used in another one gets the same answer as an unknown address, so the endpoint never reveals it.
 That person cannot accept, because an email belongs to one account in the whole deployment.
