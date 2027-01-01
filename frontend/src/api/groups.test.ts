@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock('./client', () => ({ apiClient: { get, post, put } }));
 
-import { createGroup, groupKeys, listGroups, updateGroup } from './groups';
+import { createGroup, groupKeys, listAllGroups, listGroups, updateGroup } from './groups';
 
 describe('api/groups', () => {
   beforeEach(() => {
@@ -20,6 +20,22 @@ describe('api/groups', () => {
   it('listGroups omits unset filters', async () => {
     await listGroups();
     expect(get).toHaveBeenCalledWith('/api/v1/admin/groups', { params: {} });
+  });
+
+  it('listAllGroups reads every page', async () => {
+    get.mockImplementation((_url: string, { params }: { params: { page: number } }) =>
+      Promise.resolve({ data: { content: [{ id: `g-${params.page}` }], total_pages: 3 } }),
+    );
+    expect((await listAllGroups()).map((group) => group.id)).toEqual(['g-0', 'g-1', 'g-2']);
+    expect(get).toHaveBeenLastCalledWith('/api/v1/admin/groups', {
+      params: { page: 2, size: 500, sort: 'name,asc' },
+    });
+  });
+
+  it('listAllGroups asks once when there are none', async () => {
+    get.mockResolvedValue({ data: { content: [], total_pages: 0 } });
+    expect(await listAllGroups()).toEqual([]);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('sends the default-group flag on create and update', async () => {

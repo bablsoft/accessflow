@@ -19,7 +19,7 @@ interface BulkRun {
 }
 
 /** The server may have finished the batch although its answer did not arrive. */
-const isUncertain = (err: unknown) =>
+export const isUncertain = (err: unknown) =>
   axios.isAxiosError(err) && (err.response?.status ?? 500) >= 500;
 
 /**

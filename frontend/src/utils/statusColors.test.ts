@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   apiResponseDiffKindColor,
   apiConnectorHealthColor,
+  bulkInviteStatusColor,
   invitationStatusColor,
   apiDriftFindingKindColor,
   accessGrantStatusColor,
@@ -249,5 +250,15 @@ describe('invitationStatusColor', () => {
     expect(invitationStatusColor('ACCEPTED').fg).toBe('var(--risk-low)');
     expect(invitationStatusColor('EXPIRED').fg).toBe('var(--status-warn)');
     expect(invitationStatusColor('REVOKED').fg).toBe('var(--fg-muted)');
+  });
+});
+
+describe('bulkInviteStatusColor', () => {
+  it('keeps people who need nothing more neutral and marks a failure as bad', () => {
+    expect(bulkInviteStatusColor('INVITED').fg).toBe('var(--risk-low)');
+    expect(bulkInviteStatusColor('ALREADY_MEMBER').fg).toBe('var(--fg-muted)');
+    expect(bulkInviteStatusColor('ALREADY_INVITED').fg).toBe('var(--fg-muted)');
+    expect(bulkInviteStatusColor('INVALID').fg).toBe('var(--status-warn)');
+    expect(bulkInviteStatusColor('FAILED').fg).toBe('var(--risk-crit)');
   });
 });
