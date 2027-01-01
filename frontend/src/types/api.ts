@@ -3844,7 +3844,8 @@ export interface CreateUserGroupInput {
 
 export interface UpdateUserGroupInput {
   name?: string;
-  description?: string | null;
+  /** An empty string clears it. Not nullable: the server reads null as "unchanged". */
+  description?: string;
 }
 
 export interface UserGroupMember {

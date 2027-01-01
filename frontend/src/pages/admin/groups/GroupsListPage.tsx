@@ -258,7 +258,7 @@ export function GroupsListPage() {
                 id: editingGroup.id,
                 input: {
                   name: values.name,
-                  description: values.description?.trim() ? values.description : null,
+                  description: values.description?.trim() ? values.description : '',
                 },
               });
             })

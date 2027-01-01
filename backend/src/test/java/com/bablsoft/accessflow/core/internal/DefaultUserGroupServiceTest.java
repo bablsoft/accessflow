@@ -25,6 +25,8 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -178,6 +180,30 @@ class DefaultUserGroupServiceTest {
         assertThat(group.isDefaultForNewUsers()).isFalse();
         verify(membershipRepository, never()).save(any());
         verify(membershipRepository, never()).delete(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    void updateGroupClearsTheDescriptionWhenBlank(String blank) {
+        var group = group("Engineers");
+        group.setDescription("Reviews prod-billing");
+        when(userGroupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+
+        var view = service.updateGroup(group.getId(), orgId, new UpdateUserGroupCommand(null, blank));
+
+        assertThat(view.description()).isNull();
+        assertThat(group.getDescription()).isNull();
+    }
+
+    @Test
+    void updateGroupKeepsTheDescriptionWhenNull() {
+        var group = group("Engineers");
+        group.setDescription("Reviews prod-billing");
+        when(userGroupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+
+        service.updateGroup(group.getId(), orgId, new UpdateUserGroupCommand("Engineers", null));
+
+        assertThat(group.getDescription()).isEqualTo("Reviews prod-billing");
     }
 
     @Test

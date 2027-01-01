@@ -4916,7 +4916,7 @@ See [docs/05-backend.md → "Default groups for new users"](05-backend.md#defaul
 { "name": "Billing Reviewers v2", "description": "Updated", "default_for_new_users": true }
 ```
 
-All fields are optional, and an omitted field stays as it is.
+All fields are optional, and an omitted or `null` field stays as it is. To clear the description, send an empty string: a blank `description` is stored as `null`.
 
 **Response 200:** `UserGroup` envelope.
 **Response 404:** `error: USER_GROUP_NOT_FOUND`.
