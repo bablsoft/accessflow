@@ -32,15 +32,21 @@ export function DetailLoadError({ failure, backTo }: DetailLoadErrorProps) {
   );
 }
 
+interface DetailRefreshErrorProps {
+  failure: LoadFailure;
+  /** Names what failed, where it is only a part of the page. */
+  title?: string;
+}
+
 /**
  * Above the content of a detail page whose item was read before, when reading it again failed: the
  * content stays, and this says that it may be out of date.
  */
-export function DetailRefreshError({ failure }: { failure: LoadFailure }) {
+export function DetailRefreshError({ failure, title }: DetailRefreshErrorProps) {
   const { t } = useTranslation();
   return (
     <LoadError
-      title={t('route_status.refresh_error')}
+      title={title ?? t('route_status.refresh_error')}
       description={
         isNotFoundError(failure.error) ? t('route_status.resource.description') : undefined
       }

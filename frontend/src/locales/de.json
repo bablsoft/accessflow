@@ -7481,6 +7481,7 @@
       "empty": "Noch nichts deployt",
       "emptyDescription": "Sobald ein Deployment ausgeführt wird, erscheint hier die Version, die es auf die jeweilige Umgebung gebracht hat.",
       "emptyFiltered": "Keine Umgebungen entsprechen diesen Filtern",
+      "loadError": "Bereitgestellte Versionen konnten nicht geladen werden",
       "tabEmpty": "Noch keine Umgebungen — fügen Sie eine im Tab „Umgebungen“ hinzu",
       "upToDate": "Aktuell",
       "driftBehind": "Hinter dem neuesten Stand",

@@ -7481,6 +7481,7 @@
       "empty": "Rien de déployé pour le moment",
       "emptyDescription": "Dès qu'un déploiement s'exécute, la version qu'il a installée sur chaque environnement apparaît ici.",
       "emptyFiltered": "Aucun environnement ne correspond à ces filtres",
+      "loadError": "Impossible de charger les versions déployées",
       "tabEmpty": "Aucun environnement pour le moment — ajoutez-en un dans l'onglet Environnements",
       "upToDate": "À jour",
       "driftBehind": "En retard sur la dernière version",

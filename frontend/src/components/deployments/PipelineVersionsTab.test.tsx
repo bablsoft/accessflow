@@ -186,7 +186,7 @@ describe('PipelineVersionsTab', () => {
     listPipelineEnvironmentVersionsMock.mockRejectedValue(new Error('boom'));
     render(wrap(<PipelineVersionsTab pipelineId="pipe-1" />));
 
-    expect(await screen.findByText('Deployment governance request failed')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load the deployed versions')).toBeInTheDocument();
     expect(
       screen.queryByText('No environments yet — add one on the Environments tab'),
     ).not.toBeInTheDocument();

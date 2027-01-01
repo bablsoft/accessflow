@@ -7481,6 +7481,7 @@
       "empty": "Nothing deployed yet",
       "emptyDescription": "As soon as a deployment executes, the version it put on each environment shows up here.",
       "emptyFiltered": "No environments match these filters",
+      "loadError": "Could not load the deployed versions",
       "tabEmpty": "No environments yet — add one on the Environments tab",
       "upToDate": "Up to date",
       "driftBehind": "Behind latest",

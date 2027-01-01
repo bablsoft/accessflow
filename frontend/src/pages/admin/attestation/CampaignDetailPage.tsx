@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Skeleton, Space } from 'antd';
+import { App, Button, Pagination, Skeleton, Space } from 'antd';
 import {
   ArrowLeftOutlined,
   CloseCircleOutlined,
@@ -193,7 +193,7 @@ export default function CampaignDetailPage() {
         }
       />
       {loadFailure && (
-        <div className="u-px-6 u-pt-4">
+        <div className="u-px-gutter u-pt-4">
           <DetailRefreshError failure={loadFailure} />
         </div>
       )}
@@ -227,6 +227,18 @@ export default function CampaignDetailPage() {
               onRetry={itemsFailure.retry}
             />
           </div>
+        )}
+        {/* A later page that fails has no table, so its pager is the only way back. */}
+        {!itemsQuery.data && itemsFailure && page > 0 && (
+          <Pagination
+            className="u-px-4"
+            align="end"
+            pageSize={PAGE_SIZE}
+            showSizeChanger={false}
+            current={page + 1}
+            total={campaign.total_items}
+            onChange={(p) => setPage(p - 1)}
+          />
         )}
         {!itemsQuery.data ? (
           !itemsFailure && <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />

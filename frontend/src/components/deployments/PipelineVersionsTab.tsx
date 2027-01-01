@@ -91,7 +91,7 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
   if (!matrixQuery.data && loadFailure) {
     return (
       <LoadError
-        title={t('deploygov.error')}
+        title={t('deploygov.versions.loadError')}
         error={loadFailure.error}
         retrying={loadFailure.retrying}
         onRetry={loadFailure.retry}
@@ -101,7 +101,9 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
 
   return (
     <div className="u-flex u-col u-gap-3">
-      {loadFailure && <DetailRefreshError failure={loadFailure} />}
+      {loadFailure && (
+        <DetailRefreshError failure={loadFailure} title={t('deploygov.versions.loadError')} />
+      )}
       {/* Every environment comes back, including ones never deployed to — those render "—" and a
           "Never deployed" chip. The empty state below only fires when the pipeline has no
           environments configured at all. Server order (sort_order, then name) is authoritative. */}

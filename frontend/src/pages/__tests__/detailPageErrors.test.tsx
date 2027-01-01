@@ -148,7 +148,7 @@ describe('a detail page whose item cannot be read', () => {
 });
 
 /** [path, url of the item, item, a text that only the loaded page has] */
-const LOADED: [path: string, url: string, item: unknown, text: string][] = [
+const LOADED: [path: string, url: string, item: unknown, text: string, title?: string][] = [
   [
     `/admin/groups/${ID}`,
     `/groups/${ID}`,
@@ -174,15 +174,36 @@ const LOADED: [path: string, url: string, item: unknown, text: string][] = [
       },
     ],
     'staging-eu',
+    'Could not load the deployed versions',
   ],
 ];
 
+const AT = '2026-05-01T10:00:00Z';
+const COMMON = { id: ID, name: 'Item', created_at: AT, updated_at: AT, active: true };
+
+/** The other pages: [path, url of the item, the least item that the page can show] */
+const BANNER_ONLY: [path: string, url: string, item: unknown][] = [
+  [`/queries/${ID}`, `/queries/${ID}`, { ...COMMON, status: 'EXECUTED', query_type: 'SELECT', sql_text: 'SELECT 1', datasource: { id: 'd', name: 'db' }, submitted_by: { id: 'u-2', email: 'bo@example.com', display_name: 'Bo' }, review_decisions: [] }],
+  [`/reviews/${ID}/decide`, `/queries/${ID}`, { ...COMMON, status: 'PENDING_REVIEW', query_type: 'SELECT', sql_text: 'SELECT 1', datasource: { id: 'd', name: 'db' }, submitted_by: { id: 'u-2', email: 'bo@example.com', display_name: 'Bo' }, review_decisions: [] }],
+  [`/datasources/${ID}/settings`, `/datasources/${ID}`, { ...COMMON, db_type: 'POSTGRESQL', host: 'h', port: 5432, read_replicas: [] }],
+  [`/api-requests/${ID}`, `/api-requests/${ID}`, { ...COMMON, status: 'EXECUTED', verb: 'GET', request_path: '/pets', submitted_by_user_id: 'u-2', review_decisions: [], decisions: [] }],
+  [`/api-connectors/${ID}/settings`, `/api-connectors/${ID}`, { ...COMMON, protocol: 'REST', base_url: 'https://api.example.com', auth_method: 'NONE' }],
+  [`/deployments/${ID}`, `/deployment-requests/${ID}`, { ...COMMON, status: 'REJECTED', version: '1.0.0', environment_id: 'e', pipeline_id: 'p', decisions: [], linked_queries: [] }],
+  [`/deployment-metrics/${ID}`, `/environment-versions`, []],
+  [`/request-groups/${ID}`, `/request-groups/${ID}`, { ...COMMON, status: 'REJECTED', submitted_by_user_id: 'u-2', items: [], decisions: [] }],
+  [`/schema-change-sets/${ID}`, `/schema-change-sets/${ID}`, { ...COMMON, status: 'DRAFT', pipeline_id: 'p', statements: [] }],
+  [`/admin/deployment-pipelines/${ID}`, `/deployment-pipelines/${ID}`, { ...COMMON, provider: 'GITHUB', environments: [] }],
+  [`/admin/organizations/${ID}`, `/organizations/${ID}`, { ...COMMON, slug: 'acme' }],
+  [`/admin/service-accounts/${ID}`, `/service-accounts/${ID}`, { ...COMMON, display_name: 'Bot', email: 'bot@example.com', managed_by: 'UI', api_keys: [] }],
+  [`/admin/ai-configs/${ID}`, `/ai-configs/${ID}`, { ...COMMON, provider: 'OPENAI', model: 'm' }],
+];
+
 describe('a detail page that fails to refresh', () => {
-  it.each(LOADED)('%s keeps the item, says so, and recovers', async (path, url, item, text) => {
+  it.each(LOADED)('%s keeps the item, says so, and recovers', async (path, url, item, text, title = 'Could not refresh this page') => {
     apiClient.defaults.adapter = answer(url, item);
     open(path);
     expect(await screen.findByText(text, {}, LAZY)).toBeInTheDocument();
-    expect(screen.queryByText('Could not refresh this page')).toBeNull();
+    expect(screen.queryByText(title)).toBeNull();
 
     apiClient.defaults.adapter = (config) =>
       config.url?.endsWith(url)
@@ -190,14 +211,38 @@ describe('a detail page that fails to refresh', () => {
         : answer(url, item)(config);
     await refetch();
     // Exactly one: a page and a tab that read the same query must not both say it.
-    expect(await screen.findAllByText('Could not refresh this page')).toHaveLength(1);
+    expect(await screen.findAllByText(title)).toHaveLength(1);
     expect(screen.getByText('database is on fire')).toBeInTheDocument();
     expect(screen.getByText(text)).toBeInTheDocument();
 
     apiClient.defaults.adapter = answer(url, item);
     fireEvent.click(screen.getByText('Retry'));
-    await waitFor(() => expect(screen.queryByText('Could not refresh this page')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(title)).toBeNull());
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it.each(BANNER_ONLY)('%s says once that it could not refresh', async (path, url, item) => {
+    const others = refuse(404, '');
+    apiClient.defaults.adapter = (config) =>
+      config.url?.endsWith(url) ? answer(url, item)(config) : others(config);
+    open(path);
+    await waitFor(
+      () =>
+        expect(
+          (app.client as QueryClient)
+            .getQueryCache()
+            .findAll()
+            .some((q) => q.state.data === item),
+        ).toBe(true),
+      LAZY,
+    );
+    expect(screen.queryByText('Could not refresh this page')).toBeNull();
+
+    apiClient.defaults.adapter = (config) =>
+      config.url?.endsWith(url) ? refuse(500, 'down')(config) : others(config);
+    await refetch();
+    expect(await screen.findAllByText('Could not refresh this page')).toHaveLength(1);
+    expect(screen.queryByText('Could not load this page')).toBeNull();
   });
 
   it('says that the item is gone when the refresh answers 404, without losing a draft', async () => {
@@ -300,6 +345,49 @@ describe('a detail page whose item loads but whose list does not', () => {
       expect(screen.getByText(text)).toBeInTheDocument();
     },
   );
+});
+
+describe('the parts of a page that load on their own', () => {
+  it('shows a loading group while only its members have failed', async () => {
+    apiClient.defaults.adapter = (config) =>
+      config.url?.endsWith('/members') ? refuse(500, 'down')(config) : new Promise(() => {});
+    open(`/admin/groups/${ID}`);
+    await waitFor(
+      () =>
+        expect(
+          (app.client as QueryClient).getQueryState(['groups', 'members', ID])?.status,
+        ).toBe('error'),
+      LAZY,
+    );
+    expect(document.querySelector('.ant-skeleton')).not.toBeNull();
+  });
+
+  it('leads back from a page of campaign items that fails', async () => {
+    const campaign = { id: ID, name: 'Q4 review', scope: 'ORGANIZATION', status: 'OPEN', total_items: 21 };
+    const item = (name: string) => ({
+      id: name,
+      subject_user_email: name,
+      subject_user_display_name: 'Bo',
+      decision: 'PENDING',
+      usage_recommendation: null,
+    });
+    apiClient.defaults.adapter = (config) => {
+      if (!config.url?.endsWith('/items')) return answer(`/${ID}`, campaign)(config);
+      return (config.params as { page: number }).page === 0
+        ? answer('/items', { content: [item('first@example.com')], total_elements: 21 })(config)
+        : refuse(500, 'down')(config);
+    };
+    open(`/admin/attestation/${ID}`);
+    await screen.findByText('first@example.com', {}, LAZY);
+
+    fireEvent.click(document.querySelector('.ant-pagination-item-2 a')!);
+    expect(await screen.findByText('Could not load the campaign items')).toBeInTheDocument();
+    expect(screen.queryByText('first@example.com')).toBeNull();
+
+    fireEvent.click(document.querySelector('.ant-pagination-item-1 a')!);
+    expect(await screen.findByText('first@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load the campaign items')).toBeNull();
+  });
 });
 
 describe('a path with no route', () => {

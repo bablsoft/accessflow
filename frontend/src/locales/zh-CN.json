@@ -7481,6 +7481,7 @@
       "empty": "暂无部署",
       "emptyDescription": "部署一经执行，它在各环境上留下的版本便会显示在此处。",
       "emptyFiltered": "没有环境匹配这些筛选条件",
+      "loadError": "无法加载已部署的版本",
       "tabEmpty": "暂无环境——请在“环境”标签页中添加",
       "upToDate": "已是最新",
       "driftBehind": "落后于最新版本",

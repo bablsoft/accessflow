@@ -196,13 +196,13 @@ export function GroupDetailPage() {
         }
       />
       {loadFailure && (
-        <div className="u-px-6 u-pt-4">
+        <div className="u-px-gutter u-pt-4">
           <DetailRefreshError failure={loadFailure} />
         </div>
       )}
 
       {groupQuery.data && membersFailure && (
-        <div className="u-px-6 u-pt-4">
+        <div className="u-px-gutter u-pt-4">
           <LoadError
             title={t('admin.groups.members_load_error')}
             error={membersFailure.error}
@@ -211,9 +211,9 @@ export function GroupDetailPage() {
           />
         </div>
       )}
-      {!groupQuery.data || !membersQuery.data ? (
-        !membersFailure && <Skeleton active />
-      ) : membersQuery.data.length === 0 ? (
+      {!groupQuery.data || (!membersQuery.data && !membersFailure) ? (
+        <Skeleton active />
+      ) : !membersQuery.data ? null : membersQuery.data.length === 0 ? (
         <EmptyState
           title={t('admin.groups.members_empty.title')}
           description={t('admin.groups.members_empty.description')}

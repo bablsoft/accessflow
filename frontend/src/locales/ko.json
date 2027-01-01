@@ -7481,6 +7481,7 @@
       "empty": "아직 배포된 것이 없습니다",
       "emptyDescription": "배포가 실행되면 각 환경에 배포된 버전이 여기에 표시됩니다.",
       "emptyFiltered": "필터와 일치하는 환경이 없습니다",
+      "loadError": "배포된 버전을 불러오지 못했습니다",
       "tabEmpty": "아직 환경이 없습니다 — 환경 탭에서 추가하세요",
       "upToDate": "최신 상태",
       "driftBehind": "최신보다 뒤처짐",

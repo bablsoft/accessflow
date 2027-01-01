@@ -351,7 +351,7 @@ export default function DeploymentDetailPage() {
         actions={<Button onClick={() => navigate('/deployments')}>{t('common.back')}</Button>}
       />
       {request && loadFailure && (
-        <div className="u-px-6 u-pt-4">
+        <div className="u-px-gutter u-pt-4">
           <DetailRefreshError failure={loadFailure} />
         </div>
       )}

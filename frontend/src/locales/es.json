@@ -7481,6 +7481,7 @@
       "empty": "Aún no hay nada desplegado",
       "emptyDescription": "En cuanto se ejecute un despliegue, la versión que deje en cada entorno aparecerá aquí.",
       "emptyFiltered": "Ningún entorno coincide con estos filtros",
+      "loadError": "No se pudieron cargar las versiones desplegadas",
       "tabEmpty": "Aún no hay entornos: añada uno en la pestaña Entornos",
       "upToDate": "Al día",
       "driftBehind": "Por detrás de la última",
