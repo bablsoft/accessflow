@@ -2098,7 +2098,8 @@ A dry run answers a refusal with a plain `403 FORBIDDEN`. It does not say whethe
 help, so the notice offers none. Never guess it from the user's permissions.
 
 **Offline.** `createQueryClient` sets `networkMode: 'always'` for mutations. With TanStack Query's default, a
-mutation started offline waits without a word and is sent when the connection is back.
+mutation started offline waits without a word and is sent when the connection is back. Only
+`usePreferenceValue` keeps that default: a preference shows at once and may be stored later.
 
 Every request made with `responseType: 'blob'` (the CSV / PDF exports, the result export, attestation
 evidence, the API-response download) receives their error body as a `Blob`. A response interceptor in

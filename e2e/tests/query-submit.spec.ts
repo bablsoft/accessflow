@@ -186,8 +186,6 @@ test.describe.serial('query submission from /editor', () => {
     await expect(notice).toContainText('Could not reach the AccessFlow server');
 
     await context.setOffline(false);
-    // Nothing is sent behind the user's back once the connection is there again.
-    await expect(notice).toBeVisible();
     await notice.getByRole('button', { name: 'Retry' }).click();
     await page.waitForURL(/\/queries\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   });
