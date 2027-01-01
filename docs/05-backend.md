@@ -4239,8 +4239,8 @@ looked at statement by statement, whatever it starts with:
    not change all of them it is `ROWS_DIFFER`. Without a primary key such a statement is
    `UNSTABLE_ROWS`.
 3. The same rows are read again by primary key ([how](#change-ledger-read-back)), and each one must be
-   found. After a `DELETE` on PostgreSQL they must be gone; MySQL and MariaDB are not asked
-   ([why](#change-ledger-deleted)).
+   found after an `UPDATE` and none after a `DELETE`. On MariaDB the read after a `DELETE` is sometimes
+   left out ([when](#change-ledger-deleted)).
 4. `prepare` stores the change set in its own AccessFlow transaction as `PENDING`; the customer
    transaction commits; `confirm` marks the set `COMMITTED`.
 
@@ -4320,39 +4320,56 @@ read in the same batch takes it, and on MySQL so does a catalog lookup. If anoth
 committed a change before the rows were locked, and the statement left that row as it was, a plain read
 would return the older values and the record would blame the statement for a change it did not make.
 `FOR UPDATE` always returns the current row. `FORCE INDEX (PRIMARY)` keeps it to the rows that are
-already locked: a server that looks at the whole table to find them would lock all of it.
+already locked: a server that looks at the whole table to find them would lock all of it. After a
+`DELETE` the read takes no lock. A transaction always sees its own deletes, and with the rows gone a lock
+would only hold their neighbours.
 
-<a id="change-ledger-deleted"></a>**After a `DELETE` on MySQL and MariaDB there is no second read (#1931).**
-Either kind would do harm. A plain one takes the transaction's snapshot, and a MariaDB server with
-`innodb_snapshot_isolation` (on by default in recent versions, 12.2 for one) then fails any later
-statement of the batch that meets a row someone else has changed since (error 1020). A locking one would
-hold the neighbours of the deleted rows.
+<a id="change-ledger-deleted"></a>**When a `DELETE` is checked by its count (#1931).** The read after a
+`DELETE` is there because an equal count does not prove equal rows. But a plain read takes the
+transaction's snapshot, and a MariaDB server with `innodb_snapshot_isolation` (on by default in recent
+versions, 12.2 for one) then fails any later statement of the batch that meets a row someone else has
+changed since (error 1020, *Record has changed since last read*). So with that setting on,
+`DataChangeTableReader.looksForDeletedRows` leaves the read out where the count does prove the rows. The
+rows read are locked, so nobody else can change them. If each of them also still meets the `WHERE` when
+its turn comes, each is deleted, and an equal count leaves room for no other row. That holds when:
 
-The affected-row count has to be proof enough. No trigger can put a row back there, because the server
-refuses a trigger that changes the table being deleted from. What is left are deletes that remove as
-many rows as were read, but not the same ones. `DataChangeTableReader.needsKeysToProve` finds them, and
-when the table has a primary key they run on the keys that were read, as in step 2:
+- the statement is `DELETE FROM table WHERE …` and nothing more. `DELETE IGNORE` skips a row it cannot
+  delete, and `FOR PORTION OF` puts the rest of the row back;
+- the `WHERE` reads only columns and constants: no function, no variable, no subquery. A trigger can set
+  a variable, the time zone or the clock while the statement runs;
+- the `WHERE` names no column whose value can move in the meantime: one in a foreign key with
+  `ON DELETE SET NULL`, or `ON UPDATE CASCADE` or `SET NULL`, because a cascade can come back to the
+  table; a generated column, which can depend on one; a `TIMESTAMP` or a `TIME`, which the server
+  converts with the time zone or the clock. The name is looked for anywhere in the text, so a literal
+  that contains it counts as well.
 
-- a foreign key of the table that a cascade can come back through (`ON DELETE SET NULL`, or
-  `ON UPDATE CASCADE` / `SET NULL`): deleting one row can change another, and the `WHERE` then picks a
-  different one. The table it references must itself have a foreign key with a cascade; a table that
-  references itself does. A table the database user has no rights on is not listed, so a cascade through
-  it is not noticed;
-- a `WHERE` that reads a session variable, which a trigger can set;
-- `DELETE IGNORE`, which skips a row it cannot delete.
-
-PostgreSQL keeps the second read: a trigger can put a row back there, and a plain read does no harm.
+No trigger can put a row back: MariaDB refuses one that changes the table being deleted from. In every
+other case the read stays, and with the setting on, so does error 1020 for a later statement of the batch:
+the execution fails and is rolled back, and nothing wrong is recorded. An `UPDATE` is not affected, as a
+read that locks takes no snapshot.
 
 <a id="change-ledger-keys"></a>**What a key is compared as (#1931).** The value that is sent must equal the
 stored one, or the row is not found again. `DataChangeTableReader.readKey` therefore does not always use
-the Java type that the driver suggests:
+the Java type that the driver suggests. On PostgreSQL:
 
 | Key column | Sent as |
 |---|---|
-| any, on PostgreSQL | its text, without a type, like a literal |
-| `FLOAT` on MySQL and MariaDB | a `DOUBLE`, which both reads select as `` `key` + 0e0 ``. The server prints a `FLOAT` with six digits, so its text neither equals the value nor tells two close ones apart |
-| `BIT` on MySQL and MariaDB | a number; bytes would be compared as text |
-| `DATE`, `TIME`, `DATETIME`, `TIMESTAMP` on MySQL and MariaDB | its text. `java.sql.Time` has no microseconds and ends at 24 hours, and `java.sql.Date` skips days in 1582 |
+| most types | its text, without a type, like a literal |
+| a type JDBC does not know (`uuid`, `interval`, `regclass`, a composite type) | the driver's own object, which carries the name of the type |
+
+On MySQL and MariaDB:
+
+| Key column | Sent as |
+|---|---|
+| `FLOAT` | a `DOUBLE`, which both reads select as `` `key` + 0e0 ``. The server prints a `FLOAT` with six digits, so its text neither equals the value nor tells two close ones apart |
+| `BIT` | a number; bytes would be compared as text |
+| `DATE`, `TIME`, `DATETIME`, `TIMESTAMP` | its text. `java.sql.Time` has no microseconds and ends at 24 hours, and `java.sql.Date` skips days in 1582 |
+| anything else | the driver's value |
+
+When the clock is set back, a `TIMESTAMP` in the repeated hour has the same text as the one an hour
+earlier, and the server takes the text for the earlier one. Both reads ask the server whether the text
+means the stored value. Where it does not, the key would stand for another row, and the statement is
+`ROWS_DIFFER` before it runs.
 
 A row that is still not found after an `UPDATE` makes the statement `ROWS_DIFFER`, so an entry that says
 `RECORDED` has the values after of every row. That happens when a trigger, or `ON UPDATE
@@ -4372,7 +4389,7 @@ server, a deadlock for example, and the savepoint with it. Then the execution fa
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
-| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key |
+| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
 | `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
 
@@ -4399,7 +4416,7 @@ column in `denied_columns` is left out of the record: neither its name, nor whet
 whether it changed is kept. Whether a value changed is
 decided on the real values first and stored as column positions. The values after are missing when the
 table has no primary key (`NO_PRIMARY_KEY`) or the statement assigned it (`PRIMARY_KEY_CHANGED`);
-without a primary key a `DELETE` is checked by its count alone. A
+without a primary key a `DELETE` cannot be checked by reading again either, only by its count. A
 `DELETE` turned into a soft delete is recorded as the `UPDATE` that ran. A statement that changed no
 rows leaves no record, except a change inside another statement: the count is not its own, so it is
 always listed.
@@ -4413,8 +4430,7 @@ by triggers or foreign-key cascades; changes made outside AccessFlow. A right-to
 from the customer database only: values the ledger already holds stay until they expire or are purged
 (below).
 
-**Cost.** Per recorded statement: two extra reads of its rows (one for a `DELETE` on MySQL and MariaDB),
-one statement that returns only the
+**Cost.** Per recorded statement: two extra reads of its rows, one statement that returns only the
 table's columns, a few small catalog lookups, and a row lock taken slightly earlier. In memory: the rows
 as text, up to `max_rows` rows before and as many after, both counted in `max-result-bytes`, plus what
 the driver holds ([above](#change-ledger-streaming)). The database user needs `SELECT` on the tables it

@@ -695,67 +695,151 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
-    /** A table whose rows a DELETE changes as it goes, and the DELETE that then picks another one. */
+    /**
+     * A DELETE that removes as many rows as it picked at first, and keeps one of those: row 2. What a
+     * trigger or a cascade does to one row changes what the WHERE picks next.
+     */
     private enum MovingDelete {
-        ITS_OWN_FOREIGN_KEY("DELETE FROM moving WHERE id = 1 OR (parent = 1 AND kind = 'a') "
-                + "OR (parent IS NULL AND kind = 'b')",
+        ITS_OWN_FOREIGN_KEY("id = 1 OR parent = 1 AND kind = 'a' OR parent IS NULL AND kind = 'b'",
                 "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
                         + "FOREIGN KEY (parent) REFERENCES moving (id) ON DELETE SET NULL)",
                 "INSERT INTO moving VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')"),
-        A_FOREIGN_KEY_THROUGH_ANOTHER_TABLE("DELETE FROM moving WHERE id = 1 OR (parent = 1 AND kind = 'a') "
-                + "OR (parent IS NULL AND kind = 'b')",
-                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1))",
-                "CREATE TABLE between_them (id INT PRIMARY KEY, moving_id INT, "
-                        + "FOREIGN KEY (moving_id) REFERENCES moving (id) ON DELETE CASCADE)",
-                "INSERT INTO moving VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')",
-                "INSERT INTO between_them VALUES (1, 1)",
-                "ALTER TABLE moving ADD FOREIGN KEY (parent) REFERENCES between_them (id) ON DELETE SET NULL"),
-        A_TRIGGER("DELETE FROM moving WHERE parent = @moving",
+        A_GENERATED_COLUMN("id = 1 OR doubled = 2 AND kind = 'a' OR doubled IS NULL AND kind = 'b'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "doubled INT AS (parent * 2) VIRTUAL, "
+                        + "FOREIGN KEY (parent) REFERENCES moving (id) ON DELETE SET NULL)",
+                "INSERT INTO moving (id, parent, kind) VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')"),
+        A_TRIGGER_ON_THE_PARENT("id > 0 AND parent = 1 AND kind = 'a' OR parent = 2 AND kind = 'b'",
+                "CREATE TABLE parents (id INT PRIMARY KEY)", "INSERT INTO parents VALUES (1)",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "FOREIGN KEY (parent) REFERENCES parents (id) ON UPDATE CASCADE)",
+                "INSERT INTO moving VALUES (1, 1, 'a'), (2, 1, 'a'), (3, 1, 'b')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW UPDATE parents SET id = 2 WHERE id = 1"),
+        A_TRIGGER_AND_A_VARIABLE("parent = @moving",
                 "CREATE TABLE moving (id INT PRIMARY KEY, parent INT)",
                 "INSERT INTO moving VALUES (1, 1), (2, 1), (3, 2)",
                 "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET @moving = 2",
-                "SET @moving = 1");
+                "SET @moving = 1"),
+        A_TRIGGER_AND_THE_TIME_ZONE("seen BETWEEN '2026-01-01 12:00:00' AND '2026-01-01 12:30:00'",
+                "SET SESSION time_zone = '+00:00'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIMESTAMP NULL)",
+                "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
+                        + "(3, '2026-01-01 07:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'"),
+        A_TRIGGER_AND_THE_CLOCK("CAST(seen AS DATETIME) IN ('2026-01-01 10:00:00', '2026-01-02 13:00:00')",
+                "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00'), (2, '10:00:00'), (3, '13:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000");
 
-        private final String delete;
+        private final String where;
         private final String[] setup;
 
-        MovingDelete(String delete, String... setup) {
-            this.delete = delete;
+        MovingDelete(String where, String... setup) {
+            this.where = where;
             this.setup = setup;
         }
 
         void prepare(Connection connection) throws SQLException {
-            execute(connection, "SET FOREIGN_KEY_CHECKS = 0", "DROP TABLE IF EXISTS moving, between_them",
+            execute(connection, "SET FOREIGN_KEY_CHECKS = 0", "DROP TABLE IF EXISTS moving, parents",
                     "SET FOREIGN_KEY_CHECKS = 1");
             execute(connection, setup);
             connection.setAutoCommit(false);
         }
     }
 
-    /** As many rows as were read are deleted, but not the same ones: only the keys tell. */
+    /** The count is that of the rows read, so only looking for them shows it. */
     @ParameterizedTest
     @EnumSource(MovingDelete.class)
-    void aDeleteThatMovesItsOwnWhereDeletesTheRowsThatAreRecorded(MovingDelete moving) throws SQLException {
+    void aDeleteThatMovesItsOwnWhereIsNotRecordedWithARowItKept(MovingDelete moving) throws SQLException {
         for (var type : List.of(DbType.MYSQL, DbType.MARIADB)) {
             try (var connection = connect(type)) {
                 moving.prepare(connection);
-                try (var statement = connection.createStatement()) {
-                    assertThat(statement.executeUpdate(moving.delete)).as("as written").isEqualTo(2);
-                }
-                assertThat(count(connection, "moving WHERE id = 2")).as("as written, %s", type).isEqualTo(1);
-                connection.rollback();
-                execute(connection, "SET @moving = 1");
+                refuseRowsNewerThanTheSnapshot(type, connection);
                 recorder.prepared.clear();
-
-                var capture = capture(10, true);
-                assertThat(capture.run(connection, sql(moving.delete), 0)).isEqualTo(2);
+                var capture = capture(10, false);
+                assertThat(capture.run(connection, sql("DELETE FROM moving WHERE " + moving.where), 0))
+                        .as("%s", type).isEqualTo(2);
                 capture.commit(connection);
 
-                assertThat(recorded().rows()).extracting(row -> row.before().getFirst())
-                        .containsExactlyInAnyOrder("1", "2");
-                assertThat(count(connection, "moving")).isEqualTo(1);
-                assertThat(count(connection, "moving WHERE id = 3")).isEqualTo(1);
+                assertThat(count(connection, "moving WHERE id = 2")).as("the row it kept, %s", type).isEqualTo(1);
+                assertThat(unrecorded().reason()).as("%s", type).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
             }
+        }
+    }
+
+    /** MariaDB cuts the period out of the row and puts the rest back. */
+    @Test
+    void aDeleteOfPartOfARowIsNotRecordedAsDeletingIt() throws SQLException {
+        try (var connection = connect(DbType.MARIADB)) {
+            execute(connection, "DROP TABLE IF EXISTS booked",
+                    "CREATE TABLE booked (id INT PRIMARY KEY, since DATE, until DATE, PERIOD FOR span (since, until))",
+                    "INSERT INTO booked VALUES (1, '2026-01-01', '2026-12-31')");
+            connection.setAutoCommit(false);
+            refuseRowsNewerThanTheSnapshot(DbType.MARIADB, connection);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("DELETE FROM booked "
+                    + "FOR PORTION OF span FROM '2026-03-01' TO '2027-01-01' WHERE id = 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    /** What the catalog shows such a user of a foreign key is less: the referenced table has no name. */
+    @Test
+    void aUserWithoutRightsOnTheParentTableCanDelete() throws SQLException {
+        try (var admin = connect(DbType.MARIADB);
+             var root = DriverManager.getConnection("jdbc:mariadb:"
+                     + MARIADB.getJdbcUrl().substring("jdbc:mysql:".length()), "root", MARIADB.getPassword())) {
+            execute(admin, "DROP TABLE IF EXISTS orders, customers", "CREATE TABLE customers (id INT PRIMARY KEY)",
+                    "CREATE TABLE orders (id INT PRIMARY KEY, customer INT, "
+                            + "FOREIGN KEY (customer) REFERENCES customers (id) ON DELETE SET NULL)",
+                    "INSERT INTO customers VALUES (1)", "INSERT INTO orders VALUES (1, 1), (2, 1), (3, 1)");
+            execute(root, "CREATE OR REPLACE USER clerk IDENTIFIED BY 'clerk'",
+                    "GRANT SELECT, DELETE, UPDATE ON " + MARIADB.getDatabaseName() + ".orders TO clerk");
+            var reads = new ArrayList<String>();
+            try (var clerk = DriverManager.getConnection("jdbc:mariadb:"
+                    + MARIADB.getJdbcUrl().substring("jdbc:mysql:".length()), "clerk", "clerk")) {
+                clerk.setAutoCommit(false);
+                refuseRowsNewerThanTheSnapshot(DbType.MARIADB, clerk);
+                var capture = capture(10, true);
+                var watched = onPrepare(clerk, prepared -> {
+                    if (prepared.contains(" = ?)")) {
+                        reads.add(prepared);
+                    }
+                });
+                capture.run(watched, sql("DELETE FROM orders WHERE id = 1"), 0);
+                assertThat(reads).as("the count proves it").isEmpty();
+                capture.run(watched, sql("DELETE FROM orders WHERE customer = 1 AND id = 2"), 1);
+                assertThat(reads).as("a cascade can change what this reads").hasSize(1);
+                capture.commit(clerk);
+            }
+            assertThat(recorder.prepared.getFirst().changes()).hasSize(2);
+            assertThat(count(admin, "orders")).isEqualTo(1);
+        }
+    }
+
+    /** When the clock is set back, two instants have the same text, and the server takes the first. */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aTimestampKeyThatLooksLikeAnotherIsNotTakenForIt(DbType type, String scheme) throws SQLException {
+        try (var connection = connect(type, scheme)) {
+            execute(connection, "DROP TABLE IF EXISTS events", "SET time_zone = '+00:00'",
+                    "CREATE TABLE events (at TIMESTAMP PRIMARY KEY, n INT, note INT)",
+                    "INSERT INTO events VALUES ('2026-10-25 00:30:00', 10, 0), ('2026-10-25 01:30:00', 20, 0)",
+                    "SET time_zone = 'Europe/Berlin'");
+            connection.setAutoCommit(false);
+            for (var statement : List.of("UPDATE events SET note = 1 WHERE n = 20",
+                    "UPDATE events SET note = 1 WHERE n IN (SELECT 20 FROM (SELECT 1) x)",
+                    "DELETE FROM events WHERE n IN (SELECT 20 FROM (SELECT 1) x)",
+                    "DELETE FROM events WHERE n = 20")) {
+                assertThatThrownBy(() -> capture(10, true).run(connection, sql(statement), 0))
+                        .as(statement).hasMessage("error.data_change.rows_differ");
+                connection.rollback();
+            }
+            var capture = capture(10, true);
+            capture.run(connection, sql("UPDATE events SET note = 1 WHERE n = 10"), 0);
+            capture.commit(connection);
+            assertThat(recorded().rows()).containsExactly(row(List.of("2026-10-25 02:30:00", "10", "0"),
+                    List.of("2026-10-25 02:30:00", "10", "1"), 2));
         }
     }
 
@@ -798,7 +882,7 @@ class DataChangeCaptureIntegrationTest {
             TIME(6) | '12:00:00', '12:00:00.123456', '-01:00:00', '100:00:00'
             DATE | '2026-01-02', '1582-10-10'
             DATETIME(6) | '2026-01-02 03:04:05.123456', '2026-03-29 02:30:00'
-            TIMESTAMP(6) | '2026-01-02 03:04:05.123456'
+            TIMESTAMP(6) | '2026-01-02 03:04:05.123456', '2026-07-01 00:00:00'
             YEAR | 2024
             TINYINT(1) | 5, -1
             BIGINT UNSIGNED | 18446744073709551615, 18446744073709551614
@@ -829,6 +913,8 @@ class DataChangeCaptureIntegrationTest {
             boolean | true, false
             jsonb | '{"a": 1}'
             bigint | 9223372036854775807, 9223372036854775806
+            regclass | 'pg_class', 'pg_type'
+            spot_key | '(a,1)', '(b,2)'
             """;
 
     /** Two parts to each key, and each row with a number of its own, so that none can be mixed up. */
@@ -841,7 +927,11 @@ class DataChangeCaptureIntegrationTest {
             var keyType = line.substring(0, line.indexOf(" | "));
             var keys = List.of(line.substring(keyType.length() + 3).split(", "));
             try (var connection = connect(type, scheme)) {
-                execute(connection, "DROP TABLE IF EXISTS typed",
+                execute(connection, "DROP TABLE IF EXISTS typed");
+                if (type == DbType.POSTGRESQL) {
+                    execute(connection, "DROP TYPE IF EXISTS spot_key", "CREATE TYPE spot_key AS (a TEXT, b INT)");
+                }
+                execute(connection,
                         "CREATE TABLE typed (id " + keyType + ", part INT, n INT, PRIMARY KEY (id, part))",
                         "INSERT INTO typed VALUES " + IntStream.range(0, keys.size())
                                 .mapToObj(i -> "(" + keys.get(i) + ", 7, " + (i + 1) * 10 + ")")

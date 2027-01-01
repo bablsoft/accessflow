@@ -113,12 +113,19 @@ class DataChangePlanTest {
     @CsvSource(delimiter = '|', value = {
             "DELETE FROM a WHERE id = 5 | true",
             "DELETE FROM a | true",
+            "DELETE FROM b.a x WHERE x.id = ? OR x.n IS NULL | true",
             "DELETE FROM a WHERE b = @grp | false",
-            "DELETE FROM a WHERE id = 5 OR b < @grp + 1 | false",
-            "DELETE IGNORE FROM a WHERE id = 5 | false"
+            "DELETE FROM a WHERE b < @grp + 1 | false",
+            "DELETE FROM a WHERE lower(b) = 'c' | false",
+            "DELETE FROM a WHERE id IN (SELECT id FROM b) | false",
+            "DELETE IGNORE FROM a WHERE id = 5 | false",
+            "DELETE FROM a WHERE id = 5 ORDER BY id | false",
+            "DELETE FROM a WHERE id = 5 RETURNING id | false",
+            "DELETE FROM a FOR PORTION OF p FROM '2026-03-01' TO '2027-01-01' WHERE id = 5 | false",
+            "UPDATE a SET x = 1 WHERE id = 5 | false"
     })
-    void theCountProvesADeleteUnlessATriggerCanMoveItsWhereOrItSkipsRows(String sql, boolean proven) {
-        assertThat(recordable(sql).provenByCount()).isEqualTo(proven);
+    void aPlainDeleteIsATableAndAWhereOnItsColumns(String sql, boolean plain) {
+        assertThat(recordable(sql).isPlainDelete()).isEqualTo(plain);
     }
 
     @Test

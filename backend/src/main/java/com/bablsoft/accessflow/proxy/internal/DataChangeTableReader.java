@@ -14,6 +14,7 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -101,18 +102,24 @@ final class DataChangeTableReader {
             LEFT JOIN information_schema.engines e ON e.engine = t.engine
             WHERE t.table_schema = ? AND t.table_name = ?
             """;
-    /** The tables whose changes a cascade can carry on to the rows of this one. */
-    private static final String MYSQL_CASCADES_FROM = """
-            SELECT unique_constraint_schema, referenced_table_name
-            FROM information_schema.referential_constraints
-            WHERE constraint_schema = ? AND table_name = ?
-              AND (delete_rule = 'SET NULL' OR update_rule IN ('CASCADE', 'SET NULL'))
-            """;
-    private static final String MYSQL_CHANGED_BY_A_CASCADE = """
-            SELECT 1 FROM information_schema.referential_constraints
-            WHERE constraint_schema = ? AND table_name = ?
-              AND (delete_rule IN ('CASCADE', 'SET NULL') OR update_rule IN ('CASCADE', 'SET NULL'))
-            LIMIT 1
+    private static final String MARIADB_SNAPSHOT_ISOLATION =
+            "SHOW SESSION VARIABLES WHERE variable_name = 'innodb_snapshot_isolation' AND value = 'ON'";
+    /**
+     * The columns whose value, or what a WHERE sees of it, can change while rows of the table are
+     * deleted: a cascade can come back to a foreign key, a generated column can depend on one, and a
+     * trigger can set the time zone that a TIMESTAMP is shown in, or the clock that gives a TIME its
+     * date.
+     */
+    private static final String MARIADB_MOVING_COLUMNS = """
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = ? AND table_name = ?
+              AND (data_type IN ('timestamp', 'time') OR is_generated = 'ALWAYS')
+            UNION ALL
+            SELECT column_name FROM information_schema.key_column_usage
+            WHERE table_schema = ? AND table_name = ? AND constraint_name IN (
+                SELECT constraint_name FROM information_schema.referential_constraints
+                WHERE constraint_schema = ? AND table_name = ?
+                  AND (delete_rule = 'SET NULL' OR update_rule IN ('CASCADE', 'SET NULL')))
             """;
     /** Stable within a statement, which the read and the change are two of. */
     private static final Set<String> POSTGRES_PER_STATEMENT = Set.of("statement_timestamp");
@@ -229,53 +236,49 @@ final class DataChangeTableReader {
     }
 
     /**
-     * Whether the rows of a DELETE are looked for afterwards, to see that they are gone. On MySQL
-     * and MariaDB they are not. A plain read would take the transaction's snapshot, and MariaDB can
-     * refuse every later statement of the batch a row that someone else has changed since; a locking
-     * one would hold what is next to the rows. No trigger can put a row back there, so the count is
-     * enough, if need be with the DELETE running on its keys ({@link #needsKeysToProve}).
+     * Whether the rows of a DELETE are looked for afterwards, to see that they are gone. Equal counts
+     * alone do not say so. The plain read takes the transaction's snapshot, and MariaDB can be set to
+     * refuse every later statement a row that someone else has changed since. There it is left out
+     * where the count does prove the rows: each of them is locked and still meets the WHERE when its
+     * turn comes, so each is deleted, and with an equal count nothing else is.
      */
-    boolean looksForDeletedRows() {
-        return dbType == DbType.POSTGRESQL;
+    boolean looksForDeletedRows(Connection connection, DataChangePlan.Recordable plan,
+                                ResultSetMetaData meta) throws SQLException {
+        return dbType == DbType.POSTGRESQL || !plan.isPlainDelete()
+                || !refusesRowsNewerThanTheSnapshot(connection)
+                || readsMovingColumn(connection, plan, meta);
     }
 
-    /**
-     * Whether a DELETE whose rows are not looked for afterwards could remove as many as were read,
-     * but not the same ones. A foreign key can do that: when deleting one row changes another, by
-     * way of this table alone or of others, the WHERE may no longer pick what it did.
-     */
-    boolean needsKeysToProve(Connection connection, DataChangePlan.Recordable plan,
-                             ResultSetMetaData meta) throws SQLException {
-        return !looksForDeletedRows() && plan.operation() == DataChangeOperation.DELETE
-                && (!plan.provenByCount() || changesItsOwnRows(connection, plan, meta));
+    private boolean refusesRowsNewerThanTheSnapshot(Connection connection) throws SQLException {
+        try (PreparedStatement select = prepare(connection, MARIADB_SNAPSHOT_ISOLATION, List.of());
+             ResultSet rs = select.executeQuery()) {
+            return rs.next();
+        }
     }
 
-    private boolean changesItsOwnRows(Connection connection, DataChangePlan.Recordable plan,
+    /** By name anywhere in the text, so that no way to write a column is missed. */
+    private boolean readsMovingColumn(Connection connection, DataChangePlan.Recordable plan,
                                       ResultSetMetaData meta) throws SQLException {
-        var parents = new ArrayList<List<Object>>();
-        try (PreparedStatement select = prepare(connection, MYSQL_CASCADES_FROM,
-                List.of(meta.getCatalogName(1), mysqlName(plan)));
+        var read = plan.read().replace("``", "`").toLowerCase(Locale.ROOT);
+        List<Object> table = List.of(meta.getCatalogName(1), mysqlName(plan));
+        try (PreparedStatement select = prepare(connection, MARIADB_MOVING_COLUMNS,
+                Collections.nCopies(3, table).stream().flatMap(List::stream).toList());
              ResultSet rs = select.executeQuery()) {
             while (rs.next()) {
-                parents.add(List.of(rs.getString(1), rs.getString(2)));
-            }
-        }
-        for (var parent : parents) {
-            try (PreparedStatement select = prepare(connection, MYSQL_CHANGED_BY_A_CASCADE, parent);
-                 ResultSet rs = select.executeQuery()) {
-                if (rs.next()) {
+                if (read.contains(rs.getString(1).toLowerCase(Locale.ROOT))) {
                     return true;
                 }
             }
+            return false;
         }
-        return false;
     }
 
     /**
      * The rows with one of {@code keys}, as the statement left them. Under REPEATABLE READ a plain
      * read on MySQL and MariaDB shows the transaction's snapshot, which an earlier read or a catalog
      * lookup may have taken before someone else's last change. A locking one does not. It has to go
-     * through the key, or the server may look at, and lock, every row of the table.
+     * through the key, or the server may look at, and lock, every row of the table. A plain read does
+     * see that this transaction deleted a row, and a lock there would only hold what is next to it.
      */
     PreparedStatement prepareReadBack(Connection connection, DataChangePlan.Recordable plan,
                                       List<String> primaryKey, String exactKey,
@@ -283,7 +286,8 @@ final class DataChangeTableReader {
         var predicate = "(" + String.join(" AND ", primaryKey.stream()
                 .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
         var binds = keys.stream().flatMap(List::stream).toList();
-        boolean locking = dbType != DbType.POSTGRESQL;
+        boolean locking = dbType != DbType.POSTGRESQL
+                && plan.operation() == DataChangeOperation.UPDATE;
         var select = prepareRead(connection, "SELECT *" + exactKey + " FROM " + plan.tableName()
                 + (locking ? " FORCE INDEX (PRIMARY)" : "") + " WHERE "
                 + String.join(" OR ", Collections.nCopies(keys.size(), predicate))
@@ -310,7 +314,9 @@ final class DataChangeTableReader {
             return;
         }
         for (int i = 0; i < binds.size(); i++) {
-            statement.setObject(i + 1, binds.get(i), Types.OTHER);
+            if (binds.get(i) instanceof String text) {
+                statement.setObject(i + 1, text, Types.OTHER);
+            }
         }
     }
 
@@ -463,17 +469,21 @@ final class DataChangeTableReader {
     }
 
     /**
-     * What to select beside the columns of the table so that {@link #readKey} has every key as it is
-     * stored: MySQL and MariaDB print a FLOAT with six digits, which neither equal it nor tell it
-     * from the next one. As a DOUBLE it is exact.
+     * What to select beside the columns of the table so that {@link #readKey} can tell every key,
+     * where MySQL and MariaDB do not print it exactly. A FLOAT has six digits, which neither equal it
+     * nor tell it from the next one: as a DOUBLE it is exact. A TIMESTAMP has no offset, and when the
+     * clock is set back two of them look the same: for those it is whether the text means this one.
      */
     String exactKey(ResultSetMetaData meta, List<String> primaryKey, List<Integer> indexes)
             throws SQLException {
         var columns = new StringBuilder();
         for (int i = 0; i < indexes.size(); i++) {
+            var name = IdentifierQuoter.quote(dbType, primaryKey.get(i));
             if (isFloat(meta, indexes.get(i) + 1)) {
-                columns.append(", ").append(IdentifierQuoter.quote(dbType, primaryKey.get(i)))
-                        .append(" + 0e0");
+                columns.append(", ").append(name).append(" + 0e0");
+            } else if (isTimestamp(meta, indexes.get(i) + 1)) {
+                columns.append(", UNIX_TIMESTAMP(CAST(").append(name)
+                        .append(" AS DATETIME(6))) = UNIX_TIMESTAMP(").append(name).append(")");
             }
         }
         return columns.toString();
@@ -483,37 +493,46 @@ final class DataChangeTableReader {
         return dbType != DbType.POSTGRESQL && meta.getColumnType(column) == Types.REAL;
     }
 
+    private boolean isTimestamp(ResultSetMetaData meta, int column) throws SQLException {
+        return dbType != DbType.POSTGRESQL
+                && "TIMESTAMP".equalsIgnoreCase(meta.getColumnTypeName(column));
+    }
+
     /**
-     * The values at these zero-based positions, as binds that equal what is stored. The last columns
-     * of the result are those of {@link #exactKey}.
+     * The values at these zero-based positions, as binds that equal what is stored, or {@code null}
+     * for one that no bind names. What {@link #exactKey} adds comes after the {@code columns} of the
+     * table.
      */
-    List<Object> readKey(ResultSet rs, ResultSetMetaData meta, List<Integer> indexes)
+    List<Object> readKey(ResultSet rs, ResultSetMetaData meta, List<Integer> indexes, int columns)
             throws SQLException {
-        int exact = meta.getColumnCount() + 1;
-        for (int index : indexes) {
-            exact -= isFloat(meta, index + 1) ? 1 : 0;
-        }
+        int exact = columns;
         var key = new ArrayList<Object>(indexes.size());
         for (int index : indexes) {
-            key.add(isFloat(meta, index + 1) ? (Object) rs.getDouble(exact++)
-                    : keyValue(rs, meta, index + 1));
+            if (isFloat(meta, index + 1)) {
+                key.add(rs.getDouble(++exact));
+            } else if (isTimestamp(meta, index + 1)) {
+                key.add(rs.getBoolean(++exact) ? rs.getString(index + 1) : null);
+            } else {
+                key.add(keyValue(rs, meta, index + 1));
+            }
         }
         return key;
     }
 
     /**
      * As text where a Java type would lose something: a {@code java.sql.Time} has no microseconds and
-     * ends at 24 hours, and the calendar behind a {@code java.sql.Date} skips days in 1582. To
-     * PostgreSQL the text of a value is always that value.
+     * ends at 24 hours, and the calendar behind a {@code java.sql.Date} skips days in 1582.
      */
     private Object keyValue(ResultSet rs, ResultSetMetaData meta, int column) throws SQLException {
+        int type = meta.getColumnType(column);
         if (dbType == DbType.POSTGRESQL) {
-            return rs.getString(column);
+            // Those keep the name of their type, without which the server could not read their text.
+            return type == Types.OTHER || type == Types.STRUCT ? rs.getObject(column)
+                    : rs.getString(column);
         }
         if ("YEAR".equalsIgnoreCase(meta.getColumnTypeName(column))) {
             return storedNumber(rs, column);
         }
-        int type = meta.getColumnType(column);
         return switch (type) {
             case Types.DATE, Types.TIME, Types.TIMESTAMP -> rs.getString(column);
             default -> switch (rs.getObject(column)) {

@@ -37,8 +37,8 @@ import java.util.stream.IntStream;
  * Records the rows one execution changes (#1656). Everything runs on the statement's own
  * connection inside its transaction: the rows are read and locked, so nobody else can
  * change them before the commit, then the statement runs, then the same rows are read again by
- * primary key, except where the count alone proves a DELETE. A statement whose WHERE could pick
- * other rows by then runs on the keys that were read instead.
+ * primary key. A statement whose WHERE could pick other rows by then runs on the keys that were
+ * read instead.
  *
  * <p>A statement that cannot be recorded fails the execution when the policy says so. Otherwise it
  * runs, and the record says that its values are missing and why.
@@ -76,12 +76,13 @@ final class DataChangeCapture {
 
     /**
      * What is known before a row is read. {@code kept} are the positions of the columns that are
-     * recorded, {@code exactKey} is what both reads select beside the table's columns, and
-     * {@code pinned} says that the statement has to run on the keys that are read.
+     * recorded, {@code exactKey} is what both reads select beside the table's columns,
+     * {@code pinned} says that the statement has to run on the keys that are read, and
+     * {@code readAgain} that the rows are looked for after it.
      */
     private record Target(List<String> columns, List<ColumnMaskResolver.AppliedMask> masks,
                           List<Integer> kept, List<String> primaryKey, List<Integer> keyIndexes,
-                          String exactKey, boolean pinned) {
+                          String exactKey, boolean pinned, boolean readAgain) {
     }
 
     /** What was read before the statement ran; {@code keys} is empty without a primary key. */
@@ -348,10 +349,11 @@ final class DataChangeCapture {
             if (pinned && primaryKey.isEmpty()) {
                 throw new NotRecordable(DataChangeUnrecordedReason.UNSTABLE_ROWS);
             }
-            pinned |= !primaryKey.isEmpty() && reader.needsKeysToProve(connection, plan, meta);
             var keyIndexes = indexesOf(columns, primaryKey);
             return new Target(columns, masks(meta), keptColumns(meta), primaryKey, keyIndexes,
-                    reader.exactKey(meta, primaryKey, keyIndexes), pinned);
+                    reader.exactKey(meta, primaryKey, keyIndexes), pinned,
+                    plan.operation() != DataChangeOperation.DELETE
+                            || reader.looksForDeletedRows(connection, plan, meta));
         }
     }
 
@@ -379,7 +381,12 @@ final class DataChangeCapture {
                 }
                 rows.add(row);
                 if (!target.primaryKey().isEmpty()) {
-                    keys.add(reader.readKey(rs, meta, target.keyIndexes()));
+                    var key = reader.readKey(rs, meta, target.keyIndexes(), target.columns().size());
+                    if (key.contains(null)) {
+                        // It would stand for another row.
+                        throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
+                    }
+                    keys.add(key);
                 }
             }
             if (target.pinned()
@@ -406,7 +413,7 @@ final class DataChangeCapture {
         var after = new HashMap<List<Object>, List<String>>();
         long bytes = before.bytes();
         if (state == DataChangeAfterState.RECORDED
-                || (state == DataChangeAfterState.DELETED && reader.looksForDeletedRows())) {
+                || (state == DataChangeAfterState.DELETED && target.readAgain())) {
             bytes = readBack(connection, plan, before, after);
         }
         // Equal counts do not prove equal rows: a deleted row that is still there was not deleted.
@@ -468,7 +475,8 @@ final class DataChangeCapture {
                     if (bytes > remainingBytes) {
                         throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
                     }
-                    after.put(comparable(reader.readKey(rs, meta, target.keyIndexes())), row);
+                    after.put(comparable(reader.readKey(rs, meta, target.keyIndexes(),
+                            target.columns().size())), row);
                 }
             }
         }
