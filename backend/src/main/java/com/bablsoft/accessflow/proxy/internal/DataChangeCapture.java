@@ -347,35 +347,35 @@ final class DataChangeCapture {
     private Before readRows(Connection connection, RowSecurityRewriter.RewriteResult rewrite,
                             DataChangePlan.Recordable plan, Target target)
             throws SQLException, NotRecordable {
-        try (PreparedStatement select = reader.prepareRead(connection,
-                plan.read() + reader.lockClause(connection, plan), rewrite.binds())) {
-            select.setMaxRows(remainingRows + 1);
-            try (ResultSet rs = select.executeQuery()) {
-                var meta = rs.getMetaData();
-                var keyIndexes = indexesOf(target.columns(), target.primaryKey());
-                var rows = new ArrayList<List<String>>();
-                var keys = new ArrayList<List<Object>>();
-                long bytes = 0;
-                while (rs.next()) {
-                    if (rows.size() >= remainingRows) {
-                        throw new NotRecordable(DataChangeUnrecordedReason.TOO_MANY_ROWS);
-                    }
-                    var row = reader.readRow(rs, meta);
-                    bytes += estimate(row);
-                    if (bytes > remainingBytes) {
-                        throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
-                    }
-                    rows.add(row);
-                    if (!keyIndexes.isEmpty()) {
-                        keys.add(reader.readKey(rs, meta, keyIndexes));
-                    }
+        // Not setMaxRows: where a driver applies that itself, the server still locks every row. A
+        // statement with a LIMIT of its own is not recordable.
+        try (PreparedStatement select = reader.prepareRead(connection, plan.read() + " LIMIT "
+                + (remainingRows + 1L) + reader.lockClause(connection, plan), rewrite.binds());
+             ResultSet rs = select.executeQuery()) {
+            var meta = rs.getMetaData();
+            var keyIndexes = indexesOf(target.columns(), target.primaryKey());
+            var rows = new ArrayList<List<String>>();
+            var keys = new ArrayList<List<Object>>();
+            long bytes = 0;
+            while (rs.next()) {
+                if (rows.size() >= remainingRows) {
+                    throw new NotRecordable(DataChangeUnrecordedReason.TOO_MANY_ROWS);
                 }
-                if (target.pinned()
-                        && (long) rows.size() * target.primaryKey().size() > MAX_KEY_VALUES) {
+                var row = reader.readRow(rs, meta);
+                bytes += estimate(row);
+                if (bytes > remainingBytes) {
                     throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
                 }
-                return new Before(target, rows, keys, bytes);
+                rows.add(row);
+                if (!keyIndexes.isEmpty()) {
+                    keys.add(reader.readKey(rs, meta, keyIndexes));
+                }
             }
+            if (target.pinned()
+                    && (long) rows.size() * target.primaryKey().size() > MAX_KEY_VALUES) {
+                throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
+            }
+            return new Before(target, rows, keys, bytes);
         }
     }
 
@@ -439,8 +439,8 @@ final class DataChangeCapture {
         for (int from = 0; from < before.keys().size(); from += READ_BACK_CHUNK) {
             var chunk = before.keys().subList(from,
                     Math.min(before.keys().size(), from + READ_BACK_CHUNK));
-            try (PreparedStatement select = reader.prepareReadByKey(connection, plan.tableName(),
-                    primaryKey, chunk);
+            try (PreparedStatement select = reader.prepareReadBack(connection, plan, primaryKey,
+                    chunk);
                  ResultSet rs = select.executeQuery()) {
                 var meta = rs.getMetaData();
                 while (rs.next()) {

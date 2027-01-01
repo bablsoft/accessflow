@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.proxy.api.DataChangeOperation;
 import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 
 import java.math.BigInteger;
@@ -215,19 +216,24 @@ final class DataChangeTableReader {
     }
 
     /**
-     * The rows of {@code table} with one of {@code keys}, as they are now. Under REPEATABLE READ a
-     * plain read on MySQL and MariaDB shows the transaction's snapshot, which an earlier read or a
-     * catalog lookup may have taken before someone else's last change. A locking one does not, and
-     * the rows are locked already.
+     * The rows with one of {@code keys}, as the statement left them. Under REPEATABLE READ a plain
+     * read on MySQL and MariaDB shows the transaction's snapshot, which an earlier read or a catalog
+     * lookup may have taken before someone else's last change. A locking one does not. It has to go
+     * through the key, or the server may look at, and lock, every row of the table. A plain read does
+     * see that this transaction deleted a row, and a lock there would only hold what is next to it.
      */
-    PreparedStatement prepareReadByKey(Connection connection, String table, List<String> primaryKey,
-                                       List<List<Object>> keys) throws SQLException {
+    PreparedStatement prepareReadBack(Connection connection, DataChangePlan.Recordable plan,
+                                      List<String> primaryKey, List<List<Object>> keys)
+            throws SQLException {
         var predicate = "(" + String.join(" AND ", primaryKey.stream()
                 .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
         var binds = keys.stream().flatMap(List::stream).toList();
-        var select = prepareRead(connection, "SELECT * FROM " + table + " WHERE "
+        boolean locking = dbType != DbType.POSTGRESQL
+                && plan.operation() == DataChangeOperation.UPDATE;
+        var select = prepareRead(connection, "SELECT * FROM " + plan.tableName()
+                + (locking ? " FORCE INDEX (PRIMARY)" : "") + " WHERE "
                 + String.join(" OR ", Collections.nCopies(keys.size(), predicate))
-                + (dbType == DbType.POSTGRESQL ? "" : " FOR UPDATE"), binds);
+                + (locking ? " FOR UPDATE" : ""), binds);
         bindKeyText(select, binds);
         return select;
     }
@@ -403,7 +409,7 @@ final class DataChangeTableReader {
         };
     }
 
-    /** The values at these zero-based positions, as binds for {@link #prepareReadByKey}. */
+    /** The values at these zero-based positions, as binds for {@link #prepareReadBack}. */
     List<Object> readKey(ResultSet rs, ResultSetMetaData meta, List<Integer> indexes)
             throws SQLException {
         var key = new ArrayList<Object>(indexes.size());

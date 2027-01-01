@@ -556,6 +556,82 @@ class DataChangeCaptureIntegrationTest {
                                 .isInstanceOf(QueryExecutionTimeoutException.class));
     }
 
+    /** Each tenth of the rows is a group, which an index finds. */
+    private Connection connectWithGroups(DbType type, String scheme, int rows) throws SQLException {
+        var connection = connect(type, scheme);
+        execute(connection, "DROP TABLE IF EXISTS grouped",
+                "CREATE TABLE grouped (id INT PRIMARY KEY, grp INT, n INT, pad VARCHAR(50))",
+                "CREATE INDEX grouped_grp ON grouped (grp)",
+                "INSERT INTO grouped VALUES " + IntStream.rangeClosed(1, rows)
+                        .mapToObj(i -> "(" + i + ", " + i % 10 + ", 0, 'x')").collect(Collectors.joining(", ")));
+        try (var statement = connection.createStatement()) {
+            statement.execute(type == DbType.POSTGRESQL ? "ANALYZE grouped" : "ANALYZE TABLE grouped");
+        }
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    /** How many of the rows another session could not lock now. */
+    private int lockedRows(DbType type, int rows) throws SQLException {
+        try (var other = connect(type)) {
+            other.setAutoCommit(false);
+            int free = 0;
+            try (var statement = other.createStatement();
+                 var rs = statement.executeQuery("SELECT id FROM grouped FOR UPDATE SKIP LOCKED")) {
+                while (rs.next()) {
+                    free++;
+                }
+            }
+            other.rollback();
+            return rows - free;
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL,", "MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:",
+            "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aStatementRefusedForTooManyRowsDoesNotLockTheRest(DbType type, String scheme) throws SQLException {
+        try (var connection = connectWithGroups(type, scheme, 5_000)) {
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE grouped SET n = 1"), 0))
+                    .hasMessage("error.data_change.too_many_rows");
+
+            assertThat(lockedRows(type, 5_000)).isBetween(1, 20);
+            connection.rollback();
+        }
+    }
+
+    /** A server that finds the rows to read back by looking at all of them would lock all of them. */
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL, UPDATE grouped SET n = 1", "POSTGRESQL, DELETE FROM grouped",
+            "MYSQL, UPDATE grouped SET n = 1", "MYSQL, DELETE FROM grouped",
+            "MARIADB, UPDATE grouped SET n = 1", "MARIADB, DELETE FROM grouped"})
+    void aRecordedStatementLocksNoMoreRowsThanItChanges(DbType type, String statement) throws SQLException {
+        for (int rows : List.of(20, 300, 1_000)) {
+            for (var groups : List.of("grp = 0", "grp < 2", "grp < 8", "id <= " + rows * 3 / 4)) {
+                var changing = statement + " WHERE " + groups;
+                // A new table each time: MySQL plans by statistics that a rolled-back delete skews.
+                int alone = lockedAfter(type, rows, connection -> execute(connection, changing));
+                int recorded = lockedAfter(type, rows, connection ->
+                        capture(1_000, true).run(connection, sql(changing), 0));
+                assertThat(recorded).as("%s of %s rows", changing, rows).isEqualTo(alone);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface Work {
+        void on(Connection connection) throws SQLException;
+    }
+
+    private int lockedAfter(DbType type, int rows, Work work) throws SQLException {
+        try (var connection = connectWithGroups(type, null, rows)) {
+            work.on(connection);
+            int locked = lockedRows(type, rows);
+            connection.rollback();
+            return locked;
+        }
+    }
+
     /** What another session commits before the rows are locked is what both reads have to show. */
     @ParameterizedTest
     @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
