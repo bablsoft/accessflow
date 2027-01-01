@@ -15,6 +15,9 @@ public interface UserGroupService {
 
     List<UserGroupView> listAll(UUID organizationId);
 
+    /** Every group of the organization ordered by name, for callers that only need to pick one. */
+    List<UserGroupOptionView> listOptions(UUID organizationId);
+
     UserGroupView getGroup(UUID groupId, UUID organizationId);
 
     UserGroupView createGroup(CreateUserGroupCommand command);

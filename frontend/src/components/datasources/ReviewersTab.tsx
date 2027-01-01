@@ -8,14 +8,14 @@ import { DataTable, StatusTag, useConfirm } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
 import { LoadError } from '@/components/common/LoadError';
 import { renderUserOption } from '@/components/common/renderUserOption';
-import { listUsers, userKeys } from '@/api/admin';
+import { listUserOptions, userKeys } from '@/api/admin';
 import {
   addReviewer,
   datasourceReviewerKeys,
   listReviewers,
   removeReviewer,
 } from '@/api/datasourceReviewers';
-import { groupKeys, listAllGroups } from '@/api/groups';
+import { groupKeys, listGroupOptions } from '@/api/groups';
 import { reviewKeys } from '@/api/reviews';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { fmtDate } from '@/utils/dateFormat';
@@ -249,13 +249,13 @@ function AddReviewerModal({
   const target: ReviewerTarget = Form.useWatch('target', form) ?? 'user';
 
   const usersQuery = useQuery({
-    queryKey: userKeys.list({ size: 100 }),
-    queryFn: () => listUsers({ size: 100 }),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
     enabled: open,
   });
   const groupsQuery = useQuery({
-    queryKey: groupKeys.lists(),
-    queryFn: () => listAllGroups(),
+    queryKey: groupKeys.options(),
+    queryFn: listGroupOptions,
     enabled: open,
   });
   const sourceQuery = target === 'group' ? groupsQuery : usersQuery;
@@ -263,7 +263,7 @@ function AddReviewerModal({
   const userOptions = useMemo(() => {
     const taken = new Set(reviewers.map((r) => r.user_id));
     return userSelectOptions(
-      (usersQuery.data?.content ?? []).filter((u) => u.active && !taken.has(u.id)),
+      (usersQuery.data ?? []).filter((u) => !taken.has(u.id)),
     );
   }, [usersQuery.data, reviewers]);
   const groupOptions = useMemo(() => {

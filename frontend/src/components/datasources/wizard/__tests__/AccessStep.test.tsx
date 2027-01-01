@@ -22,12 +22,11 @@ vi.mock('@/api/reviewPlans', async (importOriginal) => ({
 }));
 vi.mock('@/api/groups', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/groups')>()),
-  listAllGroups: () => Promise.resolve([]),
+  listGroupOptions: () => Promise.resolve([]),
 }));
 vi.mock('@/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/admin')>()),
-  listUsers: () =>
-    Promise.resolve({ content: [], page: 0, size: 100, total_elements: 0, total_pages: 0 }),
+  listUserOptions: () => Promise.resolve([]),
 }));
 
 const { AccessStep } = await import('../AccessStep');

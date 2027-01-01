@@ -4299,6 +4299,7 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/admin/users` | List all users in the organization |
+| `GET` | `/admin/users/options` | Active users, reduced to what a user select needs; open to the settings screens that pick a user |
 | `POST` | `/admin/users` | Create local user (LOCAL auth provider) |
 | `PUT` | `/admin/users/{id}` | Update user role, active status, display name, or `attributes` (AF-380) |
 | `GET` | `/admin/users/{id}/attributes` | Get a user's admin-set attribute map (used by row-security predicates, AF-380) |
@@ -4448,6 +4449,30 @@ Deletes one of the caller's conversations and, by cascade, its messages.
 Results are scoped to the caller's organization. Service accounts (#867) are listed alongside
 people — `principal_type` tells them apart so the admin UI can badge them (#875); filter with
 `principal_type=HUMAN` for a people-only picker.
+
+### GET /admin/users/options
+
+The organization's **active** users, people and service accounts, with only what a user select needs. For
+the settings screens that pick a user without managing users. Requires **any one** of
+`DATASOURCE_PERMISSION_MANAGE`, `MASKING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`, `ROW_LIMIT_POLICY_MANAGE`,
+`EXPORT_POLICY_MANAGE`, `DATA_BUDGET_MANAGE`, `API_CONNECTOR_MANAGE`, `DEPLOYMENT_PIPELINE_MANAGE`,
+`GROUP_MANAGE` or `SERVICE_ACCOUNT_MANAGE`. `USER_MANAGE` alone does not open it: its holders have
+`GET /admin/users`.
+
+**Response 200:**
+```json
+{
+  "users": [
+    { "id": "uuid", "email": "alice@company.com", "display_name": "Alice", "principal_type": "HUMAN" }
+  ]
+}
+```
+
+The list is complete rather than paginated, so a select can search all of it. It is ordered by display name
+(by email for a user without one), ignoring case, then by email. `email` is there because a display name is
+optional and not unique. A user's role, sign-in method, last sign-in and attributes are never returned.
+
+**Response 403:** the caller holds none of these permissions.
 
 ### POST /admin/users — Request Body
 
@@ -4877,7 +4902,9 @@ All fields optional; omitted fields are unchanged. Same validation as create.
 **Response 204:** deleted.
 **Response 409:** `error: ROLE_SYSTEM_IMMUTABLE`, or `ROLE_IN_USE` when the role is still assigned to one or more users (reassign them first).
 
-### User Groups (`/admin/groups`) *(ADMIN only)*
+### User Groups (`/admin/groups`) *(GROUP_MANAGE — system ADMIN)*
+
+Every endpoint here needs `GROUP_MANAGE`, except the read `GET /admin/groups/options`.
 
 User groups bundle reviewers so admins can assign reviewer access by group instead of per-user (see `/datasources/{id}/reviewers`). Groups can also be auto-synced from OAuth2 / SAML IdP claims via `group_mappings` on the IdP config.
 
@@ -4923,6 +4950,28 @@ See [docs/05-backend.md → "Default groups for new users"](05-backend.md#defaul
   "total_pages": 1
 }
 ```
+
+#### GET /admin/groups/options
+
+The organization's groups with only what a group select needs, for the settings screens that pick a group
+without managing groups. Requires **any one** of `DATASOURCE_PERMISSION_MANAGE`, `ROUTING_POLICY_MANAGE`,
+`MASKING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`, `ROW_LIMIT_POLICY_MANAGE`, `EXPORT_POLICY_MANAGE`,
+`DATA_BUDGET_MANAGE`, `API_CONNECTOR_MANAGE` or `DEPLOYMENT_PIPELINE_MANAGE`. `GROUP_MANAGE` alone does not
+open it: its holders have `GET /admin/groups`.
+
+**Response 200:**
+```json
+{
+  "groups": [
+    { "id": "55ee…", "name": "Billing Reviewers" }
+  ]
+}
+```
+
+The list is complete rather than paginated, ordered by name, ignoring case. A group's description, members
+and member count are never returned.
+
+**Response 403:** the caller holds none of these permissions.
 
 #### POST /admin/groups — Request Body
 

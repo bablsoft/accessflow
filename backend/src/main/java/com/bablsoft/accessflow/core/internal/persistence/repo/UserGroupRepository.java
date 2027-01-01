@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.internal.persistence.repo;
 
+import com.bablsoft.accessflow.core.api.UserGroupOptionView;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserGroupEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +24,14 @@ public interface UserGroupRepository extends JpaRepository<UserGroupEntity, UUID
             """)
     Page<UserGroupEntity> findPage(@Param("organizationId") UUID organizationId,
                                    @Param("pattern") String pattern, Pageable pageable);
+
+    @Query("""
+            select new com.bablsoft.accessflow.core.api.UserGroupOptionView(g.id, g.name)
+            from UserGroupEntity g
+            where g.organization.id = :organizationId
+            order by lower(g.name), g.id
+            """)
+    List<UserGroupOptionView> findOptions(@Param("organizationId") UUID organizationId);
 
     List<UserGroupEntity> findAllByOrganization_IdAndIdIn(UUID organizationId, List<UUID> ids);
 

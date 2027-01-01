@@ -5,6 +5,7 @@ import type {
   UpdateUserGroupInput,
   UserGroup,
   UserGroupMember,
+  UserGroupOption,
   UserGroupPage,
 } from '@/types/api';
 
@@ -24,6 +25,7 @@ export const groupKeys = {
   list: (filters: UserGroupListFilters) => ['groups', 'list', filters] as const,
   detail: (id: string) => ['groups', 'detail', id] as const,
   members: (id: string) => ['groups', 'members', id] as const,
+  options: () => ['groups', 'options'] as const,
 };
 
 export async function listGroups(filters: UserGroupListFilters = {}): Promise<UserGroupPage> {
@@ -36,6 +38,10 @@ export async function listGroups(filters: UserGroupListFilters = {}): Promise<Us
   return data;
 }
 
+/**
+ * For screens that manage groups or membership. A screen that only picks a group uses
+ * `listGroupOptions`: the API refuses this list to every permission but GROUP_MANAGE.
+ */
 export async function listAllGroups(): Promise<UserGroup[]> {
   // Every page, not only the first: a group that is missing here reads as one that does not exist.
   // Sorted, because pages of an unsorted list may overlap.
@@ -51,6 +57,12 @@ export async function listAllGroups(): Promise<UserGroup[]> {
     page += 1;
   }
   return groups;
+}
+
+/** Every group of the organization, ordered by name. */
+export async function listGroupOptions(): Promise<UserGroupOption[]> {
+  const { data } = await apiClient.get<{ groups: UserGroupOption[] }>(`${BASE}/options`);
+  return data.groups;
 }
 
 export async function getGroup(id: string): Promise<UserGroup> {

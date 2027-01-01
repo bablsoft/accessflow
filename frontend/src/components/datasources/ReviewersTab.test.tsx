@@ -12,8 +12,8 @@ import type { Permission } from '@/utils/permissions';
 const listReviewers = vi.fn();
 const addReviewer = vi.fn();
 const removeReviewer = vi.fn();
-const listUsers = vi.fn();
-const listAllGroups = vi.fn();
+const listUserOptions = vi.fn();
+const listGroupOptions = vi.fn();
 
 vi.mock('@/api/datasourceReviewers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/datasourceReviewers')>()),
@@ -24,12 +24,12 @@ vi.mock('@/api/datasourceReviewers', async (importOriginal) => ({
 
 vi.mock('@/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/admin')>()),
-  listUsers: (...args: unknown[]) => listUsers(...args),
+  listUserOptions: (...args: unknown[]) => listUserOptions(...args),
 }));
 
 vi.mock('@/api/groups', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/groups')>()),
-  listAllGroups: (...args: unknown[]) => listAllGroups(...args),
+  listGroupOptions: (...args: unknown[]) => listGroupOptions(...args),
 }));
 
 const { ReviewersTab } = await import('./ReviewersTab');
@@ -58,12 +58,11 @@ const groupReviewer = {
 
 const EMPTY_TEXT = 'No assigned reviewers';
 
-function person(id: string, name: string, active = true) {
+function person(id: string, name: string) {
   return {
     id,
     email: `${name.toLowerCase()}@example.com`,
     display_name: name,
-    active,
     principal_type: 'HUMAN',
   };
 }
@@ -137,14 +136,8 @@ describe('ReviewersTab', () => {
     listReviewers.mockReset().mockResolvedValue([userReviewer, groupReviewer]);
     addReviewer.mockReset().mockResolvedValue(userReviewer);
     removeReviewer.mockReset().mockResolvedValue(undefined);
-    listUsers.mockReset().mockResolvedValue({
-      content: [person('u-1', 'Alice'), person('u-2', 'Bob'), person('u-3', 'Carol', false)],
-      page: 0,
-      size: 100,
-      total_elements: 3,
-      total_pages: 1,
-    });
-    listAllGroups.mockReset().mockResolvedValue([
+    listUserOptions.mockReset().mockResolvedValue([person('u-1', 'Alice'), person('u-2', 'Bob')]);
+    listGroupOptions.mockReset().mockResolvedValue([
       { id: 'g-1', name: 'Billing Reviewers' },
       { id: 'g-2', name: 'Finance' },
     ]);
@@ -218,14 +211,14 @@ describe('ReviewersTab', () => {
     expect(await screen.findByText('Alice Engineer')).toBeInTheDocument();
   });
 
-  it('adds a user, offering only active people who are not assigned yet', async () => {
+  it('adds a user, offering only people who are not assigned yet', async () => {
     const { invalidate } = renderTab();
     await screen.findByText('Alice Engineer');
     const modal = await openAddModal();
-    await waitFor(() => expect(listUsers).toHaveBeenCalled());
+    await waitFor(() => expect(listUserOptions).toHaveBeenCalled());
 
     await pick(modal, 'user_id', 'Bob');
-    expect(optionLabels().filter((label) => /alice|carol/i.test(label))).toEqual([]);
+    expect(optionLabels().filter((label) => /alice/i.test(label))).toEqual([]);
     fireEvent.click(within(modal).getByText('Add'));
 
     await waitFor(() => expect(addReviewer).toHaveBeenCalledWith('ds-1', { userId: 'u-2' }));
@@ -271,7 +264,7 @@ describe('ReviewersTab', () => {
   });
 
   it('says so when the people to choose from cannot be loaded', async () => {
-    listUsers.mockRejectedValue(serverError(403, 'Not allowed to list users.'));
+    listUserOptions.mockRejectedValue(serverError(403, 'Not allowed to list users.'));
     renderTab();
     const modal = await openAddModal();
 
@@ -281,7 +274,7 @@ describe('ReviewersTab', () => {
   });
 
   it('says so when the groups to choose from cannot be loaded', async () => {
-    listAllGroups.mockRejectedValue(serverError(403, 'Not allowed to list groups.'));
+    listGroupOptions.mockRejectedValue(serverError(403, 'Not allowed to list groups.'));
     renderTab();
     const modal = await openAddModal();
     fireEvent.click(within(modal).getByText('Group'));

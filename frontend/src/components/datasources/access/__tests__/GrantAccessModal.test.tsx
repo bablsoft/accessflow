@@ -3,13 +3,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
-import type { DbType, User } from '@/types/api';
+import type { DbType, UserOption } from '@/types/api';
 
 const grantPermission = vi.fn();
 const grantGroupPermission = vi.fn();
 const getDatasourceSchema = vi.fn();
-const listUsers = vi.fn();
-const listAllGroups = vi.fn();
+const listUserOptions = vi.fn();
+const listGroupOptions = vi.fn();
 
 vi.mock('@/api/datasources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/datasources')>()),
@@ -19,28 +19,20 @@ vi.mock('@/api/datasources', async (importOriginal) => ({
 }));
 vi.mock('@/api/groups', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/groups')>()),
-  listAllGroups: (...args: unknown[]) => listAllGroups(...args),
+  listGroupOptions: (...args: unknown[]) => listGroupOptions(...args),
 }));
 vi.mock('@/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/admin')>()),
-  listUsers: (...args: unknown[]) => listUsers(...args),
+  listUserOptions: (...args: unknown[]) => listUserOptions(...args),
 }));
 
 const { GrantAccessModal } = await import('../GrantAccessModal');
 
-const analystUser: User = {
+const analystUser: UserOption = {
   id: 'u-analyst',
   email: 'analyst@example.com',
   display_name: 'Analyst',
-  role: 'ANALYST',
-  role_id: null,
-  role_name: 'ANALYST',
-  auth_provider: 'LOCAL',
-  active: true,
-  totp_enabled: false,
-  last_login_at: null,
-  preferred_language: null,
-  created_at: '2026-05-01T00:00:00Z',
+  principal_type: 'HUMAN',
 };
 
 const onClose = vi.fn();
@@ -81,17 +73,11 @@ describe('GrantAccessModal', () => {
     vi.resetAllMocks();
     grantPermission.mockResolvedValue({});
     grantGroupPermission.mockResolvedValue({});
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockResolvedValue([]);
     getDatasourceSchema.mockResolvedValue({
       schemas: [{ name: 'crm', tables: [{ name: 'salary', columns: [], foreign_keys: [] }] }],
     });
-    listUsers.mockResolvedValue({
-      content: [analystUser],
-      page: 0,
-      size: 100,
-      total_elements: 1,
-      total_pages: 1,
-    });
+    listUserOptions.mockResolvedValue([analystUser]);
   });
 
   it('closes after a grant and stays open when the server refuses it', async () => {
@@ -191,17 +177,7 @@ describe('GrantAccessModal', () => {
     });
 
     it('sends the denied columns on a group grant', async () => {
-      listAllGroups.mockResolvedValue([
-        {
-          id: 'g-1',
-          organization_id: 'org-1',
-          name: 'Analysts',
-          description: null,
-          member_count: 3,
-          created_at: '2026-05-01T00:00:00Z',
-          updated_at: '2026-05-01T00:00:00Z',
-        },
-      ]);
+      listGroupOptions.mockResolvedValue([{ id: 'g-1', name: 'Analysts' }]);
       grantGroupPermission.mockReset();
       grantGroupPermission.mockResolvedValue({});
       const dialog = await openModal();

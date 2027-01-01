@@ -54,6 +54,7 @@ import type {
   BulkInviteInput,
   BulkInviteResponse,
   BulkInviteRowResult,
+  UserOption,
 } from '@/types/api';
 
 const USERS_BASE = '/api/v1/admin/users';
@@ -78,6 +79,7 @@ export const userKeys = {
   list: (filters: UserListFilters) => ['users', 'list', filters] as const,
   details: () => ['users', 'detail'] as const,
   detail: (id: string) => ['users', 'detail', id] as const,
+  options: () => ['users', 'options'] as const,
 };
 
 export const auditKeys = {
@@ -172,6 +174,10 @@ export const invitationKeys = {
 
 // ── Users ─────────────────────────────────────────────────────────────────────
 
+/**
+ * For screens that manage users. A screen that only picks one uses `listUserOptions`: the API refuses
+ * this list to every permission but USER_MANAGE.
+ */
 export async function listUsers(filters: UserListFilters = {}): Promise<UserPage> {
   const params: Record<string, string | number> = {};
   if (typeof filters.page === 'number') params.page = filters.page;
@@ -181,6 +187,12 @@ export async function listUsers(filters: UserListFilters = {}): Promise<UserPage
   if (filters.q) params.q = filters.q;
   const { data } = await apiClient.get<UserPage>(USERS_BASE, { params });
   return data;
+}
+
+/** Every active user of the organization, ordered by name. */
+export async function listUserOptions(): Promise<UserOption[]> {
+  const { data } = await apiClient.get<{ users: UserOption[] }>(`${USERS_BASE}/options`);
+  return data.users;
 }
 
 export async function createUser(input: CreateUserInput): Promise<User> {

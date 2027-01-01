@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock('./client', () => ({ apiClient: { get, post, put } }));
 
-import { createGroup, groupKeys, listAllGroups, listGroups, updateGroup } from './groups';
+import { createGroup, groupKeys, listAllGroups, listGroupOptions, listGroups, updateGroup } from './groups';
 
 describe('api/groups', () => {
   beforeEach(() => {
@@ -32,6 +32,12 @@ describe('api/groups', () => {
     });
   });
 
+  it('listGroupOptions GETs /admin/groups/options and unwraps the groups array', async () => {
+    get.mockResolvedValueOnce({ data: { groups: [{ id: 'g-1', name: 'Billing' }] } });
+    expect(await listGroupOptions()).toEqual([{ id: 'g-1', name: 'Billing' }]);
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/groups/options');
+  });
+
   it('listAllGroups asks once when there are none', async () => {
     get.mockResolvedValue({ data: { content: [], total_pages: 0 } });
     expect(await listAllGroups()).toEqual([]);
@@ -52,5 +58,6 @@ describe('api/groups', () => {
 
   it('keys the list by its filters', () => {
     expect(groupKeys.list({ q: 'data' })).toEqual(['groups', 'list', { q: 'data' }]);
+    expect(groupKeys.options()).toEqual(['groups', 'options']);
   });
 });

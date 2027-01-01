@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipView;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
+import com.bablsoft.accessflow.core.api.UserGroupOptionView;
 import com.bablsoft.accessflow.core.api.UserGroupService;
 import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
@@ -75,6 +76,12 @@ class DefaultUserGroupService implements UserGroupService {
                 .map(entity -> toView(entity, counts.getOrDefault(entity.getId(), 0L)))
                 .sorted(Comparator.comparing(UserGroupView::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserGroupOptionView> listOptions(UUID organizationId) {
+        return userGroupRepository.findOptions(organizationId);
     }
 
     @Override

@@ -8,8 +8,8 @@ import type {
   ApiConnectorGroupPermission,
   ApiConnectorPermission,
   ApiOperation,
-  UserGroup,
-  UserPage,
+  UserGroupOption,
+  UserOption,
 } from '@/types/api';
 
 const {
@@ -22,8 +22,8 @@ const {
   updateApiConnectorGroupPermission,
   revokeApiConnectorPermission,
   revokeApiConnectorGroupPermission,
-  listUsers,
-  listAllGroups,
+  listUserOptions,
+  listGroupOptions,
 } = vi.hoisted(() => ({
   listApiConnectorPermissions: vi.fn(),
   listApiConnectorGroupPermissions: vi.fn(),
@@ -34,8 +34,8 @@ const {
   updateApiConnectorGroupPermission: vi.fn(),
   revokeApiConnectorPermission: vi.fn(),
   revokeApiConnectorGroupPermission: vi.fn(),
-  listUsers: vi.fn(),
-  listAllGroups: vi.fn(),
+  listUserOptions: vi.fn(),
+  listGroupOptions: vi.fn(),
 }));
 
 vi.mock('@/api/apiConnectors', async () => {
@@ -56,12 +56,12 @@ vi.mock('@/api/apiConnectors', async () => {
 
 vi.mock('@/api/admin', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
-  return { ...actual, listUsers };
+  return { ...actual, listUserOptions };
 });
 
 vi.mock('@/api/groups', async () => {
   const actual = await vi.importActual<typeof import('@/api/groups')>('@/api/groups');
-  return { ...actual, listAllGroups };
+  return { ...actual, listGroupOptions };
 });
 
 const { ApiConnectorPermissionsTab } = await import('./ApiConnectorPermissionsTab');
@@ -85,41 +85,11 @@ const operations: ApiOperation[] = [
   { operation_id: 'createPet', verb: 'POST', path: '/pets', summary: null, write: true },
 ];
 
-const users: UserPage = {
-  content: [
-    {
-      id: 'u-2',
-      email: 'bob@example.com',
-      display_name: 'Bob',
-      role: 'ANALYST',
-      role_id: null,
-      role_name: 'ANALYST',
-      auth_provider: 'LOCAL',
-      active: true,
-      totp_enabled: false,
-      last_login_at: null,
-      preferred_language: 'en',
-      created_at: '2026-05-04T10:15:00Z',
-    },
-  ],
-  page: 0,
-  size: 100,
-  total_elements: 1,
-  total_pages: 1,
-};
-
-const groups: UserGroup[] = [
-  {
-    id: 'g-1',
-    organization_id: 'org-1',
-    name: 'Analysts',
-    description: null,
-    member_count: 4,
-    default_for_new_users: false,
-    created_at: '2026-05-04T10:15:00Z',
-    updated_at: '2026-05-04T10:15:00Z',
-  },
+const users: UserOption[] = [
+  { id: 'u-2', email: 'bob@example.com', display_name: 'Bob', principal_type: 'HUMAN' },
 ];
+
+const groups: UserGroupOption[] = [{ id: 'g-1', name: 'Analysts' }];
 
 const groupPermission: ApiConnectorGroupPermission = {
   id: 'gp-1',
@@ -151,8 +121,8 @@ describe('ApiConnectorPermissionsTab — edit flow', () => {
     listApiConnectorPermissions.mockResolvedValue([permission]);
     listApiConnectorGroupPermissions.mockResolvedValue([]);
     listApiOperations.mockResolvedValue(operations);
-    listUsers.mockResolvedValue(users);
-    listAllGroups.mockResolvedValue(groups);
+    listUserOptions.mockResolvedValue(users);
+    listGroupOptions.mockResolvedValue(groups);
     grantApiConnectorGroupPermission.mockResolvedValue(groupPermission);
     updateApiConnectorPermission.mockResolvedValue({ ...permission, can_write: true });
     updateApiConnectorGroupPermission.mockResolvedValue({ ...groupPermission, can_write: true });

@@ -7,8 +7,8 @@ import '@/i18n';
 import type {
   DeploymentPipelineGroupPermission,
   DeploymentPipelinePermission,
-  UserGroup,
-  UserPage,
+  UserGroupOption,
+  UserOption,
 } from '@/types/api';
 
 const {
@@ -20,8 +20,8 @@ const {
   updateDeploymentGroupPermission,
   revokeDeploymentPermission,
   revokeDeploymentGroupPermission,
-  listUsers,
-  listAllGroups,
+  listUserOptions,
+  listGroupOptions,
 } = vi.hoisted(() => ({
   listDeploymentPermissions: vi.fn(),
   listDeploymentGroupPermissions: vi.fn(),
@@ -31,8 +31,8 @@ const {
   updateDeploymentGroupPermission: vi.fn(),
   revokeDeploymentPermission: vi.fn(),
   revokeDeploymentGroupPermission: vi.fn(),
-  listUsers: vi.fn(),
-  listAllGroups: vi.fn(),
+  listUserOptions: vi.fn(),
+  listGroupOptions: vi.fn(),
 }));
 
 vi.mock('@/api/deploymentPipelines', async () => {
@@ -54,12 +54,12 @@ vi.mock('@/api/deploymentPipelines', async () => {
 
 vi.mock('@/api/admin', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
-  return { ...actual, listUsers };
+  return { ...actual, listUserOptions };
 });
 
 vi.mock('@/api/groups', async () => {
   const actual = await vi.importActual<typeof import('@/api/groups')>('@/api/groups');
-  return { ...actual, listAllGroups };
+  return { ...actual, listGroupOptions };
 });
 
 const { PipelinePermissionsTab } = await import('./PipelinePermissionsTab');
@@ -88,56 +88,12 @@ const groupPermission: DeploymentPipelineGroupPermission = {
   created_at: '2026-08-01T10:00:00Z',
 };
 
-const users: UserPage = {
-  content: [
-    {
-      id: 'u-1',
-      email: 'alice@example.com',
-      display_name: 'Alice',
-      role: 'ANALYST',
-      role_id: null,
-      role_name: 'ANALYST',
-      auth_provider: 'LOCAL',
-      active: true,
-      totp_enabled: false,
-      last_login_at: null,
-      preferred_language: 'en',
-      created_at: '2026-08-01T10:00:00Z',
-    },
-    {
-      id: 'u-2',
-      email: 'bob@example.com',
-      display_name: 'Bob',
-      principal_type: 'SERVICE_ACCOUNT',
-      role: 'ANALYST',
-      role_id: null,
-      role_name: 'ANALYST',
-      auth_provider: 'LOCAL',
-      active: true,
-      totp_enabled: false,
-      last_login_at: null,
-      preferred_language: 'en',
-      created_at: '2026-08-01T10:00:00Z',
-    },
-  ],
-  page: 0,
-  size: 100,
-  total_elements: 2,
-  total_pages: 1,
-};
-
-const groups: UserGroup[] = [
-  {
-    id: 'g-1',
-    organization_id: 'org-1',
-    name: 'Analysts',
-    description: null,
-    member_count: 4,
-    default_for_new_users: false,
-    created_at: '2026-08-01T10:00:00Z',
-    updated_at: '2026-08-01T10:00:00Z',
-  },
+const users: UserOption[] = [
+  { id: 'u-1', email: 'alice@example.com', display_name: 'Alice', principal_type: 'HUMAN' },
+  { id: 'u-2', email: 'bob@example.com', display_name: 'Bob', principal_type: 'SERVICE_ACCOUNT' },
 ];
+
+const groups: UserGroupOption[] = [{ id: 'g-1', name: 'Analysts' }];
 
 function wrap(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -161,8 +117,8 @@ describe('PipelinePermissionsTab', () => {
     vi.clearAllMocks();
     listDeploymentPermissions.mockResolvedValue([permission]);
     listDeploymentGroupPermissions.mockResolvedValue([]);
-    listUsers.mockResolvedValue(users);
-    listAllGroups.mockResolvedValue(groups);
+    listUserOptions.mockResolvedValue(users);
+    listGroupOptions.mockResolvedValue(groups);
     grantDeploymentPermission.mockResolvedValue(permission);
     grantDeploymentGroupPermission.mockResolvedValue(groupPermission);
     updateDeploymentPermission.mockResolvedValue(permission);
