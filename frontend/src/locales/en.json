@@ -71,6 +71,7 @@
       "back": "Back to list"
     },
     "load_error": "Could not load this page",
+    "refresh_error": "Could not refresh this page",
     "go_home": "Go to home",
     "go_back": "Go back",
     "open_search": "Open search"

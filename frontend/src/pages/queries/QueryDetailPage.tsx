@@ -26,7 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DataTable, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -663,6 +663,11 @@ export function QueryDetailPage() {
           </>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <Modal
         title={t('queries.detail.replay_modal_title')}
         open={replayOpen}

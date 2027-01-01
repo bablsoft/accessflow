@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { DeploymentMetricsPanel } from '@/components/deployments/DeploymentMetricsPanel';
 import {
@@ -45,6 +45,11 @@ export default function PipelineMetricsPage() {
         subtitle={t('deploygov.metrics.pipelineSubtitle')}
         actions={<Button onClick={() => navigate('/deployments')}>{t('common.back')}</Button>}
       />
+      {matrixQuery.data && loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
         {!matrixQuery.data && !loadFailure && <Skeleton active paragraph={{ rows: 6 }} />}
         {!matrixQuery.data && loadFailure && (

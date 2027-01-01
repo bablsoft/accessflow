@@ -64,11 +64,11 @@ async function fillConnection(
 //   1. Wrong password / unknown host at the "Test" step → 422 failure Alert naming the
 //      cause, Next stays disabled, and the fix button lands on the responsible field.
 //   2. Duplicate name at the "Connection" step → 409 shown on the Name field, wizard stays put.
-//   3. Non-admin (ANALYST) visiting /datasources/new → AuthGuard bounces to /editor.
+//   3. Non-admin (ANALYST) visiting /datasources/new → AuthGuard shows the no-access screen.
 //
 // Wired as a serial describe block because tests 2 & 3 depend on state arranged
 // in beforeAll (a pre-existing datasource for the name collision and an
-// invited ANALYST user for the redirect assertion). Playwright already runs
+// invited ANALYST user for the no-access assertion). Playwright already runs
 // workers=1 so this is mostly belt-and-braces.
 test.describe.serial('datasource create wizard — failure paths', () => {
   let arrangedDatasource: CreatedDatasource | null = null;
@@ -85,7 +85,7 @@ test.describe.serial('datasource create wizard — failure paths', () => {
 
     // Test 3 — provision an ANALYST via the invitation flow. Mirrors the
     // exchange that auth-invitation.spec.ts drives via UI, but does it via
-    // the API helpers because we're testing the AuthGuard redirect, not the
+    // the API helpers because we're testing the AuthGuard no-access screen, not the
     // invitation UX.
     await inviteUserViaApi(
       request,

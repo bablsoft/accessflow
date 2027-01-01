@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, StatusTag, useConfirm } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { DetailCard } from '@/components/common/DetailCard';
 import { StatusPill } from '@/components/common/StatusPill';
@@ -279,6 +279,11 @@ export default function ApiRequestDetailPage() {
           </>
         }
       />
+      {request && loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div className="u-flex-1 u-p-6 u-flex u-col u-gap-4 u-overflow-auto">
         {!request && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
         {!request && loadFailure && <DetailLoadError failure={loadFailure} backTo="/api-requests" />}

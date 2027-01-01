@@ -71,6 +71,7 @@
       "back": "Zurück zur Liste"
     },
     "load_error": "Diese Seite konnte nicht geladen werden",
+    "refresh_error": "Diese Seite konnte nicht aktualisiert werden",
     "go_home": "Zur Startseite",
     "go_back": "Zurück",
     "open_search": "Suche öffnen"

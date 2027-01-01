@@ -71,6 +71,7 @@
       "back": "返回列表"
     },
     "load_error": "无法加载此页面",
+    "refresh_error": "无法刷新此页面",
     "go_home": "前往首页",
     "go_back": "返回上一页",
     "open_search": "打开搜索"

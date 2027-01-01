@@ -5,7 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   deploymentPipelineKeys,
@@ -223,6 +223,11 @@ export function DeploymentPipelineSettingsPage() {
           </Button>
         }
       />
+      {pipeline && loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
         {!pipeline && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
         {!pipeline && loadFailure && (

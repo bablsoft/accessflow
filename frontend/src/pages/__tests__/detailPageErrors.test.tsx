@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import { MemoryRouter, Outlet, useLocation } from 'react-router-dom';
@@ -14,8 +14,10 @@ import { useSetupStore } from '@/store/setupStore';
 /** Every page about one item, opened through the real routes while the server refuses every read. */
 
 vi.mock('@/layouts/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
+const app = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('@/api/queryClient', () => ({
-  createQueryClient: () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  createQueryClient: () =>
+    (app.client = new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 }));
 
 const ID = '3f2b8c1e-5d4a-4f6b-9c7d-0a1b2c3d4e5f';
@@ -51,6 +53,22 @@ const refuse =
         config,
       } as AxiosResponse),
     );
+
+/** Answers the read of the item at `url` with `body`, and every other read with nothing. */
+const answer =
+  (url: string, body: unknown): AxiosAdapter =>
+  (config) =>
+    Promise.resolve({
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      data: config.url?.endsWith(url)
+        ? body
+        : { content: [], members: [], total_elements: 0 },
+    });
+
+const refetch = () => act(() => (app.client as QueryClient).refetchQueries());
 
 function Location() {
   return <span data-testid="location">{useLocation().pathname}</span>;
@@ -126,6 +144,81 @@ describe('a detail page whose item cannot be read', () => {
     apiClient.defaults.adapter = refuse(404, '');
     fireEvent.click(screen.getByText('Retry'));
     expect(await screen.findByText('Not found')).toBeInTheDocument();
+  });
+});
+
+/** [path, url of the item, item, a text that only the loaded page has] */
+const LOADED: [path: string, url: string, item: unknown, text: string][] = [
+  [
+    `/admin/groups/${ID}`,
+    `/groups/${ID}`,
+    { id: ID, name: 'Data stewards', description: 'Own the data', member_count: 0 },
+    'Own the data',
+  ],
+  [
+    `/admin/attestation/${ID}`,
+    `/attestation-campaigns/${ID}`,
+    { id: ID, name: 'Q4 review', scope: 'ORGANIZATION', status: 'OPEN', total_items: 4711 },
+    '4711',
+  ],
+  [
+    `/deployment-versions/${ID}`,
+    `/environment-versions`,
+    [
+      {
+        pipeline_id: ID,
+        pipeline_name: 'Checkout',
+        environment: { id: 'env-1', name: 'staging-eu', tags: [], sort_order: 1 },
+        current_version: '2.4.0',
+        drift: { latest_version: '2.4.0', drifted: false },
+      },
+    ],
+    'staging-eu',
+  ],
+];
+
+describe('a detail page that fails to refresh', () => {
+  it.each(LOADED)('%s keeps the item, says so, and recovers', async (path, url, item, text) => {
+    apiClient.defaults.adapter = answer(url, item);
+    open(path);
+    expect(await screen.findByText(text, {}, LAZY)).toBeInTheDocument();
+    expect(screen.queryByText('Could not refresh this page')).toBeNull();
+
+    apiClient.defaults.adapter = refuse(500, 'database is on fire');
+    await refetch();
+    // Exactly one: a page and a tab that read the same query must not both say it.
+    expect(await screen.findAllByText('Could not refresh this page')).toHaveLength(1);
+    expect(screen.getByText('database is on fire')).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+
+    apiClient.defaults.adapter = answer(url, item);
+    fireEvent.click(screen.getByText('Retry'));
+    await waitFor(() => expect(screen.queryByText('Could not refresh this page')).toBeNull());
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('says that the item is gone when the refresh answers 404, without losing a draft', async () => {
+    const url = `/request-groups/${ID}`;
+    apiClient.defaults.adapter = answer(url, {
+      id: ID,
+      name: 'Nightly batch',
+      status: 'DRAFT',
+      submitted_by_user_id: 'u-1',
+      continue_on_error: false,
+      items: [],
+    });
+    open(`/request-groups/${ID}/edit`);
+    fireEvent.change(await screen.findByDisplayValue('Nightly batch', {}, LAZY), {
+      target: { value: 'Renamed batch' },
+    });
+
+    apiClient.defaults.adapter = refuse(404, 'server wording');
+    await refetch();
+    expect(
+      await screen.findByText('This item does not exist, or you do not have access to it.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('server wording')).toBeNull();
+    expect(screen.getByDisplayValue('Renamed batch')).toBeInTheDocument();
   });
 });
 

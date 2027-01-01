@@ -732,7 +732,7 @@ and **Who has access** (either permission, so an auditor lands on the reverse in
   step's `masks`) render as *field → strategy*. Only the routing step omits its `policies` key from
   the generic rows.
 
-Home routing is permission-driven since AF-522: `homePathForUser` (`utils/homePath.ts`) sends an auditor-shaped user (holds `COMPLIANCE_REPORT_VIEW`, lacks `QUERY_SUBMIT_SELECT`) to `/admin/auditor`; everyone else lands on `/dashboard` (AF-498), and `AuthGuard` bounces a permission-mismatch to that same home.
+Home routing is permission-driven since AF-522: `homePathForUser` (`utils/homePath.ts`) sends an auditor-shaped user (holds `COMPLIANCE_REPORT_VIEW`, lacks `QUERY_SUBMIT_SELECT`) to `/admin/auditor`; everyone else lands on `/dashboard` (AF-498). `AuthGuard` does not redirect there: a page the user's role does not include shows [the no-access screen](#unknown-pages-no-access-and-missing-items-1510).
 
 ### SettingsHubPage *(any authenticated user)* — #1465
 
@@ -1228,7 +1228,7 @@ trigger, a realtime connection indicator, a light/dark theme toggle, the
   are hidden at ≤ 900px.
   On the settings hub (`/admin`), which is not in the tree, the page title is the only crumb.
 - **Command palette** (`components/command/CommandPalette.tsx`, `cmdk`). Opened by its
-  trigger, by `⌘K` (`Ctrl+K`), or by the `/` key ([shortcut registry](#keyboard-shortcuts)). It searches every destination the user can see —
+  trigger, by `⌘K` (`Ctrl+K`), by the `/` key ([shortcut registry](#keyboard-shortcuts)), or from the not-found page. It searches every destination the user can see —
   the same permission- and domain-filtered tree the sidebar renders, plus the settings hub when it
   has cards for them — and lists recently visited
   destinations (`preferencesStore.navRecent`, newest first, capped at six), a few actions (new
@@ -1943,7 +1943,8 @@ page) keep their state in the URL, so a reload, back navigation and a pasted lin
   that the page shows its skeleton.
 - **`useLoadFailure(query)`** (#1511) returns `{ error, retrying, retry }` when the query's read
   failed, else `null`. The queries list, the invitations list and the Queries tab of the review hub pass it to `LoadError`,
-  which shows the server's `detail` and **Retry**. Do not test `isError` for this: a query without
+  which shows the server's `detail` and **Retry**; the detail pages pass it to
+  [`DetailLoadError`](#unknown-pages-no-access-and-missing-items-1510). Do not test `isError` for this: a query without
   data goes back to `pending` (or to its placeholder data) as soon as it is read again, and the
   realtime bridge invalidates the two query lists on query events, so the error would give way to a skeleton
   on every event. The hook keeps the error until a read succeeds; **Retry** is busy meanwhile. A page
@@ -2234,8 +2235,8 @@ All routes except `/login`, `/setup`, `/invite/:token`, `/forgot-password`, `/re
 
 ### Unknown pages, no access and missing items (#1510)
 
-Nothing sends the user to another page without saying why. The address stays as it was typed, and
-there is no `/404` or `/403` route.
+A signed-in user who opens a page that is unknown, not included in their role or about a missing item
+is told so at the address they opened. There is no `/404` or `/403` route.
 
 | Case | What shows |
 |---|---|
@@ -2245,19 +2246,23 @@ there is no `/404` or `/403` route.
 | A detail page whose item answers **404** | `ResourceNotFound` under the page's header |
 | A detail page whose item fails in any other way | `LoadError`: the server's `detail` and **Retry** |
 
-The three screens are in `components/common/RouteStatus.tsx`. `/` and the legacy review URLs are
-still redirects.
+The three screens are in `components/common/RouteStatus.tsx`. Some redirects remain: `/` to the home
+page, the legacy review URLs to their tab, and every path to `/setup` until the first administrator
+exists.
 
-- **Only a 404 is "not found".** The server answers 404 for an item that does not exist and for one
-  the caller may not see, so `ResourceNotFound` has one wording for both. Decide with
+- **Only a 404 is "not found".** The server answers 404 for an item that does not exist and, with few
+  exceptions (a request group of the caller's own organization is a 403), for one the caller may not
+  see, so `ResourceNotFound` has one wording for both. Decide with
   `isNotFoundError` (`utils/loadState.ts`), never from the error code or the message. A 403, a 500 and
   a lost connection are failures, not missing items.
 - **`ForbiddenPage` is for routes only.** The guards are in the JavaScript bundle, so the screen
   reveals nothing. Never show it for an item the server refused.
 - **A detail page** passes its main query to `useLoadFailure` and, while there is no data, shows its
-  skeleton or `DetailLoadError` (`components/common/DetailLoadError.tsx`), which picks between the last
-  two rows. `DetailLoadErrorPage` adds the page header, for a page whose own header needs the item.
-  When a refresh fails, the item already on screen stays.
+  skeleton or `DetailLoadError` (`components/common/DetailLoadError.tsx`), which shows
+  `ResourceNotFound` for a 404 and `LoadError` for anything else. `DetailLoadErrorPage` adds the page
+  header, for a page whose own header needs the item.
+- **When a refresh fails**, the item already on screen stays, edits included, under a
+  `DetailRefreshError` banner with **Retry**. A 404 then shows the wording of `ResourceNotFound`.
 
 ### Sidebar navigation (AF-837)
 

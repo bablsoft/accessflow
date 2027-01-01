@@ -5,7 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { SqlBlock } from '@/components/common/SqlBlock';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
@@ -70,6 +70,11 @@ export default function PushDecidePage() {
   return (
     <div className="u-p-4 u-mx-auto" style={{ maxWidth: 520 }}>
       <PageHeader title={t('reviews.decide.title')} subtitle={t('reviews.decide.subtitle')} />
+      {query && loadFailure && (
+        <div className="u-mb-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       {!query && !loadFailure && <Skeleton active paragraph={{ rows: 6 }} />}
       {!query && loadFailure && <DetailLoadError failure={loadFailure} backTo="/reviews" />}
       {query && (

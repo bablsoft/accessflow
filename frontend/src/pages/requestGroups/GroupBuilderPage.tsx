@@ -33,7 +33,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { RiskPill } from '@/components/common/RiskPill';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -232,6 +232,11 @@ export default function GroupBuilderPage() {
           <Button onClick={() => navigate('/request-groups')}>{t('common.back')}</Button>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="af-main-aside u-flex-1 u-p-6 u-gap-5 u-overflow-auto"
       >

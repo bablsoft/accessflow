@@ -12,7 +12,7 @@ import { ApiConnectorLimitsTab } from '@/components/apigov/ApiConnectorLimitsTab
 import { ApiConnectorDriftTab } from '@/components/apigov/ApiConnectorDriftTab';
 import { ApiConnectorHealthBadge } from '@/components/apigov/ApiConnectorHealthBadge';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorKeys,
@@ -129,6 +129,11 @@ export default function ApiConnectorSettingsPage() {
           </Space>
         }
       />
+      {connector && loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
         {!connector && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
         {!connector && loadFailure && (

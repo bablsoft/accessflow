@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
@@ -193,6 +193,11 @@ export function GroupDetailPage() {
           </Space>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
 
       {!groupQuery.data || membersQuery.isLoading ? (
         <Skeleton active />

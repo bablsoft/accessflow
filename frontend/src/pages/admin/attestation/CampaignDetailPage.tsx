@@ -12,7 +12,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Pill } from '@/components/common/Pill';
@@ -190,6 +190,11 @@ export default function CampaignDetailPage() {
           </Space>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="u-flex u-wrap u-items-center u-border-b u-bg-elev" style={{ padding: '16px var(--gutter)', gap: 28 }}
       >

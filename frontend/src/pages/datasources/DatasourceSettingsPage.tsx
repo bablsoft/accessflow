@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, GroupedTabs, Page, Section, groupedTabId, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { BytesInput } from '@/components/common/BytesInput';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { StatusPill } from '@/components/common/StatusPill';
@@ -301,6 +301,11 @@ export function DatasourceSettingsPage() {
           </>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       {testFailure && (
         <div className="u-px-gutter u-mt-4 u-mb-4">
           <ConnectionFailureAlert failure={testFailure} onClose={() => testMutation.reset()} />

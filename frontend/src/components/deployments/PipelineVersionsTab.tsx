@@ -12,8 +12,9 @@ import type {
   DeploymentEnvironmentVersion,
   DeploymentVersionEnvironmentRef,
 } from '@/types/api';
-import { EmptyState } from '@/components/common/EmptyState';
-import { apiErrorMessage } from '@/utils/apiErrors';
+import { DetailRefreshError } from '@/components/common/DetailLoadError';
+import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EnvironmentHistoryDrawer } from './EnvironmentHistoryDrawer';
 import {
   DeployedAtCell,
@@ -35,6 +36,7 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
     queryKey: deploymentVersionKeys.matrix(pipelineId),
     queryFn: () => listPipelineEnvironmentVersions(pipelineId),
   });
+  const loadFailure = useLoadFailure(matrixQuery);
 
   const columns: TableColumnsType<DeploymentEnvironmentVersion> = [
     {
@@ -85,19 +87,21 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
     },
   ];
 
-  // The standalone route catches this before mounting the tab, but the settings-page mount does
-  // not — without this, a failed matrix read would tell an admin they have no environments.
-  if (matrixQuery.isError) {
+  // Without this, a failed read would tell an admin they have no environments.
+  if (!matrixQuery.data && loadFailure) {
     return (
-      <EmptyState
+      <LoadError
         title={t('deploygov.error')}
-        description={apiErrorMessage(matrixQuery.error, () => t('deploygov.error'))}
+        error={loadFailure.error}
+        retrying={loadFailure.retrying}
+        onRetry={loadFailure.retry}
       />
     );
   }
 
   return (
     <div className="u-flex u-col u-gap-3">
+      {loadFailure && <DetailRefreshError failure={loadFailure} />}
       {/* Every environment comes back, including ones never deployed to — those render "—" and a
           "Never deployed" chip. The empty state below only fires when the pipeline has no
           environments configured at all. Server order (sort_order, then name) is authoritative. */}

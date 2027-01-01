@@ -71,6 +71,7 @@
       "back": "Volver a la lista"
     },
     "load_error": "No se pudo cargar esta página",
+    "refresh_error": "No se pudo actualizar esta página",
     "go_home": "Ir al inicio",
     "go_back": "Volver atrás",
     "open_search": "Abrir la búsqueda"

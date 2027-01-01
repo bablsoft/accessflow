@@ -17,7 +17,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   getOrganization,
@@ -130,6 +130,11 @@ export function OrganizationDetailPage() {
           </Button>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div className="u-flex-1 u-overflow-auto u-py-0 u-px-3 u-max-w-form">
         <Card title={t('admin.organizations.usage_title')} className="u-mb-4">
           {usageQuery.isLoading || !usageQuery.data ? (

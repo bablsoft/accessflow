@@ -190,5 +190,9 @@ describe('PipelineVersionsTab', () => {
     expect(
       screen.queryByText('No environments yet — add one on the Environments tab'),
     ).not.toBeInTheDocument();
+
+    listPipelineEnvironmentVersionsMock.mockResolvedValue([row()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('production')).toBeInTheDocument();
   });
 });

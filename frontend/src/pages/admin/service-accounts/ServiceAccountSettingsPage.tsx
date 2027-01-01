@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { ManagedByTag } from '@/components/common/ManagedByTag';
 import { ServiceAccountActivityTab } from '@/components/serviceaccounts/ServiceAccountActivityTab';
@@ -104,6 +104,11 @@ export function ServiceAccountSettingsPage() {
           </Space>
         }
       />
+      {account && loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
         {!account && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
         {!account && loadFailure && (

@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   aiConfigKeys,
@@ -263,6 +263,11 @@ export default function AiConfigEditPage() {
           </Button>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div className="u-flex-1 u-p-gutter u-overflow-auto u-max-w-form">
         <Form<FormValues> form={form} onValuesChange={markDirty} layout="vertical" onFinish={onSave}>
           <UnsavedChangesGuard when={dirty} />

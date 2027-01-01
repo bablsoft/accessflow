@@ -1,8 +1,8 @@
 import { isAxiosError } from 'axios';
 
 /**
- * Whether the server answered 404. It gives a missing item and one the caller may not see the same
- * 404, so this is the only status the interface may word as "not found".
+ * Whether the server answered 404: the item is missing, or the caller may not see it. No other
+ * status may be worded as "not found".
  */
 export function isNotFoundError(err: unknown): boolean {
   return isAxiosError(err) && err.response?.status === 404;

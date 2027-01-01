@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PromotionLadder } from '@/components/schemaChange/PromotionLadder';
@@ -299,6 +299,11 @@ export default function SchemaChangeSetDetailPage() {
           </Space>
         }
       />
+      {loadFailure && (
+        <div className="u-px-6 u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="af-main-aside u-flex-1 u-p-6 u-gap-5 u-overflow-auto"
         style={{ ['--af-aside-w' as string]: 'minmax(280px, 380px)' }}
