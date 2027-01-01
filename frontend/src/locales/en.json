@@ -1152,6 +1152,17 @@
     "comment_show_less": "Show less"
   },
   "datasources": {
+    "favorites": {
+      "add": "Add {{name}} to favourites",
+      "remove": "Remove {{name}} from favourites",
+      "limit_reached": "You can have at most {{max}} favourite datasources. Remove one to add another.",
+      "save_error": "Could not save your favourites"
+    },
+    "picker": {
+      "group_favorites": "Favourites",
+      "group_recent": "Recent",
+      "group_all": "All datasources"
+    },
     "list": {
       "title": "Datasources",
       "subtitle": "Connected customer databases proxied through AccessFlow.",

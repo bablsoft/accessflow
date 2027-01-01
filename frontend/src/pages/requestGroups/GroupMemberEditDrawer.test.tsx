@@ -10,6 +10,16 @@ const { listApiOperationsMock } = vi.hoisted(() => ({
   listApiOperationsMock: vi.fn(),
 }));
 
+const shortcuts = vi.hoisted(() => ({
+  ready: true,
+  favorites: [] as string[],
+  recent: [] as string[],
+  isFavorite: (id: string): boolean => shortcuts.favorites.includes(id),
+  toggleFavorite: vi.fn(),
+  recordUse: vi.fn(),
+}));
+vi.mock('@/hooks/useDatasourceShortcuts', () => ({ useDatasourceShortcuts: () => shortcuts }));
+
 vi.mock('@/api/queries', () => ({
   analyzeOnly: vi.fn(),
   dryRunQuery: vi.fn(),
@@ -124,6 +134,21 @@ describe('GroupMemberEditDrawer (#559)', () => {
     await screen.findByTestId('group-member-edit-drawer');
     expect(screen.getByText(/Select a datasource to start authoring/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('sql-editor')).toBeNull();
+  });
+
+  it('groups the datasource picker, whose label does not take in the star (#1499)', async () => {
+    shortcuts.favorites = ['ds-1'];
+    const member = newMember('QUERY');
+    member.datasourceId = 'ds-1';
+    renderDrawer(member);
+
+    await screen.findByTestId('group-member-edit-drawer');
+    const star = screen.getByRole('button', { name: 'Remove prod-db from favourites' });
+    fireEvent.click(star);
+    expect(shortcuts.toggleFavorite).toHaveBeenCalledWith('ds-1');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Datasource' }));
+    expect(screen.getByText('Favourites')).toBeInTheDocument();
+    shortcuts.favorites = [];
   });
 
   it('mounts the full query authoring surface once a datasource is set', async () => {

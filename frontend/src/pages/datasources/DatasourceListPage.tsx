@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Skeleton } from 'antd';
 import { PlusOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
@@ -9,9 +9,12 @@ import { Pill } from '@/components/common/Pill';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterBar, Page, PageBody, StatusTag } from '@/components/layout';
 import './datasource-list.css';
+import { DatasourceFavoriteButton } from '@/components/datasources/DatasourceFavoriteButton';
 import { DatasourceIcon } from '@/components/datasources/DatasourceIcon';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { listReviewPlans, reviewPlanKeys } from '@/api/reviewPlans';
+import { useDatasourceShortcuts } from '@/hooks/useDatasourceShortcuts';
+import { groupDatasources } from '@/utils/datasourceOrder';
 import { dbTypeLabel, sslModeLabel } from '@/utils/enumLabels';
 import type { Datasource, ReviewPlan } from '@/types/api';
 
@@ -19,6 +22,7 @@ export function DatasourceListPage() {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   const navigate = useNavigate();
+  const { ready, favorites, isFavorite, toggleFavorite } = useDatasourceShortcuts();
   const datasourcesQuery = useQuery({
     queryKey: datasourceKeys.list({ size: 100 }),
     queryFn: () => listDatasources({ size: 100 }),
@@ -37,9 +41,13 @@ export function DatasourceListPage() {
   const datasourcesData = datasourcesQuery.data;
   const total = datasourcesData?.total_elements ?? 0;
   const filtered = useMemo(() => {
-    const list = datasourcesData?.content ?? [];
-    return list.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()));
-  }, [q, datasourcesData]);
+    const list = (datasourcesData?.content ?? []).filter(
+      (d) => !q || d.name.toLowerCase().includes(q.toLowerCase()),
+    );
+    // Favourites first, by name. The others keep the order of the server.
+    const first = groupDatasources(list, favorites, []).favorites;
+    return [...first, ...list.filter((d) => !first.includes(d))];
+  }, [q, datasourcesData, favorites]);
 
   return (
     <Page>
@@ -97,6 +105,16 @@ export function DatasourceListPage() {
                 key={ds.id}
                 ds={ds}
                 plan={ds.review_plan_id ? plansById.get(ds.review_plan_id) ?? null : null}
+                star={
+                  ready && (
+                    <DatasourceFavoriteButton
+                      className="af-ds-card-star"
+                      name={ds.name}
+                      favorite={isFavorite(ds.id)}
+                      onToggle={() => toggleFavorite(ds.id)}
+                    />
+                  )
+                }
               />
             ))}
           </div>
@@ -109,9 +127,10 @@ export function DatasourceListPage() {
 interface CardProps {
   ds: Datasource;
   plan: ReviewPlan | null;
+  star: ReactNode;
 }
 
-function DsCard({ ds, plan }: CardProps) {
+function DsCard({ ds, plan, star }: CardProps) {
   const { t } = useTranslation();
   const planLabel = plan
     ? plan.name
@@ -134,6 +153,7 @@ function DsCard({ ds, plan }: CardProps) {
         <StatusTag tone={ds.active ? 'success' : 'neutral'} size="sm" withDot>
           {t(ds.active ? 'datasources.list.status_active' : 'datasources.list.status_inactive')}
         </StatusTag>
+        {star}
       </div>
       <div className="af-ds-card-tags">
         <Pill bg="var(--bg-sunken)" size="sm">

@@ -33,6 +33,18 @@ const {
   }),
 );
 
+const recordUseMock = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useDatasourceShortcuts', () => ({
+  useDatasourceShortcuts: () => ({
+    ready: false,
+    favorites: [],
+    recent: [],
+    isFavorite: () => false,
+    toggleFavorite: () => {},
+    recordUse: recordUseMock,
+  }),
+}));
+
 vi.mock('@/api/sqlReview', async () => {
   const actual = await vi.importActual<typeof import('@/api/sqlReview')>('@/api/sqlReview');
   return { ...actual, evaluateSqlReview: evaluateSqlReviewMock };
@@ -183,6 +195,7 @@ const tabNames = () => screen
 const goToTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(name) }));
 
 beforeEach(() => {
+  recordUseMock.mockReset();
   breakGlassSubmitMock.mockReset();
   breakGlassEligibilityMock.mockReset().mockResolvedValue({ eligible_datasources: [] });
 });
@@ -664,6 +677,7 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/queries/q-1'));
+    expect(recordUseMock).toHaveBeenCalledExactlyOnceWith('ds-ai-off');
     expect(sessionStorage.getItem(TABS_KEY)).toBeNull();
     // Closed in storage only, so the editor does not go blank before the page is left.
     expect(screen.getByLabelText('sql-editor')).toHaveValue('select 42');
@@ -725,6 +739,7 @@ describe('QueryEditorPage — drafts, shortcuts and states', () => {
       sql: 'select 911',
       justification: 'outage',
     });
+    expect(recordUseMock).toHaveBeenCalledExactlyOnceWith('ds-ai-off');
     expect(sessionStorage.getItem(TABS_KEY)).toBeNull();
   });
 
@@ -894,6 +909,8 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
     );
     // Nothing the user typed travels in the link.
     expect(String(navigateMock.mock.calls[0]?.[0])).not.toMatch(/select/i);
+    // A refused query is not a use of the datasource (#1499).
+    expect(recordUseMock).not.toHaveBeenCalled();
   });
 
   it('asks for the missing capability without naming tables', async () => {
@@ -1497,6 +1514,20 @@ describe('QueryEditorPage — tabs (#1498)', () => {
     await act(async () => answer.resolve({ id: 'q-late' }));
     await waitFor(() => expect(sessionStorage.getItem(TABS_KEY)).toBeNull());
     expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('records the datasource that was submitted, not the one picked meanwhile (#1499)', async () => {
+    const answer = deferred<{ id: string }>();
+    submitQueryMock.mockReturnValue(answer.promise);
+    keepTabs({ datasourceId: 'ds-plain', sql: 'select a' });
+    await open();
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: `use ${baseDatasource.id}` }));
+    await waitFor(() => expect(keptTabs()[0]?.datasourceId).toBe(baseDatasource.id));
+
+    await act(async () => answer.resolve({ id: 'q-late' }));
+    await waitFor(() => expect(recordUseMock).toHaveBeenCalledExactlyOnceWith('ds-plain'));
   });
 
   it('can send a refused query again', async () => {

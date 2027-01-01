@@ -86,9 +86,12 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
-/* Above the stretched name link, so the plan stays its own target. */
-.af-ds-card-plan-link {
+/* Above the stretched name link, so the plan and the star stay targets of their own. */
+.af-ds-card-plan-link,
+.af-ds-card-star {
   position: relative;
   z-index: 1;
+}
+.af-ds-card-plan-link {
   color: var(--accent);
 }

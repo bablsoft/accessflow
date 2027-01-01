@@ -8131,7 +8131,7 @@ text or result data in it.
 | Rule | Value |
 |---|---|
 | Key format | `^[a-z][a-z0-9_]{0,31}(\.[a-z][a-zA-Z0-9_]{0,31}){1,2}$` — two or three segments, e.g. `ui.theme`, `lists.audit_log` |
-| Namespace (first segment) | `ui`, `nav`, `dashboard`, `onboarding`, `editor`, `lists`, `search` |
+| Namespace (first segment) | `ui`, `nav`, `dashboard`, `onboarding`, `editor`, `lists`, `search`, `datasources` |
 | Refused key | `ui.language` — the language belongs to [`/me/localization`](#me-localization-melocalization) |
 | Size of one value | at most 16 KiB |
 | Size of the document | at most 64 keys and 64 KiB |

@@ -1152,6 +1152,17 @@
     "comment_show_less": "收起"
   },
   "datasources": {
+    "favorites": {
+      "add": "将 {{name}} 添加到收藏",
+      "remove": "将 {{name}} 从收藏中移除",
+      "limit_reached": "最多可收藏 {{max}} 个数据源。请先移除一个再添加。",
+      "save_error": "无法保存收藏"
+    },
+    "picker": {
+      "group_favorites": "收藏",
+      "group_recent": "最近使用",
+      "group_all": "所有数据源"
+    },
     "list": {
       "title": "数据源",
       "subtitle": "通过 AccessFlow 代理的客户数据库。",

@@ -15,7 +15,8 @@ public enum UserPreferenceNamespace {
     ONBOARDING("onboarding"),
     EDITOR("editor"),
     LISTS("lists"),
-    SEARCH("search");
+    SEARCH("search"),
+    DATASOURCES("datasources");
 
     private final String prefix;
 

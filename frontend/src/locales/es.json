@@ -1152,6 +1152,17 @@
     "comment_show_less": "Mostrar menos"
   },
   "datasources": {
+    "favorites": {
+      "add": "Añadir {{name}} a favoritos",
+      "remove": "Quitar {{name}} de favoritos",
+      "limit_reached": "Puede tener como máximo {{max}} fuentes de datos favoritas. Quite una para añadir otra.",
+      "save_error": "No se pudieron guardar sus favoritos"
+    },
+    "picker": {
+      "group_favorites": "Favoritos",
+      "group_recent": "Recientes",
+      "group_all": "Todas las fuentes de datos"
+    },
     "list": {
       "title": "Fuentes de datos",
       "subtitle": "Bases de datos de cliente conectadas y administradas a través de AccessFlow.",

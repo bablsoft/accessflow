@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button, Checkbox, Drawer, Select, Space } from 'antd';
 import {
   ExperimentOutlined,
@@ -7,6 +8,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { DatasourceSelect } from '@/components/datasources/DatasourceSelect';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
 import { useQueryAuthoring } from '@/components/editor/useQueryAuthoring';
 import { ApiAuthoringPanel } from '@/components/apigov/ApiAuthoringPanel';
@@ -101,6 +103,7 @@ function QueryMemberEditor({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const pickerId = useId();
   const ds = datasources.find((d) => d.id === member.datasourceId) ?? null;
   const authoring = useQueryAuthoring({
     ds,
@@ -111,19 +114,20 @@ function QueryMemberEditor({
   return (
     <div className="u-flex u-col u-gap-4">
       <div className="u-flex u-gap-2 u-items-end u-wrap">
-        <label className="u-flex-1" style={{ minWidth: 260 }}>
-          <div className="muted u-mb-1">
+        <div className="u-flex-1" style={{ minWidth: 260 }}>
+          {/* Not wrapped around the picker: the name of the star in it would become part of the label. */}
+          <label htmlFor={pickerId} className="muted u-block u-mb-1">
             {t('requestGroups.builder.datasource')}
-          </div>
-          <Select
+          </label>
+          <DatasourceSelect
+            id={pickerId}
             className="u-w-full"
-            showSearch={{ optionFilterProp: 'label' }}
             placeholder={t('requestGroups.builder.selectDatasource')}
             value={member.datasourceId ?? undefined}
             onChange={(v) => onChange({ ...member, datasourceId: v })}
-            options={datasources.map((d) => ({ value: d.id, label: d.name }))}
+            datasources={datasources}
           />
-        </label>
+        </div>
         <Space wrap>
           <Button icon={<BookOutlined />} disabled={!ds} onClick={authoring.openTemplates}>
             {t('editor.templates_button')}

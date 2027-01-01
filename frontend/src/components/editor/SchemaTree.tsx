@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { Select } from 'antd';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSchemaIntrospect } from '@/hooks/useSchemaIntrospect';
 import { dbTypeLabel } from '@/utils/enumLabels';
+import { DatasourceSelect } from '@/components/datasources/DatasourceSelect';
 import { SchemaObjectTree } from '@/components/datasources/SchemaObjectTree';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { SampleDataDrawer } from '@/components/datasources/SampleDataDrawer';
@@ -22,6 +22,7 @@ export function SchemaTree({ ds, datasources, onChangeDs, showRequestAccess }: S
   const { t } = useTranslation();
   const [preview, setPreview] = useState<{ schema: string; table: string } | null>(null);
   const schemaQuery = useSchemaIntrospect(ds.id);
+  const pickerId = useId();
 
   return (
     <div
@@ -30,17 +31,18 @@ export function SchemaTree({ ds, datasources, onChangeDs, showRequestAccess }: S
     >
       <div className="u-p-3 u-border-b">
         <label
+          htmlFor={pickerId}
           className="muted u-block u-text-xs u-fw-500 u-mb-1"
         >
           {t('editor.datasource_label')}
         </label>
-        <Select
+        <DatasourceSelect
+          id={pickerId}
           size="small"
           className="u-w-full"
-          showSearch={{ optionFilterProp: 'label' }}
           value={ds.id}
           onChange={onChangeDs}
-          options={datasources.map((d) => ({ value: d.id, label: d.name }))}
+          datasources={datasources}
         />
         <div
           className="mono muted u-text-2xs u-mt-2 u-flex u-items-center u-gap-2"
