@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import { networkError } from '@/mocks/problemError';
+import { networkError, problemError } from '@/mocks/problemError';
 import i18n from '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import type { Datasource, RequestGroup, RequestGroupItem } from '@/types/api';
@@ -266,6 +266,21 @@ describe('GroupBuilderPage (#559)', () => {
 
     await screen.findByTestId('submit-error-notice');
     fireEvent.change(name, { target: { value: 'nightly 2' } });
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('says in a toast that a submission failed when the group was edited meanwhile (#1512)', async () => {
+    let fail = (_: Error) => {};
+    getRequestGroupMock.mockResolvedValue(group());
+    updateRequestGroupMock.mockResolvedValue(group());
+    submitRequestGroupMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    renderAt('/request-groups/g-1/edit');
+    const name = await screen.findByDisplayValue('nightly bundle');
+    fireEvent.click(screen.getByRole('button', { name: /^Submit/ }));
+    await waitFor(() => expect(submitRequestGroupMock).toHaveBeenCalled());
+    fireEvent.change(name, { target: { value: 'nightly 2' } });
+    await act(async () => fail(problemError('A step is not allowed', 403)));
+    expect(await screen.findByText('A step is not allowed')).toBeInTheDocument();
     expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
   });
 

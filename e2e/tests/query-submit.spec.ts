@@ -172,6 +172,26 @@ test.describe.serial('query submission from /editor', () => {
     await expect(notice).toHaveCount(0);
   });
 
+  // ── 3b. No connection — the notice says so, and Retry sends the same query (#1512) ─
+  test('a query submitted offline is not lost, and can be sent again', async ({ page, context }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+
+    await login(page);
+    await openEditorOnDatasource(page, datasource.name);
+    await typeInEditor(page, 'SELECT 1');
+
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Submit for review' }).click();
+    const notice = page.getByTestId('submit-error-notice');
+    await expect(notice).toContainText('Could not reach the AccessFlow server');
+
+    await context.setOffline(false);
+    // Nothing is sent behind the user's back once the connection is there again.
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Retry' }).click();
+    await page.waitForURL(/\/queries\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  });
+
   // ── 4. Empty datasource list — empty state, no Submit button ─────────────────────
   test('empty datasource list shows the empty state and hides Submit', async ({ page }) => {
     // Mock the list endpoint to return an empty page. Glob is `datasources*`

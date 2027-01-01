@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, onTestFinished, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, useLocation, type NavigateOptions } from 'react-router-dom';
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
@@ -981,6 +981,9 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
     submitQueryMock.mockRejectedValue(
       problemError('Failed to parse SQL', 422, { error: 'INVALID_SQL', traceId: 'trace-7' }),
     );
+    // Before the notice appears, so that a timer of its own would be a fake one too.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
     const editor = await submit('SELEC 1');
     const notice = await screen.findByTestId('submit-error-notice');
     expect(notice).toHaveTextContent('Failed to parse SQL');
@@ -989,14 +992,31 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
     // Said once: no toast beside the notice.
     expect(screen.getAllByText('Failed to parse SQL')).toHaveLength(1);
 
-    vi.useFakeTimers();
-    try {
-      act(() => vi.advanceTimersByTime(10_000));
-      expect(screen.getByTestId('submit-error-notice')).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(screen.getByTestId('submit-error-notice')).toBeInTheDocument();
     fireEvent.change(editor, { target: { value: 'SELECT 1' } });
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('says it in a toast when the query was edited before the answer came', async () => {
+    let fail = (_: Error) => {};
+    submitQueryMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    const editor = await submit('SELECT 1');
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    fireEvent.change(editor, { target: { value: 'SELECT 12' } });
+    await act(async () => fail(problemError('Datasource is switched off')));
+
+    expect(await screen.findByText('Datasource is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('clears the notice when the justification changes, which is part of what was sent', async () => {
+    submitQueryMock.mockRejectedValue(problemError('A ticket number is required', 422));
+    await submit('SELECT 1');
+    await screen.findByTestId('submit-error-notice');
+    fireEvent.change(screen.getByPlaceholderText('Why are you running this query?'), {
+      target: { value: 'OPS-1' },
+    });
     expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
   });
 
@@ -1033,6 +1053,31 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
     expect(screen.getAllByText('Target refused the connection')).toHaveLength(1);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByTestId('break-glass-button'));
+    expect(screen.queryByTestId('break-glass-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('never shows a break-glass failure for another statement', async () => {
+    breakGlassEligibilityMock.mockResolvedValue({
+      eligible_datasources: [{ datasource_id: ds.id, datasource_name: 'Production' }],
+    });
+    let fail = (_: Error) => {};
+    breakGlassSubmitMock.mockReset();
+    breakGlassSubmitMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    render(wrap(<QueryEditorPage />));
+    const editor = await screen.findByLabelText('sql-editor');
+    fireEvent.change(editor, { target: { value: 'select 911' } });
+    fireEvent.click(await screen.findByTestId('break-glass-button'));
+    fireEvent.change(await screen.findByTestId('break-glass-justification'), {
+      target: { value: 'outage' },
+    });
+    fireEvent.click(screen.getByTestId('break-glass-confirm'));
+    await waitFor(() => expect(breakGlassSubmitMock).toHaveBeenCalled());
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await act(async () => fail(problemError('Target refused the connection', 422)));
+    expect(await screen.findByText('Target refused the connection')).toBeInTheDocument();
+
+    fireEvent.change(editor, { target: { value: 'select 912' } });
     fireEvent.click(screen.getByTestId('break-glass-button'));
     expect(screen.queryByTestId('break-glass-error-notice')).not.toBeInTheDocument();
   });

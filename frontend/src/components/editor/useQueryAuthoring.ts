@@ -172,9 +172,12 @@ export function useQueryAuthoring({
   const [pendingTemplate, setPendingTemplate] = useState<QueryTemplate | null>(null);
   const sqlReview = useSqlReviewLint({ datasourceId: ds?.id, dbType: ds?.db_type, sql });
 
-  // The notice is part of the host, so without it nothing would say that the run failed.
-  const reportIfGone = (error: unknown, fallback: string) => {
-    if (!mounted.current) showApiError(message, error, (e) => apiErrorMessage(e, () => fallback));
+  const isCurrent = (sent: SentStatement) => sent.sql === sql.trim() && sent.datasourceId === ds?.id;
+  // The notice is only there for the statement it is about, and only while the host is on screen.
+  // TanStack Query keeps the callbacks of a running mutation up to date, so `isCurrent` is too.
+  const reportUnlessShown = (error: unknown, sent: SentStatement, fallback: string) => {
+    if (mounted.current && isCurrent(sent)) return;
+    showApiError(message, error, (e) => apiErrorMessage(e, () => fallback));
   };
 
   const analyzeMutation = useMutation({
@@ -189,9 +192,9 @@ export function useQueryAuthoring({
       update({
         analyzing: false,
         analyzeFailure: { error, ...sent, at: Date.now() },
-        rightPanel: 'ai',
+        ...(isCurrent(sent) ? { rightPanel: 'ai' } : {}),
       });
-      reportIfGone(error, t('editor.analyze_error'));
+      reportUnlessShown(error, sent, t('editor.analyze_error'));
     },
   });
 
@@ -205,9 +208,9 @@ export function useQueryAuthoring({
       update({
         dryRunning: false,
         dryRunFailure: { error, ...sent, at: Date.now() },
-        rightPanel: 'plan',
+        ...(isCurrent(sent) ? { rightPanel: 'plan' } : {}),
       });
-      reportIfGone(error, t('editor.dry_run_error'));
+      reportUnlessShown(error, sent, t('editor.dry_run_error'));
     },
   });
 
@@ -233,7 +236,7 @@ export function useQueryAuthoring({
   const canDryRun = sqlNonEmpty && !dryRunning;
 
   const ifCurrent = (failure: StatementFailure | null) =>
-    failure && failure.sql === sql.trim() && failure.datasourceId === ds?.id ? failure : null;
+    failure && isCurrent(failure) ? failure : null;
 
   return {
     mode,

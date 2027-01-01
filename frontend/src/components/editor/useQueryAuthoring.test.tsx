@@ -245,7 +245,37 @@ describe('useQueryAuthoring', () => {
     expect(result.current.dryRunFailure).toBeNull();
   });
 
-  it('says it in a toast only when the host is gone by the time a run fails', async () => {
+  it('says it in a toast, and leaves the rail alone, when the SQL changed during the run', async () => {
+    let fail = (_: Error) => {};
+    const pending = () => new Promise((_, reject) => { fail = reject; });
+    analyzeOnlyMock.mockImplementation(pending);
+    dryRunQueryMock.mockImplementation(pending);
+    const error = vi.fn();
+    vi.spyOn(App, 'useApp').mockReturnValue({ message: { error } } as never);
+    try {
+      const { result, rerender } = setup(baseDs, 'select 1');
+      act(() => result.current.analyze());
+      await waitFor(() => expect(analyzeOnlyMock).toHaveBeenCalledOnce());
+      act(() => result.current.setRightPanel('suggestions'));
+      rerender({ sql: 'select 2' });
+      await act(async () => fail(problemError('AI is down', 503)));
+      await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('AI is down'));
+      expect(result.current.rightPanel).toBe('suggestions');
+
+      act(() => result.current.dryRun());
+      await waitFor(() => expect(dryRunQueryMock).toHaveBeenCalledOnce());
+      act(() => result.current.setRightPanel('suggestions'));
+      rerender({ sql: 'select 3' });
+      await act(async () => fail(problemError('No plan', 422)));
+      await waitFor(() => expect(error).toHaveBeenLastCalledWith('No plan'));
+      expect(result.current.rightPanel).toBe('suggestions');
+      expect(result.current.dryRunFailure).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('says it in a toast when the host is gone by the time a run fails', async () => {
     let fail = (_: Error) => {};
     analyzeOnlyMock.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
     const error = vi.fn();

@@ -117,8 +117,10 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
       `problemFallback(err, generic)` and gets a row in
       `src/utils/__tests__/apiErrorFallback.test.ts`.
 - [ ] An error the user must act on in a form or an editor is an `ApiErrorNotice`
-      (`src/components/common/ApiErrorNotice.tsx`), not a toast: stored with the input it is about,
-      and a toast only when the screen is gone by then (`useMountedRef`).
+      (`src/components/common/ApiErrorNotice.tsx`), not a toast: stored with the request it is about
+      (the variable of `mutate`) and shown while that equals what would be sent now. A toast when the
+      notice is not visible as the answer arrives: the input was edited meanwhile, or the screen is
+      gone (`useMountedRef`). See `submitMutation` in `src/pages/editor/EditorTabPane.tsx`.
 - [ ] `Skeleton` while loading (not a centred spinner). Route groups lazy-loaded via `React.lazy`.
 - [ ] A list passes `failure`, `emptyTitle` and, if it has filters, `filtered` + `onClearFilters` to
       `DataTable` or `ListState`. Take the failure from `useLoadFailure(query)`

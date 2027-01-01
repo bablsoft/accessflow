@@ -31,21 +31,29 @@ import {
   ResubmissionUnavailable,
 } from '@/components/review/ResubmissionBanner';
 import { dashboardKeys } from '@/api/dashboard';
-import { breakGlassSubmit, getQuery, queryKeys, submitQuery } from '@/api/queries';
+import {
+  breakGlassSubmit,
+  getQuery,
+  queryKeys,
+  submitQuery,
+  type SubmitQueryInput,
+} from '@/api/queries';
 import { getBreakGlassEligibility, meKeys } from '@/api/me';
 import { apiErrorMessage, datasourceAccessDenial } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { shortcutHint } from '@/shortcuts/definitions';
 import { useShortcut } from '@/shortcuts/useShortcut';
 import { isOwnResubmittable } from '@/utils/resubmission';
-import type { Datasource, SubmissionReason } from '@/types/api';
+import type { BreakGlassSubmitInput, Datasource, SubmissionReason } from '@/types/api';
 import type { EditorTab, EditorTabContent } from './editorTabs';
-import type { EditorTabMemory } from './editorTabMemory';
+import { failedSubmission, type EditorTabMemory } from './editorTabMemory';
 
 const SUBMISSION_REASON_BY_SOURCE: Partial<Record<SqlChangeSource, SubmissionReason>> = {
   ai_suggestion: 'AI_SUGGESTION',
   history_suggestion: 'HISTORY_SUGGESTION',
 };
+
+const sameRequest = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 interface EditorTabPaneProps {
   tab: EditorTab;
@@ -152,28 +160,26 @@ export function EditorTabPane({
     select: (mutation) => mutation.state.status,
   }).some((status) => status === 'pending' || status === 'success');
 
+  // What Submit sends now. Passed as the variables, because the editor may have moved on by the time
+  // the answer arrives.
+  const request: SubmitQueryInput = {
+    datasource_id: ds.id,
+    sql,
+    justification,
+    scheduled_for: scheduledFor ? scheduledFor.toISOString() : null,
+    submission_reason: submissionReason,
+    recurrence_rule: recurrenceMode !== 'none' && recurrenceRule ? recurrenceRule : null,
+    recurrence_until:
+      recurrenceMode !== 'none' && recurrenceUntil ? recurrenceUntil.toISOString() : null,
+    ...(resubmissionOf && !originalLost ? { resubmission_of: resubmissionOf } : {}),
+  };
   const submitMutation = useMutation({
     mutationKey,
-    mutationFn: () =>
-      submitQuery({
-        datasource_id: ds.id,
-        sql,
-        justification,
-        scheduled_for: scheduledFor ? scheduledFor.toISOString() : null,
-        submission_reason: submissionReason,
-        recurrence_rule: recurrenceMode !== 'none' && recurrenceRule ? recurrenceRule : null,
-        recurrence_until:
-          recurrenceMode !== 'none' && recurrenceUntil ? recurrenceUntil.toISOString() : null,
-        ...(resubmissionOf && !originalLost ? { resubmission_of: resubmissionOf } : {}),
-      }),
-    // As submitted: the editor may have moved on by the time the answer arrives.
-    onMutate: () => {
-      onMemory({ submitFailure: null });
-      return { sql, datasourceId: ds.id };
-    },
-    onSuccess: (created, _variables, submitted) => {
+    mutationFn: (sent: SubmitQueryInput) => submitQuery(sent),
+    onMutate: () => onMemory({ submitFailure: null }),
+    onSuccess: (created, sent) => {
       refreshAfterSubmission();
-      recordUse(submitted.datasourceId);
+      recordUse(sent.datasource_id);
       // The original now names the query that replaced it.
       if (resubmissionOf) {
         void queryClient.invalidateQueries({
@@ -187,19 +193,17 @@ export function EditorTabPane({
       });
       onSubmitted(created.id);
     },
-    onError: (error, _variables, submitted) => {
-      if (submitted) onMemory({ submitFailure: { error, ...submitted, at: Date.now() } });
-      // The notice is on this pane: say it here too when the user has gone on to something else.
-      if (!mounted.current) {
+    onError: (error, sent) => {
+      onMemory({ submitFailure: failedSubmission(error, sent) });
+      // The notice is on this pane, for this request: say it here when the user has gone on.
+      if (!mounted.current || !sameRequest(sent, request)) {
         showApiError(message, error, (e) => apiErrorMessage(e, () => t('editor.submit_error')));
       }
     },
   });
-  // Shown only for the statement and datasource it answers, so an edit or a switch clears it.
+  // Shown only for the request it answers, so an edit or a switch of the datasource clears it.
   const currentFailure =
-    submitFailure && submitFailure.sql === sql && submitFailure.datasourceId === ds.id
-      ? submitFailure
-      : null;
+    submitFailure && sameRequest(submitFailure.request, request) ? submitFailure : null;
 
   const breakGlassEligibilityQuery = useQuery({
     queryKey: meKeys.breakGlass,
@@ -209,26 +213,31 @@ export function EditorTabPane({
     (e) => e.datasource_id === ds.id,
   );
 
+  const breakGlassRequest: BreakGlassSubmitInput = {
+    datasource_id: ds.id,
+    sql,
+    justification: breakGlassJustification,
+  };
   const breakGlassMutation = useMutation({
     mutationKey,
-    mutationFn: () =>
-      breakGlassSubmit({ datasource_id: ds.id, sql, justification: breakGlassJustification }),
-    onMutate: () => ({ datasourceId: ds.id }),
-    onSuccess: (result, _variables, submitted) => {
+    mutationFn: (sent: BreakGlassSubmitInput) => breakGlassSubmit(sent),
+    onSuccess: (result, sent) => {
       refreshAfterSubmission();
-      recordUse(submitted.datasourceId);
+      recordUse(sent.datasource_id);
       message.success({ content: t('editor.break_glass_success'), duration: 2.5 });
       setBreakGlassOpen(false);
       setBreakGlassJustification('');
       onSubmitted(result.id);
     },
-    onError: (err) => {
+    onError: (err, sent) => {
       // The notice is in the dialog, which the user may have closed meanwhile.
-      if (!mounted.current || !breakGlassOpen) {
+      if (!mounted.current || !breakGlassOpen || !sameRequest(sent, breakGlassRequest)) {
         showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.break_glass_error')));
       }
     },
   });
+  const breakGlassFailed =
+    breakGlassMutation.isError && sameRequest(breakGlassMutation.variables, breakGlassRequest);
   const closeBreakGlass = () => {
     setBreakGlassOpen(false);
     if (breakGlassMutation.isError) breakGlassMutation.reset();
@@ -250,7 +259,7 @@ export function EditorTabPane({
 
   // The guards are inside the handlers, not in `enabled`: a gated chord must still be taken, or
   // CodeMirror's own Mod-Enter would add a blank line to the statement.
-  useShortcut('editor.submit', () => { if (canSubmit) submitMutation.mutate(); });
+  useShortcut('editor.submit', () => { if (canSubmit) submitMutation.mutate(request); });
   useShortcut(
     'editor.analyze',
     () => { if (authoring.aiSupported && authoring.canAnalyze) authoring.analyze(); },
@@ -327,7 +336,7 @@ export function EditorTabPane({
                   submitting ? <LoadingOutlined /> : <PlayCircleOutlined />
                 }
                 disabled={!canSubmit}
-                onClick={() => submitMutation.mutate()}
+                onClick={() => submitMutation.mutate(request)}
               >
                 {submitting
                   ? t('editor.submitting_button')
@@ -393,7 +402,7 @@ export function EditorTabPane({
                 error={currentFailure.error}
                 failedAt={currentFailure.at}
                 fallback={t('editor.submit_error')}
-                onRetry={canSubmit ? () => submitMutation.mutate() : undefined}
+                onRetry={canSubmit ? () => submitMutation.mutate(request) : undefined}
                 onDismiss={() => onMemory({ submitFailure: null })}
                 testId={
                   datasourceAccessDenial(currentFailure.error)
@@ -486,7 +495,7 @@ export function EditorTabPane({
         }}
         confirmLoading={breakGlassMutation.isPending}
         onCancel={closeBreakGlass}
-        onOk={() => breakGlassMutation.mutate()}
+        onOk={() => breakGlassMutation.mutate(breakGlassRequest)}
       >
         <Alert
           type="error"
@@ -511,7 +520,7 @@ export function EditorTabPane({
           rows={3}
           data-testid="break-glass-justification"
         />
-        {breakGlassMutation.isError && (
+        {breakGlassFailed && (
           <div className="u-mt-3">
             <ApiErrorNotice
               error={breakGlassMutation.error}

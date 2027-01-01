@@ -408,7 +408,7 @@
     "email_already_exists": "Es existiert bereits ein Benutzer mit dieser E-Mail-Adresse.",
     "setup_generic": "Einrichtung konnte nicht abgeschlossen werden. Bitte erneut versuchen.",
     "server_unreachable": "Der AccessFlow-Server ist nicht erreichbar. Bitte erneut versuchen.",
-    "server_unavailable": "Der AccessFlow-Server konnte die Anfrage nicht verarbeiten. Bitte gleich erneut versuchen.",
+    "server_unavailable": "Der AccessFlow-Server konnte die Anfrage nicht verarbeiten. Bitte in Kürze erneut versuchen.",
     "retry_in": "Erneut versuchen in {{seconds}} s",
     "review_self_forbidden": "Du kannst keine Abfrage prüfen, die du selbst eingereicht hast.",
     "reviewer_not_eligible": "Du bist in dieser Stufe kein Genehmiger.",

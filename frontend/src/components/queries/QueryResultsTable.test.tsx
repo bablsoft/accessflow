@@ -203,7 +203,6 @@ describe('QueryResultsTable', () => {
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: /export/i }));
     fireEvent.click(await screen.findByText(/export csv/i));
-    // apiErrorMessage surfaces the error's own message for non-axios errors.
     expect(await screen.findByText(/boom/)).toBeInTheDocument();
     expect(downloadBlobMock).not.toHaveBeenCalled();
   });

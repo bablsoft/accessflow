@@ -276,6 +276,18 @@ describe('ApiEditorPage — templates and recurrence (#981)', () => {
     expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
   });
 
+  it('says in a toast that a submission failed when the call was edited meanwhile (#1512)', async () => {
+    let fail = (_: Error) => {};
+    submitApiRequestMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    open('/api-editor?template=t-1');
+    fireEvent.click(await submitButton());
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Path'), { target: { value: '/pets/1' } });
+    await act(async () => fail(problemError('Connector is switched off')));
+    expect(await screen.findByText('Connector is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
   it('says in a toast that a submission failed after the page was left (#1512)', async () => {
     let fail = (_: Error) => {};
     submitApiRequestMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
