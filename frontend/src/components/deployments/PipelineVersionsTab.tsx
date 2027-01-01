@@ -12,8 +12,6 @@ import type {
   DeploymentEnvironmentVersion,
   DeploymentVersionEnvironmentRef,
 } from '@/types/api';
-import { DetailRefreshError } from '@/components/common/DetailLoadError';
-import { LoadError } from '@/components/common/LoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EnvironmentHistoryDrawer } from './EnvironmentHistoryDrawer';
 import {
@@ -36,7 +34,7 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
     queryKey: deploymentVersionKeys.matrix(pipelineId),
     queryFn: () => listPipelineEnvironmentVersions(pipelineId),
   });
-  const loadFailure = useLoadFailure(matrixQuery);
+  const failure = useLoadFailure(matrixQuery);
 
   const columns: TableColumnsType<DeploymentEnvironmentVersion> = [
     {
@@ -87,23 +85,8 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
     },
   ];
 
-  // Without this, a failed read would tell an admin they have no environments.
-  if (!matrixQuery.data && loadFailure) {
-    return (
-      <LoadError
-        title={t('deploygov.versions.loadError')}
-        error={loadFailure.error}
-        retrying={loadFailure.retrying}
-        onRetry={loadFailure.retry}
-      />
-    );
-  }
-
   return (
     <div className="u-flex u-col u-gap-3">
-      {loadFailure && (
-        <DetailRefreshError failure={loadFailure} title={t('deploygov.versions.loadError')} />
-      )}
       {/* Every environment comes back, including ones never deployed to — those render "—" and a
           "Never deployed" chip. The empty state below only fires when the pipeline has no
           environments configured at all. Server order (sort_order, then name) is authoritative. */}
@@ -111,7 +94,9 @@ export function PipelineVersionsTab({ pipelineId }: { pipelineId: string }) {
         rowKey={(row) => row.environment.id}
         size="small"
         pagination={false}
-        loading={matrixQuery.isLoading}
+        skeleton={matrixQuery.isPending}
+        failure={failure}
+        errorTitle={t('deploygov.versions.loadError')}
         dataSource={matrixQuery.data ?? []}
         columns={columns}
         scroll={{ x: 'max-content' }}

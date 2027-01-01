@@ -94,7 +94,8 @@ function renderTab({ hasReviewPlan = true } = {}) {
 }
 
 async function openAddModal(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByText('Add reviewer'));
+  // An empty list repeats the button of the header.
+  fireEvent.click((await screen.findAllByText('Add reviewer'))[0]!);
   return waitFor(() => {
     const el = document.querySelector<HTMLElement>('.ant-modal');
     expect(el).toBeTruthy();

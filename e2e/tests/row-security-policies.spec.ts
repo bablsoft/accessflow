@@ -213,7 +213,7 @@ test.describe.serial('row-level security policies (AF-380)', () => {
     // The API-seeded policy is listed (predicate shows the variable name).
     await expect(page.getByText(/user\.email_filter/).first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
 
     // AntD Form assigns each field an id matching its `name`.

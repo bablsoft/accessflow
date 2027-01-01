@@ -3,6 +3,8 @@ import { CheckCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
+import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorClassificationKeys,
   getApiConnectorDerivationPreview,
@@ -32,9 +34,23 @@ export function ApiConnectorClassificationDerivationPanel({ connectorId }: { con
     queryFn: () => getApiConnectorDerivationPreview(connectorId),
   });
 
+  const failure = useLoadFailure(derivationQuery);
   const derivation = derivationQuery.data;
   const drivenBy = derivation?.suggested_review_posture.driven_by ?? [];
-  if (!derivationQuery.isLoading && drivenBy.length === 0) {
+  if (failure && drivenBy.length === 0) {
+    return (
+      <div className="u-mt-6">
+        <LoadError
+          title={t('apiGov.settings.classification.derivation_load_error')}
+          error={failure.error}
+          onRetry={failure.retry}
+          retrying={failure.retrying}
+          testId="derivation-load-error"
+        />
+      </div>
+    );
+  }
+  if (!derivationQuery.isPending && drivenBy.length === 0) {
     return null;
   }
 
@@ -80,7 +96,9 @@ export function ApiConnectorClassificationDerivationPanel({ connectorId }: { con
       <DataTable<ApiConnectorClassificationMaskingSuggestion>
         rowKey={(r) => `${r.matcher_type}:${r.operation_id ?? ''}:${r.field_ref}:${r.classification}`}
         size="small"
-        loading={derivationQuery.isLoading}
+        skeleton={derivationQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.classification.derivation_load_error')}
         dataSource={derivation?.masking_suggestions ?? []}
         pagination={false}
         emptyTitle={t('apiGov.settings.classification.no_masking_suggestions')}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Input, Select, Skeleton } from 'antd';
+import { Input, Select } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -7,7 +7,8 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   deploymentVersionKeys,
   listDeploymentEnvironmentVersions,
@@ -21,7 +22,6 @@ import {
   OutcomeCell,
   VersionCell,
 } from '@/components/deployments/versionMatrixCells';
-import { apiErrorMessage } from '@/utils/apiErrors';
 import { usePermission } from '@/utils/permissions';
 import type { DeploymentEnvironmentVersion } from '@/types/api';
 
@@ -55,6 +55,8 @@ export default function DeploymentVersionsPage() {
     queryKey: deploymentVersionKeys.list(filters),
     queryFn: () => listDeploymentEnvironmentVersions(filters),
   });
+  const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
 
   // /deployment-pipelines needs DEPLOYMENT_PIPELINE_MANAGE; a DEPLOYMENT_REVIEW-only caller
   // builds the pipeline filter from the names already present in the loaded rows.
@@ -135,51 +137,6 @@ export default function DeploymentVersionsPage() {
     },
   ];
 
-  const body = () => {
-    if (listQuery.isLoading) {
-      return (
-        <div className="u-p-4">
-          <Skeleton active paragraph={{ rows: 8 }} />
-        </div>
-      );
-    }
-    if (listQuery.isError) {
-      return (
-        <EmptyState
-          title={t('deploygov.error')}
-          description={apiErrorMessage(listQuery.error, () => t('deploygov.error'))}
-        />
-      );
-    }
-    // The endpoint only returns environments deployed at least once, so "no pipelines" and
-    // "nothing deployed yet" are indistinguishable here — one honest message serves both.
-    if (rows.length === 0 && !filtersActive) {
-      return (
-        <EmptyState
-          title={t('deploygov.versions.empty')}
-          description={t('deploygov.versions.emptyDescription')}
-        />
-      );
-    }
-    return (
-      <DataTable<DeploymentEnvironmentVersion>
-        rowKey={(row) => row.environment.id}
-        dataSource={rows}
-        columns={columns}
-        size="middle"
-        scroll={{ x: 'max-content' }}
-        emptyTitle={t('deploygov.versions.emptyFiltered')}
-        pagination={{
-          current: page + 1,
-          pageSize: PAGE_SIZE,
-          total: listQuery.data?.total_elements ?? 0,
-          showSizeChanger: false,
-          onChange: (p) => setPage(p - 1),
-        }}
-      />
-    );
-  };
-
   return (
     <Page>
       <PageHeader
@@ -246,7 +203,33 @@ export default function DeploymentVersionsPage() {
           {t('deploygov.versions.countLabel', { total: listQuery.data?.total_elements ?? 0 })}
         </span>
       </FilterBar>
-      <div className="u-flex-1 u-overflow-auto u-py-0 u-px-3">{body()}</div>
+      <div className="u-flex-1 u-overflow-auto u-py-0 u-px-3">
+        {/* The endpoint only returns environments deployed at least once, so "no pipelines" and
+            "nothing deployed yet" are indistinguishable here — one honest message serves both. */}
+        <DataTable<DeploymentEnvironmentVersion>
+          rowKey={(row) => row.environment.id}
+          skeleton={listQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('deploygov.versions.loadError')}
+          filtered={filtersActive}
+          onClearFilters={() => {
+            setPipeline('all');
+            setTag('all');
+            setEnvironment('');
+            setDrift('all');
+            setPage(0);
+          }}
+          emptyTitle={t('deploygov.versions.empty')}
+          emptyDescription={t('deploygov.versions.emptyDescription')}
+          dataSource={rows}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={listQuery.data?.total_elements ?? 0}
+          onPageChange={setPage}
+        />
+      </div>
     </Page>
   );
 }

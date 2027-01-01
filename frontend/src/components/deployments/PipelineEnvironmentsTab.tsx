@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createDeploymentEnvironment,
   deleteDeploymentEnvironment,
@@ -85,6 +86,7 @@ export function PipelineEnvironmentsTab({ pipelineId }: { pipelineId: string }) 
     queryKey: deploymentPipelineKeys.environments(pipelineId),
     queryFn: () => listDeploymentEnvironments(pipelineId),
   });
+  const failure = useLoadFailure(envsQuery);
   // Always loaded: the table's review-plan column resolves names from it too.
   const reviewPlansQuery = useQuery({
     queryKey: reviewPlanKeys.lists(),
@@ -313,20 +315,27 @@ export function PipelineEnvironmentsTab({ pipelineId }: { pipelineId: string }) 
   ];
 
   const discardGuard = useDirtyClose(modalFor !== null);
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
+      {t('deploygov.settings.envAdd')}
+    </Button>
+  );
+
   return (
     <div className="u-flex u-col u-gap-3 u-max-w-reading">
       <div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
-          {t('deploygov.settings.envAdd')}
-        </Button>
+        {addButton}
       </div>
       <DataTable<DeploymentEnvironment>
         rowKey="id"
         size="small"
         pagination={false}
-        loading={envsQuery.isLoading}
+        skeleton={envsQuery.isPending}
+        failure={failure}
+        errorTitle={t('deploygov.settings.envLoadError')}
         dataSource={envsQuery.data ?? []}
         emptyTitle={t('deploygov.settings.envEmpty')}
+        emptyAction={addButton}
         columns={columns}
       />
       <Modal

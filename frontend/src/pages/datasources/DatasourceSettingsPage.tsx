@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Form, Input, InputNumber, Select, Skeleton, Switch } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Switch } from 'antd';
 import {
   ArrowLeftOutlined,
   CheckOutlined,
@@ -18,7 +18,7 @@ import { BytesInput } from '@/components/common/BytesInput';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
 import { StatusPill } from '@/components/common/StatusPill';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
 import { SchemaObjectTree } from '@/components/datasources/SchemaObjectTree';
@@ -1062,6 +1062,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 function SchemaTab({ dsId }: { dsId: string }) {
   const { t } = useTranslation();
   const schemaQuery = useSchemaIntrospect(dsId);
+  const failure = useLoadFailure(schemaQuery);
   const [preview, setPreview] = useState<{ schema: string; table: string } | null>(null);
 
   const tagsQuery = useQuery({
@@ -1080,37 +1081,31 @@ function SchemaTab({ dsId }: { dsId: string }) {
     return map;
   }, [tagsQuery.data]);
 
-  if (schemaQuery.isLoading) {
-    return (
-      <div className="muted u-p-gutter">
-        {t('datasources.settings.schema_loading')}
-      </div>
-    );
-  }
-
-  if (schemaQuery.isError || !schemaQuery.data) {
-    return (
-      <div className="u-p-gutter u-fg-risk-high">
-        {t('datasources.settings.schema_error')}
-      </div>
-    );
-  }
-
   return (
     <div className="u-p-gutter">
-      <p className="muted u-text-xs u-mt-0 u-mb-3">
-        {t('datasources.settings.sample_select_prompt')}
-      </p>
-      <div
-        className="u-border u-rounded u-bg-sunken u-overflow-hidden" style={{ height: 520 }}
+      <ListState
+        loading={schemaQuery.isPending}
+        skeleton={
+          <div className="muted">{t('datasources.settings.schema_loading')}</div>
+        }
+        failure={failure}
+        errorTitle={t('datasources.settings.schema_error')}
+        empty={false}
       >
-        <SchemaObjectTree
-          schemas={schemaQuery.data.schemas}
-          selected={preview}
-          onPreview={(schema, table) => setPreview({ schema, table })}
-          tagsByObject={tagsByObject}
-        />
-      </div>
+        <p className="muted u-text-xs u-mt-0 u-mb-3">
+          {t('datasources.settings.sample_select_prompt')}
+        </p>
+        <div
+          className="u-border u-rounded u-bg-sunken u-overflow-hidden" style={{ height: 520 }}
+        >
+          <SchemaObjectTree
+            schemas={schemaQuery.data?.schemas ?? []}
+            selected={preview}
+            onPreview={(schema, table) => setPreview({ schema, table })}
+            tagsByObject={tagsByObject}
+          />
+        </div>
+      </ListState>
       <SampleDataDrawer datasourceId={dsId} target={preview} onClose={() => setPreview(null)} />
     </div>
   );
@@ -1123,37 +1118,34 @@ function ActivityTab({ dsId }: { dsId: string }) {
     queryKey: queryKeys.list(filters),
     queryFn: () => listQueries(filters),
   });
+  const failure = useLoadFailure(queriesQuery);
   const rows = queriesQuery.data?.content ?? [];
   return (
     <div className="u-p-gutter">
-      {queriesQuery.isLoading ? (
-        <Skeleton active paragraph={{ rows: 6 }} />
-      ) : queriesQuery.isError ? (
-        <EmptyState title={t('datasources.settings.activity_load_error')} />
-      ) : rows.length === 0 ? (
-        <EmptyState title={t('datasources.settings.activity_empty')} />
-      ) : (
-        <DataTable
-          rowKey="id"
-          size="middle"
-          dataSource={rows}
-          pagination={false}
-          columns={[
-            { title: t('datasources.settings.activity_col_id'), dataIndex: 'id', render: (v: string) => <span className="mono muted">{v}</span> },
-            { title: t('datasources.settings.activity_col_type'), dataIndex: 'query_type', render: (v) => <QueryTypePill type={v} size="sm" /> },
-            { title: t('datasources.settings.activity_col_status'), dataIndex: 'status', render: (v) => <StatusPill status={v} size="sm" /> },
-            {
-              title: t('datasources.settings.activity_col_submitter'),
-              render: (_v, row) => userDisplay(row.submitted_by.display_name, row.submitted_by.email),
-            },
-            {
-              title: t('datasources.settings.activity_col_when'),
-              dataIndex: 'created_at',
-              render: (v: string) => <span className="muted">{timeAgo(v)}</span>,
-            },
-          ]}
-        />
-      )}
+      <DataTable
+        rowKey="id"
+        skeleton={queriesQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.activity_load_error')}
+        emptyTitle={t('datasources.settings.activity_empty')}
+        size="middle"
+        dataSource={rows}
+        pagination={false}
+        columns={[
+          { title: t('datasources.settings.activity_col_id'), dataIndex: 'id', render: (v: string) => <span className="mono muted">{v}</span> },
+          { title: t('datasources.settings.activity_col_type'), dataIndex: 'query_type', render: (v) => <QueryTypePill type={v} size="sm" /> },
+          { title: t('datasources.settings.activity_col_status'), dataIndex: 'status', render: (v) => <StatusPill status={v} size="sm" /> },
+          {
+            title: t('datasources.settings.activity_col_submitter'),
+            render: (_v, row) => userDisplay(row.submitted_by.display_name, row.submitted_by.email),
+          },
+          {
+            title: t('datasources.settings.activity_col_when'),
+            dataIndex: 'created_at',
+            render: (v: string) => <span className="muted">{timeAgo(v)}</span>,
+          },
+        ]}
+      />
     </div>
   );
 }

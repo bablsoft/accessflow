@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { auditKeys, listAuditEvents } from '@/api/admin';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
 import type { AuditEvent, ServiceAccount } from '@/types/api';
@@ -21,6 +23,8 @@ export function ServiceAccountActivityTab({ account }: { account: ServiceAccount
     queryKey: auditKeys.list(filters),
     queryFn: () => listAuditEvents(filters),
   });
+  const failure = useLoadFailure(query);
+  const pastEnd = useLastPageFallback(page, query.data?.total_pages, setPage);
 
   const columns: ColumnsType<AuditEvent> = [
     {
@@ -71,14 +75,12 @@ export function ServiceAccountActivityTab({ account }: { account: ServiceAccount
       <DataTable<AuditEvent>
         rowKey="id"
         size="small"
-        loading={query.isLoading}
+        skeleton={query.isPending || pastEnd}
+        failure={failure}
+        errorTitle={t('admin.service_accounts.activity.load_error')}
+        emptyTitle={t('admin.service_accounts.activity.empty')}
         columns={columns}
         dataSource={query.data?.content ?? []}
-        locale={{
-          emptyText: query.isError
-            ? t('admin.service_accounts.activity.load_error')
-            : t('admin.service_accounts.activity.empty'),
-        }}
         pagination={{
           current: page + 1,
           pageSize: PAGE_SIZE,

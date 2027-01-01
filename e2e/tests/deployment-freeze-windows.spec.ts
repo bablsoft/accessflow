@@ -57,7 +57,7 @@ test.describe.serial('deployment freeze windows (#696)', () => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     const panel = await openFreezeWindowsTab(page, pipeline);
 
-    await panel.getByRole('button', { name: 'Add freeze window' }).click();
+    await panel.getByRole('button', { name: 'Add freeze window' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add freeze window' });
     await expect(dialog).toBeVisible();
 
@@ -127,7 +127,7 @@ test.describe.serial('deployment freeze windows (#696)', () => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     const panel = await openFreezeWindowsTab(page, pipeline);
 
-    await panel.getByRole('button', { name: 'Add freeze window' }).click();
+    await panel.getByRole('button', { name: 'Add freeze window' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add freeze window' });
     await expect(dialog).toBeVisible();
 

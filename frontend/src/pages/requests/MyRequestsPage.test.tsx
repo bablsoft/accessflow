@@ -262,7 +262,7 @@ describe('MyRequestsPage (#1457)', () => {
 
   it('says that no request matches once everything is loaded', async () => {
     renderPage('/my-requests?status=draft');
-    expect(await screen.findByText('No requests match these filters')).toBeInTheDocument();
+    expect(await screen.findByText('No matches')).toBeInTheDocument();
   });
 
   it('opens the detail page of a row', async () => {
@@ -287,13 +287,13 @@ describe('MyRequestsPage (#1457)', () => {
     mocks.apis.mockRejectedValue(new Error('down'));
     renderPage('/my-requests?kind=api');
     expect(await screen.findByText('No requests to show')).toBeInTheDocument();
-    expect(screen.queryByText('No requests match these filters')).not.toBeInTheDocument();
+    expect(screen.queryByText('No matches')).not.toBeInTheDocument();
   });
 
   it('still says "no matches" when only a filtered-out kind failed', async () => {
     mocks.apis.mockRejectedValue(new Error('down'));
     renderPage('/my-requests?kind=query&status=draft');
-    expect(await screen.findByText('No requests match these filters')).toBeInTheDocument();
+    expect(await screen.findByText('No matches')).toBeInTheDocument();
   });
 
   it('refreshes every kind on demand', async () => {

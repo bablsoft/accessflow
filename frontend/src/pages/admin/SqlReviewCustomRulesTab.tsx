@@ -1,8 +1,9 @@
-import { App, Button, Skeleton, Switch } from 'antd';
+import type { ReactNode } from 'react';
+import { App, Button, Switch } from 'antd';
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import {
   useDeleteSqlReviewCustomRule,
@@ -19,13 +20,16 @@ import { toggleEnabledRequest } from './sqlReviewCustomRuleForm';
 
 interface SqlReviewCustomRulesTabProps {
   onEdit: (rule: SqlReviewCustomRule) => void;
+  /** The page's own button, offered again when there are no rules. */
+  addButton: ReactNode;
 }
 
 /** The `?tab=rules` panel of `/admin/sql-review` (#1011): the organization's custom rules. */
-export function SqlReviewCustomRulesTab({ onEdit }: SqlReviewCustomRulesTabProps) {
+export function SqlReviewCustomRulesTab({ onEdit, addButton }: SqlReviewCustomRulesTabProps) {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const rulesQuery = useSqlReviewCustomRules();
+  const failure = useLoadFailure(rulesQuery);
   const updateMutation = useUpdateSqlReviewCustomRule();
   const deleteMutation = useDeleteSqlReviewCustomRule();
 
@@ -51,30 +55,17 @@ export function SqlReviewCustomRulesTab({ onEdit }: SqlReviewCustomRulesTabProps
         ),
     });
 
-  if (rulesQuery.isLoading) {
-    return <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />;
-  }
-  if (rulesQuery.isError) {
-    return (
-      <EmptyState
-        title={t('admin.sql_review.custom_rules.load_error')}
-        description={sqlReviewRuleErrorMessage(rulesQuery.error)}
-      />
-    );
-  }
   const rules = rulesQuery.data ?? [];
-  if (rules.length === 0) {
-    return (
-      <EmptyState
-        title={t('admin.sql_review.custom_rules.empty_title')}
-        description={t('admin.sql_review.custom_rules.empty')}
-      />
-    );
-  }
 
   return (
     <DataTable<SqlReviewCustomRule>
       rowKey="id"
+      skeleton={rulesQuery.isPending}
+      failure={failure}
+      errorTitle={t('admin.sql_review.custom_rules.load_error')}
+      emptyTitle={t('admin.sql_review.custom_rules.empty_title')}
+      emptyDescription={t('admin.sql_review.custom_rules.empty')}
+      emptyAction={addButton}
       size="middle"
       dataSource={rules}
       scroll={{ x: 'max-content' }}

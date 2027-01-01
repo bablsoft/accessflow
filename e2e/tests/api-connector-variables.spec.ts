@@ -45,7 +45,7 @@ test('admin configures connector dynamic variables', async ({ page }) => {
   //
   // Every form interaction is scoped to the dialog: the Config tab stays mounted (display:none) and
   // has its own `Name` field, so a bare getByLabel('Name') resolves to that hidden input instead.
-  await page.getByRole('button', { name: 'Add variable' }).click();
+  await page.getByRole('button', { name: 'Add variable' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('signature');
   await dialog.getByLabel('Kind', { exact: true }).click();
@@ -64,7 +64,7 @@ test('admin configures connector dynamic variables', async ({ page }) => {
   await expect(activePanel.getByText('Secret').first()).toBeVisible();
 
   // A random nonce the submitter may override per request.
-  await page.getByRole('button', { name: 'Add variable' }).click();
+  await page.getByRole('button', { name: 'Add variable' }).first().click();
   const nonceDialog = page.getByRole('dialog');
   await nonceDialog.getByLabel('Name', { exact: true }).fill('nonce');
   await nonceDialog.getByLabel('Kind', { exact: true }).click();

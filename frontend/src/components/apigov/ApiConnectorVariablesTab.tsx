@@ -11,7 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorVariableKeys,
   createApiConnectorVariable,
@@ -76,6 +76,7 @@ export function ApiConnectorVariablesTab({ connectorId }: { connectorId: string 
     queryKey: apiConnectorVariableKeys.list(connectorId),
     queryFn: () => listApiConnectorVariables(connectorId),
   });
+  const failure = useLoadFailure(variablesQuery);
   const variables = variablesQuery.data ?? [];
 
   const invalidate = () =>
@@ -125,6 +126,19 @@ export function ApiConnectorVariablesTab({ connectorId }: { connectorId: string 
     });
   };
 
+  const addButton = (
+    <Button
+      type="primary"
+      icon={<PlusOutlined />}
+      onClick={() => {
+        setEditing(null);
+        setModalOpen(true);
+      }}
+    >
+      {t('apiGov.settings.variables.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -136,134 +150,123 @@ export function ApiConnectorVariablesTab({ connectorId }: { connectorId: string 
             {t('apiGov.settings.variables.description')}
           </div>
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-        >
-          {t('apiGov.settings.variables.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!variablesQuery.isLoading && variables.length === 0 ? (
-        <EmptyState
-          title={t('apiGov.settings.variables.empty_title')}
-          description={t('apiGov.settings.variables.empty_description')}
-        />
-      ) : (
-        <DataTable<ApiConnectorVariable>
-          rowKey="id"
-          size="middle"
-          loading={variablesQuery.isLoading}
-          dataSource={variables}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('apiGov.settings.variables.col_name'),
-              width: 200,
-              render: (_v, variable) => (
-                <span className="mono u-text-xs">{`{{${variable.name}}}`}</span>
-              ),
-            },
-            {
-              title: t('apiGov.settings.variables.col_kind'),
-              dataIndex: 'kind',
-              width: 150,
-              render: (v: ApiVariableKind) => <Tag>{apiVariableKindLabel(t, v)}</Tag>,
-            },
-            {
-              title: t('apiGov.settings.variables.col_expression'),
-              render: (_v, variable) => (
+      <DataTable<ApiConnectorVariable>
+        rowKey="id"
+        size="middle"
+        skeleton={variablesQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.variables.load_error')}
+        emptyTitle={t('apiGov.settings.variables.empty_title')}
+        emptyDescription={t('apiGov.settings.variables.empty_description')}
+        emptyAction={addButton}
+        dataSource={variables}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('apiGov.settings.variables.col_name'),
+            width: 200,
+            render: (_v, variable) => (
+              <span className="mono u-text-xs">{`{{${variable.name}}}`}</span>
+            ),
+          },
+          {
+            title: t('apiGov.settings.variables.col_kind'),
+            dataIndex: 'kind',
+            width: 150,
+            render: (v: ApiVariableKind) => <Tag>{apiVariableKindLabel(t, v)}</Tag>,
+          },
+          {
+            title: t('apiGov.settings.variables.col_expression'),
+            render: (_v, variable) => (
+              <span className="mono u-text-xs">
+                {variable.expression ?? '—'}
+              </span>
+            ),
+          },
+          {
+            title: t('apiGov.settings.variables.col_target'),
+            width: 180,
+            render: (_v, variable) =>
+              variable.target ? (
                 <span className="mono u-text-xs">
-                  {variable.expression ?? '—'}
+                  {variable.target}
+                </span>
+              ) : (
+                <span className="muted u-text-xs">
+                  {t('apiGov.settings.variables.target_none')}
                 </span>
               ),
-            },
-            {
-              title: t('apiGov.settings.variables.col_target'),
-              width: 180,
-              render: (_v, variable) =>
-                variable.target ? (
-                  <span className="mono u-text-xs">
-                    {variable.target}
-                  </span>
-                ) : (
-                  <span className="muted u-text-xs">
-                    {t('apiGov.settings.variables.target_none')}
-                  </span>
-                ),
-            },
-            {
-              title: t('apiGov.settings.variables.col_flags'),
-              width: 170,
-              render: (_v, variable) => (
-                <>
-                  {variable.has_secret && (
-                    <Tooltip title={t('apiGov.settings.variables.has_secret')}>
-                      <Tag icon={<KeyOutlined aria-label={t('apiGov.settings.variables.has_secret')} />}>
-                        {t('apiGov.settings.variables.secret_tag')}
-                      </Tag>
-                    </Tooltip>
-                  )}
-                  {variable.overridable && (
-                    <Tooltip title={t('apiGov.settings.variables.overridable_hint')}>
-                      <StatusTag tone="info">{t('apiGov.settings.variables.overridable_tag')}</StatusTag>
-                    </Tooltip>
-                  )}
-                </>
-              ),
-            },
-            {
-              title: t('apiGov.settings.variables.col_actions'),
-              width: 170,
-              align: 'right',
-              render: (_v, variable, index) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<ArrowUpOutlined />}
-                    aria-label={t('apiGov.settings.variables.move_up')}
-                    disabled={index === 0 || reorderMutation.isPending}
-                    onClick={() => move(index, -1)}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<ArrowDownOutlined />}
-                    aria-label={t('apiGov.settings.variables.move_down')}
-                    disabled={index === variables.length - 1 || reorderMutation.isPending}
-                    onClick={() => move(index, 1)}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('apiGov.settings.variables.edit')}
-                    onClick={() => {
-                      setEditing(variable);
-                      setModalOpen(true);
-                    }}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('apiGov.settings.variables.delete')}
-                    onClick={() => onDelete(variable)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('apiGov.settings.variables.col_flags'),
+            width: 170,
+            render: (_v, variable) => (
+              <>
+                {variable.has_secret && (
+                  <Tooltip title={t('apiGov.settings.variables.has_secret')}>
+                    <Tag icon={<KeyOutlined aria-label={t('apiGov.settings.variables.has_secret')} />}>
+                      {t('apiGov.settings.variables.secret_tag')}
+                    </Tag>
+                  </Tooltip>
+                )}
+                {variable.overridable && (
+                  <Tooltip title={t('apiGov.settings.variables.overridable_hint')}>
+                    <StatusTag tone="info">{t('apiGov.settings.variables.overridable_tag')}</StatusTag>
+                  </Tooltip>
+                )}
+              </>
+            ),
+          },
+          {
+            title: t('apiGov.settings.variables.col_actions'),
+            width: 170,
+            align: 'right',
+            render: (_v, variable, index) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ArrowUpOutlined />}
+                  aria-label={t('apiGov.settings.variables.move_up')}
+                  disabled={index === 0 || reorderMutation.isPending}
+                  onClick={() => move(index, -1)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ArrowDownOutlined />}
+                  aria-label={t('apiGov.settings.variables.move_down')}
+                  disabled={index === variables.length - 1 || reorderMutation.isPending}
+                  onClick={() => move(index, 1)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('apiGov.settings.variables.edit')}
+                  onClick={() => {
+                    setEditing(variable);
+                    setModalOpen(true);
+                  }}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('apiGov.settings.variables.delete')}
+                  onClick={() => onDelete(variable)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <VariableModal
         open={modalOpen}

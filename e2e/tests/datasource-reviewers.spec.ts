@@ -60,7 +60,7 @@ async function canReview(
 async function openReviewersTab(page: Page, datasourceId: string): Promise<void> {
   await login(page);
   await page.goto(`/datasources/${datasourceId}/settings?tab=reviewers`);
-  await expect(page.getByRole('button', { name: 'Add reviewer' })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Add reviewer' }).first()).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -117,7 +117,7 @@ test.describe.serial('datasource settings — Reviewers tab', () => {
     await openReviewersTab(page, datasource!.id);
     await expect(page.getByText('No assigned reviewers')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Add reviewer' }).click();
+    await page.getByRole('button', { name: 'Add reviewer' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add reviewer' });
     await pickSelectOption(page, dialog.getByRole('combobox'), `${anna.name} (${anna.email})`);
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
@@ -133,7 +133,7 @@ test.describe.serial('datasource settings — Reviewers tab', () => {
 
   test('adding a group lets its members review again', async ({ page, request }) => {
     await openReviewersTab(page, datasource!.id);
-    await page.getByRole('button', { name: 'Add reviewer' }).click();
+    await page.getByRole('button', { name: 'Add reviewer' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add reviewer' });
     // AntD Segmented hides its radio, so click the label.
     await dialog.locator('.ant-segmented-item-label', { hasText: 'Group' }).click();

@@ -173,7 +173,7 @@ test.describe.serial('dynamic data masking policies (AF-381)', () => {
     // The API-seeded PARTIAL policy is listed.
     await expect(page.getByText('public.users.email').first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
 
     // Live preview is fully client-side: FULL strategy (the default) renders '***'.
@@ -202,7 +202,7 @@ test.describe.serial('dynamic data masking policies (AF-381)', () => {
     await page.getByRole('tab', { name: /Masking/ }).click();
     await expect(page.getByText('public.users.email').first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox').first().fill('public.demo.phone');
     await dialog.getByLabel('Sample value').click();
@@ -235,7 +235,7 @@ test.describe.serial('dynamic data masking policies (AF-381)', () => {
     await page.getByRole('tab', { name: /Masking/ }).click();
     await expect(page.getByText('public.users.email').first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox').first().fill('public.demo.card');
     await dialog.getByLabel('Sample value').click();

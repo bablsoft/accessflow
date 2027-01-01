@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Form, Input, Modal, Select, Skeleton, Switch, Tabs, Tooltip } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Switch, Tabs, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -11,8 +11,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
+import { combineLoadFailures, useLoadFailure } from '@/hooks/useLoadFailure';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
 import { GovernancePresetHint } from '@/components/admin/GovernancePresetHint';
 import { Pill } from '@/components/common/Pill';
 import {
@@ -82,12 +82,14 @@ export function SqlReviewRulesetsPage() {
     queryKey: sqlReviewKeys.rulesets(),
     queryFn: listSqlReviewRulesets,
   });
+  const rulesetsFailure = useLoadFailure(rulesetsQuery);
   const rulesQuery = useQuery({
     queryKey: sqlReviewKeys.rules(),
     queryFn: getSqlReviewRules,
     // Built-ins change only with a release; custom-rule writes invalidate this key explicitly.
     staleTime: 5 * 60_000,
   });
+  const rulesFailure = useLoadFailure(rulesQuery);
   const catalog = useMemo(() => rulesQuery.data ?? [], [rulesQuery.data]);
   const builtInRules = useMemo(() => catalog.filter((r) => !r.custom), [catalog]);
   const customRules = useMemo(() => catalog.filter((r) => r.custom), [catalog]);
@@ -279,6 +281,24 @@ export function SqlReviewRulesetsPage() {
     },
   ];
 
+  const addRulesetButton = (
+    <Button
+      type="primary"
+      icon={<PlusOutlined />}
+      onClick={() => {
+        setEditing(null);
+        setCreating(true);
+      }}
+    >
+      {t('admin.sql_review.add_button')}
+    </Button>
+  );
+  const addRuleButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setRuleInDrawer(null)}>
+      {t('admin.sql_review.custom_rules.add_button')}
+    </Button>
+  );
+
   return (
     <Page>
       <PageHeader
@@ -291,21 +311,10 @@ export function SqlReviewRulesetsPage() {
               <Button icon={<ReloadOutlined />} onClick={() => rulesetsQuery.refetch()}>
                 {t('common.refresh')}
               </Button>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => {
-                  setEditing(null);
-                  setCreating(true);
-                }}
-              >
-                {t('admin.sql_review.add_button')}
-              </Button>
+              {addRulesetButton}
             </>
           ) : (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setRuleInDrawer(null)}>
-              {t('admin.sql_review.custom_rules.add_button')}
-            </Button>
+            addRuleButton
           )
         }
       />
@@ -328,123 +337,120 @@ export function SqlReviewRulesetsPage() {
               key: 'rulesets',
               label: t('admin.sql_review.tab_rulesets'),
               children: (
-                <>
-                {rulesetsQuery.isLoading || rulesQuery.isLoading ? (
-                  <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-                ) : rulesetsQuery.isError ? (
-                  <EmptyState
-                    title={t('admin.sql_review.load_error')}
-                    description={sqlReviewRulesetErrorMessage(rulesetsQuery.error)}
-                  />
-                ) : rulesQuery.isError ? (
-                  <EmptyState
-                    title={t('admin.sql_review.rules_load_error')}
-                    description={sqlReviewRulesetErrorMessage(rulesQuery.error)}
-                  />
-                ) : rulesets.length === 0 ? (
-                  <EmptyState
-                    title={t('admin.sql_review.title')}
-                    description={t('admin.sql_review.empty')}
-                    action={offerPresets ? <GovernancePresetHint /> : undefined}
-                  />
-                ) : (
-                  <DataTable<SqlReviewRuleset>
-                    rowKey="id"
-                    size="middle"
-                    dataSource={rulesets}
-                    scroll={{ x: 'max-content' }}
-                    pagination={false}
-                    columns={[
-                      {
-                        title: t('admin.sql_review.col_name'),
-                        dataIndex: 'name',
-                        render: (v: string, ruleset) => (
-                          <div>
-                            <div className="u-fw-500">{v}</div>
-                            {ruleset.description && (
-                              <div className="muted u-text-xs">
-                                {ruleset.description}
-                              </div>
-                            )}
-                          </div>
-                        ),
+                <DataTable<SqlReviewRuleset>
+                  rowKey="id"
+                  skeleton={rulesetsQuery.isPending || rulesQuery.isPending}
+                  failure={combineLoadFailures([rulesetsFailure, rulesFailure])}
+                  errorTitle={
+                    rulesetsFailure
+                      ? t('admin.sql_review.load_error')
+                      : t('admin.sql_review.rules_load_error')
+                  }
+                  emptyTitle={t('admin.sql_review.empty')}
+                  emptyAction={
+                    <div className="u-flex u-col u-items-center u-gap-3">
+                      {addRulesetButton}
+                      {offerPresets && <GovernancePresetHint />}
+                    </div>
+                  }
+                  size="middle"
+                  dataSource={rulesets}
+                  scroll={{ x: 'max-content' }}
+                  pagination={false}
+                  columns={[
+                    {
+                      title: t('admin.sql_review.col_name'),
+                      dataIndex: 'name',
+                      render: (v: string, ruleset) => (
+                        <div>
+                          <div className="u-fw-500">{v}</div>
+                          {ruleset.description && (
+                            <div className="muted u-text-xs">
+                              {ruleset.description}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                    },
+                    {
+                      title: t('admin.sql_review.col_environment'),
+                      dataIndex: 'environment',
+                      width: 180,
+                      render: (_v, ruleset) => (
+                        <Pill
+                          fg="var(--fg)"
+                          bg="var(--status-neutral-bg)"
+                          border="var(--status-neutral-border)"
+                          size="sm"
+                        >
+                          {rulesetEnvironmentLabel(t, ruleset)}
+                        </Pill>
+                      ),
+                    },
+                    {
+                      title: t('admin.sql_review.col_rules'),
+                      width: 220,
+                      render: (_v, ruleset) => {
+                        const summary = rulesSummary(ruleset, catalog);
+                        return (
+                          <span className="muted" data-testid="sql-review-rules-summary">
+                            {t('admin.sql_review.rules_summary', { ...summary })}
+                          </span>
+                        );
                       },
-                      {
-                        title: t('admin.sql_review.col_environment'),
-                        dataIndex: 'environment',
-                        width: 180,
-                        render: (_v, ruleset) => (
-                          <Pill
-                            fg="var(--fg)"
-                            bg="var(--status-neutral-bg)"
-                            border="var(--status-neutral-border)"
-                            size="sm"
-                          >
-                            {rulesetEnvironmentLabel(t, ruleset)}
-                          </Pill>
-                        ),
-                      },
-                      {
-                        title: t('admin.sql_review.col_rules'),
-                        width: 220,
-                        render: (_v, ruleset) => {
-                          const summary = rulesSummary(ruleset, catalog);
-                          return (
-                            <span className="muted" data-testid="sql-review-rules-summary">
-                              {t('admin.sql_review.rules_summary', { ...summary })}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        title: t('admin.sql_review.col_enabled'),
-                        dataIndex: 'enabled',
-                        width: 90,
-                        render: (v: boolean, ruleset) => (
-                          <Switch
+                    },
+                    {
+                      title: t('admin.sql_review.col_enabled'),
+                      dataIndex: 'enabled',
+                      width: 90,
+                      render: (v: boolean, ruleset) => (
+                        <Switch
+                          size="small"
+                          checked={v}
+                          aria-label={t('admin.sql_review.col_enabled')}
+                          disabled={updateMutation.isPending}
+                          onChange={(checked) => toggleEnabled(ruleset, checked)}
+                        />
+                      ),
+                    },
+                    {
+                      title: t('admin.sql_review.col_actions'),
+                      width: 110,
+                      render: (_v, ruleset) => (
+                        <div className="u-flex u-gap-1">
+                          <Button
                             size="small"
-                            checked={v}
-                            aria-label={t('admin.sql_review.col_enabled')}
-                            disabled={updateMutation.isPending}
-                            onChange={(checked) => toggleEnabled(ruleset, checked)}
+                            type="text"
+                            icon={<EditOutlined />}
+                            aria-label={t('common.edit')}
+                            onClick={() => {
+                              setCreating(false);
+                              setEditing(ruleset);
+                            }}
                           />
-                        ),
-                      },
-                      {
-                        title: t('admin.sql_review.col_actions'),
-                        width: 110,
-                        render: (_v, ruleset) => (
-                          <div className="u-flex u-gap-1">
-                            <Button
-                              size="small"
-                              type="text"
-                              icon={<EditOutlined />}
-                              aria-label={t('common.edit')}
-                              onClick={() => {
-                                setCreating(false);
-                                setEditing(ruleset);
-                              }}
-                            />
-                            <Button
-                              size="small"
-                              type="text"
-                              icon={<DeleteOutlined />}
-                              aria-label={t('common.delete')}
-                              onClick={() => onDelete(ruleset)}
-                            />
-                          </div>
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-                </>
+                          <Button
+                            size="small"
+                            type="text"
+                            icon={<DeleteOutlined />}
+                            aria-label={t('common.delete')}
+                            onClick={() => onDelete(ruleset)}
+                          />
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
               ),
             },
             {
               key: 'rules',
               label: t('admin.sql_review.tab_custom_rules'),
-              children: <SqlReviewCustomRulesTab onEdit={(rule) => setRuleInDrawer(rule)} />,
+              children: (
+                <SqlReviewCustomRulesTab
+                  onEdit={(rule) => setRuleInDrawer(rule)}
+                  addButton={addRuleButton}
+                />
+              ),
             },
           ]}
         />

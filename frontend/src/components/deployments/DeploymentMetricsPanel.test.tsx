@@ -289,6 +289,24 @@ describe('DeploymentMetricsPanel', () => {
     expect(mocks.getDeploymentEnvironmentMetrics).toHaveBeenCalledTimes(1);
   });
 
+  it('tells an environment without deployments from a period without any, and clears the filter', async () => {
+    mocks.getOrganizationDeploymentMetrics.mockImplementation(({ environment }) =>
+      Promise.resolve(
+        metrics(environment ? { deployment_frequency: { total: 0, per_day: 0 } } : undefined),
+      ),
+    );
+    render(wrap(<DeploymentMetricsPanel />));
+    await screen.findByTestId('metric-frequency');
+
+    await chooseOption('Environment', 'staging');
+    expect(await screen.findByText('No matches')).toBeInTheDocument();
+    expect(screen.queryByText('No deployments in this period')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByTestId('metric-frequency')).toBeInTheDocument();
+    expect(screen.queryByText('No matches')).toBeNull();
+  });
+
   it('re-reads over the chosen period preset', async () => {
     render(wrap(<DeploymentMetricsPanel />));
     await screen.findByTestId('metric-frequency');

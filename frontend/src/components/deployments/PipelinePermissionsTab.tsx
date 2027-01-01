@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   deploymentPipelineKeys,
   grantDeploymentGroupPermission,
@@ -173,10 +174,12 @@ export function PipelinePermissionsTab({ pipelineId }: { pipelineId: string }) {
     queryKey: deploymentPipelineKeys.permissions(pipelineId),
     queryFn: () => listDeploymentPermissions(pipelineId),
   });
+  const failure = useLoadFailure(permsQuery);
   const groupPermsQuery = useQuery({
     queryKey: deploymentPipelineKeys.groupPermissions(pipelineId),
     queryFn: () => listDeploymentGroupPermissions(pipelineId),
   });
+  const groupFailure = useLoadFailure(groupPermsQuery);
   const usersQuery = useQuery({
     queryKey: userKeys.options(),
     queryFn: listUserOptions,
@@ -313,7 +316,9 @@ export function PipelinePermissionsTab({ pipelineId }: { pipelineId: string }) {
         rowKey="id"
         size="small"
         pagination={false}
-        loading={permsQuery.isLoading}
+        skeleton={permsQuery.isPending}
+        failure={failure}
+        errorTitle={t('deploygov.settings.permissionsLoadError')}
         dataSource={permsQuery.data ?? []}
         title={() => t('deploygov.settings.userPermissionsTitle')}
         emptyTitle={t('deploygov.settings.permissionsEmpty')}
@@ -365,12 +370,14 @@ export function PipelinePermissionsTab({ pipelineId }: { pipelineId: string }) {
           },
         ]}
       />
-      {(groupPerms.length > 0 || groupPermsQuery.isLoading) && (
+      {(groupPerms.length > 0 || groupPermsQuery.isPending || groupFailure) && (
         <DataTable<DeploymentPipelineGroupPermission>
           rowKey="id"
           size="small"
           pagination={false}
-          loading={groupPermsQuery.isLoading}
+          skeleton={groupPermsQuery.isPending}
+          failure={groupFailure}
+          errorTitle={t('deploygov.settings.groupPermissionsLoadError')}
           dataSource={groupPerms}
           title={() => t('deploygov.settings.groupPermissionsTitle')}
           columns={[
