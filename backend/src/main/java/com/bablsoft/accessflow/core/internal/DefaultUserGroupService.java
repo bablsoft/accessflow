@@ -123,7 +123,7 @@ class DefaultUserGroupService implements UserGroupService {
             entity.setName(trimmed);
         }
         if (command.description() != null) {
-            entity.setDescription(command.description());
+            entity.setDescription(command.description().isBlank() ? null : command.description());
         }
         if (command.scimExternalId() != null) {
             entity.setScimExternalId(

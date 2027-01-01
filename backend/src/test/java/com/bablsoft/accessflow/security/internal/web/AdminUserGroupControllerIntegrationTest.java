@@ -236,6 +236,20 @@ class AdminUserGroupControllerIntegrationTest {
     }
 
     @Test
+    void updateGroupKeepsTheDescriptionWhenNullOrOmittedAndClearsItWhenEmpty() {
+        var group = saveGroup("Eng");
+        group.setDescription("Reviews prod-billing");
+        userGroupRepository.save(group);
+
+        assertThat(putGroup(group, "{\"name\":\"Eng 2\",\"description\":null}")).hasStatus(200);
+        assertThat(storedDescription(group)).isEqualTo("Reviews prod-billing");
+        assertThat(putGroup(group, "{\"name\":\"Eng 3\"}")).hasStatus(200);
+        assertThat(storedDescription(group)).isEqualTo("Reviews prod-billing");
+        assertThat(putGroup(group, "{\"description\":\"\"}")).hasStatus(200);
+        assertThat(storedDescription(group)).isNull();
+    }
+
+    @Test
     void updateGroupRejectsConflictingRename() {
         saveGroup("Other");
         var group = saveGroup("Eng");
@@ -442,6 +456,10 @@ class AdminUserGroupControllerIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body)
                 .exchange();
+    }
+
+    private String storedDescription(UserGroupEntity group) {
+        return userGroupRepository.findById(group.getId()).orElseThrow().getDescription();
     }
 
     private List<String> auditedDefaultFlags(String action) {

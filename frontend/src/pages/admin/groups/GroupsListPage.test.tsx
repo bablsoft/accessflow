@@ -113,7 +113,7 @@ describe('GroupsListPage — default groups (#1493)', () => {
     await waitFor(() => expect(updateGroup).toHaveBeenCalled());
     expect(updateGroup.mock.calls[0]).toEqual([
       'g-1',
-      { name: 'All staff', description: null, default_for_new_users: true },
+      { name: 'All staff', description: '', default_for_new_users: true },
     ]);
   });
 
@@ -139,6 +139,39 @@ describe('GroupsListPage — default groups (#1493)', () => {
     submit();
     const text = await screen.findByText('An identity provider manages this group.');
     expect(text.closest('.ant-form-item')).toContainElement(defaultSwitch());
+  });
+});
+
+describe('GroupsListPage — description', () => {
+  async function saveWithDescription(value: string) {
+    const payroll = { ...group('g-3', 'Payroll', false), description: 'Reviews prod-billing' };
+    listGroups.mockResolvedValue({
+      content: [payroll],
+      page: 0,
+      size: 20,
+      total_elements: 1,
+      total_pages: 1,
+    });
+    open();
+    await edit('Payroll');
+    const description = await screen.findByLabelText('Description');
+    expect(description).toHaveValue('Reviews prod-billing');
+    fireEvent.change(description, { target: { value } });
+    submit();
+    await waitFor(() => expect(updateGroup).toHaveBeenCalled());
+  }
+
+  it.each(['', '   '])('clears it with an empty string, never null, when saved as "%s"', async (value) => {
+    await saveWithDescription(value);
+    expect(updateGroup.mock.calls[0]).toEqual([
+      'g-3',
+      { name: 'Payroll', description: '', default_for_new_users: false },
+    ]);
+  });
+
+  it('sends an edited description', async () => {
+    await saveWithDescription('Reviews payroll');
+    expect(updateGroup.mock.calls[0]![1]).toMatchObject({ description: 'Reviews payroll' });
   });
 });
 

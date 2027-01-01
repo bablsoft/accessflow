@@ -1,6 +1,9 @@
 package com.bablsoft.accessflow.core.api;
 
-/** Every {@code null} component leaves the stored value unchanged. */
+/**
+ * Every {@code null} component leaves the stored value unchanged. A blank {@code description} or
+ * {@code scimExternalId} clears it.
+ */
 public record UpdateUserGroupCommand(
         String name,
         String description,

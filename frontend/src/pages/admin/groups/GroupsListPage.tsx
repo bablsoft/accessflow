@@ -24,7 +24,7 @@ import type {
   UserGroup,
 } from '@/types/api';
 import { DefaultGroupTag } from './DefaultGroupTag';
-import { toGroupInput, type GroupFormValues } from './groupForm';
+import { toGroupInput, toGroupUpdate, type GroupFormValues } from './groupForm';
 import { GroupFormFields } from './GroupFormFields';
 
 export function GroupsListPage() {
@@ -253,7 +253,7 @@ export function GroupsListPage() {
             .validateFields()
             .then((values) => {
               if (!editingGroup) return;
-              updateMutation.mutate({ id: editingGroup.id, input: toGroupInput(values) });
+              updateMutation.mutate({ id: editingGroup.id, input: toGroupUpdate(values) });
             })
             .catch(() => {});
         }}
