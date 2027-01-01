@@ -140,7 +140,8 @@ describe('server data cached for one signed-in user', () => {
     await signInAsBob();
 
     expect(screen.getByTestId('grants')).toHaveTextContent('loading');
-    expect(fetchGrants).toHaveBeenCalledTimes(2);
+    // The page can be on screen before the effect that starts its fetch has run.
+    await waitFor(() => expect(fetchGrants).toHaveBeenCalledTimes(2));
   });
 
   it('is gone for the next user after a failed refresh', async () => {
@@ -151,7 +152,8 @@ describe('server data cached for one signed-in user', () => {
     await signInAsBob();
 
     expect(screen.getByTestId('grants')).toHaveTextContent('loading');
-    expect(fetchGrants).toHaveBeenCalledTimes(2);
+    // The page can be on screen before the effect that starts its fetch has run.
+    await waitFor(() => expect(fetchGrants).toHaveBeenCalledTimes(2));
   });
 
   it('leaves the open page when a refresh answers with a different user', async () => {
