@@ -111,21 +111,37 @@ class DataChangePlanTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "DELETE FROM a WHERE id = 5 | true",
-            "DELETE FROM a | true",
-            "DELETE FROM b.a x WHERE x.id = ? OR x.n IS NULL | true",
-            "DELETE FROM a WHERE b = @grp | false",
-            "DELETE FROM a WHERE b < @grp + 1 | false",
-            "DELETE FROM a WHERE lower(b) = 'c' | false",
-            "DELETE FROM a WHERE id IN (SELECT id FROM b) | false",
-            "DELETE IGNORE FROM a WHERE id = 5 | false",
-            "DELETE FROM a WHERE id = 5 ORDER BY id | false",
-            "DELETE FROM a WHERE id = 5 RETURNING id | false",
-            "DELETE FROM a FOR PORTION OF p FROM '2026-03-01' TO '2027-01-01' WHERE id = 5 | false",
-            "UPDATE a SET x = 1 WHERE id = 5 | false"
+            "DELETE FROM a | ''",
+            "DELETE FROM a WHERE id = 5 | id",
+            "DELETE FROM b.a x WHERE x.id = ? OR `N[` IS NULL AND NOT (c BETWEEN -1 AND 2.5) | c,id,N[",
+            "DELETE FROM a WHERE (a, b) IN ((1, 'x'), (2, NULL)) AND c LIKE 'y%' | a,b,c",
+            "DELETE FROM a WHERE a <> 1 AND b < 2 AND c <= 3 AND d > 4 AND e >= DATE '2026-01-01' | a,b,c,d,e"
     })
-    void aPlainDeleteIsATableAndAWhereOnItsColumns(String sql, boolean plain) {
-        assertThat(recordable(sql).isPlainDelete()).isEqualTo(plain);
+    void aPlainDeleteComparesColumnsAndConstants(String sql, String columns) {
+        assertThat(recordable(sql).plainlyReads().orElseThrow())
+                .containsExactlyInAnyOrder(columns.isEmpty() ? new String[0] : columns.split(","));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "DELETE FROM a WHERE b = @grp",
+            "DELETE FROM a WHERE lower(b) = 'c'",
+            "DELETE FROM a WHERE b < CURRENT_TIMESTAMP",
+            "DELETE FROM a WHERE b < CURRENT_DATE",
+            "DELETE FROM a WHERE b = CAST(c AS TIME)",
+            "DELETE FROM a WHERE b = CONVERT(c, TIME)",
+            "DELETE FROM a WHERE b + 1 = 2",
+            "DELETE FROM a WHERE b REGEXP 'x'",
+            "DELETE FROM a WHERE CASE WHEN b = 1 THEN 1 END = 1",
+            "DELETE FROM a WHERE id IN (SELECT id FROM b)",
+            "DELETE IGNORE FROM a WHERE id = 5",
+            "DELETE FROM a WHERE id = 5 ORDER BY id",
+            "DELETE FROM a WHERE id = 5 RETURNING id",
+            "DELETE FROM a FOR PORTION OF p FROM '2026-03-01' TO '2027-01-01' WHERE id = 5",
+            "UPDATE a SET x = 1 WHERE id = 5"
+    })
+    void anythingElseIsNotAPlainDelete(String sql) {
+        assertThat(recordable(sql).plainlyReads()).isEmpty();
     }
 
     @Test

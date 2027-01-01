@@ -14,10 +14,10 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /** The reads a data change capture adds to a customer transaction, per engine (#1656). */
 final class DataChangeTableReader {
@@ -244,9 +244,9 @@ final class DataChangeTableReader {
      */
     boolean looksForDeletedRows(Connection connection, DataChangePlan.Recordable plan,
                                 ResultSetMetaData meta) throws SQLException {
-        return dbType == DbType.POSTGRESQL || !plan.isPlainDelete()
+        return dbType == DbType.POSTGRESQL || plan.plainlyReads().isEmpty()
                 || !refusesRowsNewerThanTheSnapshot(connection)
-                || readsMovingColumn(connection, plan, meta);
+                || !steadyColumns(connection, plan, meta).containsAll(plan.plainlyReads().get());
     }
 
     private boolean refusesRowsNewerThanTheSnapshot(Connection connection) throws SQLException {
@@ -256,21 +256,22 @@ final class DataChangeTableReader {
         }
     }
 
-    /** By name anywhere in the text, so that no way to write a column is missed. */
-    private boolean readsMovingColumn(Connection connection, DataChangePlan.Recordable plan,
+    /** The columns that keep their value; one that the table does not show is not among them. */
+    private Set<String> steadyColumns(Connection connection, DataChangePlan.Recordable plan,
                                       ResultSetMetaData meta) throws SQLException {
-        var read = plan.read().replace("``", "`").toLowerCase(Locale.ROOT);
+        var steady = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (int i = 1; i <= meta.getColumnCount(); i++) {
+            steady.add(meta.getColumnName(i));
+        }
         List<Object> table = List.of(meta.getCatalogName(1), mysqlName(plan));
         try (PreparedStatement select = prepare(connection, MARIADB_MOVING_COLUMNS,
                 Collections.nCopies(3, table).stream().flatMap(List::stream).toList());
              ResultSet rs = select.executeQuery()) {
             while (rs.next()) {
-                if (read.contains(rs.getString(1).toLowerCase(Locale.ROOT))) {
-                    return true;
-                }
+                steady.remove(rs.getString(1));
             }
-            return false;
         }
+        return steady;
     }
 
     /**
@@ -473,17 +474,19 @@ final class DataChangeTableReader {
      * where MySQL and MariaDB do not print it exactly. A FLOAT has six digits, which neither equal it
      * nor tell it from the next one: as a DOUBLE it is exact. A TIMESTAMP has no offset, and when the
      * clock is set back two of them look the same: for those it is whether the text means this one.
+     * That only matters where rows are changed or recorded by their key, {@code exact}, and not where
+     * they are only looked for.
      */
-    String exactKey(ResultSetMetaData meta, List<String> primaryKey, List<Integer> indexes)
-            throws SQLException {
+    String exactKey(ResultSetMetaData meta, List<String> primaryKey, List<Integer> indexes,
+                    boolean exact) throws SQLException {
         var columns = new StringBuilder();
         for (int i = 0; i < indexes.size(); i++) {
             var name = IdentifierQuoter.quote(dbType, primaryKey.get(i));
             if (isFloat(meta, indexes.get(i) + 1)) {
                 columns.append(", ").append(name).append(" + 0e0");
             } else if (isTimestamp(meta, indexes.get(i) + 1)) {
-                columns.append(", UNIX_TIMESTAMP(CAST(").append(name)
-                        .append(" AS DATETIME(6))) = UNIX_TIMESTAMP(").append(name).append(")");
+                columns.append(!exact ? ", 1" : ", UNIX_TIMESTAMP(CAST(" + name
+                        + " AS DATETIME(6))) = UNIX_TIMESTAMP(" + name + ")");
             }
         }
         return columns.toString();
@@ -526,9 +529,11 @@ final class DataChangeTableReader {
     private Object keyValue(ResultSet rs, ResultSetMetaData meta, int column) throws SQLException {
         int type = meta.getColumnType(column);
         if (dbType == DbType.POSTGRESQL) {
-            // Those keep the name of their type, without which the server could not read their text.
-            return type == Types.OTHER || type == Types.STRUCT ? rs.getObject(column)
-                    : rs.getString(column);
+            // Those keep the name of their type, without which the server could not read their text. Of
+            // an interval the driver's object keeps less than its text.
+            boolean named = (type == Types.OTHER || type == Types.STRUCT)
+                    && !"interval".equals(meta.getColumnTypeName(column));
+            return named ? rs.getObject(column) : rs.getString(column);
         }
         if ("YEAR".equalsIgnoreCase(meta.getColumnTypeName(column))) {
             return storedNumber(rs, column);

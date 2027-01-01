@@ -791,11 +791,24 @@ class DataChangeCaptureIntegrationTest {
                 "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
                         + "(3, '2026-01-01 07:00:00')",
                 "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'"),
-        A_TRIGGER_AND_THE_CLOCK("CAST(seen AS DATETIME) IN ('2026-01-01 10:00:00', '2026-01-02 13:00:00')",
+        A_TRIGGER_AND_THE_CLOCK("due = seen",
                 "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
-                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIME)",
-                "INSERT INTO moving VALUES (1, '10:00:00'), (2, '10:00:00'), (3, '13:00:00')",
-                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000");
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIME, due DATETIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00', '2026-01-01 10:00:00'), "
+                        + "(2, '10:00:00', '2026-01-01 10:00:00'), (3, '10:00:00', '2026-01-02 10:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000"),
+        A_TRIGGER_AND_A_CAST("due = CAST(seen AS TIME)",
+                "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen VARCHAR(10), due DATETIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00', '2026-01-01 10:00:00'), "
+                        + "(2, '10:00:00', '2026-01-01 10:00:00'), (3, '10:00:00', '2026-01-02 10:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000"),
+        A_COLUMN_IN_ANOTHER_CASE("`χσ` BETWEEN '2026-01-01 12:00:00' AND '2026-01-01 12:30:00'",
+                "SET SESSION time_zone = '+00:00'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, `ΧΣ` TIMESTAMP NULL)",
+                "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
+                        + "(3, '2026-01-01 07:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'");
 
         private final String where;
         private final String[] setup;
@@ -894,8 +907,7 @@ class DataChangeCaptureIntegrationTest {
             connection.setAutoCommit(false);
             for (var statement : List.of("UPDATE events SET note = 1 WHERE n = 20",
                     "UPDATE events SET note = 1 WHERE n IN (SELECT 20 FROM (SELECT 1) x)",
-                    "DELETE FROM events WHERE n IN (SELECT 20 FROM (SELECT 1) x)",
-                    "DELETE FROM events WHERE n = 20")) {
+                    "DELETE FROM events WHERE n IN (SELECT 20 FROM (SELECT 1) x)")) {
                 assertThatThrownBy(() -> capture(10, true).run(connection, sql(statement), 0))
                         .as(statement).hasMessage("error.data_change.rows_differ");
                 connection.rollback();
@@ -905,6 +917,12 @@ class DataChangeCaptureIntegrationTest {
             capture.commit(connection);
             assertThat(recorded().rows()).containsExactly(row(List.of("2026-10-25 02:30:00", "10", "0"),
                     List.of("2026-10-25 02:30:00", "10", "1"), 2));
+
+            // Both are gone, whichever of them the text stands for.
+            var purge = capture(10, true);
+            purge.run(connection, sql("DELETE FROM events WHERE at < '2026-12-01'"), 0);
+            purge.commit(connection);
+            assertThat(recorder.prepared.getLast().changes().getFirst().rows()).hasSize(2);
         }
     }
 
@@ -967,7 +985,7 @@ class DataChangeCaptureIntegrationTest {
             timestamp | '2026-01-02 03:04:05.123456', 'infinity', '0044-03-15 BC'
             timestamptz | '2026-01-02 03:04:05.123456+00'
             date | '2026-01-02', 'infinity', '1582-10-10'
-            interval | '1 mon 2 days 00:00:00.123456'
+            interval | '1 mon 2 days 00:00:00.123456', '1 mon -1 day', 'infinity'
             numeric | 1.10, 'NaN'
             bytea | '\\xdead'
             uuid | '11111111-1111-1111-1111-111111111111'

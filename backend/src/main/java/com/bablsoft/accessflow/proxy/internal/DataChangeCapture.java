@@ -351,7 +351,8 @@ final class DataChangeCapture {
             }
             var keyIndexes = indexesOf(columns, primaryKey);
             return new Target(columns, masks(meta), keptColumns(meta), primaryKey, keyIndexes,
-                    reader.exactKey(meta, primaryKey, keyIndexes), pinned,
+                    reader.exactKey(meta, primaryKey, keyIndexes,
+                            pinned || plan.operation() == DataChangeOperation.UPDATE), pinned,
                     plan.operation() != DataChangeOperation.DELETE
                             || reader.looksForDeletedRows(connection, plan, meta));
         }
