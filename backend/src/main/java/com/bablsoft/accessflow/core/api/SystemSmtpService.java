@@ -27,7 +27,8 @@ public interface SystemSmtpService {
      * Send a pre-rendered HTML email through the organization's system SMTP.
      *
      * @throws SystemSmtpNotConfiguredException if no system SMTP row exists for the org
-     * @throws SystemSmtpDeliveryException     if SMTP submission fails
+     * @throws SystemSmtpUnavailableException  if the server cannot be reached, stops answering or refuses the login
+     * @throws SystemSmtpDeliveryException     if SMTP submission fails for any other reason
      */
     void sendSystemEmail(UUID organizationId, String toEmail, String subject, String htmlBody);
 

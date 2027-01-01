@@ -2080,7 +2080,8 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `USER_CREATED` | New user created |
 | `USER_GROUP_CREATED` / `USER_GROUP_UPDATED` | Admin creates / updates a user group. Resource: `user_group`; metadata `name` and `default_for_new_users` (#1490). |
 | `USER_GROUP_MEMBER_ADDED` | A user joined a group. Resource: `user_group`; metadata `user_id`. Null actor and `trigger=default_group` when a newly created person joined a default group (#1490). Not written for groups that came with an invitation: see `USER_INVITATION_ACCEPTED`. |
-| `USER_INVITED` / `USER_INVITATION_ACCEPTED` | An invitation was sent / accepted. Metadata `group_ids` (#1491): the groups named in the invitation / the groups the new user joined through it. |
+| `USER_INVITED` / `USER_INVITATION_ACCEPTED` | An invitation was sent / accepted. Metadata `group_ids` (#1491): the groups named in the invitation / the groups the new user joined through it. `USER_INVITED` also carries `bulk=true` when it came from a bulk invite (#1492). |
+| `USER_INVITATION_RESENT` / `USER_INVITATION_REVOKED` | An invitation was sent again / revoked. Resource: `user_invitation`. Metadata `bulk=true` when it came from a bulk action (#1492), which writes one row per invitation it changed. |
 | `USER_DEACTIVATED` | User account deactivated |
 | `API_KEY_CREATED` | A service-account API key was provisioned (e.g. by the `bootstrap` reconciler for CI/IaC — AF-452). Metadata: `email`, `api_key_name`, `role`. The raw key is never logged. |
 | `API_KEY_UPDATED` | A declared service-account API key was rotated in place. |

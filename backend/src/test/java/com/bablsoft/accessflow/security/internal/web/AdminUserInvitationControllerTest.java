@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.security.internal.web;
 
+import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
@@ -7,6 +8,14 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.security.api.BulkInvitationAction;
+import com.bablsoft.accessflow.security.api.BulkInvitationActionResult;
+import com.bablsoft.accessflow.security.api.BulkInvitationActionStatus;
+import com.bablsoft.accessflow.security.api.BulkInviteCommand;
+import com.bablsoft.accessflow.security.api.BulkInviteRow;
+import com.bablsoft.accessflow.security.api.BulkInviteRowResult;
+import com.bablsoft.accessflow.security.api.BulkInviteRowStatus;
+import com.bablsoft.accessflow.security.api.BulkUserInvitationService;
 import com.bablsoft.accessflow.security.api.InviteUserCommand;
 import com.bablsoft.accessflow.security.api.IssuedInvitation;
 import com.bablsoft.accessflow.security.api.JwtClaims;
@@ -15,6 +24,10 @@ import com.bablsoft.accessflow.security.api.UserInvitationGroupView;
 import com.bablsoft.accessflow.security.api.UserInvitationService;
 import com.bablsoft.accessflow.security.api.UserInvitationStatusType;
 import com.bablsoft.accessflow.security.api.UserInvitationView;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInvitationActionRequest;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInviteRequest;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInviteResponse;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInviteRowRequest;
 import com.bablsoft.accessflow.security.internal.web.model.InviteUserRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UserInvitationResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,13 +40,17 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -42,6 +59,7 @@ class AdminUserInvitationControllerTest {
     private static final UUID GROUP_ID = UUID.randomUUID();
 
     @Mock UserInvitationService invitationService;
+    @Mock BulkUserInvitationService bulkInvitationService;
     @Mock AuditLogService auditLogService;
 
     private AdminUserInvitationController controller;
@@ -52,7 +70,7 @@ class AdminUserInvitationControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new AdminUserInvitationController(invitationService, auditLogService);
+        controller = new AdminUserInvitationController(invitationService, bulkInvitationService, auditLogService);
     }
 
     private UsernamePasswordAuthenticationToken auth() {
@@ -99,6 +117,74 @@ class AdminUserInvitationControllerTest {
     }
 
     @Test
+    void bulkInviteAuditsEveryInvitationItIsToldAbout() {
+        var view = sampleView();
+        var pendingId = UUID.randomUUID();
+        var role = UUID.randomUUID();
+        when(bulkInvitationService.invite(any(), eq(orgId), eq(userId), any(), any())).thenAnswer(call -> {
+            call.<Consumer<UserInvitationView>>getArgument(4).accept(view);
+            return List.of(BulkInviteRowResult.invited("alice@example.com", view.id()),
+                    BulkInviteRowResult.alreadyInvited("bob@example.com", pendingId, "CODE", "text"));
+        });
+
+        var response = controller.bulkInvite(new BulkInviteRequest(role, List.of(GROUP_ID), List.of(
+                new BulkInviteRowRequest("alice@example.com", "Alice", null, null),
+                new BulkInviteRowRequest("bob@example.com", null, role, List.of()))), auth(), auditContext);
+
+        assertThat(response.results()).containsExactly(
+                new BulkInviteResponse.Row("alice@example.com", BulkInviteRowStatus.INVITED, view.id(), null, null),
+                new BulkInviteResponse.Row("bob@example.com", BulkInviteRowStatus.ALREADY_INVITED, pendingId,
+                        "CODE", "text"));
+        assertThat(sentBulkCommand()).isEqualTo(new BulkInviteCommand(role, List.of(GROUP_ID), List.of(
+                new BulkInviteRow("alice@example.com", "Alice", null, null),
+                new BulkInviteRow("bob@example.com", null, role, List.of())), true));
+        var entry = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(entry.capture());
+        assertThat(entry.getValue().action()).isEqualTo(AuditAction.USER_INVITED);
+        assertThat(entry.getValue().resourceId()).isEqualTo(view.id());
+        assertThat(entry.getValue().metadata()).isEqualTo(Map.of("email", "alice@example.com",
+                "role", "ANALYST", "group_ids", List.of(GROUP_ID.toString()), "bulk", true));
+    }
+
+    @Test
+    void bulkInviteTellsTheServiceWhenTheCallerCannotManageGroups() {
+        when(bulkInvitationService.invite(any(), eq(orgId), eq(userId), any(), any())).thenReturn(List.of());
+
+        controller.bulkInvite(new BulkInviteRequest(UUID.randomUUID(), null, List.of()),
+                authWith(Permission.USER_MANAGE), auditContext);
+
+        assertThat(sentBulkCommand().canManageGroups()).isFalse();
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void bulkActionAuditsEveryIdItIsToldAbout() {
+        for (var action : Map.of(BulkInvitationAction.RESEND, AuditAction.USER_INVITATION_RESENT,
+                BulkInvitationAction.REVOKE, AuditAction.USER_INVITATION_REVOKED).entrySet()) {
+            var done = UUID.randomUUID();
+            var missing = UUID.randomUUID();
+            when(bulkInvitationService.apply(eq(List.of(done, missing)), eq(action.getKey()), eq(orgId),
+                    eq(userId), any(), any())).thenAnswer(call -> {
+                        call.<Consumer<UUID>>getArgument(5).accept(done);
+                        return List.of(BulkInvitationActionResult.success(done), new BulkInvitationActionResult(
+                                missing, BulkInvitationActionStatus.NOT_FOUND, "CODE", "text"));
+                    });
+
+            var response = controller.bulkAction(new BulkInvitationActionRequest(List.of(done, missing),
+                    action.getKey()), auth(), auditContext);
+
+            assertThat(response.results()).extracting(row -> row.status())
+                    .containsExactly(BulkInvitationActionStatus.SUCCESS, BulkInvitationActionStatus.NOT_FOUND);
+            var entry = ArgumentCaptor.forClass(AuditEntry.class);
+            verify(auditLogService).record(entry.capture());
+            assertThat(entry.getValue().action()).isEqualTo(action.getValue());
+            assertThat(entry.getValue().resourceId()).isEqualTo(done);
+            assertThat(entry.getValue().metadata()).isEqualTo(Map.of("bulk", true));
+            clearInvocations(auditLogService);
+        }
+    }
+
+    @Test
     void resendReturnsViewAndAudits() {
         var view = sampleView();
         when(invitationService.resend(eq(view.id()), eq(orgId), eq(userId)))
@@ -133,6 +219,12 @@ class AdminUserInvitationControllerTest {
 
         assertThat(resp.content()).hasSize(1);
         assertThat(resp.totalElements()).isEqualTo(1);
+    }
+
+    private BulkInviteCommand sentBulkCommand() {
+        var command = ArgumentCaptor.forClass(BulkInviteCommand.class);
+        verify(bulkInvitationService).invite(command.capture(), eq(orgId), eq(userId), any(), any());
+        return command.getValue();
     }
 
     private InviteUserCommand sentCommand() {

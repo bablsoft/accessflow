@@ -6,11 +6,18 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.Permission;
+import com.bablsoft.accessflow.security.api.BulkInvitationAction;
+import com.bablsoft.accessflow.security.api.BulkUserInvitationService;
 import com.bablsoft.accessflow.security.api.InviteUserCommand;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.security.api.UserInvitationFilter;
 import com.bablsoft.accessflow.security.api.UserInvitationService;
 import com.bablsoft.accessflow.security.api.UserInvitationStatusType;
+import com.bablsoft.accessflow.security.api.UserInvitationView;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInvitationActionRequest;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInvitationActionResponse;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInviteRequest;
+import com.bablsoft.accessflow.security.internal.web.model.BulkInviteResponse;
 import com.bablsoft.accessflow.security.internal.web.model.InviteUserRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UserInvitationPageResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserInvitationResponse;
@@ -22,6 +29,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +57,7 @@ import java.util.UUID;
 class AdminUserInvitationController {
 
     private final UserInvitationService invitationService;
+    private final BulkUserInvitationService bulkInvitationService;
     private final AuditLogService auditLogService;
 
     @GetMapping
@@ -91,11 +100,46 @@ class AdminUserInvitationController {
                 caller.organizationId(),
                 caller.userId());
         recordAudit(AuditAction.USER_INVITED, issued.invitation().id(), caller, auditContext,
-                Map.of("email", issued.invitation().email(),
-                        "role", String.valueOf(issued.invitation().roleName()),
-                        "group_ids", issued.invitation().groupIds().stream().map(UUID::toString).toList()));
+                invitedMetadata(issued.invitation()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(UserInvitationResponse.from(issued.invitation()));
+    }
+
+    @PostMapping("/bulk")
+    @Operation(summary = "Invite up to 100 people, with an outcome per row",
+            description = "Each row is handled on its own by the rules of a single invitation, so a row that "
+                    + "fails does not affect the others")
+    @ApiResponse(responseCode = "200", description = "One result per row, in request order")
+    @ApiResponse(responseCode = "400", description = "Validation error")
+    @ApiResponse(responseCode = "403", description = "Groups were sent without the GROUP_MANAGE permission")
+    @ApiResponse(responseCode = "422", description = "System SMTP is not configured")
+    BulkInviteResponse bulkInvite(@Valid @RequestBody BulkInviteRequest request, Authentication authentication,
+                                  RequestAuditContext auditContext) {
+        var caller = claims(authentication);
+        var results = bulkInvitationService.invite(request.toCommand(caller.has(Permission.GROUP_MANAGE)),
+                caller.organizationId(), caller.userId(), LocaleContextHolder.getLocale(),
+                invitation -> {
+                    var metadata = new HashMap<>(invitedMetadata(invitation));
+                    metadata.put("bulk", true);
+                    recordAudit(AuditAction.USER_INVITED, invitation.id(), caller, auditContext, metadata);
+                });
+        return BulkInviteResponse.from(results);
+    }
+
+    @PostMapping("/bulk-action")
+    @Operation(summary = "Resend or revoke up to 100 invitations, with an outcome per invitation")
+    @ApiResponse(responseCode = "200", description = "One result per distinct id, in request order")
+    @ApiResponse(responseCode = "400", description = "Validation error")
+    @ApiResponse(responseCode = "422", description = "A resend while system SMTP is not configured")
+    BulkInvitationActionResponse bulkAction(@Valid @RequestBody BulkInvitationActionRequest request,
+                                            Authentication authentication, RequestAuditContext auditContext) {
+        var caller = claims(authentication);
+        var auditAction = request.action() == BulkInvitationAction.RESEND
+                ? AuditAction.USER_INVITATION_RESENT : AuditAction.USER_INVITATION_REVOKED;
+        var results = bulkInvitationService.apply(request.invitationIds(), request.action(),
+                caller.organizationId(), caller.userId(), LocaleContextHolder.getLocale(),
+                id -> recordAudit(auditAction, id, caller, auditContext, Map.of("bulk", true)));
+        return BulkInvitationActionResponse.from(results);
     }
 
     @PostMapping("/{id}/resend")
@@ -126,6 +170,12 @@ class AdminUserInvitationController {
 
     private JwtClaims claims(Authentication authentication) {
         return (JwtClaims) authentication.getPrincipal();
+    }
+
+    private static Map<String, Object> invitedMetadata(UserInvitationView invitation) {
+        return Map.of("email", invitation.email(),
+                "role", String.valueOf(invitation.roleName()),
+                "group_ids", invitation.groupIds().stream().map(UUID::toString).toList());
     }
 
     private void recordAudit(AuditAction action, UUID resourceId, JwtClaims caller,

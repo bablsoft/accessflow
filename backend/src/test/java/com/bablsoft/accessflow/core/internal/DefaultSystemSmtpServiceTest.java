@@ -6,8 +6,10 @@ import com.bablsoft.accessflow.core.api.SystemSmtpDeliveryException;
 import com.bablsoft.accessflow.core.api.SystemSmtpNotConfiguredException;
 import com.bablsoft.accessflow.core.api.SystemSmtpSecretRequiredException;
 import com.bablsoft.accessflow.core.api.SystemSmtpSendingConfig;
+import com.bablsoft.accessflow.core.api.SystemSmtpUnavailableException;
 import com.bablsoft.accessflow.core.internal.persistence.entity.SystemSmtpConfigEntity;
 import com.bablsoft.accessflow.core.internal.persistence.repo.SystemSmtpConfigRepository;
+import jakarta.mail.SendFailedException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,12 +21,23 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
 
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -189,6 +202,103 @@ class DefaultSystemSmtpServiceTest {
 
         assertThatThrownBy(() -> service.sendSystemEmail(orgId, "to@example.com", "s", "<p>b</p>"))
                 .isInstanceOf(SystemSmtpDeliveryException.class);
+    }
+
+    @Test
+    void aRefusedLoginMakesTheServerUnavailable() {
+        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(entity("h", null)));
+        doThrow(new MailAuthenticationException("no")).when(mailSender).send(any(MimeMessage.class));
+
+        assertThatThrownBy(() -> service.sendSystemEmail(orgId, "to@example.com", "s", "<p>b</p>"))
+                .isInstanceOf(SystemSmtpUnavailableException.class);
+    }
+
+    /** With the real sender, so that the shape Spring gives a failed connection is the one checked for. */
+    @Test
+    void aServerThatCannotBeReachedIsUnavailable() throws IOException {
+        int closedPort;
+        try (var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closedPort = socket.getLocalPort();
+        }
+        var unreachable = entity("127.0.0.1", null);
+        // With a user name and no password the mail library would stop before it connects.
+        unreachable.setUsername(null);
+        unreachable.setPort(closedPort);
+        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(unreachable));
+        when(mailSenderFactory.create(any())).thenAnswer(call ->
+                new SystemMailSenderFactory().create(call.getArgument(0)));
+
+        assertThatThrownBy(() -> service.sendSystemEmail(orgId, "to@example.com", "s", "<p>b</p>"))
+                .isInstanceOf(SystemSmtpUnavailableException.class)
+                .hasRootCauseInstanceOf(ConnectException.class);
+    }
+
+    /** It takes the connection and the greeting, and then never answers. */
+    @Test
+    void aServerThatStopsAnsweringIsUnavailable() {
+        assertThatThrownBy(() -> sendToServerAnswering("220 ready", "MAIL", null))
+                .isInstanceOf(SystemSmtpUnavailableException.class);
+    }
+
+    /** The server replied, so there is no I/O error to go by. */
+    @Test
+    void aServerThatTurnsTheConnectionAwayIsUnavailable() {
+        assertThatThrownBy(() -> sendToServerAnswering("554 no service", "QUIT", "221 bye"))
+                .isInstanceOf(SystemSmtpUnavailableException.class);
+    }
+
+    @Test
+    void aServerThatRefusesTheRecipientIsNotUnavailable() {
+        assertThatThrownBy(() -> sendToServerAnswering("220 ready", "RCPT", "550 no such user"))
+                .isExactlyInstanceOf(SystemSmtpDeliveryException.class);
+    }
+
+    /** Talks SMTP over a real socket. The reply to {@code command} is replaced; null is no reply at all. */
+    private void sendToServerAnswering(String greeting, String command, String reply) throws IOException {
+        try (var server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Thread.startVirtualThread(() -> {
+                try (var socket = server.accept();
+                     var in = new BufferedReader(new InputStreamReader(socket.getInputStream(), US_ASCII))) {
+                    var out = socket.getOutputStream();
+                    out.write((greeting + "\r\n").getBytes(US_ASCII));
+                    for (var line = in.readLine(); line != null; line = in.readLine()) {
+                        var answer = line.startsWith(command) ? reply : "250 ok";
+                        if (answer != null) {
+                            out.write((answer + "\r\n").getBytes(US_ASCII));
+                        }
+                    }
+                } catch (IOException ex) {
+                    // The client hung up.
+                }
+            });
+            var config = entity("127.0.0.1", null);
+            config.setUsername(null);
+            config.setTls(false);
+            config.setPort(server.getLocalPort());
+            when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(config));
+            when(mailSenderFactory.create(any())).thenAnswer(call -> {
+                var sender = (JavaMailSenderImpl) new SystemMailSenderFactory().create(call.getArgument(0));
+                if (reply == null) {
+                    sender.getJavaMailProperties().setProperty("mail.smtp.timeout", "300");
+                }
+                return sender;
+            });
+            service.sendSystemEmail(orgId, "to@example.com", "s", "<p>b</p>");
+        }
+    }
+
+    @Test
+    void aMessageThatFailsOnAWorkingConnectionDoesNotMakeTheServerUnavailable() {
+        when(repository.findByOrganizationId(orgId)).thenReturn(Optional.of(entity("h", null)));
+        Map<Object, Exception> refused = Map.of("message", new SendFailedException("550 no such user"));
+        for (var failure : new MailSendException[]{new MailSendException(refused),
+                new MailSendException("Failed to close", new IOException("gone"), refused),
+                new MailSendException("Failed to close", new IOException("gone"))}) {
+            doThrow(failure).when(mailSender).send(any(MimeMessage.class));
+
+            assertThatThrownBy(() -> service.sendSystemEmail(orgId, "to@example.com", "s", "<p>b</p>"))
+                    .isExactlyInstanceOf(SystemSmtpDeliveryException.class);
+        }
     }
 
     @Test
