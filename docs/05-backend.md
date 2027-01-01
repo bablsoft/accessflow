@@ -407,6 +407,7 @@ Implemented in `proxy/internal/`:
     PreparedStatement.setQueryTimeout(effectiveTimeout)
     PreparedStatement.setFetchSize(min(effectiveMaxRows + 1, accessflow.proxy.execution.default-fetch-size))
     if SELECT → setMaxRows(effectiveMaxRows + 1) + executeQuery + materialize
+                (MySQL and MariaDB drivers: see "Streamed reads" below)
     else      → execute, then the update count — or, when the statement hands rows back, the number of rows
     ```
     `autoCommit` is left at the HikariCP default (`true`). On PostgreSQL the pool's `readOnlyMode=always` driver property is what makes `setReadOnly(true)` effective under autocommit. A write may answer with rows — `UPDATE … RETURNING`, SQL Server `OUTPUT`, `EXPLAIN ANALYZE` of a write. It is run with `execute()`, never `executeLargeUpdate()`: the driver refuses a row-returning statement there only *after* the server has run and committed it, which recorded a request `FAILED` for a change that had happened. The rows are counted and dropped — they are never returned, so no mask or row cap has to apply to them — and they are a count of changed rows only for an `INSERT` / `UPDATE` / `DELETE`; a `DDL` or `OTHER` statement that answers with rows (a plan) reports `rowsAffected = 0`. The driver holds the returned rows in memory while they are counted. The `+1` row beyond the cap is read solely to mark the result `truncated=true` and is then discarded.
@@ -419,8 +420,8 @@ Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `max-rows` | `10000` | Global ceiling for SELECT result rows. Per-datasource `maxRowsPerQuery` is clamped to this. |
-| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution; the change ledger's reads on MySQL and MariaDB [give it to the server](#change-ledger-streaming) instead. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
-| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. MySQL Connector/J ignores it and holds the whole result, up to the row cap. |
+| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution; once rows arrive from a MySQL or MariaDB driver, AccessFlow [keeps the limit itself](#streamed-reads); the change ledger's reads on MySQL and MariaDB [give it to the server](#change-ledger-streaming) instead. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
+| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. A `SELECT` with a MySQL or MariaDB driver does not use it: those [stream](#streamed-reads) one row at a time. The PostgreSQL driver follows it only inside a transaction, and a `SELECT` runs in auto-commit mode, so there the driver holds the whole result, up to the row cap. |
 | `max-result-bytes` | `52428800` (50 MiB) | Per-result byte cap enforced during row materialization (#49). |
 | `max-concurrent` | `32` | Global in-flight execution budget across all datasources (#49). |
 | `acquire-timeout` | `5s` | How long an overflow execution waits for a permit before a 503 (#49). |
@@ -437,8 +438,10 @@ Exception → HTTP mapping is in `security/internal/web/GlobalExceptionHandler.j
 
 #### Result byte cap & concurrency budget (#49)
 
-Two heap-protection guards on top of the row cap. The first limits what AccessFlow keeps, not what the
-driver has buffered: MySQL Connector/J holds the whole result, up to the row cap, before it starts.
+Two heap-protection guards on top of the row cap. The first limits what AccessFlow keeps. It limits what
+the driver holds only when the driver hands rows over as they arrive, as MySQL's and MariaDB's do (see
+[Streamed reads](#streamed-reads)). PostgreSQL's holds the whole result, up to the row cap, before the
+first row is read.
 
 - **Per-result byte cap** (`max-result-bytes`, default 50 MiB). `JdbcResultRowMapper` accumulates a
   rough per-row size estimate (`ResultByteEstimator`: string length ×2 + overhead, BigDecimal digit
@@ -460,6 +463,49 @@ driver has buffered: MySQL Connector/J holds the whole result, up to the row cap
   `QUERY_CONCURRENCY_LIMIT`. Per-datasource concurrency remains HikariCP's job
   (`connectionPoolSize`) — the budget only bounds JVM-wide heap pressure. A saturation load test
   lives at `backend/load-tests/concurrency-budget.js` (k6, manual — see its README).
+
+<a id="streamed-reads"></a>
+#### Streamed reads on MySQL and MariaDB (#1930)
+
+`StreamedRead` runs every `SELECT` and metadata statement of the JDBC path: query requests, grouped
+members, sample rows, discovery scans and affected-row counts, on the primary and on a read replica. It
+asks the driver for rows one at a time, so the byte cap also limits the driver's memory. In the test, a
+64 MB result under a 6.5 MB cap left 70 MB on the heap before this change. Now it is at most 9 MB with
+each driver against each server, also while the driver takes in the rows after the cut.
+
+The driver's name decides, not the engine, because an uploaded driver can be used with either server:
+
+| Driver | Fetch size set | With a larger value |
+|---|---|---|
+| MySQL Connector/J | `Integer.MIN_VALUE` | it holds the whole result |
+| MariaDB Connector/J | `1` | it holds that many rows, however wide they are |
+| any other | `default-fetch-size` | |
+
+A streamed result has to be read to its end before its connection can be used again, which leads to
+three rules:
+
+- **Time limit.** Until the first row the driver keeps the statement timeout, as for any other statement.
+  Connector/J stops its timer there, and so does MariaDB's driver on a MySQL server, so from then on
+  AccessFlow keeps the time that is left. The limit is never written into the submitted SQL. It is not a
+  session setting either, because a `MAX_EXECUTION_TIME` hint in the submitted text would override one.
+- **Rows nobody wants.** After a cut at the byte or row cap the driver still has to receive the rest. It
+  gets one second for that, and the result is returned either way. AccessFlow closes the result before
+  the statement: closed through its statement, MariaDB's driver would hold every remaining row, and
+  Connector/J would hide that the connection was lost.
+- **Giving up.** A read that runs out of time, or has too much left to receive, loses its connection: it
+  is aborted and evicted, and the pool opens another one. MySQL notices a closed connection only when it
+  next sends something, so AccessFlow then ends the session with `KILL`. It opens a connection of its own
+  for that, outside the pool, so a busy pool cannot delay it, and sends the `KILL` only if the same server
+  (`@@hostname` and `@@port`) answers. This needs no extra privilege, because a user may end their own
+  sessions. It is best effort: if it cannot be done, a `WARN` says that the read may still run.
+
+MariaDB's driver also sends a `KILL` of its own when a connection is aborted in the middle of a read. It
+does not check which server answers, and a give-up can wait for the driver's `connectTimeout` (30 s by
+default) when the server cannot be reached.
+
+Each streamed read asks for the session's id and its server first, which costs two extra round trips.
+Connector/J adds two more, to raise `net_write_timeout` and to put it back. The recorded duration
+includes reading the rows.
 
 Out of scope for the executor itself (tracked separately): the workflow orchestrator that flips `QueryStatus` and writes execution metadata onto `query_requests`.
 

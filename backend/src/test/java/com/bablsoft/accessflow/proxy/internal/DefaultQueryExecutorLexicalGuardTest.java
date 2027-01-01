@@ -22,6 +22,7 @@ import org.springframework.context.MessageSource;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -74,6 +75,7 @@ class DefaultQueryExecutorLexicalGuardTest {
         connection = mock(Connection.class);
         statement = mock(PreparedStatement.class);
         when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.getMetaData()).thenReturn(mock(DatabaseMetaData.class));
         when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(poolManager.resolve(datasourceId)).thenReturn(dataSource);
         when(poolManager.replicaEndpoints(datasourceId)).thenReturn(List.of());
