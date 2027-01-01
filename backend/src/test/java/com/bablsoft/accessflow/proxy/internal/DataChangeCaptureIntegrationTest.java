@@ -31,6 +31,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -48,8 +49,11 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** The capture against real servers of every engine whose ledger can be turned on. */
 class DataChangeCaptureIntegrationTest {
@@ -135,6 +139,26 @@ class DataChangeCaptureIntegrationTest {
                 statement.execute(sql);
             }
         }
+    }
+
+    @FunctionalInterface
+    private interface PrepareHook {
+        void before(String sql) throws SQLException;
+    }
+
+    /** The connection, calling {@code hook} with each statement before it is prepared. */
+    private static Connection onPrepare(Connection connection, PrepareHook hook) {
+        return (Connection) Proxy.newProxyInstance(DataChangeCaptureIntegrationTest.class.getClassLoader(),
+                new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("prepareStatement")) {
+                        hook.before(args[0].toString());
+                    }
+                    try {
+                        return method.invoke(connection, args);
+                    } catch (InvocationTargetException ex) {
+                        throw ex.getCause();
+                    }
+                });
     }
 
     private static long count(Connection connection, String from) throws SQLException {
@@ -441,17 +465,11 @@ class DataChangeCaptureIntegrationTest {
                 connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             }
             var statement = "UPDATE users SET age = 0 WHERE id IN (SELECT user_id FROM flagged)";
-            var flagMoves = (Connection) Proxy.newProxyInstance(getClass().getClassLoader(),
-                    new Class<?>[] {Connection.class}, (proxy, method, args) -> {
-                        if (method.getName().equals("prepareStatement") && args[0].toString().startsWith("UPDATE")) {
-                            execute(other, "INSERT INTO flagged VALUES (2)", "DELETE FROM flagged WHERE user_id = 1");
-                        }
-                        try {
-                            return method.invoke(connection, args);
-                        } catch (InvocationTargetException ex) {
-                            throw ex.getCause();
-                        }
-                    });
+            var flagMoves = onPrepare(connection, prepared -> {
+                if (prepared.startsWith("UPDATE")) {
+                    execute(other, "INSERT INTO flagged VALUES (2)", "DELETE FROM flagged WHERE user_id = 1");
+                }
+            });
             var capture = capture(10, true);
             assertThat(capture.run(flagMoves, sql(statement), 0)).isEqualTo(1);
             capture.commit(connection);
@@ -459,6 +477,140 @@ class DataChangeCaptureIntegrationTest {
             assertThat(count(connection, "users WHERE age = 0 AND id = 1")).isEqualTo(1);
             assertThat(count(connection, "users WHERE age = 0")).isEqualTo(1);
             assertThat(recorded().rows()).extracting(row -> row.before().getFirst()).containsExactly("1");
+        }
+    }
+
+    private Connection connectWithParent() throws SQLException {
+        var connection = connect(DbType.POSTGRESQL);
+        execute(connection, "DROP TABLE IF EXISTS child, parent",
+                "CREATE TABLE parent (id INT PRIMARY KEY, name TEXT)",
+                "CREATE TABLE child (parent_id INT REFERENCES parent (id))",
+                "INSERT INTO parent VALUES (1, 'old')");
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    @Test
+    void aChildRowCanBeInsertedWhileANonKeyUpdateIsRecorded() throws SQLException {
+        try (var connection = connectWithParent(); var other = connect(DbType.POSTGRESQL)) {
+            execute(other, "SET lock_timeout = '500ms'");
+            var capture = capture(10, true);
+            capture.run(connection, sql("UPDATE parent SET name = 'new' WHERE id = 1"), 0);
+            execute(other, "INSERT INTO child VALUES (1)");
+            capture.commit(connection);
+
+            assertThat(count(connection, "child")).isEqualTo(1);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "old"), List.of("1", "new"), 1));
+        }
+    }
+
+    /** The first would not block on its own, as the key keeps its value: the read before it does. */
+    @ParameterizedTest
+    @ValueSource(strings = {"UPDATE parent SET id = id", "DELETE FROM parent"})
+    void aChildRowWaitsWhileAKeyUpdateOrADeleteIsRecorded(String statement) throws SQLException {
+        try (var connection = connectWithParent(); var other = connect(DbType.POSTGRESQL)) {
+            execute(other, "SET lock_timeout = '500ms'");
+            capture(10, true).run(connection, sql(statement), 0);
+
+            assertThatThrownBy(() -> execute(other, "INSERT INTO child VALUES (1)"))
+                    .isInstanceOfSatisfying(SQLException.class,
+                            ex -> assertThat(ex.getSQLState()).isEqualTo("55P03"));
+        }
+    }
+
+    private Connection connectWithKeys() throws SQLException {
+        var connection = connect(DbType.POSTGRESQL);
+        execute(connection, "DROP SCHEMA IF EXISTS locks CASCADE", "CREATE SCHEMA locks",
+                "SET search_path = locks",
+                "CREATE TYPE spot AS (city TEXT)",
+                """
+                CREATE TABLE keyed (id INT PRIMARY KEY, a INT, b INT, held TEXT, code TEXT UNIQUE,
+                    "Tag" TEXT UNIQUE, "odd[x]" TEXT UNIQUE, partly TEXT, lowered TEXT, place spot, note TEXT,
+                    UNIQUE (a, b) INCLUDE (held))""",
+                "CREATE UNIQUE INDEX ON keyed (partly) WHERE note IS NULL",
+                "CREATE UNIQUE INDEX ON keyed (lowered, lower(note))",
+                "CREATE INDEX ON keyed (note)",
+                "CREATE VIEW keyed_view AS SELECT * FROM keyed",
+                "CREATE TABLE keyless (note TEXT)",
+                "CREATE TABLE derived (note TEXT, code TEXT GENERATED ALWAYS AS (lower(note)) STORED UNIQUE)",
+                "CREATE TABLE split (region INT, area INT, code INT, deep INT, note TEXT) PARTITION BY LIST (region)",
+                "CREATE TABLE split_one PARTITION OF split (code UNIQUE) FOR VALUES IN (1)",
+                "CREATE TABLE split_two PARTITION OF split FOR VALUES IN (2) PARTITION BY LIST (area)",
+                "CREATE TABLE split_two_one PARTITION OF split_two (deep UNIQUE) FOR VALUES IN (1)",
+                "CREATE TABLE sliced (region TEXT, note TEXT) PARTITION BY LIST (lower(region))");
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    /** What the read of the rows ends in. */
+    private String lockTaken(Connection connection, String statement) throws SQLException {
+        var reads = new ArrayList<String>();
+        capture(10, true).run(onPrepare(connection, prepared -> {
+            if (prepared.startsWith("SELECT * FROM") && prepared.contains(" FOR ")) {
+                reads.add(prepared);
+            }
+        }), sql(statement), 0);
+        connection.rollback();
+        assertThat(reads).hasSize(1);
+        return reads.getFirst().substring(reads.getFirst().indexOf(" FOR ") + 1);
+    }
+
+    @Test
+    void anUpdateThatLeavesTheKeysAloneTakesTheWeakerLock() throws SQLException {
+        try (var connection = connectWithKeys()) {
+            for (var update : List.of("UPDATE keyed SET note = 'x'",
+                    "UPDATE locks.keyed k SET note = 'x' WHERE k.id = 1",
+                    "UPDATE keyed SET (note, held) = ('x', 'y')",
+                    "UPDATE keyed SET partly = 'x'",
+                    "UPDATE keyed SET lowered = 'x'",
+                    "UPDATE keyless SET note = 'x'",
+                    "UPDATE split SET note = 'x'")) {
+                assertThat(lockTaken(connection, update)).as(update).isEqualTo("FOR NO KEY UPDATE");
+            }
+        }
+    }
+
+    @Test
+    void aDeleteAKeyChangeAndWhatIsUnclearTakeTheStrongerLock() throws SQLException {
+        try (var connection = connectWithKeys()) {
+            for (var statement : List.of("DELETE FROM keyed",
+                    "UPDATE keyed SET note = 'x', ID = 1",
+                    "UPDATE keyed SET code = 'x'",
+                    "UPDATE keyed SET \"Tag\" = 'x'",
+                    "UPDATE keyed SET \"odd[x]\" = 'x'",
+                    "UPDATE keyed SET b = 1",
+                    "UPDATE keyed SET (note, a) = ('x', 1)",
+                    "UPDATE keyed SET place.city = 'x'",
+                    "UPDATE keyed_view SET note = 'x'",
+                    "UPDATE derived SET note = 'x'",
+                    "UPDATE split SET code = 1",
+                    "UPDATE split SET deep = 1",
+                    "UPDATE split SET region = 1",
+                    "UPDATE split SET area = 1",
+                    "UPDATE sliced SET note = 'x'")) {
+                assertThat(lockTaken(connection, statement)).as(statement).isEqualTo("FOR UPDATE");
+            }
+        }
+    }
+
+    @Test
+    void aServerWithoutTheCatalogColumnsKeepsTheStrongerLock() throws SQLException {
+        try (var connection = connectWithKeys()) {
+            var metaData = mock(DatabaseMetaData.class);
+            when(metaData.getDatabaseMajorVersion()).thenReturn(11, 12);
+            var older = mock(Connection.class, delegatesTo(connection));
+            doReturn(metaData).when(older).getMetaData();
+
+            assertThat(lockTaken(older, "UPDATE keyed SET note = 'x'")).isEqualTo("FOR UPDATE");
+            assertThat(lockTaken(older, "UPDATE keyed SET note = 'x'")).isEqualTo("FOR NO KEY UPDATE");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MYSQL", "MARIADB"})
+    void mysqlHasOnlyTheStrongerLock(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type)) {
+            assertThat(lockTaken(connection, "UPDATE users SET age = 1")).isEqualTo("FOR UPDATE");
         }
     }
 
