@@ -37,11 +37,20 @@ export async function listGroups(filters: UserGroupListFilters = {}): Promise<Us
 }
 
 export async function listAllGroups(): Promise<UserGroup[]> {
-  // List with a large size to gather every group for selectors.
-  const { data } = await apiClient.get<PageEnvelope<UserGroup>>(BASE, {
-    params: { page: 0, size: 500 },
-  });
-  return data.content;
+  // Every page, not only the first: a group that is missing here reads as one that does not exist.
+  // Sorted, because pages of an unsorted list may overlap.
+  const groups: UserGroup[] = [];
+  let page = 0;
+  let pages = 1;
+  while (page < pages) {
+    const { data } = await apiClient.get<PageEnvelope<UserGroup>>(BASE, {
+      params: { page, size: 500, sort: 'name,asc' },
+    });
+    groups.push(...data.content);
+    pages = data.total_pages;
+    page += 1;
+  }
+  return groups;
 }
 
 export async function getGroup(id: string): Promise<UserGroup> {

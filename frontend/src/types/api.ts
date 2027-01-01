@@ -3641,6 +3641,44 @@ export interface BulkInvitationActionResponse {
   results: BulkInvitationActionResult[];
 }
 
+export interface BulkInviteRowInput {
+  email: string;
+  display_name?: string;
+  /** Replaces the role of the batch. */
+  role_id?: string;
+  /** Replaces the groups of the batch. */
+  group_ids?: string[];
+}
+
+export interface BulkInviteInput {
+  role_id: string;
+  /** Needs GROUP_MANAGE; at most 20. */
+  group_ids?: string[];
+  /** 1–100 rows. */
+  invitations: BulkInviteRowInput[];
+}
+
+export type BulkInviteRowStatus =
+  | 'INVITED'
+  | 'ALREADY_MEMBER'
+  | 'ALREADY_INVITED'
+  | 'INVALID'
+  | 'FAILED';
+
+/** The answer to one row. Rows are matched by position, not by email. */
+export interface BulkInviteRowResult {
+  email?: string;
+  status: BulkInviteRowStatus;
+  invitation_id?: string;
+  error_code?: string;
+  /** Why nobody was invited, in the caller's language; absent for `INVITED`. */
+  error?: string;
+}
+
+export interface BulkInviteResponse {
+  results: BulkInviteRowResult[];
+}
+
 export interface InvitationPreview {
   email: string;
   display_name: string | null;

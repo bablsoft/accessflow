@@ -34,7 +34,7 @@ function Host() {
   return (
     <>
       <button onClick={() => setShown(!shown)}>switch tab</button>
-      {shown && <InvitationsTab onInvite={onInvite} bulk={bulk} />}
+      {shown && <InvitationsTab onInvite={onInvite} onInviteMany={onInviteMany} bulk={bulk} />}
     </>
   );
 }
@@ -76,6 +76,7 @@ function Url() {
 }
 
 const onInvite = vi.fn();
+const onInviteMany = vi.fn();
 
 function open(search = '') {
   const client = new QueryClient({
@@ -120,6 +121,7 @@ beforeEach(() => {
   revokeInvitation.mockReset().mockResolvedValue(undefined);
   bulkInvitationAction.mockReset();
   onInvite.mockReset();
+  onInviteMany.mockReset();
 });
 
 describe('InvitationsTab — list', () => {
@@ -207,6 +209,8 @@ describe('InvitationsTab — list', () => {
     await screen.findByText('No invitations yet');
     fireEvent.click(screen.getByText('Invite via email'));
     expect(onInvite).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Invite several people'));
+    expect(onInviteMany).toHaveBeenCalledTimes(1);
   });
 
   it('says so when only the filter matches nothing', async () => {

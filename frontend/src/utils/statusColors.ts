@@ -13,6 +13,7 @@ import type {
   DeploymentRollbackReviewStatus,
   DeploymentTicketDecision,
   GrantUsageRecommendation,
+  BulkInviteRowStatus,
   InvitationStatus,
   JobExecutionStatus,
   QueryStatus,
@@ -375,6 +376,21 @@ export const invitationStatusColor = (status: InvitationStatus): ColorTriple => 
       return WARN;
     case 'REVOKED':
       return NEUTRAL;
+  }
+};
+
+/** Bulk invite result (#1494): a member or an invited person needs nothing more, so stays neutral. */
+export const bulkInviteStatusColor = (status: BulkInviteRowStatus): ColorTriple => {
+  switch (status) {
+    case 'INVITED':
+      return GOOD;
+    case 'ALREADY_MEMBER':
+    case 'ALREADY_INVITED':
+      return NEUTRAL;
+    case 'INVALID':
+      return WARN;
+    case 'FAILED':
+      return BAD;
   }
 };
 

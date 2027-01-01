@@ -51,6 +51,9 @@ import type {
   BulkInvitationActionInput,
   BulkInvitationActionResponse,
   BulkInvitationActionResult,
+  BulkInviteInput,
+  BulkInviteResponse,
+  BulkInviteRowResult,
 } from '@/types/api';
 
 const USERS_BASE = '/api/v1/admin/users';
@@ -552,6 +555,12 @@ export async function listInvitations(
 export async function createInvitation(input: InviteUserInput): Promise<UserInvitation> {
   const { data } = await apiClient.post<UserInvitation>(INVITATIONS_BASE, input);
   return data;
+}
+
+/** Invites up to 100 people; each row is answered on its own, in request order (#1492). */
+export async function bulkInvite(input: BulkInviteInput): Promise<BulkInviteRowResult[]> {
+  const { data } = await apiClient.post<BulkInviteResponse>(`${INVITATIONS_BASE}/bulk`, input);
+  return data.results;
 }
 
 export async function resendInvitation(id: string): Promise<UserInvitation> {

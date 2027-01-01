@@ -178,6 +178,12 @@ const conflictDetail = (err: unknown, codes: readonly string[]): string | null =
 export const invitationEmailConflict = (err: unknown): string | null =>
   conflictDetail(err, INVITATION_EMAIL_CONFLICTS);
 
+/** Invitations need the system SMTP server, and none is set up yet. */
+export const isInviteSmtpMissing = (err: unknown): boolean =>
+  axios.isAxiosError(err) &&
+  (err as AxiosError<ProblemDetail>).response?.data?.error ===
+    'SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE';
+
 /** The server's message when a SCIM-managed group cannot be a default group (#1490). */
 export const groupDefaultConflict = (err: unknown): string | null =>
   conflictDetail(err, ['USER_GROUP_DEFAULT_SCIM_MANAGED']);

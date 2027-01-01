@@ -10,9 +10,7 @@ import { usePermission } from '@/utils/permissions';
 import { defaultRoleId, roleSelectOptions } from '@/utils/roleOptions';
 import { showApiError } from '@/utils/showApiError';
 import type { InviteUserInput } from '@/types/api';
-
-/** What the server takes in `group_ids`. */
-const MAX_GROUPS = 20;
+import { InviteGroupsField } from './InviteGroupsField';
 
 interface InviteByEmailFormValues {
   email: string;
@@ -42,8 +40,6 @@ export function InviteByEmailModal({ open, onClose }: InviteByEmailModalProps) {
     queryFn: () => listAllGroups(),
     enabled: open && canManageGroups,
   });
-  const groups = (groupsQuery.data ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
-  const defaultGroups = groups.filter((g) => g.default_for_new_users).map((g) => g.name);
 
   // The roles may load after the admin started typing, so nothing but an empty role is touched.
   const defaultRole = defaultRoleId(roles);
@@ -122,38 +118,7 @@ export function InviteByEmailModal({ open, onClose }: InviteByEmailModalProps) {
         >
           <Select options={roleSelectOptions(roles, t, 'id')} loading={rolesQuery.isLoading} />
         </Form.Item>
-        {canManageGroups && (
-          <Form.Item
-            name="group_ids"
-            label={t('admin.users.invitations.label_groups')}
-            rules={[
-              {
-                type: 'array',
-                max: MAX_GROUPS,
-                message: t('validation.invite.groups_max', { max: MAX_GROUPS }),
-              },
-            ]}
-            extra={
-              groupsQuery.isError
-                ? t('admin.users.invitations.groups_load_error', {
-                    reason: apiErrorMessage(groupsQuery.error, () => t('errors.admin_generic')),
-                  })
-                : defaultGroups.length > 0 &&
-                  t('admin.users.invitations.groups_default_hint', {
-                    groups: defaultGroups.join(', '),
-                  })
-            }
-          >
-            <Select<string[]>
-              mode="multiple"
-              allowClear
-              showSearch={{ optionFilterProp: 'label' }}
-              loading={groupsQuery.isLoading}
-              placeholder={t('admin.users.invitations.groups_placeholder')}
-              options={groups.map((g) => ({ value: g.id, label: g.name }))}
-            />
-          </Form.Item>
-        )}
+        {canManageGroups && <InviteGroupsField groupsQuery={groupsQuery} />}
       </Form>
     </Modal>
   );

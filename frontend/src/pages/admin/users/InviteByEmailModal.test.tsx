@@ -217,6 +217,14 @@ describe('InviteByEmailModal', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('has words for a group list that fails without a reason', async () => {
+    listAllGroups.mockRejectedValue(Object.assign(refusal(500, {}), { message: '' }));
+    open();
+    expect(
+      await screen.findByText(/could not be loaded.*Could not complete the request/),
+    ).toBeInTheDocument();
+  });
+
   it('says why the groups are missing, and can still invite', async () => {
     listAllGroups.mockRejectedValue(refusal(500, { detail: 'Database is down.' }));
     open();

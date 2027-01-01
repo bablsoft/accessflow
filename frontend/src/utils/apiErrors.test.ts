@@ -11,6 +11,7 @@ import {
   datasourceSecretRequired,
   groupDefaultConflict,
   invitationEmailConflict,
+  isInviteSmtpMissing,
   decisionHookErrorMessage,
   queryReplayErrorMessage,
   apiReplayErrorMessage,
@@ -470,5 +471,17 @@ describe('invitationEmailConflict and groupDefaultConflict (#1493)', () => {
     expect(invitationEmailConflict(refusal('USER_GROUP_NAME_ALREADY_EXISTS', 'x'))).toBeNull();
     expect(groupDefaultConflict(refusal('USER_GROUP_NAME_ALREADY_EXISTS', 'x'))).toBeNull();
     expect(invitationEmailConflict(new Error('offline'))).toBeNull();
+  });
+});
+
+describe('isInviteSmtpMissing', () => {
+  it('is true only for the missing system email answer', () => {
+    const body = (error: string) => ({ error, detail: 'x' });
+    expect(
+      isInviteSmtpMissing(axiosError(422, body('SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE'))),
+    ).toBe(true);
+    expect(isInviteSmtpMissing(axiosError(403, body('INVITATION_GROUPS_FORBIDDEN')))).toBe(false);
+    expect(isInviteSmtpMissing(new AxiosError('Network Error'))).toBe(false);
+    expect(isInviteSmtpMissing(new Error('x'))).toBe(false);
   });
 });
