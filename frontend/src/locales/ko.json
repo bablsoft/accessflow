@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "이메일을 입력하세요.",
-      "role_required": "역할을 선택하세요."
+      "role_required": "역할을 선택하세요.",
+      "groups_max": "그룹은 최대 {{max}}개까지 선택하세요."
     },
     "slack": {
       "app_id_required": "앱 ID를 입력하세요",
@@ -2241,7 +2242,9 @@
         "title": "아직 구성원이 없습니다",
         "description": "이 그룹에 사용자를 추가해 검토 권한을 위임하세요."
       },
-      "member_service_account_hint": "서비스 계정"
+      "member_service_account_hint": "서비스 계정",
+      "default_label": "새 사용자 기본 그룹",
+      "default_hint": "새 사용자는 생성될 때 이 그룹에 추가됩니다. 기존 사용자는 변경되지 않습니다. ID 공급자도 할당하는 그룹은 피하세요."
     },
     "users": {
       "title": "사용자",
@@ -2283,7 +2286,6 @@
       "invite_email_modal_title": "팀원 초대",
       "invite_email_submit": "초대 보내기",
       "invite_email_success": "초대 이메일을 보냈습니다",
-      "invitations_title": "대기 중인 초대",
       "invite_status": "상태",
       "invite_expires_at": "만료",
       "invite_resend": "다시 보내기",
@@ -2301,7 +2303,37 @@
       "filter_all_principals": "사람 및 서비스 계정",
       "filter_principal_humans": "사람만",
       "filter_principal_service_accounts": "서비스 계정만",
-      "service_account_hint": "이 ID는 서비스 계정에서 관리하세요."
+      "service_account_hint": "이 ID는 서비스 계정에서 관리하세요.",
+      "tab_users": "사용자",
+      "invitations": {
+        "tab": "초대",
+        "search_placeholder": "이메일 검색…",
+        "filter_status": "상태로 필터링",
+        "filter_all_statuses": "모든 상태",
+        "count": "초대: {{count}}건",
+        "col_invited_on": "초대한 날짜",
+        "row_actions": "{{email}} 작업",
+        "select_row": "{{email}} 선택",
+        "selected": "선택됨: {{count}}",
+        "resend_selected": "선택 항목 다시 보내기",
+        "revoke_selected": "선택 항목 회수",
+        "clear_selection": "선택 해제",
+        "bulk_resent": "다시 보낸 초대: {{count}}건",
+        "bulk_revoked": "회수한 초대: {{count}}건",
+        "bulk_resend_summary": "다시 보냄: {{done}} · 실패: {{failed}}",
+        "bulk_revoke_summary": "회수함: {{done}} · 실패: {{failed}}",
+        "bulk_revoke_confirm_title": "선택한 초대를 회수할까요?",
+        "bulk_revoke_confirm_body": "선택됨: {{count}}. 해당 초대 링크가 더 이상 작동하지 않습니다.",
+        "load_error": "초대를 불러오지 못했습니다",
+        "empty_title": "아직 초대가 없습니다",
+        "empty_description": "이메일로 사람들을 초대하세요. 초대는 수락된 후에도 여기에 표시됩니다.",
+        "empty_filtered": "검색어나 필터와 일치하는 초대가 없습니다.",
+        "label_groups": "그룹",
+        "groups_placeholder": "선택 사항",
+        "groups_default_hint": "기본 그룹에도 추가됨: {{groups}}",
+        "groups_load_error": "그룹을 불러오지 못해 그룹 없는 초대만 보낼 수 있습니다. {{reason}}",
+        "bulk_resend_uncertain": "서버가 응답하지 않았습니다. 이메일은 이미 발송되었을 수 있습니다. 다시 보내기 전에 새 만료 날짜를 확인하세요."
+      }
     },
     "audit": {
       "title": "감사 로그",

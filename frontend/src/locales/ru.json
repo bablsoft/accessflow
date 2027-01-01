@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "Электронная почта обязательна.",
-      "role_required": "Роль обязательна."
+      "role_required": "Роль обязательна.",
+      "groups_max": "Выберите не более {{max}} групп."
     },
     "slack": {
       "app_id_required": "ID приложения обязателен",
@@ -2224,7 +2225,6 @@
       "invite_email_modal_title": "Пригласить участника команды",
       "invite_email_submit": "Отправить приглашение",
       "invite_email_success": "Письмо-приглашение отправлено",
-      "invitations_title": "Ожидающие приглашения",
       "invite_status": "Статус",
       "invite_expires_at": "Истекает",
       "invite_resend": "Отправить снова",
@@ -2242,7 +2242,37 @@
       "filter_all_principals": "Люди и сервисные аккаунты",
       "filter_principal_humans": "Только люди",
       "filter_principal_service_accounts": "Только сервисные аккаунты",
-      "service_account_hint": "Управляйте этой идентичностью в разделе «Сервисные аккаунты»."
+      "service_account_hint": "Управляйте этой идентичностью в разделе «Сервисные аккаунты».",
+      "tab_users": "Пользователи",
+      "invitations": {
+        "tab": "Приглашения",
+        "search_placeholder": "Поиск e-mail…",
+        "filter_status": "Фильтр по статусу",
+        "filter_all_statuses": "Все статусы",
+        "count": "Приглашений: {{count}}",
+        "col_invited_on": "Дата приглашения",
+        "row_actions": "Действия для {{email}}",
+        "select_row": "Выбрать {{email}}",
+        "selected": "Выбрано: {{count}}",
+        "resend_selected": "Отправить выбранные снова",
+        "revoke_selected": "Отозвать выбранные",
+        "clear_selection": "Очистить выбор",
+        "bulk_resent": "Отправлено повторно: {{count}}",
+        "bulk_revoked": "Отозвано приглашений: {{count}}",
+        "bulk_resend_summary": "Отправлено повторно: {{done}} · Не удалось: {{failed}}",
+        "bulk_revoke_summary": "Отозвано: {{done}} · Не удалось: {{failed}}",
+        "bulk_revoke_confirm_title": "Отозвать выбранные приглашения?",
+        "bulk_revoke_confirm_body": "Выбрано: {{count}}. Их ссылки-приглашения перестанут работать.",
+        "load_error": "Не удалось загрузить приглашения",
+        "empty_title": "Приглашений пока нет",
+        "empty_description": "Приглашайте людей по электронной почте. Их приглашения отображаются здесь, в том числе после принятия.",
+        "empty_filtered": "Нет приглашений, соответствующих поиску или фильтру.",
+        "label_groups": "Группы",
+        "groups_placeholder": "Необязательно",
+        "groups_default_hint": "Также вступит в группы по умолчанию: {{groups}}",
+        "groups_load_error": "Не удалось загрузить группы, поэтому можно отправить только приглашение без групп. {{reason}}",
+        "bulk_resend_uncertain": "Сервер не ответил. Письма могли быть отправлены. Перед повторной отправкой проверьте новые даты истечения."
+      }
     },
     "audit": {
       "title": "Журнал аудита",
@@ -2976,7 +3006,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "Сервисный аккаунт"
+      "member_service_account_hint": "Сервисный аккаунт",
+      "default_label": "По умолчанию для новых пользователей",
+      "default_hint": "Новые пользователи вступают в эту группу при создании. Существующие пользователи не меняются. Избегайте групп, которые назначает и поставщик удостоверений."
     },
     "datasource_health": {
       "title": "Состояние источников данных",

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { App, Button, Form, Input, Modal, Popconfirm, Skeleton, Space } from 'antd';
+import { App, Button, Form, Modal, Popconfirm, Skeleton, Space } from 'antd';
+import type { FormInstance } from 'antd';
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,7 @@ import {
   listGroups,
   updateGroup,
 } from '@/api/groups';
-import { adminErrorMessage } from '@/utils/apiErrors';
+import { apiErrorMessage, groupDefaultConflict } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate } from '@/utils/dateFormat';
 import type {
@@ -22,11 +23,9 @@ import type {
   UpdateUserGroupInput,
   UserGroup,
 } from '@/types/api';
-
-interface GroupFormValues {
-  name: string;
-  description?: string;
-}
+import { DefaultGroupTag } from './DefaultGroupTag';
+import { toGroupInput, toGroupUpdate, type GroupFormValues } from './groupForm';
+import { GroupFormFields } from './GroupFormFields';
 
 export function GroupsListPage() {
   const { t } = useTranslation();
@@ -44,6 +43,17 @@ export function GroupsListPage() {
     queryFn: () => listGroups({ page, size }),
   });
 
+  const showError = (error: unknown) =>
+    showApiError(message, error, (e) => apiErrorMessage(e, () => t('errors.admin_generic')));
+  const showSaveError = (form: FormInstance<GroupFormValues>, error: unknown) => {
+    const defaultConflict = groupDefaultConflict(error);
+    if (defaultConflict) {
+      form.setFields([{ name: 'default_for_new_users', errors: [defaultConflict] }]);
+      return;
+    }
+    showError(error);
+  };
+
   const createMutation = useMutation({
     mutationFn: (input: CreateUserGroupInput) => createGroup(input),
     onSuccess: () => {
@@ -52,7 +62,7 @@ export function GroupsListPage() {
       setCreateOpen(false);
       createForm.resetFields();
     },
-    onError: (error) => showApiError(message, error, adminErrorMessage),
+    onError: (error) => showSaveError(createForm, error),
   });
 
   const updateMutation = useMutation({
@@ -64,7 +74,7 @@ export function GroupsListPage() {
       setEditingGroup(null);
       editForm.resetFields();
     },
-    onError: (error) => showApiError(message, error, adminErrorMessage),
+    onError: (error) => showSaveError(editForm, error),
   });
 
   const deleteMutation = useMutation({
@@ -73,7 +83,7 @@ export function GroupsListPage() {
       message.success(t('admin.groups.deleted'));
       void queryClient.invalidateQueries({ queryKey: groupKeys.all });
     },
-    onError: (error) => showApiError(message, error, adminErrorMessage),
+    onError: showError,
   });
 
   const columns = [
@@ -82,7 +92,10 @@ export function GroupsListPage() {
       dataIndex: 'name',
       key: 'name',
       render: (name: string, group: UserGroup) => (
-        <Link to={`/admin/groups/${group.id}`}>{name}</Link>
+        <span className="u-inline-flex u-items-center u-gap-2">
+          <Link to={`/admin/groups/${group.id}`}>{name}</Link>
+          {group.default_for_new_users && <DefaultGroupTag />}
+        </span>
       ),
     },
     {
@@ -120,6 +133,7 @@ export function GroupsListPage() {
               editForm.setFieldsValue({
                 name: group.name,
                 description: group.description ?? undefined,
+                default_for_new_users: group.default_for_new_users,
               });
             }}
           />
@@ -202,18 +216,16 @@ export function GroupsListPage() {
         open={createOpen}
         destroyOnHidden
         onCancel={() => {
+          // Not while saving: a refusal belongs to this form.
+          if (createMutation.isPending) return;
           setCreateOpen(false);
           createForm.resetFields();
         }}
+        cancelButtonProps={{ disabled: createMutation.isPending }}
         onOk={() => {
           createForm
             .validateFields()
-            .then((values) =>
-              createMutation.mutate({
-                name: values.name,
-                description: values.description?.trim() ? values.description : null,
-              }),
-            )
+            .then((values) => createMutation.mutate(toGroupInput(values)))
             .catch(() => {});
         }}
         okButtonProps={{ loading: createMutation.isPending }}
@@ -221,23 +233,7 @@ export function GroupsListPage() {
         cancelText={t('common.cancel')}
       >
         <Form layout="vertical" form={createForm} preserve={false}>
-          <Form.Item
-            name="name"
-            label={t('admin.groups.fields.name')}
-            rules={[
-              { required: true, message: t('admin.groups.validation.name_required') },
-              { min: 1, max: 128, message: t('admin.groups.validation.name_size') },
-            ]}
-          >
-            <Input maxLength={128} autoFocus />
-          </Form.Item>
-          <Form.Item
-            name="description"
-            label={t('admin.groups.fields.description')}
-            rules={[{ max: 512, message: t('admin.groups.validation.description_size') }]}
-          >
-            <Input.TextArea maxLength={512} rows={3} />
-          </Form.Item>
+          <GroupFormFields />
         </Form>
       </Modal>
 
@@ -246,21 +242,18 @@ export function GroupsListPage() {
         open={!!editingGroup}
         destroyOnHidden
         onCancel={() => {
+          // Not while saving: a refusal belongs to this form.
+          if (updateMutation.isPending) return;
           setEditingGroup(null);
           editForm.resetFields();
         }}
+        cancelButtonProps={{ disabled: updateMutation.isPending }}
         onOk={() => {
           editForm
             .validateFields()
             .then((values) => {
               if (!editingGroup) return;
-              updateMutation.mutate({
-                id: editingGroup.id,
-                input: {
-                  name: values.name,
-                  description: values.description?.trim() ? values.description : '',
-                },
-              });
+              updateMutation.mutate({ id: editingGroup.id, input: toGroupUpdate(values) });
             })
             .catch(() => {});
         }}
@@ -269,23 +262,7 @@ export function GroupsListPage() {
         cancelText={t('common.cancel')}
       >
         <Form layout="vertical" form={editForm} preserve={false}>
-          <Form.Item
-            name="name"
-            label={t('admin.groups.fields.name')}
-            rules={[
-              { required: true, message: t('admin.groups.validation.name_required') },
-              { min: 1, max: 128, message: t('admin.groups.validation.name_size') },
-            ]}
-          >
-            <Input maxLength={128} autoFocus />
-          </Form.Item>
-          <Form.Item
-            name="description"
-            label={t('admin.groups.fields.description')}
-            rules={[{ max: 512, message: t('admin.groups.validation.description_size') }]}
-          >
-            <Input.TextArea maxLength={512} rows={3} />
-          </Form.Item>
+          <GroupFormFields />
         </Form>
       </Modal>
     </>

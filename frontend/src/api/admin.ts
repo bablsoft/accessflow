@@ -47,6 +47,10 @@ import type {
   UserInvitation,
   UserInvitationPage,
   InviteUserInput,
+  InvitationStatus,
+  BulkInvitationActionInput,
+  BulkInvitationActionResponse,
+  BulkInvitationActionResult,
 } from '@/types/api';
 
 const USERS_BASE = '/api/v1/admin/users';
@@ -148,11 +152,19 @@ export const systemSmtpKeys = {
   current: () => ['systemSmtp', 'current'] as const,
 };
 
+export interface InvitationListFilters {
+  page?: number;
+  size?: number;
+  sort?: string;
+  status?: InvitationStatus;
+  /** Keeps the invitations whose email contains the text; the server takes at most 255 characters. */
+  q?: string;
+}
+
 export const invitationKeys = {
   all: ['invitations'] as const,
   lists: () => ['invitations', 'list'] as const,
-  list: (filters: { page?: number; size?: number; sort?: string }) =>
-    ['invitations', 'list', filters] as const,
+  list: (filters: InvitationListFilters) => ['invitations', 'list', filters] as const,
 };
 
 // ── Users ─────────────────────────────────────────────────────────────────────
@@ -525,12 +537,14 @@ export async function testSystemSmtp(input: TestSystemSmtpInput = {}): Promise<v
 // ── User invitations ─────────────────────────────────────────────────────────
 
 export async function listInvitations(
-  filters: { page?: number; size?: number; sort?: string } = {},
+  filters: InvitationListFilters = {},
 ): Promise<UserInvitationPage> {
   const params: Record<string, string | number> = {};
   if (typeof filters.page === 'number') params.page = filters.page;
   if (typeof filters.size === 'number') params.size = filters.size;
   if (filters.sort) params.sort = filters.sort;
+  if (filters.status) params.status = filters.status;
+  if (filters.q) params.q = filters.q;
   const { data } = await apiClient.get<UserInvitationPage>(INVITATIONS_BASE, { params });
   return data;
 }
@@ -547,6 +561,17 @@ export async function resendInvitation(id: string): Promise<UserInvitation> {
 
 export async function revokeInvitation(id: string): Promise<void> {
   await apiClient.delete(`${INVITATIONS_BASE}/${id}`);
+}
+
+/** Resends or revokes up to 100 invitations; each one is answered on its own (#1492). */
+export async function bulkInvitationAction(
+  input: BulkInvitationActionInput,
+): Promise<BulkInvitationActionResult[]> {
+  const { data } = await apiClient.post<BulkInvitationActionResponse>(
+    `${INVITATIONS_BASE}/bulk-action`,
+    input,
+  );
+  return data.results;
 }
 
 // ── AI analysis history dashboard ─────────────────────────────────────────────
