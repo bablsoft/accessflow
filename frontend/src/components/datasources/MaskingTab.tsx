@@ -26,7 +26,7 @@ import {
 import { datasourceKeys, getDatasourceSchema } from '@/api/datasources';
 import { listUsers, userKeys } from '@/api/admin';
 import { groupKeys, listAllGroups } from '@/api/groups';
-import { listRoles, roleKeys } from '@/api/roles';
+import { listRoleOptions, roleKeys } from '@/api/roles';
 import {
   enumOptions,
   MASKING_STRATEGIES,
@@ -269,8 +269,8 @@ function MaskingPolicyModal({ open, dsId, policy, onClose }: MaskingPolicyModalP
     enabled: open,
   });
   const rolesQuery = useQuery({
-    queryKey: roleKeys.lists(),
-    queryFn: listRoles,
+    queryKey: roleKeys.options(),
+    queryFn: listRoleOptions,
     enabled: open,
   });
   const roleOptions = useMemo(

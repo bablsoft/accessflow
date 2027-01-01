@@ -5502,6 +5502,9 @@ export interface RoleSummary {
   updated_at: string;
 }
 
+/** One row of GET /api/v1/admin/roles/options: what a role select needs, without the permissions. */
+export type RoleOptionSummary = Pick<RoleSummary, 'id' | 'name' | 'system'>;
+
 /** GET /api/v1/admin/roles/{id} returns the same shape as the list rows. */
 export type RoleDetail = RoleSummary;
 

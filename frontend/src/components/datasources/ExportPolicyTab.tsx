@@ -20,7 +20,7 @@ import {
 } from '@/api/exportPolicies';
 import { listUsers, userKeys } from '@/api/admin';
 import { groupKeys, listAllGroups } from '@/api/groups';
-import { listRoles, roleKeys } from '@/api/roles';
+import { listRoleOptions, roleKeys } from '@/api/roles';
 import {
   DATA_CLASSIFICATIONS,
   dataClassificationLabel,
@@ -300,8 +300,8 @@ function ExportPolicyModal({ open, dsId, policy, onClose }: ExportPolicyModalPro
     enabled: open,
   });
   const rolesQuery = useQuery({
-    queryKey: roleKeys.lists(),
-    queryFn: listRoles,
+    queryKey: roleKeys.options(),
+    queryFn: listRoleOptions,
     enabled: open,
   });
   const roleOptions = useMemo(
