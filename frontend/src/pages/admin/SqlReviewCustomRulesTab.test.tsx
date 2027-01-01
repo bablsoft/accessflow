@@ -70,7 +70,7 @@ describe('SqlReviewCustomRulesTab (#1011)', () => {
       rule(),
       rule({ id: 'r-2', rule_id: 'custom_paused', name: 'Paused', default_severity: 'OFF', enabled: false, description: undefined }),
     ]);
-    render(wrap(<SqlReviewCustomRulesTab onEdit={vi.fn()} />));
+    render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={vi.fn()} />));
     expect(await screen.findByText('Billing delete')).toBeInTheDocument();
     expect(screen.getByText('custom_billing_delete')).toBeInTheDocument();
     expect(screen.getByText('No unbounded billing deletes')).toBeInTheDocument();
@@ -81,11 +81,11 @@ describe('SqlReviewCustomRulesTab (#1011)', () => {
 
   it('shows the empty and error states', async () => {
     api.listSqlReviewCustomRules.mockResolvedValueOnce([]);
-    const { unmount } = render(wrap(<SqlReviewCustomRulesTab onEdit={vi.fn()} />));
+    const { unmount } = render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={vi.fn()} />));
     expect(await screen.findByText('No custom rules yet')).toBeInTheDocument();
     unmount();
     api.listSqlReviewCustomRules.mockRejectedValueOnce(problem(500, { detail: 'boom' }));
-    render(wrap(<SqlReviewCustomRulesTab onEdit={vi.fn()} />));
+    render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={vi.fn()} />));
     expect(await screen.findByText('Could not load custom rules')).toBeInTheDocument();
     expect(screen.getByText('boom')).toBeInTheDocument();
   });
@@ -93,7 +93,7 @@ describe('SqlReviewCustomRulesTab (#1011)', () => {
   it('opens a rule for editing', async () => {
     const onEdit = vi.fn();
     api.listSqlReviewCustomRules.mockResolvedValue([rule()]);
-    render(wrap(<SqlReviewCustomRulesTab onEdit={onEdit} />));
+    render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={onEdit} />));
     fireEvent.click(await screen.findByLabelText(/Edit Billing delete/));
     expect(onEdit.mock.calls[0]?.[0]).toMatchObject({ id: 'r-1' });
   });
@@ -103,7 +103,7 @@ describe('SqlReviewCustomRulesTab (#1011)', () => {
     api.updateSqlReviewCustomRule.mockRejectedValue(
       problem(422, { error: 'SQL_REVIEW_RULE_INVALID', detail: 'too deep' }),
     );
-    render(wrap(<SqlReviewCustomRulesTab onEdit={vi.fn()} />));
+    render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={vi.fn()} />));
     fireEvent.click(await screen.findByLabelText('Enable Billing delete'));
     await waitFor(() => expect(api.updateSqlReviewCustomRule).toHaveBeenCalled());
     expect(api.updateSqlReviewCustomRule.mock.calls[0]?.[0]).toBe('r-1');
@@ -118,7 +118,7 @@ describe('SqlReviewCustomRulesTab (#1011)', () => {
   it('deletes a rule after confirmation', async () => {
     api.listSqlReviewCustomRules.mockResolvedValue([rule()]);
     api.deleteSqlReviewCustomRule.mockResolvedValue(undefined);
-    render(wrap(<SqlReviewCustomRulesTab onEdit={vi.fn()} />));
+    render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={vi.fn()} />));
     fireEvent.click(await screen.findByLabelText(/Delete Billing delete/));
     await confirmDelete();
     await waitFor(() => expect(api.deleteSqlReviewCustomRule.mock.calls[0]?.[0]).toBe('r-1'));
@@ -130,7 +130,7 @@ describe('SqlReviewCustomRulesTab (#1011)', () => {
     api.deleteSqlReviewCustomRule.mockRejectedValue(
       problem(404, { error: 'SQL_REVIEW_RULE_NOT_FOUND' }),
     );
-    render(wrap(<SqlReviewCustomRulesTab onEdit={vi.fn()} />));
+    render(wrap(<SqlReviewCustomRulesTab addButton={<button>Create rule</button>} onEdit={vi.fn()} />));
     fireEvent.click(await screen.findByLabelText(/Delete Billing delete/));
     await confirmDelete();
     expect(await screen.findByText('Custom SQL review rule not found.')).toBeInTheDocument();

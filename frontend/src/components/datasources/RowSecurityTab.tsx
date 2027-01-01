@@ -10,12 +10,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PolicySimulationDrawer } from '@/components/policies/PolicySimulationDrawer';
 import { draftFingerprint, isRowSecurityDraftHighImpact }
   from '@/components/policies/policyImpact';
 import { simulateRowSecurityPolicy } from '@/api/policySimulation';
 import { rowSecuritySimulationSummary } from './policySimulationSummaries';
-import { EmptyState } from '@/components/common/EmptyState';
 import {
   createRowSecurityPolicy,
   deleteRowSecurityPolicy,
@@ -59,6 +59,7 @@ export function RowSecurityTab({ dsId }: { dsId: string }) {
     queryKey: rowSecurityPolicyKeys.list(dsId),
     queryFn: () => listRowSecurityPolicies(dsId),
   });
+  const failure = useLoadFailure(policiesQuery);
   const policies = policiesQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -93,6 +94,12 @@ export function RowSecurityTab({ dsId }: { dsId: string }) {
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+      {t('datasources.settings.row_security.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -104,92 +111,88 @@ export function RowSecurityTab({ dsId }: { dsId: string }) {
             {t('datasources.settings.row_security.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          {t('datasources.settings.row_security.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!policiesQuery.isLoading && policies.length === 0 ? (
-        <EmptyState
-          title={t('datasources.settings.row_security.empty_title')}
-          description={t('datasources.settings.row_security.empty_description')}
-        />
-      ) : (
-        <DataTable<RowSecurityPolicy>
-          rowKey="id"
-          size="middle"
-          loading={policiesQuery.isLoading}
-          dataSource={policies}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('datasources.settings.row_security.col_table'),
-              dataIndex: 'table_name',
-              render: (v: string) => <span className="mono u-text-xs">{v}</span>,
+      <DataTable<RowSecurityPolicy>
+        rowKey="id"
+        size="middle"
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.row_security.load_error')}
+        emptyTitle={t('datasources.settings.row_security.empty_title')}
+        emptyDescription={t('datasources.settings.row_security.empty_description')}
+        emptyAction={addButton}
+        dataSource={policies}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('datasources.settings.row_security.col_table'),
+            dataIndex: 'table_name',
+            render: (v: string) => <span className="mono u-text-xs">{v}</span>,
+          },
+          {
+            title: t('datasources.settings.row_security.col_predicate'),
+            render: (_v, p) => (
+              <span className="mono u-text-xs">
+                {`${p.column_name} ${rowSecurityOperatorLabel(t, p.operator)} ${p.value_expression}`}
+              </span>
+            ),
+          },
+          {
+            title: t('datasources.settings.row_security.col_applies'),
+            render: (_v, p) => <AppliesSummary policy={p} />,
+          },
+          {
+            title: t('datasources.settings.row_security.col_enabled'),
+            width: 90,
+            align: 'center',
+            render: (_v, p) => {
+              const label = p.enabled
+                ? t('datasources.settings.row_security.label_enabled')
+                : t('datasources.settings.row_security.state_disabled');
+              return (
+                <Tooltip title={label}>
+                  {p.enabled ? (
+                    <CheckCircleOutlined
+                      aria-label={label}
+                      className="u-fg-success"
+                    />
+                  ) : (
+                    <MinusCircleOutlined aria-label={label} className="muted" />
+                  )}
+                </Tooltip>
+              );
             },
-            {
-              title: t('datasources.settings.row_security.col_predicate'),
-              render: (_v, p) => (
-                <span className="mono u-text-xs">
-                  {`${p.column_name} ${rowSecurityOperatorLabel(t, p.operator)} ${p.value_expression}`}
-                </span>
-              ),
-            },
-            {
-              title: t('datasources.settings.row_security.col_applies'),
-              render: (_v, p) => <AppliesSummary policy={p} />,
-            },
-            {
-              title: t('datasources.settings.row_security.col_enabled'),
-              width: 90,
-              align: 'center',
-              render: (_v, p) => {
-                const label = p.enabled
-                  ? t('datasources.settings.row_security.label_enabled')
-                  : t('datasources.settings.row_security.state_disabled');
-                return (
-                  <Tooltip title={label}>
-                    {p.enabled ? (
-                      <CheckCircleOutlined
-                        aria-label={label}
-                        className="u-fg-success"
-                      />
-                    ) : (
-                      <MinusCircleOutlined aria-label={label} className="muted" />
-                    )}
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: t('datasources.settings.row_security.col_actions'),
-              width: 120,
-              align: 'right',
-              render: (_v, p) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('datasources.settings.row_security.edit')}
-                    onClick={() => onEdit(p)}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('datasources.settings.row_security.delete')}
-                    onClick={() => onDelete(p)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('datasources.settings.row_security.col_actions'),
+            width: 120,
+            align: 'right',
+            render: (_v, p) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('datasources.settings.row_security.edit')}
+                  onClick={() => onEdit(p)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('datasources.settings.row_security.delete')}
+                  onClick={() => onDelete(p)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <RowSecurityPolicyModal
         open={modalOpen}

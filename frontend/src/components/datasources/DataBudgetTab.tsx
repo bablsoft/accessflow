@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, useDirtyClose } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { BytesInput } from '@/components/common/BytesInput';
 import { renderUserOption } from '@/components/common/renderUserOption';
 import {
@@ -59,6 +59,7 @@ export function DataBudgetTab({ dsId }: { dsId: string }) {
     queryKey: dataBudgetKeys.list(dsId),
     queryFn: () => listDataBudgets(dsId),
   });
+  const failure = useLoadFailure(budgetsQuery);
   const budgets = budgetsQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -90,6 +91,12 @@ export function DataBudgetTab({ dsId }: { dsId: string }) {
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+      {t('dataBudgets.tab.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -101,94 +108,90 @@ export function DataBudgetTab({ dsId }: { dsId: string }) {
             {t('dataBudgets.tab.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          {t('dataBudgets.tab.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!budgetsQuery.isLoading && budgets.length === 0 ? (
-        <EmptyState
-          title={t('dataBudgets.tab.empty_title')}
-          description={t('dataBudgets.tab.empty_description')}
-        />
-      ) : (
-        <DataTable<DataBudget>
-          rowKey="id"
-          size="middle"
-          loading={budgetsQuery.isLoading}
-          dataSource={budgets}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            { title: t('dataBudgets.tab.col_name'), dataIndex: 'name' },
-            {
-              title: t('dataBudgets.tab.col_limits'),
-              render: (_v, b) => <LimitsSummary budget={b} />,
+      <DataTable<DataBudget>
+        rowKey="id"
+        size="middle"
+        skeleton={budgetsQuery.isPending}
+        failure={failure}
+        errorTitle={t('dataBudgets.tab.load_error')}
+        emptyTitle={t('dataBudgets.tab.empty_title')}
+        emptyDescription={t('dataBudgets.tab.empty_description')}
+        emptyAction={addButton}
+        dataSource={budgets}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          { title: t('dataBudgets.tab.col_name'), dataIndex: 'name' },
+          {
+            title: t('dataBudgets.tab.col_limits'),
+            render: (_v, b) => <LimitsSummary budget={b} />,
+          },
+          {
+            title: t('dataBudgets.tab.col_window'),
+            width: 110,
+            render: (_v, b) => formatWindow(t, b.window_minutes),
+          },
+          {
+            title: t('dataBudgets.tab.col_action'),
+            width: 180,
+            render: (_v, b) => dataBudgetBreachActionLabel(t, b.breach_action),
+          },
+          {
+            title: t('dataBudgets.tab.col_applies_to'),
+            render: (_v, b) => <AppliesToSummary budget={b} />,
+          },
+          {
+            title: t('dataBudgets.tab.col_enabled'),
+            width: 90,
+            align: 'center',
+            render: (_v, b) => {
+              const label = b.enabled
+                ? t('dataBudgets.tab.label_enabled')
+                : t('dataBudgets.tab.state_disabled');
+              return (
+                <Tooltip title={label}>
+                  {b.enabled ? (
+                    <CheckCircleOutlined aria-label={label} className="u-fg-success" />
+                  ) : (
+                    <MinusCircleOutlined aria-label={label} className="muted" />
+                  )}
+                </Tooltip>
+              );
             },
-            {
-              title: t('dataBudgets.tab.col_window'),
-              width: 110,
-              render: (_v, b) => formatWindow(t, b.window_minutes),
-            },
-            {
-              title: t('dataBudgets.tab.col_action'),
-              width: 180,
-              render: (_v, b) => dataBudgetBreachActionLabel(t, b.breach_action),
-            },
-            {
-              title: t('dataBudgets.tab.col_applies_to'),
-              render: (_v, b) => <AppliesToSummary budget={b} />,
-            },
-            {
-              title: t('dataBudgets.tab.col_enabled'),
-              width: 90,
-              align: 'center',
-              render: (_v, b) => {
-                const label = b.enabled
-                  ? t('dataBudgets.tab.label_enabled')
-                  : t('dataBudgets.tab.state_disabled');
-                return (
-                  <Tooltip title={label}>
-                    {b.enabled ? (
-                      <CheckCircleOutlined aria-label={label} className="u-fg-success" />
-                    ) : (
-                      <MinusCircleOutlined aria-label={label} className="muted" />
-                    )}
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: t('dataBudgets.tab.col_actions'),
-              width: 120,
-              align: 'right',
-              render: (_v, b) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('dataBudgets.tab.edit')}
-                    onClick={() => {
-                      setEditing(b);
-                      setModalOpen(true);
-                    }}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('dataBudgets.tab.delete')}
-                    onClick={() => onDelete(b)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('dataBudgets.tab.col_actions'),
+            width: 120,
+            align: 'right',
+            render: (_v, b) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('dataBudgets.tab.edit')}
+                  onClick={() => {
+                    setEditing(b);
+                    setModalOpen(true);
+                  }}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('dataBudgets.tab.delete')}
+                  onClick={() => onDelete(b)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <DataBudgetModal
         open={modalOpen}

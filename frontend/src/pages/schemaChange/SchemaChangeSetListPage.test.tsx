@@ -63,7 +63,7 @@ function problem(status: number, data: unknown) {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <AntdApp>
         <MemoryRouter>
@@ -100,8 +100,8 @@ describe('SchemaChangeSetListPage', () => {
 
   it('shows a skeleton while loading', () => {
     api.listSchemaChangeSets.mockReturnValue(new Promise(() => {}));
-    renderPage();
-    expect(screen.getByTestId('schema-change-list-loading')).toBeTruthy();
+    const { container } = renderPage();
+    expect(container.querySelector('.af-list-loading')).not.toBeNull();
   });
 
   it('shows the server detail when the list fails', async () => {
@@ -133,7 +133,7 @@ describe('SchemaChangeSetListPage', () => {
     await screen.findByText('orders-archive');
     fireEvent.mouseDown(screen.getByLabelText('Status'));
     fireEvent.click(await screen.findByTitle('Archived'));
-    expect(await screen.findByText('No change sets match these filters')).toBeTruthy();
+    expect(await screen.findByText('No matches')).toBeTruthy();
     expect(api.listSchemaChangeSets).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'ARCHIVED' }));
   });
 

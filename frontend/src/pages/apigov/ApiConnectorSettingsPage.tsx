@@ -690,6 +690,7 @@ function SchemaTab({ connectorId }: { connectorId: string }) {
     queryKey: apiConnectorKeys.schemas(connectorId),
     queryFn: () => listApiSchemas(connectorId),
   });
+  const failure = useLoadFailure(schemasQuery);
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: apiConnectorKeys.schemas(connectorId) });
     queryClient.invalidateQueries({ queryKey: apiConnectorKeys.operations(connectorId) });
@@ -894,7 +895,11 @@ function SchemaTab({ connectorId }: { connectorId: string }) {
         rowKey="id"
         size="small"
         pagination={false}
-        loading={schemasQuery.isLoading}
+        skeleton={schemasQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.schemasLoadError')}
+        emptyTitle={t('apiGov.settings.noSchemas')}
+        emptyDescription={t('apiGov.settings.noSchemasDescription')}
         dataSource={schemasQuery.data ?? []}
         columns={[
           { title: t('apiGov.settings.schemaType'), dataIndex: 'schema_type', render: (s: ApiSchemaType) => apiSchemaTypeLabel(t, s) },
@@ -957,6 +962,7 @@ function OperationsTab({ connectorId }: { connectorId: string }) {
     queryKey: apiConnectorKeys.operations(connectorId),
     queryFn: () => listApiOperations(connectorId),
   });
+  const failure = useLoadFailure(opsQuery);
   const [editing, setEditing] = useState<ApiOperation | null>(null);
   return (
     <>
@@ -964,7 +970,9 @@ function OperationsTab({ connectorId }: { connectorId: string }) {
         rowKey="operation_id"
         size="small"
         pagination={false}
-        loading={opsQuery.isLoading}
+        skeleton={opsQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.operationsLoadError')}
         dataSource={opsQuery.data ?? []}
         emptyTitle={t('apiGov.settings.noOperations')}
         columns={[

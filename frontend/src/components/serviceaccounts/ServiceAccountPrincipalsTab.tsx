@@ -5,6 +5,7 @@ import type { Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, type StatusTone } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   grantDelegatedPrincipal,
   listDelegatedPrincipals,
@@ -43,6 +44,7 @@ export function ServiceAccountPrincipalsTab({ account }: { account: ServiceAccou
     queryKey: serviceAccountKeys.delegations(account.id),
     queryFn: () => listDelegatedPrincipals(account.id),
   });
+  const failure = useLoadFailure(listQuery);
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: serviceAccountKeys.delegations(account.id) });
   const onError = (err: unknown) => showApiError(message, err, serviceAccountErrorMessage);
@@ -118,24 +120,31 @@ export function ServiceAccountPrincipalsTab({ account }: { account: ServiceAccou
     },
   ];
 
+  const addButton = (
+    <Button type="primary" onClick={() => setGrantOpen(true)}>
+      {t('admin.service_accounts.principals.grant')}
+    </Button>
+  );
+
   return (
     <Space orientation="vertical" size="middle" className="u-w-full">
       <Typography.Paragraph type="secondary" className="u-mb-0">
         {t('admin.service_accounts.principals.description')}
       </Typography.Paragraph>
       <div>
-        <Button type="primary" onClick={() => setGrantOpen(true)}>
-          {t('admin.service_accounts.principals.grant')}
-        </Button>
+        {addButton}
       </div>
       <DataTable<ServiceAccountDelegation>
         rowKey="id"
         size="small"
-        loading={listQuery.isLoading}
+        skeleton={listQuery.isPending}
+        failure={failure}
+        errorTitle={t('admin.service_accounts.principals.load_error')}
         columns={columns}
         dataSource={listQuery.data ?? []}
         pagination={false}
         emptyTitle={t('admin.service_accounts.principals.empty')}
+        emptyAction={addButton}
       />
       <Modal
         title={t('admin.service_accounts.principals.grant_title')}

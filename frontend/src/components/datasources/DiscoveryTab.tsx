@@ -5,7 +5,9 @@ import { CheckOutlined, CloseOutlined, RadarChartOutlined } from '@ant-design/ic
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, type StatusTone, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { LoadError } from '@/components/common/LoadError';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   bulkDecideFindings,
   discoveryKeys,
@@ -70,6 +72,7 @@ export function DiscoveryTab({ dsId }: { dsId: string }) {
     queryKey: discoveryKeys.config(dsId),
     queryFn: () => fetchDiscoveryConfig(dsId),
   });
+  const configFailure = useLoadFailure(configQuery);
 
   const findingFilters = {
     status: statusFilter === 'ALL' ? undefined : statusFilter,
@@ -80,7 +83,16 @@ export function DiscoveryTab({ dsId }: { dsId: string }) {
     queryKey: discoveryKeys.findings(dsId, findingFilters),
     queryFn: () => fetchDiscoveryFindings(dsId, findingFilters),
   });
+  const findingsFailure = useLoadFailure(findingsQuery);
+  const pastEnd = useLastPageFallback(page, findingsQuery.data?.total_pages, setPage);
   const findings = findingsQuery.data?.content ?? [];
+  // The list opens on what is waiting. "All" without rows is not a missed match: there are none.
+  const isFiltered = statusFilter !== 'PENDING' && statusFilter !== 'ALL';
+  const filterByStatus = (value: DiscoveryFindingStatus | 'ALL') => {
+    setStatusFilter(value);
+    setPage(0);
+    setSelectedRowKeys([]);
+  };
 
   const invalidateFindings = () => {
     void queryClient.invalidateQueries({ queryKey: discoveryKeys.all });
@@ -272,6 +284,15 @@ export function DiscoveryTab({ dsId }: { dsId: string }) {
         <div className="muted u-text-xs u-mb-4 u-max-w-form">
           {t('datasources.settings.discovery.settings_description')}
         </div>
+        {configFailure && (
+          <LoadError
+            title={t('datasources.settings.discovery.config_load_error')}
+            error={configFailure.error}
+            onRetry={configFailure.retry}
+            retrying={configFailure.retrying}
+            testId="discovery-config-load-error"
+          />
+        )}
         {config && (
           <Form<ConfigFormValues>
             form={form}
@@ -379,11 +400,7 @@ export function DiscoveryTab({ dsId }: { dsId: string }) {
           </div>
           <Segmented<DiscoveryFindingStatus | 'ALL'>
             value={statusFilter}
-            onChange={(value) => {
-              setStatusFilter(value);
-              setPage(0);
-              setSelectedRowKeys([]);
-            }}
+            onChange={filterByStatus}
             options={[
               ...enumOptions(DISCOVERY_FINDING_STATUSES, discoveryFindingStatusLabel, t),
               { value: 'ALL', label: t('datasources.settings.discovery.filter_all') },
@@ -429,37 +446,36 @@ export function DiscoveryTab({ dsId }: { dsId: string }) {
           </div>
         )}
 
-        {!findingsQuery.isLoading && findings.length === 0 ? (
-          <EmptyState
-            title={t('datasources.settings.discovery.empty_title')}
-            description={t('datasources.settings.discovery.empty_description')}
-          />
-        ) : (
-          <DataTable<DiscoveryFinding>
-            rowKey="id"
-            size="middle"
-            loading={findingsQuery.isLoading}
-            dataSource={findings}
-            columns={columns}
-            scroll={{ x: 'max-content' }}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: findingsQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (nextPage) => setPage(nextPage - 1),
-            }}
-            rowSelection={
-              decidableFilter
-                ? {
-                    selectedRowKeys,
-                    onChange: (keys) => setSelectedRowKeys(keys as string[]),
-                    getCheckboxProps: (f) => ({ disabled: !isDecidable(f.status) }),
-                  }
-                : undefined
-            }
-          />
-        )}
+        <DataTable<DiscoveryFinding>
+          rowKey="id"
+          skeleton={findingsQuery.isPending || pastEnd}
+          failure={findingsFailure}
+          errorTitle={t('datasources.settings.discovery.load_error')}
+          filtered={isFiltered}
+          onClearFilters={() => filterByStatus('PENDING')}
+          emptyTitle={t('datasources.settings.discovery.empty_title')}
+          emptyDescription={t('datasources.settings.discovery.empty_description')}
+          size="middle"
+          dataSource={findings}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: findingsQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (nextPage) => setPage(nextPage - 1),
+          }}
+          rowSelection={
+            decidableFilter
+              ? {
+                  selectedRowKeys,
+                  onChange: (keys) => setSelectedRowKeys(keys as string[]),
+                  getCheckboxProps: (f) => ({ disabled: !isDecidable(f.status) }),
+                }
+              : undefined
+          }
+        />
       </div>
     </div>
   );

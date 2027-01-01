@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Card, Form, Input, Modal, Select, Skeleton, Tag } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,8 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { LadderStrip } from '@/components/schemaChange/LadderStrip';
 import {
   createSchemaChangeSet,
@@ -55,6 +56,8 @@ export default function SchemaChangeSetListPage() {
     queryKey: schemaChangeKeys.list(filters),
     queryFn: () => listSchemaChangeSets(filters),
   });
+  const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
   const pipelinesQuery = useQuery({
     queryKey: schemaChangeKeys.pipelines(),
     queryFn: listSchemaChangePipelines,
@@ -132,59 +135,11 @@ export default function SchemaChangeSetListPage() {
   ];
 
   const rows = listQuery.data?.content ?? [];
-  const filtered = pipeline !== 'all' || status !== 'all';
-
-  let body;
-  if (listQuery.isLoading) {
-    body = (
-      <div className="u-p-4" data-testid="schema-change-list-loading">
-        <Skeleton active paragraph={{ rows: 8 }} />
-      </div>
-    );
-  } else if (listQuery.isError) {
-    body = (
-      <Card size="small" style={{ margin: 16 }}>
-        <EmptyState
-          title={t('schemaChange.list.loadError')}
-          description={apiErrorMessage(listQuery.error, () => t('schemaChange.list.loadError'))}
-          action={<Button onClick={() => void listQuery.refetch()}>{t('common.retry')}</Button>}
-        />
-      </Card>
-    );
-  } else if (rows.length === 0 && !filtered && page === 0) {
-    body = (
-      <Card size="small" style={{ margin: 16 }}>
-        <EmptyState
-          title={t('schemaChange.list.emptyTitle')}
-          description={t('schemaChange.list.emptyDescription')}
-          action={
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-              {t('schemaChange.list.create')}
-            </Button>
-          }
-        />
-      </Card>
-    );
-  } else {
-    body = (
-      <DataTable<SchemaChangeSet>
-        rowKey="id"
-        dataSource={rows}
-        columns={columns}
-        size="middle"
-        scroll={{ x: 'max-content' }}
-        emptyTitle={t('schemaChange.list.emptyFiltered')}
-        onRowActivate={(row) => navigate(`/schema-change-sets/${row.id}`)}
-        pagination={{
-          current: page + 1,
-          pageSize: PAGE_SIZE,
-          total: listQuery.data?.total_elements ?? 0,
-          showSizeChanger: false,
-          onChange: (p) => setPage(p - 1),
-        }}
-      />
-    );
-  }
+  const createButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+      {t('schemaChange.list.create')}
+    </Button>
+  );
 
   return (
     <Page>
@@ -192,11 +147,7 @@ export default function SchemaChangeSetListPage() {
         title={t('schemaChange.list.title')}
         subtitle={t('schemaChange.list.subtitle')}
         docsAnchor="cfg-schema-changes"
-        actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-            {t('schemaChange.list.create')}
-          </Button>
-        }
+        actions={createButton}
       />
       <FilterBar>
         <Select
@@ -227,7 +178,31 @@ export default function SchemaChangeSetListPage() {
           {t('schemaChange.list.count', { total: listQuery.data?.total_elements ?? 0 })}
         </span>
       </FilterBar>
-      <div className="u-flex-1 u-overflow-auto u-py-0 u-px-3">{body}</div>
+      <div className="u-flex-1 u-overflow-auto u-py-0 u-px-3">
+        <DataTable<SchemaChangeSet>
+          rowKey="id"
+          skeleton={listQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('schemaChange.list.loadError')}
+          filtered={pipeline !== 'all' || status !== 'all'}
+          onClearFilters={() => {
+            setPipeline('all');
+            setStatus('all');
+            setPage(0);
+          }}
+          emptyTitle={t('schemaChange.list.emptyTitle')}
+          emptyDescription={t('schemaChange.list.emptyDescription')}
+          emptyAction={createButton}
+          dataSource={rows}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          onRowActivate={(row) => navigate(`/schema-change-sets/${row.id}`)}
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={listQuery.data?.total_elements ?? 0}
+          onPageChange={setPage}
+        />
+      </div>
 
       <Modal
         open={creating}

@@ -125,7 +125,8 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 - [ ] A list passes `failure`, `emptyTitle` and, if it has filters, `filtered` + `onClearFilters` to
       `DataTable` or `ListState`. Take the failure from `useLoadFailure(query)`
       (`src/hooks/useLoadFailure.ts`), never from `isError`. A list page has a row in
-      `src/pages/__tests__/listPageStates.test.tsx`.
+      `src/pages/__tests__/listPageStates.test.tsx`, a settings
+      tab one in `src/components/__tests__/settingsTabStates.test.tsx`.
 - [ ] A detail page passes the `useLoadFailure` of its main query to `DetailLoadError`
       (`src/components/common/DetailLoadError.tsx`; see `RequestGroupDetailPage.tsx`), or to
       `DetailLoadErrorPage` when its header needs the item: a 404 is the shared "does not exist, or

@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { datasourceHealthKeys, fetchDatasourceHealth } from '@/api/datasourceHealth';
 import { dbTypeLabel } from '@/utils/enumLabels';
 import { useChartTheme } from '@/hooks/useChartTheme';
@@ -22,6 +23,7 @@ export default function DatasourceHealthPage() {
     queryFn: () => fetchDatasourceHealth({ page: 0, size: PAGE_SIZE }),
     refetchInterval: REFRESH_MS,
   });
+  const failure = useLoadFailure(query);
 
   const rows = query.data?.content ?? [];
 
@@ -44,34 +46,26 @@ export default function DatasourceHealthPage() {
         }
       />
       <PageBody>
-        {query.isLoading ? (
-          <Row gutter={[16, 16]}>
-            {[0, 1, 2, 3].map((i) => (
-              <Col key={i} xs={24} lg={12} xxl={8}>
-                <Card>
-                  <Skeleton active paragraph={{ rows: 4 }} />
-                </Card>
-              </Col>
-            ))}
-          </Row>
-        ) : query.isError ? (
-          <EmptyState
-            icon={<DashboardOutlined className="u-text-xl" />}
-            title={t('admin.datasource_health.error_title')}
-            description={t('admin.datasource_health.error_description')}
-            action={
-              <Button icon={<ReloadOutlined />} onClick={() => query.refetch()}>
-                {t('common.retry')}
-              </Button>
-            }
-          />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            icon={<DashboardOutlined className="u-text-xl" />}
-            title={t('admin.datasource_health.empty_title')}
-            description={t('admin.datasource_health.empty_description')}
-          />
-        ) : (
+        <ListState
+          loading={query.isPending}
+          skeleton={
+            <Row gutter={[16, 16]}>
+              {[0, 1, 2, 3].map((i) => (
+                <Col key={i} xs={24} lg={12} xxl={8}>
+                  <Card>
+                    <Skeleton active paragraph={{ rows: 4 }} />
+                  </Card>
+                </Col>
+              ))}
+            </Row>
+          }
+          failure={failure}
+          errorTitle={t('admin.datasource_health.error_title')}
+          empty={rows.length === 0}
+          emptyIcon={<DashboardOutlined className="u-text-xl" />}
+          emptyTitle={t('admin.datasource_health.empty_title')}
+          emptyDescription={t('admin.datasource_health.empty_description')}
+        >
           <Row gutter={[16, 16]} data-testid="datasource-health-grid">
             {rows.map((row) => (
               <Col key={row.datasource_id} xs={24} lg={12} xxl={8}>
@@ -79,7 +73,7 @@ export default function DatasourceHealthPage() {
               </Col>
             ))}
           </Row>
-        )}
+        </ListState>
       </PageBody>
     </Page>
   );

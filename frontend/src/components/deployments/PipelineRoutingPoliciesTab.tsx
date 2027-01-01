@@ -6,6 +6,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createDeploymentRoutingPolicy,
   deleteDeploymentRoutingPolicy,
@@ -99,6 +100,7 @@ export function PipelineRoutingPoliciesTab({ pipelineId }: { pipelineId: string 
     queryKey: deploymentRoutingPolicyKeys.list(),
     queryFn: () => listDeploymentRoutingPolicies(),
   });
+  const failure = useLoadFailure(policiesQuery);
   const environmentsQuery = useQuery({
     queryKey: deploymentPipelineKeys.environments(pipelineId),
     queryFn: () => listDeploymentEnvironments(pipelineId),
@@ -257,23 +259,31 @@ export function PipelineRoutingPoliciesTab({ pipelineId }: { pipelineId: string 
   ];
 
   const discardGuard = useDirtyClose(modalFor !== null);
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
+      {t('deploygov.routingPolicies.add')}
+    </Button>
+  );
+
   return (
     <div className="u-flex u-col u-gap-3 u-max-w-reading">
       <div className="muted u-text-xs u-leading-normal">
         {t('deploygov.routingPolicies.hint')}
       </div>
       <div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
-          {t('deploygov.routingPolicies.add')}
-        </Button>
+        {addButton}
       </div>
       <DataTable<DeploymentRoutingPolicy>
         rowKey="id"
         size="small"
         pagination={false}
-        loading={policiesQuery.isLoading}
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('deploygov.routingPolicies.loadError')}
         dataSource={visible}
         emptyTitle={t('deploygov.routingPolicies.empty')}
+        emptyDescription={t('deploygov.routingPolicies.emptyDescription')}
+        emptyAction={addButton}
         columns={columns}
       />
       <Modal

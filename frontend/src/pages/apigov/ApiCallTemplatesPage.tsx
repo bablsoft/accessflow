@@ -5,6 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody, StatusTag } from '@/components/layout';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PageHeader } from '@/components/common/PageHeader';
 import {
   ApiCallTemplateDetailDrawer,
@@ -58,6 +60,8 @@ export default function ApiCallTemplatesPage() {
     queryFn: () => listApiCallTemplates(filters),
     placeholderData: keepPreviousData,
   });
+  const failure = useLoadFailure(templatesQuery);
+  const pastEnd = useLastPageFallback(page, templatesQuery.data?.total_pages, setPage);
   const connectorsQuery = useQuery({
     queryKey: apiConnectorKeys.list({ size: 100 }),
     queryFn: () => listApiConnectors({ size: 100 }),
@@ -71,8 +75,6 @@ export default function ApiCallTemplatesPage() {
     mutationFn: (id: string) => deleteApiCallTemplate(id),
     onSuccess: () => {
       message.success(t('apiGov.templates.deleted'));
-      // Deleting the last row of a page would otherwise leave the reader on an empty one.
-      if (page > 0 && templatesQuery.data?.content.length === 1) setPage(page - 1);
       void queryClient.invalidateQueries({ queryKey: apiCallTemplateKeys.lists() });
     },
     onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('apiGov.error'))),
@@ -189,19 +191,16 @@ export default function ApiCallTemplatesPage() {
     },
   ];
 
-  const emptyTitle = () => {
-    if (templatesQuery.isError) return t('apiGov.templates.loadFailed');
-    return filtering ? t('apiGov.templates.noMatches') : t('apiGov.templates.empty');
-  };
+  const openEditor = (
+    <Button onClick={() => navigate('/api-editor')}>{t('apiGov.templates.openEditor')}</Button>
+  );
 
   return (
     <Page>
       <PageHeader
         title={t('apiGov.templates.title')}
         subtitle={t('apiGov.templates.subtitle')}
-        actions={
-          <Button onClick={() => navigate('/api-editor')}>{t('apiGov.templates.openEditor')}</Button>
-        }
+        actions={openEditor}
       />
       <FilterBar>
         <FilterBar.Search
@@ -247,19 +246,22 @@ export default function ApiCallTemplatesPage() {
       <PageBody flush>
         <DataTable<ApiCallTemplate>
           rowKey="id"
-          skeleton={templatesQuery.isLoading}
+          skeleton={templatesQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('apiGov.templates.loadFailed')}
+          filtered={filtering}
+          onClearFilters={() => {
+            setSearch('');
+            setVisibility('all');
+            setConnectorId('all');
+            setPage(0);
+          }}
+          emptyTitle={t('apiGov.templates.empty')}
+          emptyDescription={t('apiGov.templates.emptyHint')}
+          emptyAction={openEditor}
           dataSource={templatesQuery.data?.content ?? []}
           columns={columns}
           scroll={{ x: 'max-content' }}
-          emptyTitle={emptyTitle()}
-          emptyDescription={
-            templatesQuery.isError || filtering ? undefined : t('apiGov.templates.emptyHint')
-          }
-          emptyAction={
-            templatesQuery.isError ? (
-              <Button onClick={() => void templatesQuery.refetch()}>{t('common.retry')}</Button>
-            ) : undefined
-          }
           page={page}
           pageSize={PAGE_SIZE}
           total={templatesQuery.data?.total_elements ?? 0}

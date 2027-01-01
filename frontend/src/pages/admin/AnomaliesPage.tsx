@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Card, DatePicker, Drawer, Input, Select, Skeleton, Space } from 'antd';
+import { App, Button, Card, DatePicker, Drawer, Input, Select, Space } from 'antd';
 import { Column } from '@ant-design/charts';
 import type { Dayjs } from 'dayjs';
 import { ReloadOutlined, WarningOutlined } from '@ant-design/icons';
@@ -7,7 +7,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Avatar } from '@/components/common/Avatar';
 import { AnomalyStatusPill } from '@/components/common/AnomalyStatusPill';
 import {
@@ -71,6 +73,24 @@ export default function AnomaliesPage() {
     queryKey: anomalyKeys.list(filters),
     queryFn: () => listAnomalies(filters),
   });
+  const failure = useLoadFailure(anomaliesQuery);
+  const pastEnd = useLastPageFallback(page, anomaliesQuery.data?.total_pages, setPage);
+
+  // The list opens on what is open. "All" without rows is not a missed match: there are none.
+  const isFiltered =
+    (status !== 'OPEN' && status !== 'all') ||
+    datasourceId !== 'all' ||
+    !!userId.trim() ||
+    !!feature.trim() ||
+    !!range;
+  const clearFilters = () => {
+    setStatus('OPEN');
+    setDatasourceId('all');
+    setUserId('');
+    setFeature('');
+    setRange(null);
+    setPage(0);
+  };
 
   const datasourcesQuery = useQuery({
     queryKey: datasourceKeys.list({ page: 0, size: 100 }),
@@ -206,20 +226,17 @@ export default function AnomaliesPage() {
         </span>
       </FilterBar>
       <PageBody>
-        {anomaliesQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 8 }} />
-        ) : anomaliesQuery.isError ? (
-          <EmptyState
-            title={t('anomalies.load_error')}
-            description={adminErrorMessage(anomaliesQuery.error)}
-          />
-        ) : anomalies.length === 0 ? (
-          <EmptyState
-            icon={<WarningOutlined className="u-text-xl" />}
-            title={t('anomalies.empty_title')}
-            description={t('anomalies.empty_description')}
-          />
-        ) : (
+        <ListState
+          loading={anomaliesQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('anomalies.load_error')}
+          empty={anomalies.length === 0}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyIcon={<WarningOutlined className="u-text-xl" />}
+          emptyTitle={t('anomalies.empty_title')}
+          emptyDescription={t('anomalies.empty_description')}
+        >
           <Space orientation="vertical" size={20} className="u-w-full">
             <Card title={t('anomalies.chart_by_feature_title')} data-testid="anomalies-feature-chart">
               <Column
@@ -350,7 +367,7 @@ export default function AnomaliesPage() {
               ]}
             />
           </Space>
-        )}
+        </ListState>
       </PageBody>
       <Drawer
         open={!!detail}

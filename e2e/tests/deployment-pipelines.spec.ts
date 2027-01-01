@@ -97,7 +97,7 @@ test.describe.serial('deployment pipeline administration (#696)', () => {
     // Environments tab — inactive AntD panes stay mounted, so scope via the active panel.
     await clickTab(page, 'Environments');
     const envPanel = activeTabPanel(page);
-    await envPanel.getByRole('button', { name: 'Add environment' }).click();
+    await envPanel.getByRole('button', { name: 'Add environment' }).first().click();
     const envDialog = page.getByRole('dialog').filter({ hasText: 'Add environment' });
     await expect(envDialog).toBeVisible();
     // The modal's Form can remount just after open (initialValues reset); a
@@ -128,7 +128,7 @@ test.describe.serial('deployment pipeline administration (#696)', () => {
     // A second environment bound to a database through the new Database select (#877). The
     // prefilled Order is the server's own default (one past the last rung), so the unique
     // (pipeline, sort_order) constraint is never tripped by the UI.
-    await envPanel.getByRole('button', { name: 'Add environment' }).click();
+    await envPanel.getByRole('button', { name: 'Add environment' }).first().click();
     const prodDialog = page.getByRole('dialog').filter({ hasText: 'Add environment' });
     await expect(prodDialog).toBeVisible();
     const prodNameInput = prodDialog.getByLabel('Name', { exact: true });

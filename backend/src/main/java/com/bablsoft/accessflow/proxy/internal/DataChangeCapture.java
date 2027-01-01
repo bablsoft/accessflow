@@ -34,7 +34,7 @@ import java.util.stream.IntStream;
 
 /**
  * Records the rows one execution changes (#1656). Everything runs on the statement's own
- * connection inside its transaction: the rows are read {@code FOR UPDATE}, so nobody else can
+ * connection inside its transaction: the rows are read and locked, so nobody else can
  * change them before the commit, then the statement runs, then the same rows are read again by
  * primary key. A statement whose WHERE could pick other rows by then runs on the keys that were
  * read instead.
@@ -316,8 +316,8 @@ final class DataChangeCapture {
         boolean pinned = !plan.stableWhere() || !plan.quietValues()
                 || reader.anyVarying(connection, plan.whereFunctions())
                 || reader.anySideEffect(connection, plan.valueFunctions());
-        try (PreparedStatement select = reader.prepareRead(connection, plan.lockingRead(),
-                rewrite.binds())) {
+        try (PreparedStatement select = reader.prepareRead(connection,
+                plan.read() + reader.lockClause(connection, plan), rewrite.binds())) {
             select.setMaxRows(remainingRows + 1);
             try (ResultSet rs = select.executeQuery()) {
                 var meta = rs.getMetaData();
@@ -400,9 +400,7 @@ final class DataChangeCapture {
         if (before.primaryKey().isEmpty()) {
             return DataChangeAfterState.NO_PRIMARY_KEY;
         }
-        boolean keyChanged = plan.updatedColumns().stream()
-                .map(SqlParserServiceImpl::normalizeIdentifier)
-                .anyMatch(updated -> before.primaryKey().stream().anyMatch(updated::equalsIgnoreCase));
+        boolean keyChanged = before.primaryKey().stream().anyMatch(plan::assigns);
         return keyChanged ? DataChangeAfterState.PRIMARY_KEY_CHANGED : DataChangeAfterState.RECORDED;
     }
 

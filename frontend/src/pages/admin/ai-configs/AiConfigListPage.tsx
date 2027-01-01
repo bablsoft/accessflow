@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { App, Button, Modal, Popconfirm, Skeleton, Tag } from 'antd';
+import { App, Button, Modal, Popconfirm, Tag } from 'antd';
 import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
 import {
   aiConfigKeys,
   deleteAiConfig,
@@ -40,6 +40,7 @@ export function AiConfigListPage() {
     queryKey: aiConfigKeys.lists(),
     queryFn: listAiConfigs,
   });
+  const failure = useLoadFailure(listQuery);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteAiConfig(id),
@@ -153,24 +154,17 @@ export function AiConfigListPage() {
     },
   ];
 
-  if (listQuery.isLoading) {
-    return (
-      <div className="u-p-gutter">
-        <Skeleton active paragraph={{ rows: 6 }} />
-      </div>
-    );
-  }
-
-  if (listQuery.isError) {
-    return (
-      <EmptyState
-        title={t('admin.ai_configs.load_error')}
-        description={adminErrorMessage(listQuery.error)}
-      />
-    );
-  }
-
   const configs = listQuery.data ?? [];
+
+  const addButton = (
+    <Button
+      type="primary"
+      icon={<PlusOutlined />}
+      onClick={() => navigate('/admin/ai-configs/new')}
+    >
+      {t('admin.ai_configs.add_button')}
+    </Button>
+  );
 
   return (
     <Page>
@@ -178,41 +172,23 @@ export function AiConfigListPage() {
         docsAnchor="cfg-ai"
         title={t('admin.ai_configs.title')}
         subtitle={t('admin.ai_configs.subtitle')}
-        actions={
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => navigate('/admin/ai-configs/new')}
-          >
-            {t('admin.ai_configs.add_button')}
-          </Button>
-        }
+        actions={addButton}
       />
       <PageBody>
-        {configs.length === 0 ? (
-          <EmptyState
-            title={t('admin.ai_configs.empty_title')}
-            description={t('admin.ai_configs.empty_body')}
-            action={
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => navigate('/admin/ai-configs/new')}
-              >
-                {t('admin.ai_configs.add_button')}
-              </Button>
-            }
-          />
-        ) : (
-          <DataTable<AiConfig>
-            rowKey="id"
-            columns={columns}
-            dataSource={configs}
-            pagination={false}
-            scroll={{ x: 'max-content' }}
-            aria-label={t('admin.ai_configs.title')}
-          />
-        )}
+        <DataTable<AiConfig>
+          rowKey="id"
+          skeleton={listQuery.isPending}
+          failure={failure}
+          errorTitle={t('admin.ai_configs.load_error')}
+          emptyTitle={t('admin.ai_configs.empty_title')}
+          emptyDescription={t('admin.ai_configs.empty_body')}
+          emptyAction={addButton}
+          columns={columns}
+          dataSource={configs}
+          pagination={false}
+          scroll={{ x: 'max-content' }}
+          aria-label={t('admin.ai_configs.title')}
+        />
       </PageBody>
       <Modal
         open={inUseError !== null}

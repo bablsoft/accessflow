@@ -149,7 +149,7 @@ describe('ApiCallTemplatesPage (#981)', () => {
     renderPage();
     expect(await screen.findByText('No call templates yet')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Team'));
-    expect(await screen.findByText('No templates match these filters')).toBeInTheDocument();
+    expect(await screen.findByText('No matches')).toBeInTheDocument();
   });
 
   it('reports a failed load without a false total, and retries', async () => {

@@ -5,6 +5,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiRoutingPolicyKeys,
   createApiRoutingPolicy,
@@ -56,6 +57,7 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
     queryFn: () => listApiRoutingPolicies(connectorId),
     enabled: !!connectorId,
   });
+  const failure = useLoadFailure(policiesQuery);
   const operationsQuery = useQuery({
     queryKey: apiConnectorKeys.operations(connectorId),
     queryFn: () => listApiOperations(connectorId),
@@ -173,6 +175,12 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
 
   const editing = modalFor !== null && modalFor !== 'create' ? modalFor : null;
   const discardGuard = useDirtyClose(modalFor !== null);
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
+      {t('apiGov.routingPolicies.add')}
+    </Button>
+  );
+
   return (
     <div className="u-flex u-col u-gap-3">
       <div className="muted u-text-xs u-leading-normal u-max-w-reading">
@@ -182,17 +190,19 @@ export function ApiConnectorRoutingPoliciesTab({ connectorId, onOpenSimulate }: 
         </Button>
       </div>
       <div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
-          {t('apiGov.routingPolicies.add')}
-        </Button>
+        {addButton}
       </div>
       <DataTable<ApiRoutingPolicy>
         rowKey="id"
         size="small"
         pagination={false}
-        loading={policiesQuery.isLoading}
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.routingPolicies.loadError')}
         dataSource={policiesQuery.data ?? []}
         emptyTitle={t('apiGov.routingPolicies.empty')}
+        emptyDescription={t('apiGov.routingPolicies.emptyDescription')}
+        emptyAction={addButton}
         columns={columns}
       />
       <Modal

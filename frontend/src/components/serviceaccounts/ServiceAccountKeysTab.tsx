@@ -236,15 +236,19 @@ export function ServiceAccountKeysTab({ account }: { account: ServiceAccount }) 
     </>
   );
 
+  const issueButton = (
+    <Button type="primary" onClick={() => setIssueOpen(true)}>
+      {t('admin.service_accounts.keys.issue')}
+    </Button>
+  );
+
   return (
     <Space orientation="vertical" size="middle" className="u-w-full">
       <Typography.Paragraph type="secondary" className="u-mb-0">
         {t('admin.service_accounts.keys.description')}
       </Typography.Paragraph>
       <div>
-        <Button type="primary" onClick={() => setIssueOpen(true)}>
-          {t('admin.service_accounts.keys.issue')}
-        </Button>
+        {issueButton}
       </div>
       <DataTable<ServiceAccountKey>
         rowKey="id"
@@ -253,6 +257,7 @@ export function ServiceAccountKeysTab({ account }: { account: ServiceAccount }) 
         dataSource={account.api_keys}
         pagination={false}
         emptyTitle={t('admin.service_accounts.keys.empty')}
+        emptyAction={issueButton}
       />
 
       <Modal

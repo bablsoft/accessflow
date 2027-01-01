@@ -10,12 +10,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PolicySimulationDrawer } from '@/components/policies/PolicySimulationDrawer';
 import { draftFingerprint, isMaskingDraftHighImpact }
   from '@/components/policies/policyImpact';
 import { simulateMaskingPolicy } from '@/api/policySimulation';
 import { maskingSimulationSummary } from './policySimulationSummaries';
-import { EmptyState } from '@/components/common/EmptyState';
 import {
   createMaskingPolicy,
   deleteMaskingPolicy,
@@ -62,6 +62,7 @@ export function MaskingTab({ dsId }: { dsId: string }) {
     queryKey: maskingPolicyKeys.list(dsId),
     queryFn: () => listMaskingPolicies(dsId),
   });
+  const failure = useLoadFailure(policiesQuery);
   const policies = policiesQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -96,6 +97,12 @@ export function MaskingTab({ dsId }: { dsId: string }) {
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+      {t('datasources.settings.masking.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -107,90 +114,86 @@ export function MaskingTab({ dsId }: { dsId: string }) {
             {t('datasources.settings.masking.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          {t('datasources.settings.masking.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!policiesQuery.isLoading && policies.length === 0 ? (
-        <EmptyState
-          title={t('datasources.settings.masking.empty_title')}
-          description={t('datasources.settings.masking.empty_description')}
-        />
-      ) : (
-        <DataTable<MaskingPolicy>
-          rowKey="id"
-          size="middle"
-          loading={policiesQuery.isLoading}
-          dataSource={policies}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('datasources.settings.masking.col_column'),
-              dataIndex: 'column_ref',
-              render: (v: string) => <span className="mono u-text-xs">{v}</span>,
+      <DataTable<MaskingPolicy>
+        rowKey="id"
+        size="middle"
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.masking.load_error')}
+        emptyTitle={t('datasources.settings.masking.empty_title')}
+        emptyDescription={t('datasources.settings.masking.empty_description')}
+        emptyAction={addButton}
+        dataSource={policies}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('datasources.settings.masking.col_column'),
+            dataIndex: 'column_ref',
+            render: (v: string) => <span className="mono u-text-xs">{v}</span>,
+          },
+          {
+            title: t('datasources.settings.masking.col_strategy'),
+            dataIndex: 'strategy',
+            width: 180,
+            render: (v: MaskingStrategy) => <Tag>{maskingStrategyLabel(t, v)}</Tag>,
+          },
+          {
+            title: t('datasources.settings.masking.col_reveal'),
+            render: (_v, p) => <RevealSummary policy={p} />,
+          },
+          {
+            title: t('datasources.settings.masking.col_enabled'),
+            width: 90,
+            align: 'center',
+            render: (_v, p) => {
+              const label = p.enabled
+                ? t('datasources.settings.masking.label_enabled')
+                : t('datasources.settings.masking.state_disabled');
+              return (
+                <Tooltip title={label}>
+                  {p.enabled ? (
+                    <CheckCircleOutlined
+                      aria-label={label}
+                      className="u-fg-success"
+                    />
+                  ) : (
+                    <MinusCircleOutlined aria-label={label} className="muted" />
+                  )}
+                </Tooltip>
+              );
             },
-            {
-              title: t('datasources.settings.masking.col_strategy'),
-              dataIndex: 'strategy',
-              width: 180,
-              render: (v: MaskingStrategy) => <Tag>{maskingStrategyLabel(t, v)}</Tag>,
-            },
-            {
-              title: t('datasources.settings.masking.col_reveal'),
-              render: (_v, p) => <RevealSummary policy={p} />,
-            },
-            {
-              title: t('datasources.settings.masking.col_enabled'),
-              width: 90,
-              align: 'center',
-              render: (_v, p) => {
-                const label = p.enabled
-                  ? t('datasources.settings.masking.label_enabled')
-                  : t('datasources.settings.masking.state_disabled');
-                return (
-                  <Tooltip title={label}>
-                    {p.enabled ? (
-                      <CheckCircleOutlined
-                        aria-label={label}
-                        className="u-fg-success"
-                      />
-                    ) : (
-                      <MinusCircleOutlined aria-label={label} className="muted" />
-                    )}
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: t('datasources.settings.masking.col_actions'),
-              width: 120,
-              align: 'right',
-              render: (_v, p) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('datasources.settings.masking.edit')}
-                    onClick={() => onEdit(p)}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('datasources.settings.masking.delete')}
-                    onClick={() => onDelete(p)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('datasources.settings.masking.col_actions'),
+            width: 120,
+            align: 'right',
+            render: (_v, p) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('datasources.settings.masking.edit')}
+                  onClick={() => onEdit(p)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('datasources.settings.masking.delete')}
+                  onClick={() => onDelete(p)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <MaskingPolicyModal
         open={modalOpen}

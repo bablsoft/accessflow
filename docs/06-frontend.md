@@ -2035,21 +2035,28 @@ gets the same from `components/common/ListState.tsx`, with the props below.
   |---|---|
   | Queries, API requests | **Open the SQL editor** / **Open the API editor**, with `QUERY_SUBMIT_DML` |
   | Deployments | A link to the guide on connecting a CI pipeline |
-  | Review queues, own access and erasure requests, audit log, data classifications | None; the text says how rows get there |
+  | Review queues, own access and erasure requests, audit log, data classifications, anomalies, break-glass events, drift, reports | None; the text says how rows get there |
   | Any other | The page's primary button |
 
-- Clearing keeps the sort of the audit log. The rollback queue opens on *pending* and returns to it;
-  *All* does not count as a filter there, because without rows there are no reviews at all.
+- Clearing keeps the sort of the audit log. A worklist that opens on one status (rollback reviews,
+  anomalies, break-glass events, drift and discovery findings) returns to it. *All* does not count as a
+  filter there, because without rows there is nothing at all.
+- Only what the request or the list uses counts as a filter: text that is not a user id hides nothing.
 - Pass `isPending`, not `isLoading`, as the loading state: a first read that waits for the network is not
   an empty list.
 - Without rows only the error shows, with one exception: when a filter hides rows that were loaded, *No
   matches* stays below it. Placeholder rows of another page do not count as loaded.
 - A paged list uses `useLastPageFallback`, so an emptied last page is not called an empty list.
-- Not every list does this yet. These draw their states themselves, most of them without **Retry**:
-  organizations, AI configurations, service accounts, anomalies, break-glass events, custom drivers,
-  connectors catalog, erasure reviews, schema change sets, schema drift, deployment versions, scheduled
-  jobs, SQL review rulesets, over-provisioned and privileged access, API call templates, *My requests*
-  and the tabs of the settings pages.
+- A list built from several reads passes `combineLoadFailures([...])` (`hooks/useLoadFailure.ts`): one
+  error, and a **Retry** that repeats every failed read. A second table on the same tab, such as the
+  group grants, reports its own failure and is never left out because its read failed.
+- Settings that are not a list but cannot be edited without their read (discovery, change ledger)
+  show `LoadError` in place of the form.
+- The tabs of the settings pages follow the same rules. A list page has a row in
+  `pages/__tests__/listPageStates.test.tsx`, a settings tab one in
+  `components/__tests__/settingsTabStates.test.tsx`.
+- Some small lists still draw their states themselves: those in drawers, on detail pages and in the
+  profile, *My access*, SCIM tokens, knowledge documents and the auditor page.
 
 ### API errors (`apiErrors.ts`, `showApiError`, `ApiErrorNotice`)
 

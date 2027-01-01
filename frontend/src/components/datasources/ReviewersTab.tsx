@@ -5,8 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { DataTable, StatusTag, useConfirm } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
 import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { renderUserOption } from '@/components/common/renderUserOption';
 import { listUserOptions, userKeys } from '@/api/admin';
 import {
@@ -56,6 +56,7 @@ export function ReviewersTab({ dsId, hasReviewPlan }: ReviewersTabProps) {
     queryKey: datasourceReviewerKeys.list(dsId),
     queryFn: () => listReviewers(dsId),
   });
+  const failure = useLoadFailure(reviewersQuery);
   const reviewers = reviewersQuery.data ?? [];
 
   const removeMutation = useMutation({
@@ -123,90 +124,81 @@ export function ReviewersTab({ dsId, hasReviewPlan }: ReviewersTabProps) {
         />
       )}
 
-      {reviewersQuery.isError ? (
-        <LoadError
-          title={t('datasources.settings.reviewers.load_error')}
-          error={reviewersQuery.error}
-          onRetry={() => void reviewersQuery.refetch()}
-          retrying={reviewersQuery.isFetching}
-        />
-      ) : reviewersQuery.isSuccess && reviewers.length === 0 ? (
-        <EmptyState
-          title={t('datasources.settings.reviewers.empty_title')}
-          description={
-            hasReviewPlan
-              ? t('datasources.settings.reviewers.empty_description')
-              : t('datasources.settings.reviewers.empty_description_no_plan')
-          }
-        />
-      ) : (
-        <DataTable<DatasourceReviewer>
-          rowKey="id"
-          skeleton={reviewersQuery.isLoading}
-          dataSource={reviewers}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('datasources.settings.reviewers.col_reviewer'),
-              render: (_v, r) => {
-                const name = reviewerName(r);
-                if (r.group_id) {
-                  return canManageGroups ? (
-                    <Link to={`/admin/groups/${r.group_id}`}>{name}</Link>
-                  ) : (
-                    name
-                  );
-                }
-                return (
-                  <>
-                    <div>{name}</div>
-                    {r.user_email && r.user_email !== name && (
-                      <div className="muted u-text-xs">{r.user_email}</div>
-                    )}
-                  </>
+      <DataTable<DatasourceReviewer>
+        rowKey="id"
+        skeleton={reviewersQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.reviewers.load_error')}
+        emptyTitle={t('datasources.settings.reviewers.empty_title')}
+        emptyDescription={
+          hasReviewPlan
+            ? t('datasources.settings.reviewers.empty_description')
+            : t('datasources.settings.reviewers.empty_description_no_plan')
+        }
+        emptyAction={addButton}
+        dataSource={reviewers}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('datasources.settings.reviewers.col_reviewer'),
+            render: (_v, r) => {
+              const name = reviewerName(r);
+              if (r.group_id) {
+                return canManageGroups ? (
+                  <Link to={`/admin/groups/${r.group_id}`}>{name}</Link>
+                ) : (
+                  name
                 );
-              },
+              }
+              return (
+                <>
+                  <div>{name}</div>
+                  {r.user_email && r.user_email !== name && (
+                    <div className="muted u-text-xs">{r.user_email}</div>
+                  )}
+                </>
+              );
             },
-            {
-              title: t('datasources.settings.reviewers.col_type'),
-              width: 120,
-              render: (_v, r) => (
-                <StatusTag tone={r.group_id ? 'info' : 'neutral'}>
-                  {r.group_id
-                    ? t('datasources.settings.reviewers.type_group')
-                    : t('datasources.settings.reviewers.type_user')}
-                </StatusTag>
-              ),
-            },
-            {
-              title: t('datasources.settings.reviewers.col_added'),
-              width: 180,
-              render: (_v, r) => (
-                <span className="mono muted u-text-xs">{fmtDate(r.created_at)}</span>
-              ),
-            },
-            {
-              title: t('datasources.settings.reviewers.col_actions'),
-              width: 90,
-              align: 'right',
-              render: (_v, r) => (
-                <Button
-                  size="small"
-                  type="text"
-                  danger
-                  icon={<DeleteOutlined />}
-                  aria-label={t('datasources.settings.reviewers.remove_named', {
-                    name: reviewerName(r),
-                  })}
-                  onClick={() => onRemove(r)}
-                  disabled={removeMutation.isPending}
-                />
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('datasources.settings.reviewers.col_type'),
+            width: 120,
+            render: (_v, r) => (
+              <StatusTag tone={r.group_id ? 'info' : 'neutral'}>
+                {r.group_id
+                  ? t('datasources.settings.reviewers.type_group')
+                  : t('datasources.settings.reviewers.type_user')}
+              </StatusTag>
+            ),
+          },
+          {
+            title: t('datasources.settings.reviewers.col_added'),
+            width: 180,
+            render: (_v, r) => (
+              <span className="mono muted u-text-xs">{fmtDate(r.created_at)}</span>
+            ),
+          },
+          {
+            title: t('datasources.settings.reviewers.col_actions'),
+            width: 90,
+            align: 'right',
+            render: (_v, r) => (
+              <Button
+                size="small"
+                type="text"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label={t('datasources.settings.reviewers.remove_named', {
+                  name: reviewerName(r),
+                })}
+                onClick={() => onRemove(r)}
+                disabled={removeMutation.isPending}
+              />
+            ),
+          },
+        ]}
+      />
 
       <AddReviewerModal
         open={modalOpen}

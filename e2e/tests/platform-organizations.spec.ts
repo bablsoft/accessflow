@@ -22,7 +22,7 @@ test.describe('Platform organization management', () => {
     await expect(page.getByText('E2E Test Org')).toBeVisible({ timeout: 15_000 });
 
     // Create a new organization with quotas.
-    await page.getByRole('button', { name: /Add organization/ }).click();
+    await page.getByRole('button', { name: /Add organization/ }).first().click();
     await expect(page.locator('.ant-modal-title', { hasText: 'Create organization' })).toBeVisible();
     await page.getByLabel('Name').fill(NEW_ORG_NAME);
     await page.getByLabel('Max datasources').fill('3');

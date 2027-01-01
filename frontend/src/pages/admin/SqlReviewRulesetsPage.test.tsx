@@ -318,7 +318,7 @@ describe('SqlReviewRulesetsPage (#865)', () => {
 
     render(wrap(<SqlReviewRulesetsPage />, '/admin/sql-review?tab=rules'));
     expect(await screen.findByText('No custom rules yet')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Create rule'));
+    fireEvent.click(screen.getAllByText('Create rule')[0]!);
     expect(await screen.findByText('Create custom rule')).toBeInTheDocument();
   });
 
