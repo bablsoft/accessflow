@@ -216,7 +216,7 @@ export function UsersTab({ onInvite }: { onInvite: () => void }) {
       </FilterBar>
       <DataTable<User>
         rowKey="id"
-        skeleton={usersQuery.isLoading || pastEnd}
+        skeleton={usersQuery.isPending || pastEnd}
         failure={failure}
         errorTitle={t('admin.users.load_error')}
         filtered={narrowed}

@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { RequestGroupStatusPill } from '@/components/common/RequestGroupStatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -57,6 +58,7 @@ export default function RequestGroupListPage() {
     queryFn: () => listRequestGroups(filters),
   });
   const failure = useLoadFailure(groupsQuery);
+  const pastEnd = useLastPageFallback(page, groupsQuery.data?.total_pages, setPage);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: requestGroupKeys.lists() });
@@ -214,7 +216,7 @@ export default function RequestGroupListPage() {
       <PageBody flush>
         <DataTable<RequestGroup>
           rowKey="id"
-          skeleton={groupsQuery.isLoading}
+          skeleton={groupsQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('requestGroups.list.loadError')}
           filtered={!!q || status !== 'all'}

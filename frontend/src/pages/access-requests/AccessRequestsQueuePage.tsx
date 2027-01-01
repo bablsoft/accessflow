@@ -157,7 +157,7 @@ export function AccessRequestsQueuePage() {
 
       <DataTable
         rowKey="id"
-        skeleton={queueQuery.isLoading}
+        skeleton={queueQuery.isPending}
         failure={failure}
         errorTitle={t('access.queue.load_error')}
         emptyTitle={t('access.queue.empty')}

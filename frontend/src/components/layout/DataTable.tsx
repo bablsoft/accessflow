@@ -74,14 +74,14 @@ export function DataTable<T>({
           onChange: (next) => onPageChange?.(next - 1),
         };
 
-  // The table shows its own empty state, which keeps the header and the pager. Only a failed read
-  // without rows replaces it.
+  // The table shows its own empty state, which keeps the header. Only a failed read replaces it,
+  // unless there are rows, or a filter may be hiding them.
   return (
     <ListState
       loading={skeleton}
       failure={failure}
       errorTitle={errorTitle}
-      empty={!!failure && !rest.dataSource?.length}
+      empty={!!failure && !rest.dataSource?.length && !filtered}
     >
       <Table<T>
         size="middle"

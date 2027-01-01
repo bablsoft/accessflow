@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createDeploymentPipeline,
@@ -50,6 +51,7 @@ export function DeploymentPipelinesPage() {
     queryFn: () => listDeploymentPipelines({ page, size: PAGE_SIZE }),
   });
   const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
   const reviewPlansQuery = useQuery({
     queryKey: reviewPlanKeys.lists(),
     queryFn: () => listReviewPlans(),
@@ -197,7 +199,7 @@ export function DeploymentPipelinesPage() {
       <div className="u-flex-1 u-p-3 u-overflow-auto">
         <DataTable<DeploymentPipeline>
           rowKey="id"
-          skeleton={listQuery.isLoading}
+          skeleton={listQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('deploygov.pipelines.loadError')}
           emptyTitle={t('deploygov.pipelines.empty')}

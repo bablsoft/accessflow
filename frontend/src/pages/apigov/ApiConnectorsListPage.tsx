@@ -220,7 +220,7 @@ export default function ApiConnectorsListPage() {
       <PageBody>
         <DataTable<ApiConnector>
           rowKey="id"
-          skeleton={connectorsQuery.isLoading}
+          skeleton={connectorsQuery.isPending}
           failure={failure}
           errorTitle={t('apiGov.connectors.loadError')}
           dataSource={connectorsQuery.data?.content ?? []}

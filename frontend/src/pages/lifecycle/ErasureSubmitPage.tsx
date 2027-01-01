@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   cancelErasure,
@@ -59,6 +60,7 @@ export default function ErasureSubmitPage() {
     queryFn: () => listMyErasures(filters),
   });
   const failure = useLoadFailure(mineQuery);
+  const pastEnd = useLastPageFallback(page, mineQuery.data?.total_pages, setPage);
 
   const submitMutation = useMutation({
     mutationFn: (body: SubmitErasureRequest) => submitErasure(body),
@@ -174,7 +176,7 @@ export default function ErasureSubmitPage() {
         <h3 className="u-text-md u-mb-3">{t('lifecycle.erasure.mine_title')}</h3>
         <DataTable<ErasureRequest>
           rowKey="id"
-          skeleton={mineQuery.isLoading}
+          skeleton={mineQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('lifecycle.erasure.mine_load_error')}
           emptyTitle={t('lifecycle.erasure.mine_empty_title')}

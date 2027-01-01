@@ -3130,7 +3130,8 @@
       },
       "member_service_account_hint": "服务账号",
       "default_label": "新用户默认加入",
-      "default_hint": "新用户在创建时会加入此用户组。现有用户不受影响。请避免使用身份提供商也会分配的用户组。"
+      "default_hint": "新用户在创建时会加入此用户组。现有用户不受影响。请避免使用身份提供商也会分配的用户组。",
+      "load_error": "无法加载用户组"
     },
     "datasource_health": {
       "title": "数据源健康",
@@ -6067,9 +6068,9 @@
     "connectors": {
       "title": "API Connectors",
       "subtitle": "Govern outbound API targets",
-      "new": "New connector",
-      "empty": "No API connectors yet",
-      "emptyDesc": "Register an API target to start governing calls.",
+      "new": "新建连接器",
+      "empty": "暂无 API 连接器",
+      "emptyDesc": "注册一个 API 目标，即可开始管控调用。",
       "loadError": "无法加载 API 连接器",
       "name": "Name",
       "protocol": "Protocol",
@@ -6515,7 +6516,7 @@
     "requests": {
       "title": "API Requests",
       "mine": "My requests",
-      "empty": "No API requests yet",
+      "empty": "暂无 API 请求",
       "loadError": "无法加载 API 请求",
       "emptyDescription": "API 调用提交审核后会显示在这里。",
       "emptyAction": "打开 API 编辑器",
@@ -6612,7 +6613,7 @@
       "throttledAria": "因连接器速率限制而排队"
     },
     "reviews": {
-      "empty": "No API requests awaiting review",
+      "empty": "没有等待审核的 API 请求",
       "emptyDescription": "需要您决定的 API 请求会显示在这里。",
       "approve": "Approve",
       "reject": "Reject",
@@ -7039,7 +7040,7 @@
     "list": {
       "title": "Request Groups",
       "subtitle": "Bundle queries and API calls into one ordered, reviewable request.",
-      "newGroup": "New group",
+      "newGroup": "新建请求组",
       "searchPlaceholder": "Search groups…",
       "filterAllStatuses": "All statuses",
       "name": "Name",
@@ -7054,7 +7055,7 @@
       "cancel": "Cancel",
       "executeStarted": "Execution started.",
       "cancelled": "Group cancelled.",
-      "empty": "No request groups yet.",
+      "empty": "暂无请求组。",
       "loadError": "无法加载请求组",
       "emptyDescription": "请求组让多个查询和 API 调用通过一次审核，并按顺序执行。"
     },
@@ -7153,7 +7154,7 @@
       "comment": "Comment (optional)",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "empty": "No groups awaiting review.",
+      "empty": "没有等待审核的请求组。",
       "emptyDescription": "需要您决定的请求组会显示在这里。",
       "order": "#",
       "kind": "Kind",

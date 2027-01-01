@@ -14,6 +14,7 @@ import {
   useTriageKeys,
 } from '@/components/review/triage';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import '@/components/review/triage/triage.css';
 import { tourAnchor } from '@/components/tour/tourAnchor';
@@ -91,6 +92,7 @@ export function ApiReviewsTab() {
     queryFn: () => listPendingApiReviews(filters),
   });
   const failure = useLoadFailure(queueQuery);
+  const pastEnd = useLastPageFallback(page, queueQuery.data?.total_pages, setPage);
 
   const connectorsQuery = useQuery({
     queryKey: apiConnectorKeys.list({ size: 100 }),
@@ -330,7 +332,7 @@ export function ApiReviewsTab() {
       <PageBody flush {...tourAnchor('reviews-list')}>
         <DataTable<PendingApiReview>
           rowKey="api_request_id"
-          skeleton={queueQuery.isLoading}
+          skeleton={queueQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('reviews.load_error')}
           filtered={isFiltered}

@@ -450,7 +450,7 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
         <h2 className="u-text-lg" style={{ margin: '0 0 12px' }}>{t('access.request.my_requests')}</h2>
         <DataTable
           rowKey="id"
-          skeleton={mine.isLoading}
+          skeleton={mine.isPending}
           failure={mineFailure}
           errorTitle={t('access.request.load_error')}
           emptyTitle={t('access.request.empty')}

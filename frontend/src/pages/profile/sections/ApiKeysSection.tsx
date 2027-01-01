@@ -163,7 +163,7 @@ export function ApiKeysSection() {
       <DataTable<ApiKey>
         dataSource={listQuery.data ?? []}
         rowKey="id"
-        skeleton={listQuery.isLoading}
+        skeleton={listQuery.isPending}
         failure={failure}
         errorTitle={t('profile.api_keys.load_error')}
         emptyTitle={t('profile.api_keys.empty')}

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios';
 import { MemoryRouter, Outlet, useLocation } from 'react-router-dom';
 import '@/i18n';
@@ -39,10 +39,13 @@ const LISTS: ListPage[] = [
   { path: '/reviews?tab=api', url: '/api-reviews', failed: 'Could not load the review queue', empty: 'No API requests awaiting review' },
   { path: '/reviews?tab=deployments', url: '/deployment-reviews', failed: 'Could not load the review queue', empty: 'No deployments waiting for review' },
   { path: '/reviews?tab=rollbacks', url: '/deployment-rollback-reviews', failed: 'Could not load the rollback reviews', empty: 'No rollback reviews' },
+  { path: '/reviews/attestations', url: '/attestations/items', failed: 'Could not load worklist', empty: 'Nothing to review' },
+  { path: '/request-groups/reviews', url: '/request-groups/reviews', failed: 'Could not load the review queue', empty: 'No groups awaiting review.' },
   { path: '/datasources', url: '/datasources', failed: 'Failed to load datasources', empty: 'No datasources yet — add one to get started.', action: 'Add datasource' },
   { path: '/api-connectors', url: '/api-connectors', failed: 'Could not load the API connectors', empty: 'No API connectors yet', action: 'New connector' },
   { path: '/admin/deployment-pipelines', url: '/deployment-pipelines', failed: 'Could not load the deployment pipelines', empty: 'No deployment pipelines yet', action: 'Add pipeline' },
   { path: '/admin/users', url: '/admin/users', failed: 'Failed to load users', empty: 'No users yet.', action: 'Invite via email' },
+  { path: '/admin/groups', url: '/admin/groups', failed: 'Could not load the groups', empty: 'No groups yet', action: 'Create group' },
   { path: '/admin/review-plans', url: '/review-plans', failed: 'Failed to load review plans', empty: 'No review plans yet — add one to start governing query review.', action: 'Add review plan' },
   { path: '/admin/routing-policies', url: '/routing-policies', failed: 'Could not load routing policies.', empty: 'No routing policies yet. Queries fall through to the datasource review plan.', action: 'Add policy' },
   { path: '/admin/roles', url: '/admin/roles', failed: 'Failed to load roles', empty: 'No roles yet.', action: 'Create role' },
@@ -169,6 +172,21 @@ describe('a list that cannot be read, and is then empty', () => {
   });
 });
 
+describe('a list whose first read waits for the network', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it.each(LISTS)('$path is not called empty', async ({ path, url, empty }) => {
+    apiClient.defaults.adapter = nothing(url);
+    onlineManager.setOnline(false);
+    open(path);
+    await waitFor(
+      () => expect(document.querySelector('.af-list-loading')).not.toBeNull(),
+      LAZY,
+    );
+    expect(screen.queryByText(empty)).toBeNull();
+  });
+});
+
 describe('the next step from an empty list', () => {
   it.each([
     ['/queries', '/editor'],
@@ -190,6 +208,7 @@ describe('the next step from an empty list', () => {
 
   it.each([
     '/admin/users',
+    '/admin/groups',
     '/admin/review-plans',
     '/admin/routing-policies',
     '/admin/roles',
@@ -255,4 +274,90 @@ describe('a list whose filters match nothing', () => {
     expect(await screen.findByText(empty)).toBeInTheDocument();
     expect(screen.queryByText('No matches')).toBeNull();
   });
+});
+
+/** Finds nothing at `url`, on any of its three pages, and has one thing to pick in every other list. */
+const threePages =
+  (url: string, seen: unknown[]): AxiosAdapter =>
+  (config) => {
+    const own = config.url?.endsWith(url);
+    if (own) seen.push(config.params);
+    if (config.url?.endsWith('/saved-views')) return refusal(config, 404, '');
+    return Promise.resolve({
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      data: {
+        content: own ? [] : [{ id: 'x-1', name: 'Thing' }],
+        roles: [{ id: 'x-1', name: 'Thing' }],
+        total_elements: 60,
+        total_pages: 3,
+      },
+    });
+  };
+
+const textFilters = () =>
+  document.querySelectorAll<HTMLInputElement>('.af-filter-bar input:not([role="combobox"], [date-range])');
+const choiceFilters = () => document.querySelectorAll('.af-filter-bar .ant-select');
+
+describe('every filter of a list', () => {
+  it.each([
+    ['/api-requests', 3, 4, 0],
+    ['/reviews?tab=api', 1, 3, 0],
+    // Its first choice, the pipeline, offers only the pipelines of the loaded rows.
+    ['/reviews?tab=deployments', 1, 2, 1],
+    ['/deployments', 2, 2, 0],
+    ['/request-groups', 1, 1, 0],
+    ['/admin/attestation', 0, 1, 0],
+    ['/admin/users', 1, 3, 0],
+  ])('%s counts as a filter and is cleared', async (path, texts, choices, firstChoice) => {
+    const { url, empty } = listAt(path);
+    apiClient.defaults.adapter = threePages(url, []);
+    open(path);
+    await screen.findByText(empty, {}, LAZY);
+    expect([textFilters().length, choiceFilters().length]).toEqual([texts, choices]);
+
+    const clear = async () => {
+      await screen.findByText('No matches');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+      await screen.findByText(empty);
+      expect(screen.queryByText('No matches')).toBeNull();
+    };
+    for (let i = 0; i < texts; i += 1) {
+      fireEvent.change(textFilters()[i]!, { target: { value: 'zzz' } });
+      await clear();
+      expect(textFilters()[i]).toHaveValue('');
+    }
+    for (let i = firstChoice; i < choices; i += 1) {
+      fireEvent.mouseDown(choiceFilters()[i]!.querySelector('input')!);
+      const second = await waitFor(() => {
+        const lists = document.querySelectorAll('.ant-select-dropdown');
+        const option = lists[lists.length - 1]?.querySelectorAll('.ant-select-item-option')[1];
+        expect(lists).toHaveLength(i - firstChoice + 1);
+        expect(option).toBeDefined();
+        return option!;
+      });
+      fireEvent.click(second);
+      await clear();
+    }
+  });
+
+  it.each(['/queries', '/api-requests', '/request-groups', '/reviews?tab=api', '/reviews?tab=deployments'])(
+    '%s goes back to the first page when its filters are cleared',
+    async (path) => {
+      const { url, empty } = listAt(path);
+      const seen: { page?: number }[] = [];
+      apiClient.defaults.adapter = threePages(url, seen);
+      open(path);
+      await screen.findByText(empty, {}, LAZY);
+      // The search only narrows the loaded rows, so it does not change the page itself.
+      await search();
+      fireEvent.click(await screen.findByRole('button', { name: 'Page 3' }));
+      await waitFor(() => expect(seen).toContainEqual(expect.objectContaining({ page: 2 })));
+      fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+      await screen.findByText(empty);
+      expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    },
+  );
 });

@@ -31,7 +31,7 @@ export function DataClassificationsPage() {
       <div style={{ padding: '0 24px 24px' }}>
         <DataTable<OrganizationDataClassification>
           rowKey="id"
-          skeleton={query.isLoading}
+          skeleton={query.isPending}
           failure={failure}
           errorTitle={t('admin.data_classifications.load_error')}
           emptyTitle={t('admin.data_classifications.empty_title')}

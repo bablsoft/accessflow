@@ -8,7 +8,7 @@ const refused = new AxiosError('failed', 'ERR_BAD_RESPONSE', undefined, undefine
   status: 500,
   data: { detail: 'database is on fire' },
 } as AxiosResponse);
-const failure = () => ({ error: refused, retrying: false, retry: vi.fn() });
+const failure = (loaded = false) => ({ error: refused, retrying: false, retry: vi.fn(), loaded });
 const cards = <div>cards</div>;
 const isBusy = (container: HTMLElement) => container.querySelector('[aria-busy="true"]') !== null;
 
@@ -62,12 +62,41 @@ describe('ListState', () => {
 
   it('keeps what was loaded below the failure, under the title of the page', () => {
     render(
-      <ListState empty={false} failure={failure()} errorTitle="Could not load the cards">
+      <ListState empty={false} failure={failure(true)} errorTitle="Could not load the cards">
         {cards}
       </ListState>,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the cards');
     expect(screen.getByText('cards')).toBeInTheDocument();
+  });
+
+  it('says below the failure that a filter hides what was loaded', () => {
+    const { rerender } = render(
+      <ListState empty filtered failure={failure(true)} onClearFilters={vi.fn()}>
+        {cards}
+      </ListState>,
+    );
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+
+    // Nothing was loaded: whether the filter matches is not known.
+    rerender(
+      <ListState empty filtered failure={failure(false)} onClearFilters={vi.fn()}>
+        {cards}
+      </ListState>,
+    );
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('No matches')).toBeNull();
+  });
+
+  it('does not show rows of another page below the failure', () => {
+    render(
+      <ListState empty={false} failure={failure(false)}>
+        {cards}
+      </ListState>,
+    );
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('cards')).toBeNull();
   });
 
   it('shows the empty state with its next step', () => {

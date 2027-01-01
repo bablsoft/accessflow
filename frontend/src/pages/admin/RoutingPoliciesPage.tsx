@@ -350,7 +350,7 @@ export function RoutingPoliciesPage() {
       <PageBody flush>
         <DataTable<RoutingPolicy>
           rowKey="id"
-          skeleton={policiesQuery.isLoading}
+          skeleton={policiesQuery.isPending}
           failure={failure}
           errorTitle={t('admin.routing_policies.load_error')}
           emptyTitle={t('admin.routing_policies.title')}

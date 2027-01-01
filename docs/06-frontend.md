@@ -1738,7 +1738,7 @@ The drawer / save modal / load modal / detail drawer / diff view each ship a Vit
 - Page structure comes from `src/components/layout`: `Page`, `PageBody` (`width="full|reading|form"`, the page's single scroller), `FilterBar` (+ `.Search`, `.Count`), `DataTable` (every table in the app: the Ant Design `Table` with `size="middle"` by default, a first-load `skeleton`, the [empty, no-match and failed states](#empty-no-match-and-failed-lists-1511) through `emptyTitle` / `filtered` / `failure`, zero-based server paging, and rows that activate on click or Enter through `onRowActivate`; it passes every other `Table` prop through), `SurfaceCard`, `Section`, `StatusTag` and `useConfirm`. `AppLayout` renders the routed page inside `<main id="main-content">` behind a skip link and an `ErrorBoundary` that resets on navigation; lazy routes show `RouteFallback` while their chunk loads. An ESLint `no-restricted-syntax` warning flags hand-rolled page gutters and font sizes off the type scale.
 - Signed-out pages (login, first-run setup, invitation, forgot / reset password) share `components/auth/AuthLayout.tsx`: the brand row with the real `APP_VERSION`, one centred card (`.af-card`, also an e2e hook) headed by an `<h1>`, an optional public language switcher and footer. Pass `wide` for forms with more than a couple of fields.
 - Tabbed settings pages keep the active tab in `?tab=` through `hooks/useUrlTab` (an unknown value falls back to the first tab; the fallback is not written to the URL). `DatasourceSettingsPage` and `OAuth2ConfigPage` use it, alongside the pages that already read the parameter directly.
-- `DatasourceListPage` renders each datasource as an `<article>` whose name is a real link stretched over the card (`.af-ds-card-name::after`), so the card is reachable and activatable by keyboard; the review-plan link and the favourite star (#1499) sit above it as targets of their own. Favourites come first, by name; the other cards keep the server's order. Loading shows skeleton cards, a failed load an `EmptyState` with **Retry**.
+- `DatasourceListPage` renders each datasource as an `<article>` whose name is a real link stretched over the card (`.af-ds-card-name::after`), so the card is reachable and activatable by keyboard; the review-plan link and the favourite star (#1499) sit above it as targets of their own. Favourites come first, by name; the other cards keep the server's order. Loading shows skeleton cards; the [empty, no-match and failed states](#empty-no-match-and-failed-lists-1511) come from `ListState`.
 - **Grouped tabs.** A settings page with more tabs than fit in one row uses `GroupedTabs` (`components/layout`) inside `.af-split`, with the content in `.af-split-panel` (`role="tabpanel"`, `aria-labelledby={groupedTabId(panelId, tab)}`), driven by `useUrlTab`. `DatasourceSettingsPage` is the one user so far.
 - **Wizards.** A multi-step flow uses `WizardLayout` (header, step band, a scrolling body, a footer that stays in view; `width` caps the body at `--w-form` by default, `reading` and `full` widen it), `WizardSteps` (AntD `Steps`; `canOpen` / `onOpen` make earlier steps clickable, `optional: true` labels a skippable step), `WizardStep` (the step's `h2`, which receives focus on a step change unless the step focused a field itself) and `WizardFooter` (`start` = Back and Cancel, `status`, `end` = Skip and the one primary action). The primary button is `htmlType="submit"` with `form="<form id>"`, so Enter submits. `useWizardStep(keys, fallback, canShow)` keeps the step in `?step=` with history entries, so the browser's Back button walks the steps, and falls back when the URL names a step the wizard cannot show yet. A wizard that saves part-way must let the user go back and update that record, and must say on Cancel that the record is kept.
 - **Unsaved changes.** `main.tsx` mounts a data router (`createBrowserRouter` with a single `path: '*'` route rendering the app), which keeps the `<Routes>` table in `App.tsx` unchanged and makes `useBlocker` available. Three pieces in `components/layout`:
@@ -1960,8 +1960,8 @@ page) keep their state in the URL, so a reload, back navigation and a pasted lin
   keeps it, because it narrows only the rows already loaded (`q` and `risk` on the queries list).
 - **`useLastPageFallback`** moves a page past the end to the last one, and returns `true` meanwhile so
   that the page shows its skeleton.
-- **`useLoadFailure(query)`** (#1511) returns `{ error, retrying, retry }` when the query's read
-  failed, else `null`. Lists pass it to `DataTable` or `ListState` (see
+- **`useLoadFailure(query)`** (#1511) returns `{ error, retrying, retry, loaded }` when the query's
+  read failed, else `null`. `loaded` says that an earlier read is still there. Lists pass it to `DataTable` or `ListState` (see
   [below](#empty-no-match-and-failed-lists-1511)); the invitations list and the Queries tab of the
   review hub pass it to `LoadError` themselves, and the detail pages pass it to
   [`DetailLoadError`](#unknown-pages-no-access-and-missing-items-1510). Do not test `isError` for this: a query without
@@ -2014,24 +2014,38 @@ default, through `/me/saved-views` (`api/savedViews.ts`). Views are private to t
 
 ### Empty, no-match and failed lists (#1511)
 
-A list without rows says which of three things happened. `DataTable` draws all of them, and a card
-grid gets the same from `components/common/ListState.tsx` with the same props.
+A list without rows says which of three things happened. `DataTable` draws all of them. A card grid
+gets the same from `components/common/ListState.tsx`, with the props below.
 
 | State | Props | What shows |
 |---|---|---|
 | The read failed | `failure` (from `useLoadFailure`), `errorTitle` | `LoadError`: the server's `detail` and **Retry**, in place of the table, or above the rows already loaded |
-| A filter matches nothing | `filtered`, `onClearFilters` | *No matches* and **Clear filters**, which resets every filter and the page. The table header and the pager stay |
+| A filter matches nothing | `filtered`, `onClearFilters` | *No matches* and **Clear filters**, which resets every filter and the page. The table keeps its header |
 | Nothing here yet | `emptyTitle`, `emptyDescription`, `emptyAction` | The list's own text and the next step |
 
-- A failure wins over `skeleton`, because a retry without data is loading again.
-- `emptyAction` repeats the page's primary button, for a user who may use it. The queries and API
-  requests lists have no such button: they offer **Open the SQL editor** / **Open the API editor** to
-  a holder of `QUERY_SUBMIT_DML`. The deployments list links to the guide on connecting a CI pipeline.
-  Review queues, your own access and erasure requests, the audit log and the data classifications
-  offer no button; the text says how rows get there.
-- Clearing keeps the sort of the audit log. The rollback queue opens on *pending*, so only another
-  status counts as a filter there, and clearing returns to *pending*.
-- When a later page of the audit log fails, the rows of the page before it do not stay under the error.
+- A failure wins over the skeleton, because a retry without data is loading again.
+- `DataTable` knows from `dataSource` whether there are rows. `ListState` is told: `loading` and `empty`.
+- `emptyAction` is the next step for a user who may take it. Usually it repeats the page's primary button:
+
+  | List | Next step when empty |
+  |---|---|
+  | Queries, API requests | **Open the SQL editor** / **Open the API editor**, with `QUERY_SUBMIT_DML` |
+  | Deployments | A link to the guide on connecting a CI pipeline |
+  | Review queues, own access and erasure requests, audit log, data classifications | None; the text says how rows get there |
+  | Any other | The page's primary button |
+
+- Clearing keeps the sort of the audit log. The rollback queue opens on *pending* and returns to it;
+  *All* does not count as a filter there, because without rows there are no reviews at all.
+- Pass `isPending`, not `isLoading`, as the loading state: a first read that waits for the network is not
+  an empty list.
+- Without rows only the error shows, with one exception: when a filter hides rows that were loaded, *No
+  matches* stays below it. Placeholder rows of another page do not count as loaded.
+- A paged list uses `useLastPageFallback`, so an emptied last page is not called an empty list.
+- Not every list does this yet. These draw their states themselves, most of them without **Retry**:
+  organizations, AI configurations, service accounts, anomalies, break-glass events, custom drivers,
+  connectors catalog, erasure reviews, schema change sets, schema drift, deployment versions, scheduled
+  jobs, SQL review rulesets, over-provisioned and privileged access, API call templates, *My requests*
+  and the tabs of the settings pages.
 
 ### API error toasts (`showApiError` + `apiErrors.ts`)
 

@@ -183,7 +183,7 @@ export function NotificationsPage() {
       <PageBody>
         <SystemSmtpCard />
         <ListState
-          loading={channelsQuery.isLoading}
+          loading={channelsQuery.isPending}
           failure={failure}
           errorTitle={t('admin.notifications.load_error')}
           empty={channels.length === 0}

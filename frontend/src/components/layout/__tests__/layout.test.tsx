@@ -114,7 +114,7 @@ describe('DataTable', () => {
   });
 
   it('replaces an empty table, and its skeleton, with the failure', () => {
-    const failure = { error: new Error('down'), retrying: true, retry: vi.fn() };
+    const failure = { error: new Error('down'), retrying: true, retry: vi.fn(), loaded: false };
     const { container } = render(
       <DataTable<Row>
         skeleton
@@ -132,7 +132,7 @@ describe('DataTable', () => {
   });
 
   it('keeps the same rows mounted below a failure', () => {
-    const failure = { error: new Error('down'), retrying: false, retry: vi.fn() };
+    const failure = { error: new Error('down'), retrying: false, retry: vi.fn(), loaded: true };
     const table = (failed: boolean) => (
       <DataTable<Row>
         rowKey="id"
@@ -148,6 +148,30 @@ describe('DataTable', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the list');
     fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
     expect(failure.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the table and its pager below a failed refresh when a filter hides every row', () => {
+    const table = (loaded: boolean) => (
+      <DataTable<Row>
+        rowKey="id"
+        columns={columns}
+        dataSource={[]}
+        filtered
+        onClearFilters={vi.fn()}
+        failure={{ error: new Error('down'), retrying: false, retry: vi.fn(), loaded }}
+        page={0}
+        total={45}
+      />
+    );
+    const { container, rerender } = render(table(true));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Name')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+    expect(container.querySelector('.ant-pagination')).not.toBeNull();
+
+    rerender(table(false));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Name')).toBeNull();
   });
 
   it('activates a row by click and Enter, but not from an inner control', () => {

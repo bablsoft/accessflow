@@ -80,7 +80,7 @@ export function DatasourceListPage() {
       </FilterBar>
       <PageBody>
         <ListState
-          loading={datasourcesQuery.isLoading}
+          loading={datasourcesQuery.isPending}
           skeleton={
             <div className="af-ds-grid">
               {[0, 1, 2].map((i) => (

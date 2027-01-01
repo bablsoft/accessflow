@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createPolicy,
@@ -69,6 +70,7 @@ export default function LifecyclePoliciesListPage() {
     queryFn: () => listPolicies(filters),
   });
   const failure = useLoadFailure(policiesQuery);
+  const pastEnd = useLastPageFallback(page, policiesQuery.data?.total_pages, setPage);
 
   const createMutation = useMutation({
     mutationFn: (body: CreateRetentionPolicyRequest) => createPolicy(body),
@@ -130,7 +132,7 @@ export default function LifecyclePoliciesListPage() {
       <PageBody flush>
         <DataTable<RetentionPolicy>
           rowKey="id"
-          skeleton={policiesQuery.isLoading}
+          skeleton={policiesQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('lifecycle.policies.load_error')}
           emptyTitle={t('lifecycle.policies.empty_title')}

@@ -3130,7 +3130,8 @@
       },
       "member_service_account_hint": "Ծառայողական հաշիվ",
       "default_label": "Լռելյայն նոր օգտատերերի համար",
-      "default_hint": "Նոր օգտատերերը միանում են այս խմբին ստեղծվելու պահին։ Գոյություն ունեցող օգտատերերը չեն փոխվում։ Խուսափեք այն խմբերից, որոնք նշանակում է նաև ինքնության մատակարարը։"
+      "default_hint": "Նոր օգտատերերը միանում են այս խմբին ստեղծվելու պահին։ Գոյություն ունեցող օգտատերերը չեն փոխվում։ Խուսափեք այն խմբերից, որոնք նշանակում է նաև ինքնության մատակարարը։",
+      "load_error": "Չհաջողվեց բեռնել խմբերը"
     },
     "datasource_health": {
       "title": "Տվյալների աղբյուրների վիճակ",
@@ -6067,9 +6068,9 @@
     "connectors": {
       "title": "API Connectors",
       "subtitle": "Govern outbound API targets",
-      "new": "New connector",
-      "empty": "No API connectors yet",
-      "emptyDesc": "Register an API target to start governing calls.",
+      "new": "Նոր միակցիչ",
+      "empty": "Դեռ API միակցիչներ չկան",
+      "emptyDesc": "Գրանցեք API թիրախ՝ կանչերը կառավարելու համար։",
       "loadError": "Չհաջողվեց բեռնել API միակցիչները",
       "name": "Name",
       "protocol": "Protocol",
@@ -6515,7 +6516,7 @@
     "requests": {
       "title": "API Requests",
       "mine": "My requests",
-      "empty": "No API requests yet",
+      "empty": "Դեռ API հարցումներ չկան",
       "loadError": "Չհաջողվեց բեռնել API հարցումները",
       "emptyDescription": "API կանչերը հայտնվում են այստեղ վերանայման ուղարկելուց հետո։",
       "emptyAction": "Բացել API խմբագիրը",
@@ -6612,7 +6613,7 @@
       "throttledAria": "Հերթում է կոնեկտորի սահմանաչափի պատճառով"
     },
     "reviews": {
-      "empty": "No API requests awaiting review",
+      "empty": "Վերանայման սպասող API հարցումներ չկան",
       "emptyDescription": "Ձեր որոշմանը սպասող API հարցումները հայտնվում են այստեղ։",
       "approve": "Approve",
       "reject": "Reject",
@@ -7039,7 +7040,7 @@
     "list": {
       "title": "Request Groups",
       "subtitle": "Bundle queries and API calls into one ordered, reviewable request.",
-      "newGroup": "New group",
+      "newGroup": "Նոր խումբ",
       "searchPlaceholder": "Search groups…",
       "filterAllStatuses": "All statuses",
       "name": "Name",
@@ -7054,7 +7055,7 @@
       "cancel": "Cancel",
       "executeStarted": "Execution started.",
       "cancelled": "Group cancelled.",
-      "empty": "No request groups yet.",
+      "empty": "Դեռ հարցումների խմբեր չկան։",
       "loadError": "Չհաջողվեց բեռնել հարցումների խմբերը",
       "emptyDescription": "Խումբը մի քանի հարցում և API կանչ անցկացնում է մեկ վերանայմամբ և կատարում հերթականությամբ։"
     },
@@ -7153,7 +7154,7 @@
       "comment": "Comment (optional)",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "empty": "No groups awaiting review.",
+      "empty": "Վերանայման սպասող խմբեր չկան։",
       "emptyDescription": "Ձեր որոշմանը սպասող հարցումների խմբերը հայտնվում են այստեղ։",
       "order": "#",
       "kind": "Kind",

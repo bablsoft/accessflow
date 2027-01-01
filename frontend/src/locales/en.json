@@ -2299,7 +2299,8 @@
       },
       "member_service_account_hint": "Service account",
       "default_label": "Default for new users",
-      "default_hint": "New users join this group when they are created. Existing users are not changed. Avoid groups that an identity provider also assigns."
+      "default_hint": "New users join this group when they are created. Existing users are not changed. Avoid groups that an identity provider also assigns.",
+      "load_error": "Could not load the groups"
     },
     "users": {
       "title": "Users",

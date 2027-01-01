@@ -3130,7 +3130,8 @@
       },
       "member_service_account_hint": "Сервисный аккаунт",
       "default_label": "По умолчанию для новых пользователей",
-      "default_hint": "Новые пользователи вступают в эту группу при создании. Существующие пользователи не меняются. Избегайте групп, которые назначает и поставщик удостоверений."
+      "default_hint": "Новые пользователи вступают в эту группу при создании. Существующие пользователи не меняются. Избегайте групп, которые назначает и поставщик удостоверений.",
+      "load_error": "Не удалось загрузить группы"
     },
     "datasource_health": {
       "title": "Состояние источников данных",
@@ -6067,9 +6068,9 @@
     "connectors": {
       "title": "API Connectors",
       "subtitle": "Govern outbound API targets",
-      "new": "New connector",
-      "empty": "No API connectors yet",
-      "emptyDesc": "Register an API target to start governing calls.",
+      "new": "Новый коннектор",
+      "empty": "API-коннекторов пока нет",
+      "emptyDesc": "Зарегистрируйте целевой API, чтобы управлять вызовами.",
       "loadError": "Не удалось загрузить API-коннекторы",
       "name": "Name",
       "protocol": "Protocol",
@@ -6515,7 +6516,7 @@
     "requests": {
       "title": "API Requests",
       "mine": "My requests",
-      "empty": "No API requests yet",
+      "empty": "API-запросов пока нет",
       "loadError": "Не удалось загрузить API-запросы",
       "emptyDescription": "Вызовы API появляются здесь после отправки на проверку.",
       "emptyAction": "Открыть редактор API",
@@ -6612,7 +6613,7 @@
       "throttledAria": "В очереди из-за лимита частоты коннектора"
     },
     "reviews": {
-      "empty": "No API requests awaiting review",
+      "empty": "Нет API-запросов, ожидающих проверки",
       "emptyDescription": "Здесь появляются API-запросы, по которым нужно ваше решение.",
       "approve": "Approve",
       "reject": "Reject",
@@ -7039,7 +7040,7 @@
     "list": {
       "title": "Request Groups",
       "subtitle": "Bundle queries and API calls into one ordered, reviewable request.",
-      "newGroup": "New group",
+      "newGroup": "Новая группа",
       "searchPlaceholder": "Search groups…",
       "filterAllStatuses": "All statuses",
       "name": "Name",
@@ -7054,7 +7055,7 @@
       "cancel": "Cancel",
       "executeStarted": "Execution started.",
       "cancelled": "Group cancelled.",
-      "empty": "No request groups yet.",
+      "empty": "Групп запросов пока нет.",
       "loadError": "Не удалось загрузить группы запросов",
       "emptyDescription": "Группа проводит несколько запросов и вызовов API через одну проверку и выполняет их по порядку."
     },
@@ -7153,7 +7154,7 @@
       "comment": "Comment (optional)",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "empty": "No groups awaiting review.",
+      "empty": "Нет групп, ожидающих проверки.",
       "emptyDescription": "Здесь появляются группы запросов, по которым нужно ваше решение.",
       "order": "#",
       "kind": "Kind",

@@ -14,6 +14,7 @@ import {
   useTriageKeys,
 } from '@/components/review/triage';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import '@/components/review/triage/triage.css';
 import { tourAnchor } from '@/components/tour/tourAnchor';
@@ -104,6 +105,7 @@ export function PendingDeploymentsTab() {
     queryFn: () => listDeploymentReviews(filters),
   });
   const failure = useLoadFailure(queueQuery);
+  const pastEnd = useLastPageFallback(page, queueQuery.data?.total_pages, setPage);
 
   const rows = useMemo(() => queueQuery.data?.content ?? [], [queueQuery.data]);
 
@@ -360,7 +362,7 @@ export function PendingDeploymentsTab() {
       <PageBody flush {...tourAnchor('reviews-list')}>
         <DataTable<DeploymentReviewItem>
           rowKey="deployment_request_id"
-          skeleton={queueQuery.isLoading}
+          skeleton={queueQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('reviews.load_error')}
           filtered={isFiltered}
@@ -471,6 +473,7 @@ export function RollbackReviewsTab() {
     queryFn: () => listDeploymentRollbackReviews(filters),
   });
   const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
 
   const ackMutation = useMutation({
     mutationFn: (id: string) => acknowledgeDeploymentRollback(id, comment.trim() || undefined),
@@ -589,7 +592,7 @@ export function RollbackReviewsTab() {
       <PageBody flush {...tourAnchor('reviews-list')}>
         <DataTable<DeploymentRollbackReview>
           rowKey="id"
-          skeleton={listQuery.isLoading}
+          skeleton={listQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('deploygov.reviews.rollbackLoadError')}
           filtered={isFiltered}

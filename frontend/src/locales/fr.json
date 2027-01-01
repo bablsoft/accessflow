@@ -3130,7 +3130,8 @@
       },
       "member_service_account_hint": "Compte de service",
       "default_label": "Par défaut pour les nouveaux utilisateurs",
-      "default_hint": "Les nouveaux utilisateurs rejoignent ce groupe à leur création. Les utilisateurs existants ne changent pas. Évitez les groupes qu'un fournisseur d'identité attribue aussi."
+      "default_hint": "Les nouveaux utilisateurs rejoignent ce groupe à leur création. Les utilisateurs existants ne changent pas. Évitez les groupes qu'un fournisseur d'identité attribue aussi.",
+      "load_error": "Impossible de charger les groupes"
     },
     "datasource_health": {
       "title": "Santé des sources de données",
@@ -6067,9 +6068,9 @@
     "connectors": {
       "title": "API Connectors",
       "subtitle": "Govern outbound API targets",
-      "new": "New connector",
-      "empty": "No API connectors yet",
-      "emptyDesc": "Register an API target to start governing calls.",
+      "new": "Nouveau connecteur",
+      "empty": "Aucun connecteur d'API pour le moment",
+      "emptyDesc": "Enregistrez une cible d'API pour commencer à encadrer les appels.",
       "loadError": "Impossible de charger les connecteurs d'API",
       "name": "Name",
       "protocol": "Protocol",
@@ -6515,7 +6516,7 @@
     "requests": {
       "title": "API Requests",
       "mine": "My requests",
-      "empty": "No API requests yet",
+      "empty": "Aucune requête API pour le moment",
       "loadError": "Impossible de charger les requêtes API",
       "emptyDescription": "Les appels d'API apparaissent ici après leur envoi en revue.",
       "emptyAction": "Ouvrir l'éditeur d'API",
@@ -6612,7 +6613,7 @@
       "throttledAria": "Mise en file d’attente par une limite de débit du connecteur"
     },
     "reviews": {
-      "empty": "No API requests awaiting review",
+      "empty": "Aucune requête API en attente de revue",
       "emptyDescription": "Les requêtes API qui attendent votre décision apparaissent ici.",
       "approve": "Approve",
       "reject": "Reject",
@@ -7039,7 +7040,7 @@
     "list": {
       "title": "Request Groups",
       "subtitle": "Bundle queries and API calls into one ordered, reviewable request.",
-      "newGroup": "New group",
+      "newGroup": "Nouveau groupe",
       "searchPlaceholder": "Search groups…",
       "filterAllStatuses": "All statuses",
       "name": "Name",
@@ -7054,7 +7055,7 @@
       "cancel": "Cancel",
       "executeStarted": "Execution started.",
       "cancelled": "Group cancelled.",
-      "empty": "No request groups yet.",
+      "empty": "Aucun groupe de demandes pour le moment.",
       "loadError": "Impossible de charger les groupes de demandes",
       "emptyDescription": "Un groupe soumet plusieurs requêtes et appels d'API à une seule revue et les exécute dans l'ordre."
     },
@@ -7153,7 +7154,7 @@
       "comment": "Comment (optional)",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "empty": "No groups awaiting review.",
+      "empty": "Aucun groupe en attente de revue.",
       "emptyDescription": "Les groupes de demandes qui attendent votre décision apparaissent ici.",
       "order": "#",
       "kind": "Kind",

@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -79,6 +80,7 @@ export default function DeploymentListPage() {
     queryFn: () => listDeploymentRequests(filters),
   });
   const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
 
   // /deployment-pipelines needs DEPLOYMENT_PIPELINE_MANAGE; everyone else builds the
   // pipeline filter from the names already present in the loaded rows.
@@ -314,7 +316,7 @@ export default function DeploymentListPage() {
       <PageBody flush>
         <DataTable<DeploymentRequest>
           rowKey="id"
-          skeleton={listQuery.isLoading}
+          skeleton={listQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('deploygov.deployments.loadError')}
           filtered={isFiltered}

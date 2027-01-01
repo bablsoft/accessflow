@@ -67,8 +67,8 @@ export interface ListStateProps extends ListEmptyProps {
 /**
  * Decides what a list shows: its rows, a skeleton, "nothing here yet", "no match" or "could not
  * load". A failed read comes first, because reading again without data is `loading` too. Rows
- * already loaded stay below the error; without any, only the error shows. `DataTable` does this
- * itself: use `ListState` for card grids and other lists.
+ * already loaded stay below the error, and so does "no match" when a filter hides them; otherwise
+ * only the error shows. `DataTable` does this itself: use `ListState` for card grids and other lists.
  */
 export function ListState({
   loading = false,
@@ -81,7 +81,7 @@ export function ListState({
 }: ListStateProps) {
   const { t } = useTranslation();
   const body = () => {
-    if (failure && empty) return null;
+    if (failure && !(failure.loaded && (!empty || emptyProps.filtered))) return null;
     if (loading) {
       return (
         <div className="af-list-loading" aria-busy="true">

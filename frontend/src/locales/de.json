@@ -3130,7 +3130,8 @@
       },
       "member_service_account_hint": "Service-Account",
       "default_label": "Standard für neue Benutzer",
-      "default_hint": "Neue Benutzer treten dieser Gruppe bei, wenn sie angelegt werden. Bestehende Benutzer bleiben unverändert. Vermeiden Sie Gruppen, die auch ein Identity Provider zuweist."
+      "default_hint": "Neue Benutzer treten dieser Gruppe bei, wenn sie angelegt werden. Bestehende Benutzer bleiben unverändert. Vermeiden Sie Gruppen, die auch ein Identity Provider zuweist.",
+      "load_error": "Gruppen konnten nicht geladen werden"
     },
     "datasource_health": {
       "title": "Datenquellen-Zustand",
@@ -6067,9 +6068,9 @@
     "connectors": {
       "title": "API Connectors",
       "subtitle": "Govern outbound API targets",
-      "new": "New connector",
-      "empty": "No API connectors yet",
-      "emptyDesc": "Register an API target to start governing calls.",
+      "new": "Neuer Konnektor",
+      "empty": "Noch keine API-Konnektoren",
+      "emptyDesc": "Registrieren Sie ein API-Ziel, um Aufrufe zu kontrollieren.",
       "loadError": "API-Konnektoren konnten nicht geladen werden",
       "name": "Name",
       "protocol": "Protocol",
@@ -6515,7 +6516,7 @@
     "requests": {
       "title": "API Requests",
       "mine": "My requests",
-      "empty": "No API requests yet",
+      "empty": "Noch keine API-Anfragen",
       "loadError": "API-Anfragen konnten nicht geladen werden",
       "emptyDescription": "API-Aufrufe erscheinen hier, nachdem sie zur Prüfung eingereicht wurden.",
       "emptyAction": "API-Editor öffnen",
@@ -6612,7 +6613,7 @@
       "throttledAria": "Durch ein Konnektor-Ratenlimit in der Warteschlange"
     },
     "reviews": {
-      "empty": "No API requests awaiting review",
+      "empty": "Keine API-Anfragen warten auf Prüfung",
       "emptyDescription": "API-Anfragen, die Ihre Entscheidung benötigen, erscheinen hier.",
       "approve": "Approve",
       "reject": "Reject",
@@ -7039,7 +7040,7 @@
     "list": {
       "title": "Request Groups",
       "subtitle": "Bundle queries and API calls into one ordered, reviewable request.",
-      "newGroup": "New group",
+      "newGroup": "Neue Gruppe",
       "searchPlaceholder": "Search groups…",
       "filterAllStatuses": "All statuses",
       "name": "Name",
@@ -7054,9 +7055,9 @@
       "cancel": "Cancel",
       "executeStarted": "Execution started.",
       "cancelled": "Group cancelled.",
-      "empty": "No request groups yet.",
+      "empty": "Noch keine Anfragegruppen.",
       "loadError": "Anfragegruppen konnten nicht geladen werden",
-      "emptyDescription": "Eine Gruppe führt mehrere Abfragen und API-Aufrufe durch eine gemeinsame Prüfung und führt sie der Reihe nach aus."
+      "emptyDescription": "Eine Gruppe bündelt mehrere Abfragen und API-Aufrufe in einer Prüfung und führt sie der Reihe nach aus."
     },
     "builder": {
       "title": "New request group",
@@ -7153,7 +7154,7 @@
       "comment": "Comment (optional)",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "empty": "No groups awaiting review.",
+      "empty": "Keine Gruppen warten auf Prüfung.",
       "emptyDescription": "Anfragegruppen, die Ihre Entscheidung benötigen, erscheinen hier.",
       "order": "#",
       "kind": "Kind",

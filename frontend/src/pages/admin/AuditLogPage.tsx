@@ -533,9 +533,7 @@ export function AuditLogPage() {
           emptyTitle={t('admin.audit.empty_title')}
           emptyDescription={t('admin.audit.empty_description')}
           loading={auditQuery.isPlaceholderData}
-          // The previous page stands in while the next one loads. It must not show under the error
-          // of a page that failed.
-          dataSource={failure && auditQuery.isPlaceholderData ? [] : events}
+          dataSource={events}
           scroll={{ x: 'max-content' }}
           pagination={{
             pageSize: PAGE_SIZE,

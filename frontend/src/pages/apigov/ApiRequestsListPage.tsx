@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -85,6 +86,7 @@ export default function ApiRequestsListPage() {
     queryFn: () => listApiRequests(filters),
   });
   const failure = useLoadFailure(requestsQuery);
+  const pastEnd = useLastPageFallback(page, requestsQuery.data?.total_pages, setPage);
 
   const connectorsQuery = useQuery({
     queryKey: apiConnectorKeys.list({ size: 100 }),
@@ -336,7 +338,7 @@ export default function ApiRequestsListPage() {
       <PageBody flush>
         <DataTable<ApiRequest>
           rowKey="id"
-          skeleton={requestsQuery.isLoading}
+          skeleton={requestsQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('apiGov.requests.loadError')}
           filtered={isFiltered}

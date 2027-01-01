@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import {
@@ -92,6 +93,7 @@ export default function CampaignListPage() {
     queryFn: () => listCampaigns(filters),
   });
   const failure = useLoadFailure(campaignsQuery);
+  const pastEnd = useLastPageFallback(page, campaignsQuery.data?.total_pages, setPage);
 
   const createMutation = useMutation({
     mutationFn: (body: CreateAttestationCampaignRequest) => createCampaign(body),
@@ -141,7 +143,7 @@ export default function CampaignListPage() {
       <PageBody flush>
         <DataTable<AttestationCampaign>
           rowKey="id"
-          skeleton={campaignsQuery.isLoading}
+          skeleton={campaignsQuery.isPending || pastEnd}
           failure={failure}
           errorTitle={t('attestation.list.load_error')}
           filtered={statusFilter !== 'all'}

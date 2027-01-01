@@ -125,7 +125,7 @@ export function RolesPage() {
       <PageBody flush>
         <DataTable<RoleSummary>
           rowKey="id"
-          skeleton={rolesQuery.isLoading}
+          skeleton={rolesQuery.isPending}
           failure={failure}
           errorTitle={t('admin.roles.load_error')}
           emptyTitle={t('admin.roles.title')}

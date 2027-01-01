@@ -269,7 +269,7 @@ export function ReviewPlansPage() {
       <PageBody flush>
         <DataTable<ReviewPlan>
           rowKey="id"
-          skeleton={plansQuery.isLoading}
+          skeleton={plansQuery.isPending}
           failure={failure}
           errorTitle={t('admin.review_plans.load_error')}
           emptyTitle={t('admin.review_plans.title')}

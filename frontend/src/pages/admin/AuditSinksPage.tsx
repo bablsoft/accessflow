@@ -150,7 +150,7 @@ export default function AuditSinksPage() {
       />
       <PageBody>
         <ListState
-          loading={sinksQuery.isLoading}
+          loading={sinksQuery.isPending}
           failure={failure}
           errorTitle={t('admin.audit_sinks.load_error')}
           empty={sinks.length === 0}

@@ -200,7 +200,7 @@ export function DecisionHooksPage() {
         />
         <DataTable<DecisionHook>
           rowKey="id"
-          skeleton={hooksQuery.isLoading}
+          skeleton={hooksQuery.isPending}
           failure={failure}
           errorTitle={t('admin.decision_hooks.load_error')}
           emptyTitle={t('admin.decision_hooks.title')}

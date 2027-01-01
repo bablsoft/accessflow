@@ -57,7 +57,7 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
     <FilterBar.Count>{…}</FilterBar.Count>
   </FilterBar>
   <PageBody flush>
-    <DataTable rowKey="id" skeleton={query.isLoading} failure={useLoadFailure(query)}
+    <DataTable rowKey="id" skeleton={query.isPending} failure={useLoadFailure(query)}
                filtered={isFiltered} onClearFilters={reset}
                emptyTitle={…} emptyDescription={…} emptyAction={canSubmit && <Button … />}
                page={page} total={…}
@@ -75,13 +75,14 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
     and **Retry**. It wins over `skeleton`; rows already loaded stay below it. `errorTitle` names
     the list.
   - *No match* — `filtered` is true while any filter differs from its default, and `onClearFilters`
-    resets every filter and the page. Count a filter that narrows only the loaded rows too. A list
-    whose default is itself a filter (*pending*) is filtered only when the user picked another value.
+    resets every filter and the page. Count a filter that narrows only the loaded rows too. On a list
+    that opens on *pending*, neither that nor *All* counts (`RollbackReviewsTab`).
   - *Nothing here yet* — `emptyTitle`, `emptyDescription` and `emptyAction`, the next step. Repeat
     the page's primary button, with the same label and handler, and pass it only to a user who may
     use it. Without such a step, the description says how rows get here.
   A card grid wraps its cards in `ListState` (`src/components/common/ListState.tsx`,
-  `DatasourceListPage.tsx`), which takes the same props. Do not write these branches in a page.
+  `DatasourceListPage.tsx`), which takes the same props for these states, but `loading` and `empty`
+  for what `DataTable` reads from `skeleton` and `dataSource`. Do not write these branches in a page.
 - Every table is a `DataTable` — never Ant Design's `Table` directly. It accepts every `Table`
   prop; `skeleton` replaces the table while the first page loads (`loading` stays Ant Design's
   overlay spinner, for refetches), `onRowActivate` makes rows open on click **and Enter**, and
