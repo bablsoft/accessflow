@@ -30,8 +30,8 @@ class DataChangePlanTest {
         assertThat(plan.operation()).isEqualTo(DataChangeOperation.UPDATE);
         assertThat(plan.tableName()).isEqualTo("app.users");
         assertThat(plan.updatedColumns()).containsExactly("name", "\"Email\"");
-        assertThat(plan.lockingRead())
-                .isEqualTo("SELECT * FROM app.users u WHERE u.id = 5 AND u.tenant = ? FOR UPDATE");
+        assertThat(plan.read())
+                .isEqualTo("SELECT * FROM app.users u WHERE u.id = 5 AND u.tenant = ?");
     }
 
     @Test
@@ -40,14 +40,30 @@ class DataChangePlanTest {
 
         assertThat(plan.operation()).isEqualTo(DataChangeOperation.DELETE);
         assertThat(plan.updatedColumns()).isEmpty();
-        assertThat(plan.lockingRead()).isEqualTo("SELECT * FROM users FOR UPDATE");
+        assertThat(plan.read()).isEqualTo("SELECT * FROM users");
         assertThat(plan.whereFunctions()).isEmpty();
     }
 
     @Test
+    void anAssignedColumnIsFoundHoweverItIsWritten() {
+        var plan = recordable("UPDATE a SET (x, \"Email\") = (1, 'e'), TAGS[1] = 'x', \"odd[x]\" = 1");
+
+        assertThat(plan.assignsWholeColumns()).isTrue();
+        assertThat(List.of("x", "Email", "tags", "odd[x]")).allMatch(plan::assigns);
+        assertThat(plan.assigns("y")).isFalse();
+        assertThat(plan.assigns(null)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UPDATE a SET x = 1, place.city = 'c'", "DELETE FROM a"})
+    void aFieldOfAColumnIsNotAWholeColumn(String sql) {
+        assertThat(recordable(sql).assignsWholeColumns()).isFalse();
+    }
+
+    @Test
     void aSubqueryInTheWhereIsKept() {
-        assertThat(recordable("DELETE FROM a WHERE id IN (SELECT a_id FROM b)").lockingRead())
-                .isEqualTo("SELECT * FROM a WHERE id IN (SELECT a_id FROM b) FOR UPDATE");
+        assertThat(recordable("DELETE FROM a WHERE id IN (SELECT a_id FROM b)").read())
+                .isEqualTo("SELECT * FROM a WHERE id IN (SELECT a_id FROM b)");
     }
 
     @ParameterizedTest

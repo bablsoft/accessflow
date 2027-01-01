@@ -50,12 +50,13 @@ sealed interface DataChangePlan {
     }
 
     /**
-     * An UPDATE or DELETE of one table, whose rows a locking read of that table under the
-     * statement's own WHERE finds. It is built from the statement the proxy runs — already
+     * An UPDATE or DELETE of one table, whose rows a read of that table under the statement's own
+     * WHERE finds. It is built from the statement the proxy runs — already
      * rewritten for row security and soft delete — whose only {@code ?} placeholders are the
      * rewriter's, all of them in the WHERE, so its binds fit unchanged.
      *
      * @param updatedColumns what an UPDATE assigns, as written; empty for a DELETE
+     * @param read           that read, without the lock it has to take
      * @param stableWhere    whether nothing in its WHERE can pick other rows the second time,
      *                       functions aside
      * @param whereFunctions the functions its WHERE calls: whether the result of one can change is
@@ -66,13 +67,31 @@ sealed interface DataChangePlan {
      *                       WHERE reads for the next row, which is up to the database as well
      */
     record Recordable(DataChangeOperation operation, Table table, List<String> updatedColumns,
-                      String lockingRead, boolean stableWhere, Set<String> whereFunctions,
+                      String read, boolean stableWhere, Set<String> whereFunctions,
                       boolean quietValues, Set<String> valueFunctions,
                       Statement statement) implements DataChangePlan {
 
         /** The table as written, without its alias. */
         String tableName() {
             return table.getFullyQualifiedName();
+        }
+
+        /** Whether an UPDATE assigns this column, named as the database does. */
+        boolean assigns(String column) {
+            // Both sides: it drops a bracket inside a quoted name as well.
+            var name = SqlParserServiceImpl.normalizeIdentifier(column);
+            return updatedColumns.stream().map(SqlParserServiceImpl::normalizeIdentifier)
+                    .anyMatch(name::equalsIgnoreCase);
+        }
+
+        /**
+         * Whether it is an UPDATE that names each column it assigns on its own. To PostgreSQL
+         * {@code SET a.b = 1} assigns a field of the column {@code a}, not a column {@code b}.
+         */
+        boolean assignsWholeColumns() {
+            return statement instanceof Update update && update.getUpdateSets().stream()
+                    .flatMap(set -> set.getColumns().stream())
+                    .allMatch(column -> column.getTable() == null);
         }
 
         /**
@@ -204,8 +223,7 @@ sealed interface DataChangePlan {
                                           List<Expression> computed, Statement statement) {
         var stability = RowSelectionStability.of(where);
         var values = RowSelectionStability.ofComputed(computed);
-        var read = "SELECT * FROM " + table + (where == null ? "" : " WHERE " + where)
-                + " FOR UPDATE";
+        var read = "SELECT * FROM " + table + (where == null ? "" : " WHERE " + where);
         return new Recordable(operation, table, updatedColumns, read, stability.stable(),
                 stability.functions(), values.stable(), values.functions(), statement);
     }

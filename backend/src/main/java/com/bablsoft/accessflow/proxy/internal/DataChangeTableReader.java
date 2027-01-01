@@ -30,6 +30,37 @@ final class DataChangeTableReader {
             WHERE i.indisprimary AND i.indrelid = to_regclass(CAST(? AS text))
             ORDER BY k.position
             """;
+    /**
+     * The key columns of a table and of its partitions and child tables, each of which can have
+     * indexes of its own. They are what makes PostgreSQL take its strongest row lock for an UPDATE:
+     * the columns of every unique index a foreign key can reference, and the partition key, whose
+     * change deletes the row here and inserts it elsewhere. A table without any is a row without a
+     * column.
+     */
+    private static final String POSTGRES_KEY_COLUMNS = """
+            WITH RECURSIVE tree(relid) AS (
+                SELECT CAST(to_regclass(CAST(? AS text)) AS oid)
+                UNION
+                SELECT h.inhrelid FROM pg_inherits h JOIN tree t ON h.inhparent = t.relid
+            )
+            SELECT a.attname, a.attgenerated <> '' AS is_generated,
+                   c.relkind IN ('r', 'p') AND p.partexprs IS NULL AS is_known
+            FROM tree t
+            JOIN pg_class c ON c.oid = t.relid
+            LEFT JOIN pg_partitioned_table p ON p.partrelid = c.oid
+            LEFT JOIN LATERAL (
+                SELECT u.attnum
+                FROM pg_index i
+                CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS u(attnum, position)
+                WHERE i.indrelid = c.oid AND i.indisunique AND i.indpred IS NULL
+                  AND i.indexprs IS NULL AND u.position <= i.indnkeyatts
+                UNION
+                SELECT unnest(p.partattrs)
+            ) k ON TRUE
+            LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+            """;
+    /** The first version whose catalog has every column {@link #POSTGRES_KEY_COLUMNS} reads. */
+    private static final int POSTGRES_KEY_COLUMNS_SINCE = 12;
     /** A stable function of the customer's own may read a table; the built-in ones do not. */
     private static final String POSTGRES_VARYING = """
             SELECT 1 FROM pg_proc
@@ -108,6 +139,40 @@ final class DataChangeTableReader {
         } catch (SQLException | RuntimeException ex) {
             select.close();
             throw ex;
+        }
+    }
+
+    /**
+     * The lock the read of the rows takes: the one the statement itself would. On PostgreSQL an
+     * UPDATE that leaves the keys alone takes a weaker one, which does not block an insert into a
+     * table that references the row. Both keep everyone else from changing it, so where it is
+     * unclear the stronger one only makes others wait.
+     */
+    String lockClause(Connection connection, DataChangePlan.Recordable plan) throws SQLException {
+        return dbType == DbType.POSTGRESQL && plan.assignsWholeColumns()
+                && connection.getMetaData().getDatabaseMajorVersion() >= POSTGRES_KEY_COLUMNS_SINCE
+                && leavesKeysAlone(connection, plan) ? " FOR NO KEY UPDATE" : " FOR UPDATE";
+    }
+
+    /**
+     * Not known, so {@code false}, for a view, which does not show the keys of its table, for a table
+     * partitioned by an expression, and for a generated key column, which can change without being
+     * assigned.
+     */
+    private boolean leavesKeysAlone(Connection connection, DataChangePlan.Recordable plan)
+            throws SQLException {
+        try (PreparedStatement select = prepare(connection, POSTGRES_KEY_COLUMNS,
+                List.of(plan.tableName()));
+             ResultSet rs = select.executeQuery()) {
+            boolean found = false;
+            while (rs.next()) {
+                if (!rs.getBoolean("is_known") || rs.getBoolean("is_generated")
+                        || plan.assigns(rs.getString("attname"))) {
+                    return false;
+                }
+                found = true;
+            }
+            return found;
         }
     }
 
