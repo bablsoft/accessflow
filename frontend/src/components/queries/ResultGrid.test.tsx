@@ -179,6 +179,28 @@ describe('ResultGrid', () => {
     expect(width()).toBeUndefined();
   });
 
+  it('keeps the other columns as wide as they were, until no width is left', () => {
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+    renderGrid();
+    const width = (column: number) =>
+      screen
+        .getByRole('grid')
+        .closest<HTMLElement>('[style*="--af-grid-col"]')
+        ?.style.getPropertyValue(`--af-grid-col-${column}`);
+    const name = screen.getByRole('separator', { name: 'Resize column name' });
+    const qty = screen.getByRole('separator', { name: 'Resize column qty' });
+    fireEvent.keyDown(name, { key: 'Home' });
+    expect([0, 1, 2].map(width)).toEqual(['60px', '300px', '300px']);
+    offsetWidth.mockReturnValue(999);
+    fireEvent.keyDown(qty, { key: 'End' });
+    expect([0, 1, 2].map(width)).toEqual(['60px', '800px', '300px']);
+    fireEvent.doubleClick(name);
+    expect([0, 1, 2].map(width)).toEqual(['', '800px', '300px']);
+    fireEvent.doubleClick(qty);
+    expect([0, 1, 2].map(width)).toEqual([undefined, undefined, undefined]);
+    offsetWidth.mockRestore();
+  });
+
   it('copies a cell with the shortcut, NULL as an empty string', async () => {
     renderGrid(false);
     fireEvent.keyDown(cell('pear'), { key: 'c', ctrlKey: true });

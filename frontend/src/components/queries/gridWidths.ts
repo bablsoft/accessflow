@@ -33,3 +33,12 @@ export const cellWidth = (column: number): CSSProperties => {
   const width = `var(${variable(column)})`;
   return { width, minWidth: width, maxWidth: width };
 };
+
+/** The widths on screen, by column index. */
+export const columnWidths = (root: HTMLElement | null): Record<number, number> =>
+  Object.fromEntries(
+    [...(root?.querySelectorAll<HTMLElement>('thead [data-column-menu]') ?? [])].map((button) => [
+      button.dataset.columnMenu,
+      button.closest('th')?.offsetWidth,
+    ]),
+  );

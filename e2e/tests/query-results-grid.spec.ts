@@ -111,6 +111,8 @@ test.describe.serial('results grid (#1500)', () => {
     await expect(header).toBeVisible({ timeout: 15_000 });
     const width = async () => Math.round((await header.boundingBox())!.width);
     const original = await width();
+    const other = page.getByRole('columnheader', { name: 'name' });
+    const otherWidth = (await other.boundingBox())!.width;
 
     const handle = page.getByRole('separator', { name: 'Resize column qty' });
     const drag = async (by: number) => {
@@ -129,6 +131,8 @@ test.describe.serial('results grid (#1500)', () => {
       await expect.poll(async () => Math.abs((await width()) - wanted)).toBeLessThanOrEqual(1);
       await expect(handle).toHaveAttribute('aria-valuenow', String(await width()));
     }
+    // The other column stays as it was, so nothing moves under the pointer.
+    expect(Math.abs((await other.boundingBox())!.width - otherWidth)).toBeLessThanOrEqual(1);
     // The click that ends a drag must not sort the column.
     await expect(header).not.toHaveAttribute('aria-sort', /.+/);
 

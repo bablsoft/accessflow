@@ -16,7 +16,7 @@ import {
   type GridRow,
   type ResultGridView,
 } from '@/utils/resultGrid';
-import { GridWidthsContext, widthVariables } from './gridWidths';
+import { columnWidths, GridWidthsContext, widthVariables } from './gridWidths';
 import { ResultGridTable, type CellMenu } from './ResultGridTable';
 import { useRovingCells } from './useRovingCells';
 import './result-grid.css';
@@ -81,15 +81,26 @@ export function ResultGrid({
     [copy, shown],
   );
 
+  const resized = Object.keys(view.widths).length > 0;
   const widths = useMemo(
     () => ({
       widths: view.widths,
-      onResize: (column: number, width: number) =>
-        onViewChange((v) => ({ ...v, widths: { ...v.widths, [column]: clampColumnWidth(width) } })),
+      onResize: (column: number, width: number) => {
+        const onScreen = resized ? undefined : columnWidths(root.current);
+        onViewChange((v) => ({
+          ...v,
+          widths: { ...v.widths, [column]: clampColumnWidth(width) },
+          heldWidths: onScreen ?? v.heldWidths,
+        }));
+      },
       onReset: (column: number) =>
-        onViewChange((v) => ({ ...v, widths: withoutKey(v.widths, column) })),
+        onViewChange((v) => {
+          const left = withoutKey(v.widths, column);
+          const none = Object.keys(left).length === 0;
+          return { ...v, widths: left, heldWidths: none ? {} : withoutKey(v.heldWidths, column) };
+        }),
     }),
-    [view.widths, onViewChange],
+    [view.widths, resized, onViewChange],
   );
 
   // Ant Design builds the header again when a column is pinned, so the button that opened the menu is
@@ -104,9 +115,10 @@ export function ResultGrid({
 
   const clear = () => {
     onViewChange((v) => ({ ...v, sort: null, filters: {} }));
-    // The button goes away with the notice.
+    // The button goes away with the notice. The first cell is right below it; the one used last may be
+    // far down the page by now.
     requestAnimationFrame(() =>
-      root.current?.querySelector<HTMLElement>('[data-grid-cell][tabindex="0"]')?.focus(),
+      root.current?.querySelector<HTMLElement>('[data-grid-cell]')?.focus({ preventScroll: true }),
     );
   };
 
@@ -142,8 +154,8 @@ export function ResultGrid({
       </div>
       <div
         ref={root}
-        className={Object.keys(view.widths).length > 0 ? 'af-result-grid-sized' : undefined}
-        style={widthVariables(view.widths)}
+        className={resized ? 'af-result-grid-sized' : undefined}
+        style={widthVariables({ ...view.heldWidths, ...view.widths })}
         onFocus={roving.onFocus}
         onKeyDown={roving.onKeyDown}
       >

@@ -7,10 +7,19 @@ export interface ResultGridView {
   sort: { column: number; order: SortOrder } | null;
   filters: Readonly<Record<number, string>>;
   pinned: readonly number[];
+  /** Widths somebody chose, by column index. */
   widths: Readonly<Record<number, number>>;
+  /** What the columns measured when the first width was chosen, so that the others stay as they were. */
+  heldWidths: Readonly<Record<number, number>>;
 }
 
-export const EMPTY_GRID_VIEW: ResultGridView = { sort: null, filters: {}, pinned: [], widths: {} };
+export const EMPTY_GRID_VIEW: ResultGridView = {
+  sort: null,
+  filters: {},
+  pinned: [],
+  widths: {},
+  heldWidths: {},
+};
 
 export const MIN_COLUMN_WIDTH = 60;
 export const MAX_COLUMN_WIDTH = 800;
