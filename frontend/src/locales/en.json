@@ -2187,6 +2187,7 @@
       "offers_help": "They decide whether this organization is shown the Request access and Request erasure surfaces — never what it may use. An org admin can change them at /admin/governance-domains.",
       "quota_help": "Leave blank or 0 for unlimited.",
       "usage_title": "Usage",
+      "usage_load_error": "Could not load the usage",
       "usage_datasources": "Datasources",
       "usage_users": "Active users",
       "usage_queries": "Queries (last 24h)",
@@ -2264,6 +2265,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "Could not load the group members",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -5888,6 +5890,7 @@
       "section_revoked": "Revoked",
       "items_title": "Items",
       "items_empty": "This campaign has no items yet.",
+      "items_load_error": "Could not load the campaign items",
       "col_subject": "Subject",
       "col_resource": "Resource",
       "col_capabilities": "Capabilities",

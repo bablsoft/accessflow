@@ -2187,6 +2187,7 @@
       "offers_help": "이 조직에 '액세스 요청'과 '삭제 요청'을 보여 줄지만 결정하며, 사용할 수 있는 기능을 제한하지는 않습니다. 조직 관리자는 /admin/governance-domains에서 바꿀 수 있습니다.",
       "quota_help": "무제한으로 하려면 비워 두거나 0을 입력하세요.",
       "usage_title": "사용량",
+      "usage_load_error": "사용량을 불러오지 못했습니다",
       "usage_datasources": "데이터소스",
       "usage_users": "활성 사용자",
       "usage_queries": "쿼리(최근 24시간)",
@@ -2264,6 +2265,7 @@
         "title": "아직 그룹이 없습니다",
         "description": "그룹을 만들어 검토자를 묶고 데이터소스에 지정하세요."
       },
+      "members_load_error": "그룹 구성원을 불러오지 못했습니다",
       "members_empty": {
         "title": "아직 구성원이 없습니다",
         "description": "이 그룹에 사용자를 추가해 검토 권한을 위임하세요."
@@ -5888,6 +5890,7 @@
       "section_revoked": "회수됨",
       "items_title": "항목",
       "items_empty": "이 캠페인에는 아직 항목이 없습니다.",
+      "items_load_error": "캠페인 항목을 불러오지 못했습니다",
       "col_subject": "대상",
       "col_resource": "리소스",
       "col_capabilities": "권한",

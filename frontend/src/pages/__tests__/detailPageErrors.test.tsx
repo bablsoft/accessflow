@@ -184,7 +184,10 @@ describe('a detail page that fails to refresh', () => {
     expect(await screen.findByText(text, {}, LAZY)).toBeInTheDocument();
     expect(screen.queryByText('Could not refresh this page')).toBeNull();
 
-    apiClient.defaults.adapter = refuse(500, 'database is on fire');
+    apiClient.defaults.adapter = (config) =>
+      config.url?.endsWith(url)
+        ? refuse(500, 'database is on fire')(config)
+        : answer(url, item)(config);
     await refetch();
     // Exactly one: a page and a tab that read the same query must not both say it.
     expect(await screen.findAllByText('Could not refresh this page')).toHaveLength(1);
@@ -220,6 +223,83 @@ describe('a detail page that fails to refresh', () => {
     expect(screen.queryByText('server wording')).toBeNull();
     expect(screen.getByDisplayValue('Renamed batch')).toBeInTheDocument();
   });
+});
+
+/** [path, url of the item, item, url of its list, list, title of the failure, text of an empty list, text of a read list] */
+const SECONDARY = [
+  [
+    `/admin/groups/${ID}`,
+    `/groups/${ID}`,
+    { id: ID, name: 'Data stewards', description: null, member_count: 1 },
+    '/members',
+    { members: [{ user_id: 'u-2', group_id: ID, email: 'bo@example.com', display_name: null, source: 'MANUAL' }] },
+    'Could not load the group members',
+    'No members yet',
+    'bo@example.com',
+  ],
+  [
+    `/admin/attestation/${ID}`,
+    `/attestation-campaigns/${ID}`,
+    { id: ID, name: 'Q4 review', scope: 'ORGANIZATION', status: 'OPEN', total_items: 1 },
+    '/items',
+    {
+      content: [
+        {
+          id: 'i-1',
+          subject_user_email: 'bo@example.com',
+          subject_user_display_name: 'Bo',
+          decision: 'PENDING',
+          usage_recommendation: null,
+        },
+      ],
+      total_elements: 1,
+    },
+    'Could not load the campaign items',
+    'This campaign has no items yet.',
+    'bo@example.com',
+  ],
+  [
+    `/admin/organizations/${ID}`,
+    `/organizations/${ID}`,
+    { id: ID, name: 'Acme', slug: 'acme' },
+    '/usage',
+    { datasource_count: 7, max_datasources: 10, user_count: 1, max_users: 10, queries_last_24h: 1, max_queries_per_day: 10 },
+    'Could not load the usage',
+    null,
+    '7 / 10',
+  ],
+] as const;
+
+describe('a detail page whose item loads but whose list does not', () => {
+  it.each(SECONDARY)(
+    '%s says so instead of showing nothing, and recovers',
+    async (path, url, item, listUrl, list, title, empty, text) => {
+      const broken: AxiosAdapter = (config) =>
+        config.url?.endsWith(listUrl)
+          ? refuse(500, 'database is on fire')(config)
+          : answer(url, item)(config);
+      const working: AxiosAdapter = (config) =>
+        config.url?.endsWith(listUrl) ? answer(listUrl, list)(config) : answer(url, item)(config);
+
+      apiClient.defaults.adapter = broken;
+      open(path);
+      expect(await screen.findByText(title, {}, LAZY)).toBeInTheDocument();
+      expect(screen.getByText('database is on fire')).toBeInTheDocument();
+      if (empty) expect(screen.queryByText(empty)).toBeNull();
+      expect(document.querySelector('.ant-skeleton')).toBeNull();
+
+      apiClient.defaults.adapter = working;
+      fireEvent.click(screen.getByText('Retry'));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(title)).toBeNull();
+
+      // What was read stays when a later read fails.
+      apiClient.defaults.adapter = broken;
+      await refetch();
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(screen.getByText(text)).toBeInTheDocument();
+    },
+  );
 });
 
 describe('a path with no route', () => {

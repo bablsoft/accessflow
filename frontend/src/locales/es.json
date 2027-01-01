@@ -2187,6 +2187,7 @@
       "offers_help": "Deciden si a esta organización se le muestran «Solicitar acceso» y «Solicitar borrado», nunca lo que puede usar. Un administrador de la organización puede cambiarlos en /admin/governance-domains.",
       "quota_help": "Déjalo en blanco o en 0 para ilimitado.",
       "usage_title": "Uso",
+      "usage_load_error": "No se pudo cargar el uso",
       "usage_datasources": "Fuentes de datos",
       "usage_users": "Usuarios activos",
       "usage_queries": "Consultas (últimas 24 h)",
@@ -3095,6 +3096,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "No se pudieron cargar los miembros del grupo",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -5888,6 +5890,7 @@
       "section_revoked": "Revocados",
       "items_title": "Elementos",
       "items_empty": "Esta campaña aún no tiene elementos.",
+      "items_load_error": "No se pudieron cargar los elementos de la campaña",
       "col_subject": "Sujeto",
       "col_resource": "Recurso",
       "col_capabilities": "Capacidades",

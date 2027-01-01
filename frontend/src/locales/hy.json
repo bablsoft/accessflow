@@ -2187,6 +2187,7 @@
       "offers_help": "Դրանք որոշում են, թե արդյոք այս կազմակերպությանը ցուցադրվում են «Հայցել մուտք»-ը և «Հայցել ջնջում»-ը, բայց ոչ երբեք՝ ինչ կարող է այն օգտագործել։ Կազմակերպության ադմինը կարող է փոխել դրանք /admin/governance-domains հասցեում։",
       "quota_help": "Թողեք դատարկ կամ 0՝ անսահմանափակի համար։",
       "usage_title": "Օգտագործում",
+      "usage_load_error": "Չհաջողվեց բեռնել օգտագործման տվյալները",
       "usage_datasources": "Տվյալների աղբյուրներ",
       "usage_users": "Ակտիվ օգտատերեր",
       "usage_queries": "Հարցումներ (վերջին 24 ժ)",
@@ -3095,6 +3096,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "Չհաջողվեց բեռնել խմբի անդամներին",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -5888,6 +5890,7 @@
       "section_revoked": "Չեղարկված",
       "items_title": "Տարրեր",
       "items_empty": "Այս արշավը դեռ տարրեր չունի։",
+      "items_load_error": "Չհաջողվեց բեռնել արշավի տարրերը",
       "col_subject": "Սուբյեկտ",
       "col_resource": "Ռեսուրս",
       "col_capabilities": "Հնարավորություններ",

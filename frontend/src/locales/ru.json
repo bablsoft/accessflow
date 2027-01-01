@@ -2187,6 +2187,7 @@
       "offers_help": "Они определяют, показываются ли этой организации «Запросить доступ» и «Запросить удаление», но не то, чем она может пользоваться. Администратор организации меняет их на /admin/governance-domains.",
       "quota_help": "Оставьте пустым или 0 для без ограничений.",
       "usage_title": "Использование",
+      "usage_load_error": "Не удалось загрузить данные об использовании",
       "usage_datasources": "Источники данных",
       "usage_users": "Активные пользователи",
       "usage_queries": "Запросы (за последние 24 ч)",
@@ -3095,6 +3096,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "Не удалось загрузить участников группы",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -5888,6 +5890,7 @@
       "section_revoked": "Отозвано",
       "items_title": "Элементы",
       "items_empty": "В этой кампании пока нет элементов.",
+      "items_load_error": "Не удалось загрузить элементы кампании",
       "col_subject": "Субъект",
       "col_resource": "Ресурс",
       "col_capabilities": "Права",

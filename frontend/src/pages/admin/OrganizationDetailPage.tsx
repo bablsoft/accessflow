@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { Page, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { LoadError } from '@/components/common/LoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   getOrganization,
@@ -63,6 +64,7 @@ export function OrganizationDetailPage() {
     queryFn: () => getOrganizationUsage(id),
     enabled: !!id,
   });
+  const usageFailure = useLoadFailure(usageQuery);
 
   useEffect(() => {
     if (orgQuery.data) {
@@ -137,8 +139,18 @@ export function OrganizationDetailPage() {
       )}
       <div className="u-flex-1 u-overflow-auto u-py-0 u-px-3 u-max-w-form">
         <Card title={t('admin.organizations.usage_title')} className="u-mb-4">
-          {usageQuery.isLoading || !usageQuery.data ? (
-            <Skeleton active paragraph={{ rows: 3 }} />
+          {usageFailure && (
+            <div className={usageQuery.data ? 'u-mb-4' : undefined}>
+              <LoadError
+                title={t('admin.organizations.usage_load_error')}
+                error={usageFailure.error}
+                retrying={usageFailure.retrying}
+                onRetry={usageFailure.retry}
+              />
+            </div>
+          )}
+          {!usageQuery.data ? (
+            !usageFailure && <Skeleton active paragraph={{ rows: 3 }} />
           ) : (
             <Space orientation="vertical" className="u-w-full" size="middle">
               <UsageBar

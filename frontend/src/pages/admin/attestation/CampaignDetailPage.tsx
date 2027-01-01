@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { LoadError } from '@/components/common/LoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Pill } from '@/components/common/Pill';
@@ -73,6 +74,7 @@ export default function CampaignDetailPage() {
     queryFn: () => listCampaignItems(id, itemFilters),
     enabled: !!id,
   });
+  const itemsFailure = useLoadFailure(itemsQuery);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: attestationKeys.campaigns() });
@@ -216,8 +218,18 @@ export default function CampaignDetailPage() {
         <div className="u-fw-600 u-text-sm" style={{ padding: '14px 16px 6px' }}>
           {t('attestation.detail.items_title')}
         </div>
-        {itemsQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
+        {itemsFailure && (
+          <div className="u-p-4">
+            <LoadError
+              title={t('attestation.detail.items_load_error')}
+              error={itemsFailure.error}
+              retrying={itemsFailure.retrying}
+              onRetry={itemsFailure.retry}
+            />
+          </div>
+        )}
+        {!itemsQuery.data ? (
+          !itemsFailure && <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
         ) : items.length === 0 ? (
           <EmptyState
             title={t('attestation.detail.items_title')}
@@ -232,7 +244,7 @@ export default function CampaignDetailPage() {
             pagination={{
               pageSize: PAGE_SIZE,
               current: page + 1,
-              total: itemsQuery.data?.total_elements ?? 0,
+              total: itemsQuery.data.total_elements,
               onChange: (p) => setPage(p - 1),
             }}
             columns={[

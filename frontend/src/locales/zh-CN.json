@@ -2187,6 +2187,7 @@
       "offers_help": "它们决定是否向本组织显示“申请访问”和“申请删除”，而不是它可以使用什么。组织管理员可在 /admin/governance-domains 修改。",
       "quota_help": "留空或填 0 表示无限制。",
       "usage_title": "用量",
+      "usage_load_error": "无法加载用量",
       "usage_datasources": "数据源",
       "usage_users": "活跃用户",
       "usage_queries": "查询数（最近 24 小时）",
@@ -3095,6 +3096,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "无法加载组成员",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -5888,6 +5890,7 @@
       "section_revoked": "已撤销",
       "items_title": "条目",
       "items_empty": "此活动暂无条目。",
+      "items_load_error": "无法加载活动条目",
       "col_subject": "对象",
       "col_resource": "资源",
       "col_capabilities": "权限",

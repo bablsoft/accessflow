@@ -2187,6 +2187,7 @@
       "offers_help": "Sie bestimmen, ob dieser Organisation „Zugriff anfragen“ und „Löschung anfordern“ angezeigt werden — nie, was sie nutzen darf. Ein Organisations-Admin kann sie unter /admin/governance-domains ändern.",
       "quota_help": "Für unbegrenzt leer lassen oder 0 eingeben.",
       "usage_title": "Nutzung",
+      "usage_load_error": "Nutzung konnte nicht geladen werden",
       "usage_datasources": "Datenquellen",
       "usage_users": "Aktive Benutzer",
       "usage_queries": "Abfragen (letzte 24 Std.)",
@@ -3095,6 +3096,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "Gruppenmitglieder konnten nicht geladen werden",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -5888,6 +5890,7 @@
       "section_revoked": "Widerrufen",
       "items_title": "Einträge",
       "items_empty": "Diese Kampagne hat noch keine Einträge.",
+      "items_load_error": "Einträge der Kampagne konnten nicht geladen werden",
       "col_subject": "Betroffener",
       "col_resource": "Ressource",
       "col_capabilities": "Berechtigungen",
