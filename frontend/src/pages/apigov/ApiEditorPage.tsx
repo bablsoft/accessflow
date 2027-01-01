@@ -16,6 +16,8 @@ import {
 } from '@/api/apiRequests';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { useMountedRef } from '@/hooks/useMountedRef';
+import { ApiErrorNotice } from '@/components/common/ApiErrorNotice';
 import { ApiAuthoringPanel } from '@/components/apigov/ApiAuthoringPanel';
 import {
   apiConnectorVariableKeys,
@@ -230,6 +232,13 @@ function ApiEditor({
   const [recurrenceRule, setRecurrenceRule] = useState('');
   const [recurrenceUntil, setRecurrenceUntil] = useState<Dayjs | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
+  const mounted = useMountedRef();
+  const [submitFailure, setSubmitFailure] = useState<{
+    error: unknown;
+    value: ApiAuthoringValue;
+    connectorId: string | undefined;
+    at: number;
+  } | null>(null);
   const [value, setValue] = useState<ApiAuthoringValue>(() =>
     saved
       ? {
@@ -294,8 +303,24 @@ function ApiEditor({
       message.success(t('apiGov.editor.submitted'));
       navigate(`/api-requests/${created.id}`);
     },
-    onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('apiGov.error'))),
+    onMutate: () => {
+      setSubmitFailure(null);
+      return { value, connectorId };
+    },
+    onError: (error, _variables, submitted) => {
+      if (submitted) setSubmitFailure({ error, ...submitted, at: Date.now() });
+      // Without the page, nothing else would say that it failed.
+      if (!mounted.current) {
+        showApiError(message, error, (e) => apiErrorMessage(e, () => t('apiGov.error')));
+      }
+    },
   });
+  // Shown only for the call it answers, so an edit clears it.
+  const currentFailure =
+    submitFailure?.value === value && submitFailure.connectorId === connectorId
+      ? submitFailure
+      : null;
+  const canSubmit = !!connectorId && hasCall && !scheduleInPast && !recurrenceInvalid;
 
   const scheduleHint = () => {
     if (scheduleInPast) return t('apiGov.editor.scheduleInPast');
@@ -402,6 +427,17 @@ function ApiEditor({
               <Input.TextArea rows={2} value={justification} onChange={(e) => setJustification(e.target.value)} />
             </label>
 
+            {currentFailure && (
+              <ApiErrorNotice
+                error={currentFailure.error}
+                failedAt={currentFailure.at}
+                fallback={t('apiGov.error')}
+                onRetry={canSubmit ? () => submitMutation.mutate() : undefined}
+                onDismiss={() => setSubmitFailure(null)}
+                testId="submit-error-notice"
+              />
+            )}
+
             <Space>
               <Button
                 onClick={authoring.analyze}
@@ -414,7 +450,7 @@ function ApiEditor({
                 type="primary"
                 onClick={() => submitMutation.mutate()}
                 loading={submitMutation.isPending}
-                disabled={!connectorId || !hasCall || scheduleInPast || recurrenceInvalid}
+                disabled={!canSubmit}
               >
                 {t('apiGov.editor.submit')}
               </Button>

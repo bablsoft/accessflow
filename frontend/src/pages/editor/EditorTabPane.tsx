@@ -14,11 +14,12 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { ApiErrorNotice } from '@/components/common/ApiErrorNotice';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useAuthStore } from '@/store/authStore';
 import { tourAnchor } from '@/components/tour/tourAnchor';
+import { useMountedRef } from '@/hooks/useMountedRef';
 import { useDatasourceShortcuts } from '@/hooks/useDatasourceShortcuts';
-import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
 import { RecurrencePicker } from '@/components/editor/RecurrencePicker';
 import { isRecurrenceInvalid } from '@/utils/recurrence';
@@ -37,7 +38,6 @@ import { showApiError } from '@/utils/showApiError';
 import { shortcutHint } from '@/shortcuts/definitions';
 import { useShortcut } from '@/shortcuts/useShortcut';
 import { isOwnResubmittable } from '@/utils/resubmission';
-import { buildRequestAccessUrl, prefillFromDenial } from '@/pages/access-requests/accessRequestPrefill';
 import type { Datasource, SubmissionReason } from '@/types/api';
 import type { EditorTab, EditorTabContent } from './editorTabs';
 import type { EditorTabMemory } from './editorTabMemory';
@@ -82,7 +82,7 @@ export function EditorTabPane({
   const { message } = App.useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { accessRequests } = useGovernanceDomains();
+  const mounted = useMountedRef();
   const { recordUse } = useDatasourceShortcuts();
   const userId = useAuthStore((s) => s.user?.id);
   const [breakGlassOpen, setBreakGlassOpen] = useState(false);
@@ -94,7 +94,7 @@ export function EditorTabPane({
     recurrenceRule,
     recurrenceUntil,
     submissionReason,
-    refusal,
+    submitFailure,
     resubmitProblem,
   } = memory;
 
@@ -167,7 +167,10 @@ export function EditorTabPane({
         ...(resubmissionOf && !originalLost ? { resubmission_of: resubmissionOf } : {}),
       }),
     // As submitted: the editor may have moved on by the time the answer arrives.
-    onMutate: () => ({ sql, datasourceId: ds.id }),
+    onMutate: () => {
+      onMemory({ submitFailure: null });
+      return { sql, datasourceId: ds.id };
+    },
     onSuccess: (created, _variables, submitted) => {
       refreshAfterSubmission();
       recordUse(submitted.datasourceId);
@@ -184,16 +187,18 @@ export function EditorTabPane({
       });
       onSubmitted(created.id);
     },
-    onError: (err, _variables, context) => {
-      showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.submit_error')));
-      const denial = datasourceAccessDenial(err);
-      onMemory({ refusal: denial && context ? { denial, sql: context.sql } : null });
+    onError: (error, _variables, submitted) => {
+      if (submitted) onMemory({ submitFailure: { error, ...submitted, at: Date.now() } });
+      // The notice is on this pane: say it here too when the user has gone on to something else.
+      if (!mounted.current) {
+        showApiError(message, error, (e) => apiErrorMessage(e, () => t('editor.submit_error')));
+      }
     },
   });
   // Shown only for the statement and datasource it answers, so an edit or a switch clears it.
-  const accessDenial =
-    refusal && refusal.sql === sql && refusal.denial.datasource_id === ds.id
-      ? refusal.denial
+  const currentFailure =
+    submitFailure && submitFailure.sql === sql && submitFailure.datasourceId === ds.id
+      ? submitFailure
       : null;
 
   const breakGlassEligibilityQuery = useQuery({
@@ -218,9 +223,16 @@ export function EditorTabPane({
       onSubmitted(result.id);
     },
     onError: (err) => {
-      showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.break_glass_error')));
+      // The notice is in the dialog, which the user may have closed meanwhile.
+      if (!mounted.current || !breakGlassOpen) {
+        showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.break_glass_error')));
+      }
     },
   });
+  const closeBreakGlass = () => {
+    setBreakGlassOpen(false);
+    if (breakGlassMutation.isError) breakGlassMutation.reset();
+  };
 
   const sqlNonEmpty = sql.trim().length > 0;
   const submitGatedByAnalysis = authoring.aiSupported && !authoring.hasFreshAnalysis;
@@ -376,28 +388,17 @@ export function EditorTabPane({
                 title={t('editor.tabs.restored', { count: restoredCount })}
               />
             )}
-            {accessDenial && (
-              <Alert
-                type="warning"
-                showIcon
-                data-testid="access-denied-alert"
-                title={accessDenial.detail ?? t('editor.submit_error')}
-                description={
-                  !accessDenial.requestable
-                    ? t('editor.access_denied_ask_admin')
-                    : accessRequests
-                      ? undefined
-                      : t('editor.access_denied_ask_admin_for_access')
-                }
-                action={
-                  accessDenial.requestable && accessRequests ? (
-                    <Button
-                      size="small"
-                      onClick={() => navigate(buildRequestAccessUrl(prefillFromDenial(accessDenial)))}
-                    >
-                      {t('editor.request_access')}
-                    </Button>
-                  ) : undefined
+            {currentFailure && (
+              <ApiErrorNotice
+                error={currentFailure.error}
+                failedAt={currentFailure.at}
+                fallback={t('editor.submit_error')}
+                onRetry={canSubmit ? () => submitMutation.mutate() : undefined}
+                onDismiss={() => onMemory({ submitFailure: null })}
+                testId={
+                  datasourceAccessDenial(currentFailure.error)
+                    ? 'access-denied-alert'
+                    : 'submit-error-notice'
                 }
               />
             )}
@@ -484,7 +485,7 @@ export function EditorTabPane({
           'data-testid': 'break-glass-confirm',
         }}
         confirmLoading={breakGlassMutation.isPending}
-        onCancel={() => setBreakGlassOpen(false)}
+        onCancel={closeBreakGlass}
         onOk={() => breakGlassMutation.mutate()}
       >
         <Alert
@@ -510,6 +511,16 @@ export function EditorTabPane({
           rows={3}
           data-testid="break-glass-justification"
         />
+        {breakGlassMutation.isError && (
+          <div className="u-mt-3">
+            <ApiErrorNotice
+              error={breakGlassMutation.error}
+              fallback={t('editor.break_glass_error')}
+              onDismiss={breakGlassMutation.reset}
+              testId="break-glass-error-notice"
+            />
+          </div>
+        )}
       </Modal>
     </>
   );

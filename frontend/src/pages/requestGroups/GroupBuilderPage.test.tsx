@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import '@/i18n';
+import { networkError } from '@/mocks/problemError';
+import i18n from '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import type { Datasource, RequestGroup, RequestGroupItem } from '@/types/api';
 
@@ -13,12 +14,14 @@ const {
   getRequestGroupMock,
   createRequestGroupMock,
   updateRequestGroupMock,
+  submitRequestGroupMock,
 } = vi.hoisted(() => ({
   listDatasourcesMock: vi.fn(),
   listApiConnectorsMock: vi.fn(),
   getRequestGroupMock: vi.fn(),
   createRequestGroupMock: vi.fn(),
   updateRequestGroupMock: vi.fn(),
+  submitRequestGroupMock: vi.fn(),
 }));
 
 vi.mock('@/api/datasources', () => ({
@@ -42,7 +45,7 @@ vi.mock('@/api/requestGroups', async () => {
     getRequestGroup: getRequestGroupMock,
     createRequestGroup: createRequestGroupMock,
     updateRequestGroup: updateRequestGroupMock,
-    submitRequestGroup: vi.fn(),
+    submitRequestGroup: submitRequestGroupMock,
   };
 });
 
@@ -51,12 +54,19 @@ vi.mock('./GroupMemberEditDrawer', () => ({
   GroupMemberEditDrawer: ({
     member,
     datasources,
+    onChange,
   }: {
     member: { key: string } | null;
     datasources: { name: string }[];
+    onChange: (next: unknown) => void;
   }) =>
     member ? (
-      <div data-testid="drawer-stub">{datasources.map((d) => d.name).join(',')}</div>
+      <div data-testid="drawer-stub">
+        {datasources.map((d) => d.name).join(',')}
+        <button onClick={() => onChange({ ...member, datasourceId: 'ds-1', sqlText: 'select 1' })}>
+          fill step
+        </button>
+      </div>
     ) : null,
 }));
 
@@ -183,6 +193,7 @@ describe('GroupBuilderPage (#559)', () => {
     listApiConnectorsMock.mockReset().mockResolvedValue(pageOf([]));
     getRequestGroupMock.mockReset();
     createRequestGroupMock.mockReset();
+    submitRequestGroupMock.mockReset();
     updateRequestGroupMock.mockReset();
     navigateMock.mockReset();
     useAuthStore.setState({
@@ -231,6 +242,31 @@ describe('GroupBuilderPage (#559)', () => {
         query_params: { dryRun: 'true' },
       }),
     );
+  });
+
+  it('keeps why a submission failed until the group changes, and retries without a second draft (#1512)', async () => {
+    createRequestGroupMock.mockResolvedValue(group());
+    updateRequestGroupMock.mockResolvedValue(group());
+    submitRequestGroupMock.mockRejectedValue(networkError());
+    renderAt('/request-groups/new');
+    fireEvent.mouseOver(await screen.findByRole('button', { name: /Add step/i }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Database query/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'fill step' }));
+    const name = screen.getByPlaceholderText(i18n.t('requestGroups.builder.namePlaceholder'));
+    fireEvent.change(name, { target: { value: 'nightly' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Submit/ }));
+    const notice = await screen.findByTestId('submit-error-notice');
+    expect(notice).toHaveTextContent('Could not reach the AccessFlow server');
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(submitRequestGroupMock).toHaveBeenCalledTimes(2));
+    expect(createRequestGroupMock).toHaveBeenCalledOnce();
+    expect(updateRequestGroupMock.mock.calls[0]![0]).toBe('g-1');
+
+    await screen.findByTestId('submit-error-notice');
+    fireEvent.change(name, { target: { value: 'nightly 2' } });
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
   });
 
   it('redirects non-DRAFT groups back to the detail page', async () => {

@@ -2,6 +2,7 @@ import { App } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dashboardKeys, fetchDigestSubscription, setDigestSubscription } from '@/api/dashboard';
 import { dashboardErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 
 /** The weekly dashboard digest opt-in, shared by the dashboard and the profile page. */
 export function useDigestSubscription() {
@@ -16,10 +17,7 @@ export function useDigestSubscription() {
     onSuccess: (data) => {
       queryClient.setQueryData(dashboardKeys.digestSubscription(), data);
     },
-    // Braces matter: a returned toast is awaited, which keeps the mutation pending until it closes.
-    onError: (err) => {
-      message.error(dashboardErrorMessage(err));
-    },
+    onError: (err) => showApiError(message, err, dashboardErrorMessage),
   });
   return { query, mutation };
 }

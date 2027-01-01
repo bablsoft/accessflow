@@ -13,6 +13,7 @@ import {
 import { dashboardKeys } from '@/api/dashboard';
 import { fmtNum, timeAgo } from '@/utils/dateFormat';
 import { dashboardErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 
 const MINE_FILTERS = { status: 'OPEN' as const, page: 0, size: 10 };
 
@@ -35,12 +36,12 @@ export function AnomalyAlertsWidget() {
   const acknowledge = useMutation({
     mutationFn: (id: string) => acknowledgeMyAnomaly(id),
     onSuccess: invalidate,
-    onError: (err) => message.error(dashboardErrorMessage(err)),
+    onError: (err) => showApiError(message, err, dashboardErrorMessage),
   });
   const dismiss = useMutation({
     mutationFn: (id: string) => dismissMyAnomaly(id),
     onSuccess: invalidate,
-    onError: (err) => message.error(dashboardErrorMessage(err)),
+    onError: (err) => showApiError(message, err, dashboardErrorMessage),
   });
 
   if (anomaliesQuery.isLoading) {

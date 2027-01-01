@@ -8,6 +8,7 @@ import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import type { Permission } from '@/utils/permissions';
 import type { DeploymentVersionHistoryEntry } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { listDeploymentEnvironmentHistoryMock } = vi.hoisted(() => ({
   listDeploymentEnvironmentHistoryMock: vi.fn(),
@@ -329,7 +330,7 @@ describe('EnvironmentHistoryDrawer', () => {
   });
 
   it('surfaces a failed history read instead of claiming there are no deployments', async () => {
-    listDeploymentEnvironmentHistoryMock.mockRejectedValue(new Error('boom'));
+    listDeploymentEnvironmentHistoryMock.mockRejectedValue(problemError('boom'));
     render(
       wrap(
         <EnvironmentHistoryDrawer

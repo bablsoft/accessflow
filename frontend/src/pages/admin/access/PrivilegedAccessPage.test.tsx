@@ -6,6 +6,7 @@ import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import type { PrivilegedAccessPage as PrivilegedAccessPageEnvelope, PrivilegedAccessRow } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { listMock } = vi.hoisted(() => ({ listMock: vi.fn() }));
 
@@ -155,7 +156,7 @@ describe('PrivilegedAccessPage', () => {
   });
 
   it('surfaces a load failure instead of an empty table', async () => {
-    listMock.mockRejectedValue(new Error('boom'));
+    listMock.mockRejectedValue(problemError('boom'));
 
     render(wrap(<PrivilegedAccessPage />));
 

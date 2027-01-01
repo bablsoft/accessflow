@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import '@/i18n';
 import type { ApproverDecision } from '@/utils/reviewApprovers';
 import { ResubmissionBanner, ResubmissionUnavailable } from './ResubmissionBanner';
+import { problemError } from '@/mocks/problemError';
 
 const rejection: ApproverDecision = {
   id: 'd-1',
@@ -66,7 +67,7 @@ describe('ResubmissionBanner (#1458)', () => {
 
 describe('ResubmissionUnavailable', () => {
   it('shows the error of a failed load', () => {
-    render(<ResubmissionUnavailable error={new Error('Query not found')} />);
+    render(<ResubmissionUnavailable error={problemError('Query not found')} />);
     expect(screen.getByText('Query not found')).toBeInTheDocument();
   });
 

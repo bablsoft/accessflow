@@ -408,6 +408,8 @@
     "email_already_exists": "Un utilisateur avec cet e-mail existe déjà.",
     "setup_generic": "Impossible de terminer la configuration. Réessaie.",
     "server_unreachable": "Impossible de joindre le serveur AccessFlow. Réessaie.",
+    "server_unavailable": "Le serveur AccessFlow n’a pas pu traiter la requête. Réessaie dans un instant.",
+    "retry_in": "Réessaie dans {{seconds}} s",
     "review_self_forbidden": "Tu ne peux pas examiner une requête que tu as soumise toi-même.",
     "reviewer_not_eligible": "Tu n'es pas approbateur à cette étape.",
     "review_query_not_pending": "Cette requête n'est plus en attente de revue.",

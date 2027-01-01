@@ -6,6 +6,7 @@ import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import type { JobRegistry, ScheduledJob } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { getJobRegistryMock, listJobExecutionsMock } = vi.hoisted(() => ({
   getJobRegistryMock: vi.fn(),
@@ -144,7 +145,7 @@ describe('JobsPage', () => {
   });
 
   it('shows the load error', async () => {
-    getJobRegistryMock.mockRejectedValue(new Error('boom'));
+    getJobRegistryMock.mockRejectedValue(problemError('boom'));
 
     render(wrap(<JobsPage />));
 

@@ -9,6 +9,7 @@ import '@/i18n';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import { useAuthStore } from '@/store/authStore';
 import type { ApiRequest, QueryStatus } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const mocks = vi.hoisted(() => ({
   getApiRequest: vi.fn(),
@@ -539,7 +540,7 @@ describe('ApiRequestDetailPage', () => {
     render(wrap(<ApiRequestDetailPage />));
     fireEvent.click(await screen.findByText('Download full response'));
     await waitFor(() => expect(revokeUrl).toHaveBeenCalledWith('blob:x'));
-    mocks.downloadApiResponse.mockRejectedValueOnce(new Error('disk full'));
+    mocks.downloadApiResponse.mockRejectedValueOnce(problemError('disk full'));
     fireEvent.click(screen.getByText('Download full response'));
     expect(await screen.findByText('disk full')).toBeInTheDocument();
   });
@@ -687,7 +688,7 @@ describe('ApiRequestDetailPage', () => {
     });
 
     it('reports runs that cannot be loaded', async () => {
-      mocks.listApiRequestOccurrences.mockRejectedValue(new Error('boom'));
+      mocks.listApiRequestOccurrences.mockRejectedValue(problemError('boom'));
       mocks.getApiRequest.mockResolvedValue(series());
       render(wrap(<ApiRequestDetailPage />));
       expect(await screen.findByText('The runs could not be loaded')).toBeInTheDocument();

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { DataChangeEntry, DataChangeRowsPage } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { listChanges, getRows } = vi.hoisted(() => ({ listChanges: vi.fn(), getRows: vi.fn() }));
 
@@ -186,7 +187,7 @@ describe('DataChangesCard', () => {
   it('keeps the loaded page when a later one fails, and tries again when asked', async () => {
     listChanges.mockResolvedValue({ values_readable: true, entries: [{ ...update, row_count: 45 }] });
     getRows.mockResolvedValueOnce({ ...rows, readable_rows: 45 });
-    getRows.mockRejectedValueOnce(new Error('Budget used up.'));
+    getRows.mockRejectedValueOnce(problemError('Budget used up.'));
     renderCard();
     await showRows();
     const pageTwo = () => screen.findByText('2', { selector: '.ant-pagination-item a' });
@@ -283,13 +284,13 @@ describe('DataChangesCard', () => {
   });
 
   it('says why the records or their rows could not be loaded', async () => {
-    getRows.mockRejectedValue(new Error('This record is gone.'));
+    getRows.mockRejectedValue(problemError('This record is gone.'));
     const first = renderCard();
     await showRows();
     expect(await screen.findByRole('alert')).toHaveTextContent('This record is gone.');
     first.unmount();
 
-    listChanges.mockRejectedValue(new Error('Not reachable.'));
+    listChanges.mockRejectedValue(problemError('Not reachable.'));
     renderCard();
     expect(await screen.findByRole('alert')).toHaveTextContent('Not reachable.');
   });

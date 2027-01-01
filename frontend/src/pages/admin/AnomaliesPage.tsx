@@ -18,6 +18,7 @@ import {
 } from '@/api/anomalies';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { adminErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 import { fmtDate, fmtNum, timeAgo } from '@/utils/dateFormat';
 import { userDisplay } from '@/utils/userDisplay';
 import { ANOMALY_STATUSES, anomalyStatusLabel, enumOptions } from '@/utils/enumLabels';
@@ -86,7 +87,7 @@ export default function AnomaliesPage() {
       message.success(t('anomalies.acknowledge_success'));
       invalidate();
     },
-    onError: (err) => message.error(adminErrorMessage(err)),
+    onError: (err) => showApiError(message, err, adminErrorMessage),
   });
 
   const dismiss = useMutation({
@@ -95,7 +96,7 @@ export default function AnomaliesPage() {
       message.success(t('anomalies.dismiss_success'));
       invalidate();
     },
-    onError: (err) => message.error(adminErrorMessage(err)),
+    onError: (err) => showApiError(message, err, adminErrorMessage),
   });
 
   const confirmAcknowledge = (record: BehaviorAnomaly) => {

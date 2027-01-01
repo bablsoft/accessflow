@@ -8,6 +8,7 @@ import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import type { Permission } from '@/utils/permissions';
 import type { DeploymentEnvironmentVersion, DeploymentVersionDrift } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { listDeploymentEnvironmentVersionsMock, listDeploymentPipelinesMock } = vi.hoisted(() => ({
   listDeploymentEnvironmentVersionsMock: vi.fn(),
@@ -258,7 +259,7 @@ describe('DeploymentVersionsPage', () => {
   });
 
   it('surfaces a load failure instead of an empty table', async () => {
-    listDeploymentEnvironmentVersionsMock.mockRejectedValue(new Error('boom'));
+    listDeploymentEnvironmentVersionsMock.mockRejectedValue(problemError('boom'));
     render(wrap(<DeploymentVersionsPage />));
 
     expect(

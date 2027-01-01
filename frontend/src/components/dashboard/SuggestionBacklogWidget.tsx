@@ -13,6 +13,7 @@ import {
 } from '@/api/dashboard';
 import { optimizationTypeLabel } from '@/utils/enumLabels';
 import { dashboardErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 import type { DashboardSuggestion } from '@/types/api';
 
 /** Actionable AI optimization suggestions drawn from the user's analyses; dismissable (AF-498). */
@@ -34,7 +35,7 @@ export function SuggestionBacklogWidget() {
       void queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() });
       message.success(t('dashboard.suggestions.dismissed'));
     },
-    onError: (err) => message.error(dashboardErrorMessage(err)),
+    onError: (err) => showApiError(message, err, dashboardErrorMessage),
   });
 
   const openInEditor = (s: DashboardSuggestion) => {

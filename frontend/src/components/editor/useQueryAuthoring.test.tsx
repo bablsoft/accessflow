@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ReactNode } from 'react';
 import type { Datasource, QueryTemplate } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 import '@/i18n';
 
 const { analyzeOnlyMock, dryRunQueryMock, evaluateSqlReviewMock } = vi.hoisted(() => ({
@@ -220,6 +221,53 @@ describe('useQueryAuthoring', () => {
     expect(result.current.templatesOpen).toBe(false);
   });
 
+  it('keeps why a run failed for the SQL and datasource it was about, and brings its panel up', async () => {
+    const error = problemError('AI is down', 503);
+    analyzeOnlyMock.mockRejectedValue(error);
+    dryRunQueryMock.mockRejectedValue(problemError('No plan', 422));
+    const { result, rerender } = setup(baseDs, ' select 1 ');
+
+    act(() => result.current.dryRun());
+    await waitFor(() => expect(result.current.dryRunFailure).not.toBeNull());
+    expect(result.current.rightPanel).toBe('plan');
+    act(() => result.current.analyze());
+    await waitFor(() => expect(result.current.analyzeFailure?.error).toBe(error));
+    expect(result.current.rightPanel).toBe('ai');
+    expect(result.current.analyzeFailure).toMatchObject({ sql: 'select 1', datasourceId: 'ds-1' });
+
+    rerender({ sql: 'select 2' });
+    expect(result.current.analyzeFailure).toBeNull();
+    expect(result.current.dryRunFailure).toBeNull();
+    rerender({ sql: 'select 1' });
+    act(() => result.current.dismissAnalyzeFailure());
+    act(() => result.current.dismissDryRunFailure());
+    expect(result.current.analyzeFailure).toBeNull();
+    expect(result.current.dryRunFailure).toBeNull();
+  });
+
+  it('says it in a toast only when the host is gone by the time a run fails', async () => {
+    let fail = (_: Error) => {};
+    analyzeOnlyMock.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+    const error = vi.fn();
+    vi.spyOn(App, 'useApp').mockReturnValue({ message: { error } } as never);
+    try {
+      const first = setup(baseDs, 'select 1');
+      act(() => first.result.current.analyze());
+      await waitFor(() => expect(analyzeOnlyMock).toHaveBeenCalledOnce());
+      await act(async () => fail(problemError('AI is down', 503)));
+      await waitFor(() => expect(first.result.current.analyzeFailure).not.toBeNull());
+      expect(error).not.toHaveBeenCalled();
+
+      act(() => first.result.current.analyze());
+      await waitFor(() => expect(analyzeOnlyMock).toHaveBeenCalledTimes(2));
+      first.unmount();
+      await act(async () => fail(problemError('AI is down', 503)));
+      await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('AI is down'));
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('clears a failed analysis on the next edit so the empty prompt returns', async () => {
     analyzeOnlyMock.mockRejectedValue(new Error('boom'));
     dryRunQueryMock.mockRejectedValue(new Error('boom'));
@@ -242,9 +290,11 @@ describe('useQueryAuthoring', () => {
       analyzing: false,
       analysis,
       analyzedSql: 'select 1',
+      analyzeFailure: null,
       dryRunning: false,
       dryRunResult: dryRun,
       dryRunSql: 'select 1',
+      dryRunFailure: null,
       syntax: 'json',
       rightPanel: 'plan',
     } as unknown as AuthoringState;

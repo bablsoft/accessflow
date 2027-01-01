@@ -128,12 +128,8 @@ test.describe.serial('query submission from /editor', () => {
 
   // ── 3. Malformed SQL — backend returns 422 INVALID_SQL ───────────────────────────
   //
-  // Today the editor surfaces a toast on 422 INVALID_SQL (the generic
-  // `editor.submit_error` from QueryEditorPage.tsx:76-79). The issue spec for
-  // #264 asks for an inline gutter / line-column banner instead — that's a
-  // separate frontend feature outside this E2E coverage task. Update this
-  // assertion when that lands.
-  test('malformed SQL renders the submit-error toast and stays on /editor', async ({
+  // The reason stays above the submit button until the statement changes (#1512).
+  test('malformed SQL keeps the reason on screen until the statement changes', async ({
     page,
   }) => {
     if (!datasource) throw new Error('datasource not created in beforeAll');
@@ -162,15 +158,18 @@ test.describe.serial('query submission from /editor', () => {
     const body = (await response.json()) as { error?: string };
     expect(body.error).toBe('INVALID_SQL');
 
-    // submitMutation.onError surfaces the backend ProblemDetail `detail` via
-    // showApiError + apiErrorMessage (AF-556); the 422 INVALID_SQL detail is the
-    // localized `error.sql_parse_failed` = "Failed to parse SQL".
-    await expect(page.getByText('Failed to parse SQL')).toBeVisible({
-      timeout: 5_000,
-    });
+    // The localized `detail` of the 422 ("error.sql_parse_failed").
+    const notice = page.getByTestId('submit-error-notice');
+    await expect(notice).toContainText('Failed to parse SQL');
+    // A toast would be gone by now.
+    await page.waitForTimeout(4_000);
+    await expect(notice).toBeVisible();
 
     // URL did not change.
     expect(new URL(page.url()).pathname).toBe('/editor');
+
+    await typeInEditor(page, 'C');
+    await expect(notice).toHaveCount(0);
   });
 
   // ── 4. Empty datasource list — empty state, no Submit button ─────────────────────

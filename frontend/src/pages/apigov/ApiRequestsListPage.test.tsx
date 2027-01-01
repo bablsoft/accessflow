@@ -7,6 +7,7 @@ import { App as AntdApp } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import type { ApiRequest } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { listApiRequests, listApiConnectors, executeApiRequest } = vi.hoisted(() => ({
   executeApiRequest: vi.fn(),
@@ -111,7 +112,7 @@ describe('ApiRequestsListPage — throttled requests (#974)', () => {
 
   it('keeps the error toast for other execute failures', async () => {
     listApiRequests.mockResolvedValue({ content: [request({ id: 'r-8-xxxxxxx' })], page: 0, size: 20, total_elements: 1, total_pages: 1 });
-    executeApiRequest.mockRejectedValue(new Error('Upstream failed'));
+    executeApiRequest.mockRejectedValue(problemError('Upstream failed'));
     render(wrap(<ApiRequestsListPage />));
     fireEvent.click(await screen.findByText('Execute'));
     expect(await screen.findByText('Upstream failed')).toBeInTheDocument();

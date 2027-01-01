@@ -7,6 +7,7 @@ import i18n from '@/i18n';
 import { QueryResultsTable } from './QueryResultsTable';
 import { resultExportKeys } from '@/api/resultExport';
 import type { ExportDecision, QueryResultsPage } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { getQueryResultsMock, fetchExportDecisionMock, downloadResultExportMock, downloadBlobMock } =
   vi.hoisted(() => ({
@@ -198,7 +199,7 @@ describe('QueryResultsTable', () => {
   it('surfaces an error toast when the export fails', async () => {
     getQueryResultsMock.mockResolvedValue(page({}));
     fetchExportDecisionMock.mockResolvedValue(decision({}));
-    downloadResultExportMock.mockRejectedValue(new Error('boom'));
+    downloadResultExportMock.mockRejectedValue(problemError('boom'));
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: /export/i }));
     fireEvent.click(await screen.findByText(/export csv/i));
@@ -242,7 +243,7 @@ describe('QueryResultsTable', () => {
       renderTable();
       await screen.findByRole('cell', { name: '1' });
       expect(copyRow()).toHaveLength(0);
-      await act(async () => fail(new Error('nope')));
+      await act(async () => fail(problemError('nope')));
       expect(copyRow()).toHaveLength(0);
     });
 
