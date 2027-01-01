@@ -316,7 +316,8 @@
           <ul>
             <li><strong>Invite via email</strong> — the main half of the button. Opens
               <em>Invite a teammate</em>: <strong>Email</strong>, an optional <strong>Display
-              name</strong>, and a <strong>Role</strong>. <strong>Send invitation</strong> emails
+              name</strong>, a <strong>Role</strong> and, if you can manage groups,
+              <strong>Groups</strong>. <strong>Send invitation</strong> emails
               them a link they use to set their own password. This is the path you want on a real
               deployment.</li>
             <li><strong>Create with password</strong> — behind the small arrow. Opens <em>Invite
@@ -348,10 +349,9 @@
             <figcaption>Sidebar → <em>Identity &amp; access</em> → <strong>Users</strong>, with the create-with-password form open.</figcaption>
           </figure>
           <div class="docs-callout info">
-            <strong>Searching does not span pages.</strong> The search box and the role and provider
-            filters narrow the page you are looking at, twenty users at a time — they are not a
-            server-side search. On a large directory, page to the user rather than expecting the box
-            to find them.
+            <strong>Not every filter spans pages.</strong> The search box looks through every user.
+            The role and provider filters narrow only the page you are looking at, twenty users at a
+            time, so on a large directory search by name or email instead.
           </div>
         </section>
 
@@ -503,7 +503,7 @@
             access and leaving it is what removes it.
           </p>
           <p>
-            You can choose groups when you invite someone, so they have access from their first
+            If you can manage groups, you can choose some when you invite a person, so they have access from their first
             sign-in. For a group that everyone should be in, turn on <strong>Default for new
             users</strong> on the group: everyone you add from then on joins it, and existing users
             stay as they are.

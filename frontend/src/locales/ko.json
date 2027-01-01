@@ -2320,8 +2320,8 @@
         "clear_selection": "선택 해제",
         "bulk_resent": "다시 보낸 초대: {{count}}건",
         "bulk_revoked": "회수한 초대: {{count}}건",
-        "bulk_resend_summary": "다시 보냄: {{done}} · 건너뜀: {{skipped}}",
-        "bulk_revoke_summary": "회수함: {{done}} · 건너뜀: {{skipped}}",
+        "bulk_resend_summary": "다시 보냄: {{done}} · 실패: {{failed}}",
+        "bulk_revoke_summary": "회수함: {{done}} · 실패: {{failed}}",
         "bulk_revoke_confirm_title": "선택한 초대를 회수할까요?",
         "bulk_revoke_confirm_body": "선택됨: {{count}}. 해당 초대 링크가 더 이상 작동하지 않습니다.",
         "load_error": "초대를 불러오지 못했습니다",
@@ -2331,7 +2331,8 @@
         "label_groups": "그룹",
         "groups_placeholder": "선택 사항",
         "groups_default_hint": "기본 그룹에도 추가됨: {{groups}}",
-        "groups_load_error": "그룹을 불러오지 못해 그룹 없는 초대만 보낼 수 있습니다. {{reason}}"
+        "groups_load_error": "그룹을 불러오지 못해 그룹 없는 초대만 보낼 수 있습니다. {{reason}}",
+        "bulk_resend_uncertain": "서버가 응답하지 않았습니다. 이메일은 이미 발송되었을 수 있습니다. 다시 보내기 전에 새 만료 날짜를 확인하세요."
       }
     },
     "audit": {

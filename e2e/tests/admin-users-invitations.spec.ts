@@ -373,8 +373,8 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     }
 
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    // The search runs on the server and narrows the table to the two rows of this run.
-    await openInvitations(page, `&q=${encodeURIComponent('e2e-bulk-')}`);
+    // The search runs on the server; the newest invitations come first.
+    await openInvitations(page, '&q=e2e-bulk-');
     for (const email of emails) {
       await page.getByRole('checkbox', { name: `Select ${email}` }).check();
     }
@@ -384,7 +384,9 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     const confirmDialog = page
       .getByRole('dialog')
       .filter({ hasText: 'Revoke the selected invitations?' });
-    await expect(confirmDialog).toBeVisible({ timeout: 10_000 });
+    await expect(confirmDialog).toContainText('Selected: 2. Their invitation links', {
+      timeout: 10_000,
+    });
     await confirmDialog.getByRole('button', { name: 'Revoke' }).click();
 
     await expect(page.getByText('Invitations revoked: 2', { exact: true })).toBeVisible({

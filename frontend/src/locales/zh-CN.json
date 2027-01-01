@@ -2259,8 +2259,8 @@
         "clear_selection": "清除选择",
         "bulk_resent": "已重新发送的邀请：{{count}}",
         "bulk_revoked": "已撤销的邀请：{{count}}",
-        "bulk_resend_summary": "已重新发送：{{done}} · 已跳过：{{skipped}}",
-        "bulk_revoke_summary": "已撤销：{{done}} · 已跳过：{{skipped}}",
+        "bulk_resend_summary": "已重新发送：{{done}} · 失败：{{failed}}",
+        "bulk_revoke_summary": "已撤销：{{done}} · 失败：{{failed}}",
         "bulk_revoke_confirm_title": "撤销所选邀请？",
         "bulk_revoke_confirm_body": "已选择：{{count}}。这些邀请链接将停止工作。",
         "load_error": "无法加载邀请",
@@ -2270,7 +2270,8 @@
         "label_groups": "用户组",
         "groups_placeholder": "可选",
         "groups_default_hint": "还会加入默认用户组：{{groups}}",
-        "groups_load_error": "无法加载用户组，因此只能发送不含用户组的邀请。{{reason}}"
+        "groups_load_error": "无法加载用户组，因此只能发送不含用户组的邀请。{{reason}}",
+        "bulk_resend_uncertain": "服务器没有响应。邮件可能已经发送。重新发送前请检查新的过期时间。"
       }
     },
     "audit": {

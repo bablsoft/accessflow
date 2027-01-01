@@ -2259,8 +2259,8 @@
         "clear_selection": "Մաքրել ընտրությունը",
         "bulk_resent": "Կրկին ուղարկված հրավերներ՝ {{count}}",
         "bulk_revoked": "Հետ կանչված հրավերներ՝ {{count}}",
-        "bulk_resend_summary": "Կրկին ուղարկված՝ {{done}} · Բաց թողնված՝ {{skipped}}",
-        "bulk_revoke_summary": "Հետ կանչված՝ {{done}} · Բաց թողնված՝ {{skipped}}",
+        "bulk_resend_summary": "Կրկին ուղարկված՝ {{done}} · Ձախողված՝ {{failed}}",
+        "bulk_revoke_summary": "Հետ կանչված՝ {{done}} · Ձախողված՝ {{failed}}",
         "bulk_revoke_confirm_title": "Հետ կանչե՞լ ընտրված հրավերները։",
         "bulk_revoke_confirm_body": "Ընտրված է՝ {{count}}։ Դրանց հրավերի հղումներն այլևս չեն աշխատի։",
         "load_error": "Չհաջողվեց բեռնել հրավերները",
@@ -2270,7 +2270,8 @@
         "label_groups": "Խմբեր",
         "groups_placeholder": "Ոչ պարտադիր",
         "groups_default_hint": "Միանում է նաև լռելյայն խմբերին՝ {{groups}}",
-        "groups_load_error": "Չհաջողվեց բեռնել խմբերը, ուստի կարելի է ուղարկել միայն առանց խմբերի հրավեր։ {{reason}}"
+        "groups_load_error": "Չհաջողվեց բեռնել խմբերը, ուստի կարելի է ուղարկել միայն առանց խմբերի հրավեր։ {{reason}}",
+        "bulk_resend_uncertain": "Սերվերը չպատասխանեց։ Նամակները, հնարավոր է, ուղարկվել են։ Նախքան կրկին ուղարկելը ստուգեք ժամկետի նոր ամսաթվերը։"
       }
     },
     "audit": {

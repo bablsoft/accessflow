@@ -332,7 +332,7 @@
     "invite": {
       "email_required": "L'e-mail est obligatoire.",
       "role_required": "Le rôle est obligatoire.",
-      "groups_max": "Choisis au maximum {{max}} groupes."
+      "groups_max": "Choisissez au maximum {{max}} groupes."
     },
     "slack": {
       "app_id_required": "L'ID de l'application est obligatoire",
@@ -2259,18 +2259,19 @@
         "clear_selection": "Effacer la sélection",
         "bulk_resent": "Invitations renvoyées : {{count}}",
         "bulk_revoked": "Invitations révoquées : {{count}}",
-        "bulk_resend_summary": "Renvoyées : {{done}} · Ignorées : {{skipped}}",
-        "bulk_revoke_summary": "Révoquées : {{done}} · Ignorées : {{skipped}}",
+        "bulk_resend_summary": "Renvoyées : {{done}} · Échecs : {{failed}}",
+        "bulk_revoke_summary": "Révoquées : {{done}} · Échecs : {{failed}}",
         "bulk_revoke_confirm_title": "Révoquer les invitations sélectionnées ?",
         "bulk_revoke_confirm_body": "Sélection : {{count}}. Leurs liens d'invitation cesseront de fonctionner.",
         "load_error": "Échec du chargement des invitations",
         "empty_title": "Aucune invitation pour le moment",
-        "empty_description": "Invite des personnes par e-mail. Leurs invitations apparaissent ici, même après avoir été acceptées.",
-        "empty_filtered": "Aucune invitation ne correspond à ta recherche ou à ton filtre.",
+        "empty_description": "Invitez des personnes par e-mail. Leurs invitations apparaissent ici, même après avoir été acceptées.",
+        "empty_filtered": "Aucune invitation ne correspond à votre recherche ou à votre filtre.",
         "label_groups": "Groupes",
         "groups_placeholder": "Facultatif",
         "groups_default_hint": "Rejoint aussi les groupes par défaut : {{groups}}",
-        "groups_load_error": "Les groupes n'ont pas pu être chargés : seule une invitation sans groupe peut être envoyée. {{reason}}"
+        "groups_load_error": "Les groupes n'ont pas pu être chargés : seule une invitation sans groupe peut être envoyée. {{reason}}",
+        "bulk_resend_uncertain": "Aucune réponse du serveur. Les e-mails ont peut-être été envoyés. Vérifiez les nouvelles dates d'expiration avant de renvoyer."
       }
     },
     "audit": {
@@ -3007,7 +3008,7 @@
       },
       "member_service_account_hint": "Compte de service",
       "default_label": "Par défaut pour les nouveaux utilisateurs",
-      "default_hint": "Les nouveaux utilisateurs rejoignent ce groupe à leur création. Les utilisateurs existants ne changent pas. Évite les groupes qu'un fournisseur d'identité attribue aussi."
+      "default_hint": "Les nouveaux utilisateurs rejoignent ce groupe à leur création. Les utilisateurs existants ne changent pas. Évitez les groupes qu'un fournisseur d'identité attribue aussi."
     },
     "datasource_health": {
       "title": "Santé des sources de données",

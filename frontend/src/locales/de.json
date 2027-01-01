@@ -332,7 +332,7 @@
     "invite": {
       "email_required": "E-Mail ist erforderlich.",
       "role_required": "Rolle ist erforderlich.",
-      "groups_max": "Wähle höchstens {{max}} Gruppen aus."
+      "groups_max": "Wählen Sie höchstens {{max}} Gruppen aus."
     },
     "slack": {
       "app_id_required": "App-ID ist erforderlich",
@@ -2259,18 +2259,19 @@
         "clear_selection": "Auswahl aufheben",
         "bulk_resent": "Einladungen erneut gesendet: {{count}}",
         "bulk_revoked": "Einladungen widerrufen: {{count}}",
-        "bulk_resend_summary": "Erneut gesendet: {{done}} · Übersprungen: {{skipped}}",
-        "bulk_revoke_summary": "Widerrufen: {{done}} · Übersprungen: {{skipped}}",
+        "bulk_resend_summary": "Erneut gesendet: {{done}} · Fehlgeschlagen: {{failed}}",
+        "bulk_revoke_summary": "Widerrufen: {{done}} · Fehlgeschlagen: {{failed}}",
         "bulk_revoke_confirm_title": "Ausgewählte Einladungen widerrufen?",
         "bulk_revoke_confirm_body": "Ausgewählt: {{count}}. Die Einladungslinks funktionieren anschließend nicht mehr.",
         "load_error": "Einladungen konnten nicht geladen werden",
         "empty_title": "Noch keine Einladungen",
-        "empty_description": "Lade Personen per E-Mail ein. Ihre Einladungen erscheinen hier, auch nachdem sie angenommen wurden.",
-        "empty_filtered": "Keine Einladung entspricht deiner Suche oder deinem Filter.",
+        "empty_description": "Laden Sie Personen per E-Mail ein. Ihre Einladungen erscheinen hier, auch nachdem sie angenommen wurden.",
+        "empty_filtered": "Keine Einladung entspricht Ihrer Suche oder Ihrem Filter.",
         "label_groups": "Gruppen",
         "groups_placeholder": "Optional",
         "groups_default_hint": "Tritt außerdem den Standardgruppen bei: {{groups}}",
-        "groups_load_error": "Die Gruppen konnten nicht geladen werden. Es kann nur eine Einladung ohne Gruppen gesendet werden. {{reason}}"
+        "groups_load_error": "Die Gruppen konnten nicht geladen werden. Es kann nur eine Einladung ohne Gruppen gesendet werden. {{reason}}",
+        "bulk_resend_uncertain": "Keine Antwort vom Server. Die E-Mails wurden möglicherweise trotzdem gesendet. Prüfen Sie die neuen Ablaufdaten, bevor Sie erneut senden."
       }
     },
     "audit": {
@@ -3007,7 +3008,7 @@
       },
       "member_service_account_hint": "Service-Account",
       "default_label": "Standard für neue Benutzer",
-      "default_hint": "Neue Benutzer treten dieser Gruppe bei, wenn sie angelegt werden. Bestehende Benutzer bleiben unverändert. Vermeide Gruppen, die auch ein Identity Provider zuweist."
+      "default_hint": "Neue Benutzer treten dieser Gruppe bei, wenn sie angelegt werden. Bestehende Benutzer bleiben unverändert. Vermeiden Sie Gruppen, die auch ein Identity Provider zuweist."
     },
     "datasource_health": {
       "title": "Datenquellen-Zustand",

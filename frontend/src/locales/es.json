@@ -2259,8 +2259,8 @@
         "clear_selection": "Borrar selección",
         "bulk_resent": "Invitaciones reenviadas: {{count}}",
         "bulk_revoked": "Invitaciones revocadas: {{count}}",
-        "bulk_resend_summary": "Reenviadas: {{done}} · Omitidas: {{skipped}}",
-        "bulk_revoke_summary": "Revocadas: {{done}} · Omitidas: {{skipped}}",
+        "bulk_resend_summary": "Reenviadas: {{done}} · Fallidas: {{failed}}",
+        "bulk_revoke_summary": "Revocadas: {{done}} · Fallidas: {{failed}}",
         "bulk_revoke_confirm_title": "¿Revocar las invitaciones seleccionadas?",
         "bulk_revoke_confirm_body": "Seleccionadas: {{count}}. Sus enlaces de invitación dejarán de funcionar.",
         "load_error": "No se pudieron cargar las invitaciones",
@@ -2270,7 +2270,8 @@
         "label_groups": "Grupos",
         "groups_placeholder": "Opcional",
         "groups_default_hint": "También se une a los grupos predeterminados: {{groups}}",
-        "groups_load_error": "No se pudieron cargar los grupos, así que solo se puede enviar una invitación sin grupos. {{reason}}"
+        "groups_load_error": "No se pudieron cargar los grupos, así que solo se puede enviar una invitación sin grupos. {{reason}}",
+        "bulk_resend_uncertain": "El servidor no respondió. Es posible que los correos se hayan enviado. Comprueba las nuevas fechas de caducidad antes de reenviar."
       }
     },
     "audit": {

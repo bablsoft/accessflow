@@ -2320,8 +2320,8 @@
         "clear_selection": "Clear selection",
         "bulk_resent": "Invitations resent: {{count}}",
         "bulk_revoked": "Invitations revoked: {{count}}",
-        "bulk_resend_summary": "Resent: {{done}} · Skipped: {{skipped}}",
-        "bulk_revoke_summary": "Revoked: {{done}} · Skipped: {{skipped}}",
+        "bulk_resend_summary": "Resent: {{done}} · Failed: {{failed}}",
+        "bulk_revoke_summary": "Revoked: {{done}} · Failed: {{failed}}",
         "bulk_revoke_confirm_title": "Revoke the selected invitations?",
         "bulk_revoke_confirm_body": "Selected: {{count}}. Their invitation links will stop working.",
         "load_error": "Failed to load invitations",
@@ -2331,7 +2331,8 @@
         "label_groups": "Groups",
         "groups_placeholder": "Optional",
         "groups_default_hint": "Also joins the default groups: {{groups}}",
-        "groups_load_error": "The groups could not be loaded, so only an invitation without groups can be sent. {{reason}}"
+        "groups_load_error": "The groups could not be loaded, so only an invitation without groups can be sent. {{reason}}",
+        "bulk_resend_uncertain": "No answer from the server. The emails may still have been sent. Check the new expiry dates before you resend."
       }
     },
     "audit": {

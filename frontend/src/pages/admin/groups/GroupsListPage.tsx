@@ -216,9 +216,12 @@ export function GroupsListPage() {
         open={createOpen}
         destroyOnHidden
         onCancel={() => {
+          // Not while saving: a refusal belongs to this form.
+          if (createMutation.isPending) return;
           setCreateOpen(false);
           createForm.resetFields();
         }}
+        cancelButtonProps={{ disabled: createMutation.isPending }}
         onOk={() => {
           createForm
             .validateFields()
@@ -239,9 +242,12 @@ export function GroupsListPage() {
         open={!!editingGroup}
         destroyOnHidden
         onCancel={() => {
+          // Not while saving: a refusal belongs to this form.
+          if (updateMutation.isPending) return;
           setEditingGroup(null);
           editForm.resetFields();
         }}
+        cancelButtonProps={{ disabled: updateMutation.isPending }}
         onOk={() => {
           editForm
             .validateFields()

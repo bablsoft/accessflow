@@ -255,6 +255,7 @@ export default defineConfig({
         'src/pages/admin/groups/GroupFormFields.tsx',
         'src/pages/admin/users/InvitationsTab.tsx',
         'src/pages/admin/users/InviteByEmailModal.tsx',
+        'src/pages/admin/users/useInvitationBulkAction.ts',
         'src/pages/admin/routingSimulationSummary.ts',
         'src/components/policies/policyImpact.ts',
         'src/components/policies/decisionTraceDetails.ts',

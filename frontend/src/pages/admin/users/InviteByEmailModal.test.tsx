@@ -1,3 +1,4 @@
+import { Fragment, StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
@@ -76,18 +77,21 @@ function signInWith(permissions: string[]) {
 
 const onClose = vi.fn();
 
-function open() {
+function open(strict = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  const Wrapper = strict ? StrictMode : Fragment;
   return render(
-    <QueryClientProvider client={client}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntdApp>
-          <InviteByEmailModal open onClose={onClose} />
-        </AntdApp>
-      </ConfigProvider>
-    </QueryClientProvider>,
+    <Wrapper>
+      <QueryClientProvider client={client}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <AntdApp>
+            <InviteByEmailModal open onClose={onClose} />
+          </AntdApp>
+        </ConfigProvider>
+      </QueryClientProvider>
+    </Wrapper>,
   );
 }
 
@@ -180,6 +184,22 @@ describe('InviteByEmailModal', () => {
       expect(onClose).not.toHaveBeenCalled();
     },
   );
+
+  it('cannot be closed while the answer is outstanding', async () => {
+    createInvitation.mockReturnValue(new Promise(() => undefined));
+    open();
+    await screen.findByText('Analyst');
+    typeEmail('new@example.com');
+    send();
+    await waitFor(() => expect(screen.getByText('Cancel').closest('button')).toBeDisabled());
+    fireEvent.click(document.querySelector('.ant-modal-close')!);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('preselects the role in strict mode too', async () => {
+    open(true);
+    expect(await screen.findByText('Analyst')).toBeInTheDocument();
+  });
 
   it("shows the server's reason for any other refusal and stays open", async () => {
     createInvitation.mockRejectedValue(

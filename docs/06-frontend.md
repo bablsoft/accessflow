@@ -222,7 +222,8 @@ accessflow-ui/
 │   │   │   └── DatasourceSettingsPage.tsx
 │   │   │
 │   │   └── admin/
-│   │       ├── UsersPage.tsx
+│   │       ├── UsersPage.tsx         # Header, tabs and create / invite modals; the lists are in users/
+│   │       ├── users/                # UsersTab, InvitationsTab, InviteByEmailModal, useInvitationBulkAction (#1493)
 │   │       ├── AuditLogPage.tsx
 │   │       ├── AuditSinksPage.tsx    # External SIEM/WORM audit sinks (#628)
 │   │       ├── AnomaliesPage.tsx     # Behavioural anomaly detection (UBA — AF-383)
@@ -719,7 +720,7 @@ and **Who has access** (either permission, so an auditor lands on the reverse in
   result shorter at run time. Nothing is merged or clamped client-side. `AuditLogPage`'s filter list
   gained `EFFECTIVE_PERMISSION_VIEWED`. Mounted in two places, both gated on `DATASOURCE_PERMISSION_MANAGE`: an
   **Effective access** tab on `DatasourceSettingsPage`, and an **Effective access** row action on
-  `UsersPage` opening `components/admin/UserEffectiveAccessDrawer.tsx` (there is no user detail page).
+  `users/UsersTab` opening `components/admin/UserEffectiveAccessDrawer.tsx` (there is no user detail page).
 - **Enum values in details.** Enum-valued detail keys (`query_type`, `action`, `status`,
   `risk_level`, `row_cap_source`) go through `enumLabels`. Each contributing grant line also names
   its row limit when it sets one (#946). Masking entries (the MASKING step's `policies`, the API
@@ -1908,10 +1909,10 @@ page) keep their state in the URL, so a reload, back navigation and a pasted lin
 - **`useLastPageFallback`** moves a page past the end to the last one, and returns `true` meanwhile so
   that the page shows its skeleton.
 - **`useLoadFailure(query)`** (#1511) returns `{ error, retrying, retry }` when the query's read
-  failed, else `null`. The queries list and the Queries tab of the review hub pass it to `LoadError`,
+  failed, else `null`. The queries list, the invitations list and the Queries tab of the review hub pass it to `LoadError`,
   which shows the server's `detail` and **Retry**. Do not test `isError` for this: a query without
   data goes back to `pending` (or to its placeholder data) as soon as it is read again, and the
-  realtime bridge invalidates both lists on query events, so the error would give way to a skeleton
+  realtime bridge invalidates the two query lists on query events, so the error would give way to a skeleton
   on every event. The hook keeps the error until a read succeeds; **Retry** is busy meanwhile. A page
   or filter not read before starts with the skeleton. With no rows, only the error shows, never an
   empty table or *All caught up*. When a refresh fails, the rows already loaded stay, below the error.
@@ -2439,9 +2440,9 @@ The primary action button is a `Dropdown.Button` — the default click sends an 
 
 The page has two tabs (#1493), deep-linkable as `?tab=users` (the default) and `?tab=invitations`: `pages/admin/users/UsersTab.tsx` and `InvitationsTab.tsx`. Both lists keep `q` and `page` in the URL under the same names, so only the open tab is mounted (`destroyOnHidden`) and switching tabs keeps nothing but `tab`.
 
-**Invitations tab.** A server-paginated list of every invitation, newest first, with its status (*Pending*, *Expired*, *Accepted*, *Revoked*), role and groups. `status`, `q` (email) and `page` are server-side. No `sort` is sent, because the endpoint's default carries the tie-breaker. Each row can be resent (`POST …/invitations/{id}/resend`) or revoked (`DELETE …/invitations/{id}`) while it is pending or expired. Only such rows can be selected, and **Resend selected** / **Revoke selected** cover the selected rows on the current page (`POST …/invitations/bulk-action`). If the server skips some of them, an alert above the table names each with its reason; the reasons are not put in the rows, because a skipped row may be gone after the refetch. The list is refetched after a failed bulk call too: a proxy can time out while the server still finishes the batch.
+**Invitations tab.** A server-paginated list of every invitation, newest first, with its status (*Pending*, *Expired*, *Accepted*, *Revoked*), role and groups. `status`, `q` (email) and `page` are server-side. No `sort` is sent, because the endpoint's default carries the tie-breaker. Each row can be resent (`POST …/invitations/{id}/resend`) or revoked (`DELETE …/invitations/{id}`) while it is pending or expired. Only such rows can be selected, and **Resend selected** / **Revoke selected** cover the selected rows on the current page (`POST …/invitations/bulk-action`). If some of them fail, a toast gives the numbers and an alert above the table names each with its reason; the reasons are not put in the rows, because such a row may be gone after the refetch. The bulk call and its result are held by `UsersPage` (`useInvitationBulkAction`), so they survive a tab switch. The list is refetched after a failed call too: a proxy can time out while the server still finishes the batch. After such a resend the selection is cleared and the admin is asked to check the expiry dates first, because a second resend breaks the links of the first.
 
-**Invite modal** (`InviteByEmailModal.tsx`). **Groups** (at most 20, matching the backend) is shown only with `GROUP_MANAGE`, which the server requires for a non-empty `group_ids` and for the group list itself. Below the field are the names of the [default groups](05-backend.md#default-groups-for-new-users-1490) that the person joins in any case. The two 409s about the address (`INVITATION_EMAIL_ALREADY_MEMBER`, `DUPLICATE_PENDING_INVITATION`) show on the email field and the modal stays open.
+**Invite modal** (`InviteByEmailModal.tsx`). **Groups** (at most 20, matching the backend) is shown only with `GROUP_MANAGE`, which the server requires for a non-empty `group_ids` and for the group list itself. Below the field are the names of the [default groups](05-backend.md#default-groups-for-new-users-1490) that the person also joins. A default group that an identity provider claimed over SCIM later is named too, although it is skipped: the API does not return the external id. The two 409s about the address (`INVITATION_EMAIL_ALREADY_MEMBER`, `DUPLICATE_PENDING_INVITATION`) show on the email field and the modal stays open.
 
 The **Edit user** modal includes an **Attributes** key/value editor (AF-380, a `Form.List`) bound to `users.attributes`. Current values are loaded via `GET /admin/users/{id}/attributes` (`getUserAttributes`) and saved through the existing `PUT /admin/users/{id}` with the `attributes` field. These attributes resolve in row-security predicates as `:user.<key>` (up to 50 entries; key ≤ 128, value ≤ 512 chars — validation parity with the backend).
 
@@ -2453,8 +2454,8 @@ Every user row's action menu has a **Data usage** item (#942) that opens `compon
 groups (name → link to detail, description, `member_count`, `created_at`) with create / edit
 (`Modal` + the shared `GroupFormFields.tsx`: `name` `1–128`, `description` `max 512`, and the
 **Default for new users** switch, `default_for_new_users`) and `Popconfirm` delete. A default group
-carries a tag in the list and on its detail page. The server refuses to mark a group that an identity
-provider manages over SCIM (409 `USER_GROUP_DEFAULT_SCIM_MANAGED`); the reason shows on the switch. Clicking a
+carries a tag in the list and on its detail page. The server refuses to mark a group that has a SCIM
+`externalId` (409 `USER_GROUP_DEFAULT_SCIM_MANAGED`); the reason shows on the switch. Clicking a
 group name opens `GroupDetailPage` (`/admin/groups/:id`): a members `<Table>` (email, display
 name, a `source` tag — `MANUAL` blue / `IDP` gold — and `joined_at`) with **Add member** (a
 searchable user `Select` filtered to active non-members) and per-row remove. API access lives in
@@ -2721,7 +2722,7 @@ UI lists, and three shared components in `src/components/common/` render it:
 any user cell), `renderUserOption` (an AntD `Select optionRender` that keeps the option `label` a
 plain string — every picker's `showSearch.optionFilterProp: 'label'` still works — and draws the
 badge beside it; fed by `userSelectOptions` in `src/utils/userOptions.ts`), and `ManagedByTag`.
-`UsersPage` badges agents, routes their row action to the service-account page instead of the
+`users/UsersTab` badges agents, routes their row action to the service-account page instead of the
 edit modal, hides *Deactivate* on their rows (the users API refuses a service account with `409
 USER_IS_SERVICE_ACCOUNT`, #1130 — `adminErrorMessage` surfaces that response's localised `detail`),
 and offers a *People and service accounts / People only / Service accounts only*

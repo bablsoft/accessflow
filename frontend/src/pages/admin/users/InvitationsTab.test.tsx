@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -24,6 +25,19 @@ vi.mock('@/api/admin', async () => ({
 }));
 
 const { InvitationsTab } = await import('./InvitationsTab');
+const { useInvitationBulkAction } = await import('./useInvitationBulkAction');
+
+/** As in UsersPage: the bulk action outlives the tab. */
+function Host() {
+  const bulk = useInvitationBulkAction();
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button onClick={() => setShown(!shown)}>switch tab</button>
+      {shown && <InvitationsTab onInvite={onInvite} bulk={bulk} />}
+    </>
+  );
+}
 
 function invitation(name: string, status: InvitationStatus = 'PENDING'): UserInvitation {
   return {
@@ -72,7 +86,7 @@ function open(search = '') {
       <MemoryRouter initialEntries={[`/admin/users${search}`]}>
         <ConfigProvider theme={{ token: { motion: false } }}>
           <AntdApp>
-            <InvitationsTab onInvite={onInvite} />
+            <Host />
             <Url />
           </AntdApp>
         </ConfigProvider>
@@ -154,6 +168,28 @@ describe('InvitationsTab — list', () => {
       expect(listInvitations.mock.lastCall![0]).toEqual({ page: 0, size: 20, status: 'EXPIRED' }),
     );
     expect(screen.getByTestId('url')).toHaveTextContent('?tab=invitations&status=EXPIRED');
+  });
+
+  it('pages on the server, drops the selection and never claims an empty list', async () => {
+    listInvitations.mockResolvedValueOnce(pageOf([invitation('ann')], 45));
+    open('?tab=invitations');
+    await select('ann');
+    let answer: (value: unknown) => void = () => undefined;
+    listInvitations.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    fireEvent.click(document.querySelector('.ant-pagination-item-2 a, .ant-pagination-item-2 button')!);
+    await waitFor(() =>
+      expect(listInvitations.mock.lastCall![0]).toEqual({ page: 1, size: 20 }),
+    );
+    expect(screen.queryByText('Selected: 1')).toBeNull();
+    expect(screen.queryByText('No invitations match your search or filter.')).toBeNull();
+    await act(async () => answer({ ...pageOf([invitation('zoe')], 45), page: 1 }));
+    expect(await screen.findByText('zoe@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('ann@example.com')).toBeNull();
+    expect(screen.getByTestId('url')).toHaveTextContent('?tab=invitations&page=1');
   });
 
   it('searches by email on the server', async () => {
@@ -276,12 +312,17 @@ describe('InvitationsTab — several invitations', () => {
     open();
     await select('ann', 'bob');
     fireEvent.click(screen.getByText('Revoke selected'));
+    expect(await screen.findByText(/^Selected: 2\. Their invitation links/)).toBeInTheDocument();
     await confirmDialog('Revoke the selected invitations?');
 
     const outcome = await screen.findByTestId('invitations-bulk-outcome');
-    expect(outcome).toHaveTextContent('Revoked: 1 · Skipped: 1');
+    expect(outcome).toHaveTextContent('Revoked: 1 · Failed: 1');
     expect(outcome).toHaveTextContent('bob@example.com — Already accepted.');
     expect(outcome).not.toHaveTextContent('ann@example.com');
+    expect(bulkInvitationAction).toHaveBeenCalledWith({
+      invitation_ids: ['inv-ann', 'inv-bob'],
+      action: 'REVOKE',
+    });
     expect(screen.getByText('Selected: 1')).toBeInTheDocument();
 
     fireEvent.click(within(outcome).getByLabelText('Close'));
@@ -304,13 +345,53 @@ describe('InvitationsTab — several invitations', () => {
     expect(screen.getByTestId('invitations-bulk-outcome')).toHaveTextContent('bob@example.com');
   });
 
-  it('reads the list again after a failed call, which may have gone through', async () => {
+  it('does not invite a second resend after a timeout, which may have gone through', async () => {
     bulkInvitationAction.mockRejectedValue(refusal(504, { detail: 'Gateway timeout.' }));
     open();
     await select('ann');
     fireEvent.click(screen.getByText('Resend selected'));
-    expect(await screen.findByText('Gateway timeout.')).toBeInTheDocument();
+    expect(await screen.findByText(/Check the new expiry dates/)).toBeInTheDocument();
     await waitFor(() => expect(listInvitations).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Selected: 1')).toBeNull();
+  });
+
+  it("shows the server's reason and keeps the selection when nothing was sent", async () => {
+    bulkInvitationAction.mockRejectedValue(refusal(422, { detail: 'Set up email first.' }));
+    open();
+    await select('ann');
+    fireEvent.click(screen.getByText('Resend selected'));
+    expect(await screen.findByText('Set up email first.')).toBeInTheDocument();
+    await waitFor(() => expect(listInvitations).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Selected: 1')).toBeInTheDocument();
+  });
+
+  it('stays locked and keeps the failures when the tab is left meanwhile', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    bulkInvitationAction.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    open();
+    await select('ann');
+    fireEvent.click(screen.getByText('Resend selected'));
+    await waitFor(() => expect(bulkInvitationAction).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('switch tab'));
+    expect(screen.queryByText('ann@example.com')).toBeNull();
+
+    fireEvent.click(screen.getByText('switch tab'));
+    await screen.findByText('ann@example.com');
+    expect(screen.getByLabelText('Select ann@example.com')).toBeDisabled();
+
+    fireEvent.click(screen.getByText('switch tab'));
+    await act(async () =>
+      answer([{ invitation_id: 'inv-ann', status: 'FAILED', error: 'Mail is down.' }]),
+    );
+    expect(await screen.findByText('Resent: 0 · Failed: 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('switch tab'));
+    expect(await screen.findByTestId('invitations-bulk-outcome')).toHaveTextContent(
+      'ann@example.com — Mail is down.',
+    );
   });
 
   it('drops the selection when the filter changes or is cleared by hand', async () => {

@@ -42,7 +42,7 @@ export function InviteByEmailModal({ open, onClose }: InviteByEmailModalProps) {
     queryFn: () => listAllGroups(),
     enabled: open && canManageGroups,
   });
-  const groups = groupsQuery.data ?? [];
+  const groups = (groupsQuery.data ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
   const defaultGroups = groups.filter((g) => g.default_for_new_users).map((g) => g.name);
 
   // The roles may load after the admin started typing, so nothing but an empty role is touched.
@@ -74,7 +74,9 @@ export function InviteByEmailModal({ open, onClose }: InviteByEmailModalProps) {
     <Modal
       open={open}
       title={t('admin.users.invite_email_modal_title')}
-      onCancel={onClose}
+      // Not while saving: the answer belongs to this form.
+      onCancel={inviteMutation.isPending ? undefined : onClose}
+      cancelButtonProps={{ disabled: inviteMutation.isPending }}
       onOk={() => form.submit()}
       okText={t('admin.users.invite_email_submit')}
       cancelText={t('common.cancel')}

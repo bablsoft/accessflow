@@ -15,6 +15,7 @@ import type { CreateUserInput } from '@/types/api';
 import { InvitationsTab } from './users/InvitationsTab';
 import { InviteByEmailModal } from './users/InviteByEmailModal';
 import { UsersTab } from './users/UsersTab';
+import { useInvitationBulkAction } from './users/useInvitationBulkAction';
 
 const TAB_KEYS = ['users', 'invitations'] as const;
 type TabKey = (typeof TAB_KEYS)[number];
@@ -36,6 +37,7 @@ export function UsersPage() {
   const activeTab: TabKey = TAB_KEYS.find((key) => key === requestedTab) ?? 'users';
   const [inviting, setInviting] = useState(false);
   const [invitingByEmail, setInvitingByEmail] = useState(false);
+  const bulk = useInvitationBulkAction();
 
   const rolesQuery = useQuery({
     queryKey: roleKeys.lists(),
@@ -103,7 +105,7 @@ export function UsersPage() {
             {
               key: 'invitations',
               label: t('admin.users.invitations.tab'),
-              children: <InvitationsTab onInvite={() => setInvitingByEmail(true)} />,
+              children: <InvitationsTab onInvite={() => setInvitingByEmail(true)} bulk={bulk} />,
             },
           ]}
         />
