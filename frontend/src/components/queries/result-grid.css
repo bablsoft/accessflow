@@ -55,6 +55,19 @@
   pointer-events: auto;
 }
 
+/*
+ * Ant Design stretches the table to its container (an inline style) and the browser then spreads the
+ * spare space over all columns, which would override the width somebody chose.
+ */
+.af-result-grid-sized .ant-table-content > table {
+  min-width: 0 !important;
+}
+
+/* Ant Design animates every property of a sortable heading; a column has to follow the pointer. */
+.af-result-grid .ant-table-thead th.ant-table-cell.ant-table-column-has-sorters {
+  transition-property: background-color;
+}
+
 /* Ant Design repeats the titles in this row; they must not keep a column from getting narrower. */
 .af-result-grid .ant-table-measure-row > td > div {
   max-width: 0;

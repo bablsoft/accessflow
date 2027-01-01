@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, type KeyboardEvent, type MouseEvent, type ReactNode, type TableHTMLAttributes } from 'react';
 import { Button } from 'antd';
 import type { TableColumnType, TableProps } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
@@ -31,13 +31,20 @@ interface ResultGridTableProps extends Pick<ResultGridView, 'sort' | 'filters' |
   canBulkCopy: boolean;
   onViewChange: (update: (view: ResultGridView) => ResultGridView) => void;
   onOpenMenu: (menu: CellMenu) => void;
-  onColumnMenuSelect: (column: number) => void;
+  onColumnMenuClose: (column: number) => void;
   copyCell: (row: GridRow, column: number) => void;
   copyRow: (row: GridRow) => void;
   copyColumn: (column: number) => void;
 }
 
-const COMPONENTS = { header: { cell: GridHeaderCell } };
+/** The cells are moved through with the arrow keys, which a screen reader only passes on in a grid. */
+const GridRoot = (props: TableHTMLAttributes<HTMLTableElement>) => <table role="grid" {...props} />;
+
+const COMPONENTS = { table: GridRoot, header: { cell: GridHeaderCell } };
+
+/** The letter C. A keyboard with another script reports its own letter, so there the key's place counts. */
+const isCopyKey = ({ key, code }: KeyboardEvent) =>
+  key.toLowerCase() === 'c' || (code === 'KeyC' && !/^[a-z]$/i.test(key));
 
 /**
  * The table of the grid. Memoised, and without the column widths among its props: a page can hold
@@ -56,7 +63,7 @@ export const ResultGridTable = memo(function ResultGridTable({
   canBulkCopy,
   onViewChange,
   onOpenMenu,
-  onColumnMenuSelect,
+  onColumnMenuClose,
   copyCell,
   copyRow,
   copyColumn,
@@ -77,7 +84,7 @@ export const ResultGridTable = memo(function ResultGridTable({
     }));
 
   const onCellKeyDown = (event: KeyboardEvent, row: GridRow, column: number) => {
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return;
+    if (!(event.ctrlKey || event.metaKey) || !isCopyKey(event)) return;
     if (window.getSelection()?.toString()) return;
     event.preventDefault();
     copyCell(row, column);
@@ -114,7 +121,7 @@ export const ResultGridTable = memo(function ResultGridTable({
             onFilter={(value) => setFilter(index, value)}
             onTogglePin={() => togglePin(index)}
             onCopyColumn={canBulkCopy ? () => copyColumn(index) : undefined}
-            onMenuSelect={() => onColumnMenuSelect(index)}
+            onMenuClose={() => onColumnMenuClose(index)}
           />
         ),
         ellipsis: true,

@@ -45,7 +45,8 @@ function QueryResults({ queryId, defaultView = 'table' }: Props) {
     queryFn: () => getQueryResults(queryId, page, size),
   });
   // Server-computed export decision (AF-626): drives the export button state. Not fatal when it
-  // fails — the button simply hides, and the backend enforces the policy regardless.
+  // fails — the button simply hides, and the backend enforces the policy regardless. It also decides
+  // whether rows and columns may be copied, which only the browser can enforce.
   const decisionQuery = useQuery({
     queryKey: resultExportKeys.decision(queryId),
     queryFn: () => fetchExportDecision(queryId),
@@ -110,10 +111,12 @@ function QueryResults({ queryId, defaultView = 'table' }: Props) {
 
   const decision = decisionQuery.data;
   // An unstamped copy of a whole row or column must not sidestep a denied, stamped or capped export.
+  // A decision that is being fetched again may be out of date.
   const canBulkCopy =
     decisionQuery.isSuccess &&
-    decisionQuery.data.allowed &&
-    !decisionQuery.data.watermark &&
+    !decisionQuery.isFetching &&
+    decisionQuery.data.allowed === true &&
+    decisionQuery.data.watermark === false &&
     decisionQuery.data.effective_mode === 'ALLOW';
   const exportDenied = decision != null && !decision.allowed;
   const deniedTooltip = exportDenied

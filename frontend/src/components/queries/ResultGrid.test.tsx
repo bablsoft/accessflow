@@ -106,6 +106,8 @@ describe('ResultGrid', () => {
     fireEvent.click(button('Clear'));
     expect(bodyRows()).toHaveLength(3);
     expect(notice()).toBeEmptyDOMElement();
+    // The button is gone, so the focus moves on to the grid.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-grid-cell'));
   });
 
   it('says so when no row matches, and Reset takes the filter off', async () => {
@@ -125,7 +127,21 @@ describe('ResultGrid', () => {
     fireEvent.change(input, { target: { value: 'zzz' } });
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(button('Filter name')).toHaveAttribute('aria-expanded', 'false');
+    expect(button('Filter name')).toHaveFocus();
     expect(bodyRows()).toHaveLength(3);
+  });
+
+  it('moves the focus into the column menu, and back out of it on Escape', async () => {
+    renderGrid();
+    const trigger = button('Options for column name');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const pin = await screen.findByRole('menuitem', { name: /Pin to the left/ });
+    await waitFor(() => expect(pin).toHaveFocus());
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape', keyCode: 27 });
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(header('name')).not.toHaveAttribute('aria-sort');
   });
 
   it('pins a column to the left and unpins it', async () => {
@@ -148,7 +164,7 @@ describe('ResultGrid', () => {
     expect(header('name').style).toMatchObject({ width: column, minWidth: column, maxWidth: column });
     expect(cell('pear').style).toMatchObject({ width: column, minWidth: column, maxWidth: column });
     const width = () =>
-      screen.getByRole('table').closest<HTMLElement>('[style*="--af-grid-col"]')
+      screen.getByRole('grid').closest<HTMLElement>('[style*="--af-grid-col"]')
         ?.style.getPropertyValue('--af-grid-col-0');
     expect(width()).toBe('800px');
     expect(handle).toHaveAttribute('aria-valuenow', '800');
@@ -172,6 +188,14 @@ describe('ResultGrid', () => {
     expect(copyTextMock).toHaveBeenLastCalledWith('');
     fireEvent.keyDown(cell('pear'), { key: 'c' });
     expect(copyTextMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the shortcut by the place of the key on a keyboard with another script', () => {
+    renderGrid(false);
+    fireEvent.keyDown(cell('pear'), { key: 'j', code: 'KeyC', ctrlKey: true });
+    expect(copyTextMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(cell('pear'), { key: 'с', code: 'KeyC', ctrlKey: true });
+    expect(copyTextMock).toHaveBeenLastCalledWith('pear');
   });
 
   it('leaves the shortcut to the browser while text is selected', () => {

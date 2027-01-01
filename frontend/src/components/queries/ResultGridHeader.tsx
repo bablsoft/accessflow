@@ -16,7 +16,11 @@ import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '@/utils/resultGrid';
 import { GridWidthsContext } from './gridWidths';
 
 /** The header cell sorts on click and on Enter; the controls inside it must not. */
-const stop = (event: SyntheticEvent) => event.stopPropagation();
+const stopClick = (event: SyntheticEvent) => event.stopPropagation();
+/** Only Enter: an open menu listens for Escape and Tab on the window. */
+const stopEnter = (event: KeyboardEvent) => {
+  if (event.key === 'Enter') event.stopPropagation();
+};
 
 interface ColumnFilterProps {
   column: string;
@@ -115,8 +119,8 @@ interface ResultGridTitleProps {
   onTogglePin: () => void;
   /** Absent when the export decision does not allow bulk copy. */
   onCopyColumn?: () => void;
-  /** After any choice in the column menu. */
-  onMenuSelect: () => void;
+  /** Whenever the column menu closes: a choice, Escape or a click elsewhere. */
+  onMenuClose: () => void;
 }
 
 /**
@@ -131,7 +135,7 @@ export function ResultGridTitle({
   onFilter,
   onTogglePin,
   onCopyColumn,
-  onMenuSelect,
+  onMenuClose,
 }: ResultGridTitleProps) {
   const { t } = useTranslation();
   const { widths, onReset } = use(GridWidthsContext);
@@ -150,14 +154,17 @@ export function ResultGridTitle({
         </Tooltip>
       ) : null}
       {/* React events of the popover and the menu pass through here as well. */}
-      <span className="af-result-grid-controls" onClick={stop} onKeyDown={stop}>
+      <span className="af-result-grid-controls" onClick={stopClick} onKeyDown={stopEnter}>
         <ColumnFilter column={column.name} value={filter} onChange={onFilter} />
         <Dropdown
           trigger={['click']}
+          autoFocus
           open={menuOpen}
-          onOpenChange={setMenuOpen}
+          onOpenChange={(open) => {
+            setMenuOpen(open);
+            if (!open) onMenuClose();
+          }}
           menu={{
-            onClick: onMenuSelect,
             items: [
               {
                 key: 'pin',
@@ -219,8 +226,8 @@ export function GridHeaderCell({ grid, children, ...rest }: GridHeaderCellProps)
       <span
         className="af-result-grid-resize"
         onFocus={() => setMeasured(cell.current?.offsetWidth ?? MIN_COLUMN_WIDTH)}
-        onClick={stop}
-        onKeyDown={stop}
+        onClick={stopClick}
+        onKeyDown={stopEnter}
       >
         <ResizeHandle
           value={widths[grid.index] ?? measured}

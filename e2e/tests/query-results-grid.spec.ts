@@ -113,18 +113,45 @@ test.describe.serial('results grid (#1500)', () => {
     const original = await width();
 
     const handle = page.getByRole('separator', { name: 'Resize column qty' });
-    const box = (await handle.boundingBox())!;
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x + 120, y, { steps: 5 });
-    await page.mouse.up();
-    await expect(handle).toHaveAttribute('aria-valuenow', String(Math.min(800, original + 120)));
-    // The click that ends the drag must not sort the column.
+    const drag = async (by: number) => {
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + by, y, { steps: 5 });
+      await page.mouse.up();
+    };
+    // The width on screen, not only the stored one: a table that fills its container ignores it.
+    for (const by of [-60, 120]) {
+      const wanted = Math.min(800, (await width()) + by);
+      await drag(by);
+      await expect.poll(async () => Math.abs((await width()) - wanted)).toBeLessThanOrEqual(1);
+      await expect(handle).toHaveAttribute('aria-valuenow', String(await width()));
+    }
+    // The click that ends a drag must not sort the column.
     await expect(header).not.toHaveAttribute('aria-sort', /.+/);
 
     await handle.dblclick();
     await expect.poll(width).toBe(original);
+  });
+
+  test('works the column menu from the keyboard', async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/queries/${queryId}`);
+    const menuButton = page.getByRole('button', { name: 'Options for column qty' });
+    await menuButton.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Pin to the left' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(menuButton).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Pin to the left' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('columnheader', { name: 'qty' })).toHaveCSS('position', 'sticky');
+    await expect(menuButton).toBeFocused();
+    await expect(page.locator('.af-result-grid [aria-sort]')).toHaveCount(0);
   });
 });

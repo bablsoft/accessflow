@@ -2776,7 +2776,8 @@ persisted result snapshot (mirrors `GET /queries/{id}/results`).
 
 The caller's effective export decision for this query's results, server-computed from the datasource's
 export policies and the classifications present in the persisted result. Backs the export button state
-on the query detail page (disabled + tooltip when denied). Same authorization and 404/422 semantics as
+on the query detail page (disabled + tooltip when denied) and whether the results grid offers to copy whole
+rows and columns. Same authorization and 404/422 semantics as
 the export endpoint.
 
 ```json

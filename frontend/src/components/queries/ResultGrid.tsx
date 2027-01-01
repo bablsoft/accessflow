@@ -93,12 +93,22 @@ export function ResultGrid({
   );
 
   // Ant Design builds the header again when a column is pinned, so the button that opened the menu is
-  // gone by then. The next frame has the new one.
+  // gone by then. The next frame has the new one. A click elsewhere has moved the focus already.
   const focusColumnMenu = useCallback((column: number) => {
-    requestAnimationFrame(() =>
-      root.current?.querySelector<HTMLElement>(`thead [data-column-menu="${column}"]`)?.focus(),
-    );
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && !active.closest('[role="menu"]')) return;
+      root.current?.querySelector<HTMLElement>(`thead [data-column-menu="${column}"]`)?.focus();
+    });
   }, []);
+
+  const clear = () => {
+    onViewChange((v) => ({ ...v, sort: null, filters: {} }));
+    // The button goes away with the notice.
+    requestAnimationFrame(() =>
+      root.current?.querySelector<HTMLElement>('[data-grid-cell][tabindex="0"]')?.focus(),
+    );
+  };
 
   const openMenu = useCallback((next: CellMenu) => {
     setMenu(next);
@@ -123,7 +133,7 @@ export function ResultGrid({
             <Button
               type="link"
               size="small"
-              onClick={() => onViewChange((v) => ({ ...v, sort: null, filters: {} }))}
+              onClick={clear}
             >
               {t('queries.detail.grid.clear')}
             </Button>
@@ -132,6 +142,7 @@ export function ResultGrid({
       </div>
       <div
         ref={root}
+        className={Object.keys(view.widths).length > 0 ? 'af-result-grid-sized' : undefined}
         style={widthVariables(view.widths)}
         onFocus={roving.onFocus}
         onKeyDown={roving.onKeyDown}
@@ -152,7 +163,7 @@ export function ResultGrid({
             canBulkCopy={canBulkCopy}
             onViewChange={onViewChange}
             onOpenMenu={openMenu}
-            onColumnMenuSelect={focusColumnMenu}
+            onColumnMenuClose={focusColumnMenu}
             copyCell={copyCell}
             copyRow={copyRow}
             copyColumn={copyColumn}

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp } from 'antd';
 import i18n from '@/i18n';
 import { QueryResultsTable } from './QueryResultsTable';
+import { resultExportKeys } from '@/api/resultExport';
 import type { ExportDecision, QueryResultsPage } from '@/types/api';
 
 const { getQueryResultsMock, fetchExportDecisionMock, downloadResultExportMock, downloadBlobMock } =
@@ -45,7 +46,7 @@ function renderTable() {
     </QueryClientProvider>
   );
   const view = render(ui('q-1'));
-  return { ...view, showQuery: (queryId: string) => view.rerender(ui(queryId)) };
+  return { ...view, client, showQuery: (queryId: string) => view.rerender(ui(queryId)) };
 }
 
 function page(overrides: Partial<QueryResultsPage>): QueryResultsPage {
@@ -243,6 +244,16 @@ describe('QueryResultsTable', () => {
       expect(copyRow()).toHaveLength(0);
       await act(async () => fail(new Error('nope')));
       expect(copyRow()).toHaveLength(0);
+    });
+
+    it('is withdrawn while an earlier decision is fetched again', async () => {
+      getQueryResultsMock.mockResolvedValue(page({}));
+      fetchExportDecisionMock.mockResolvedValue(decision({}));
+      const { client } = renderTable();
+      await waitFor(() => expect(copyRow()).toHaveLength(1));
+      fetchExportDecisionMock.mockReturnValue(new Promise(() => {}));
+      act(() => void client.invalidateQueries({ queryKey: resultExportKeys.all }));
+      await waitFor(() => expect(copyRow()).toHaveLength(0));
     });
   });
 
