@@ -4367,7 +4367,9 @@ policy — what is guarded, what is deliberately not, and what is not covered ye
   accepted and returned as a `TRUSTED_PROXY_BROAD` warning on `GET`/`PUT` (a successful `PUT` also logs it at `WARN`).
   `NETWORK_ZONE_MANAGE` (`V221`) guards `/admin/network-zones`. The `NETWORK_ZONE_SETTINGS_UPDATED`
   audit row is written before the commit; an `afterCompletion` synchronization answers a rollback
-  with `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` and logs an unknown commit outcome at ERROR (#1541).
+  with `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` and logs a commit reported as unknown at ERROR (#1541).
+  Spring reports a connection lost during `COMMIT` as a rollback, not as unknown, although the
+  database may have committed.
 - **Classification.** `NetworkZoneRequestContext` computes the decision once per authenticated HTTP
   request and keeps it on the request. The client address is the TCP peer unless the peer is a
   trusted proxy; then `X-Forwarded-For` is read right to left. On Tomcat,

@@ -16,7 +16,8 @@ public interface NetworkZoneSettingsService {
      * The {@code NETWORK_ZONE_SETTINGS_UPDATED} audit row is written before the save commits: if it
      * cannot be written, nothing is saved. The audit log commits on its own connection, so a save
      * that is then rolled back is followed by a {@code NETWORK_ZONE_SETTINGS_UPDATE_REVERTED} row;
-     * a commit whose outcome is unknown is logged at ERROR instead.
+     * a commit reported as unknown is logged at ERROR instead. A connection lost during
+     * {@code COMMIT} counts as rolled back, although the server may have committed.
      *
      * @return the settings before and after the write, for the audit trail, and the warnings about
      *         the saved settings

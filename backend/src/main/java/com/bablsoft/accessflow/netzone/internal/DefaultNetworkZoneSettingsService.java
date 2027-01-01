@@ -163,7 +163,9 @@ class DefaultNetworkZoneSettingsService implements NetworkZoneSettingsService {
     /**
      * The audit log is append-only, so an {@code UPDATED} row for a save that rolled back is
      * answered by a {@code REVERTED} row carrying the settings that did not take effect. A commit
-     * whose outcome is unknown writes no row, since either answer could be false; it is logged.
+     * reported as unknown writes no row, since either answer could be false; it is logged. A
+     * connection lost during {@code COMMIT} is reported as a rollback, although the server may have
+     * committed: the stored settings decide then, not the row.
      */
     private void recordRevertOnRollback(UUID organizationId, UUID actorUserId, RequestAuditContext auditContext,
                                         NetworkZoneSettings attempted) {
