@@ -151,14 +151,14 @@ final class DataChangeTableReader {
     PreparedStatement prepareRead(Connection connection, String sql, List<Object> binds)
             throws SQLException {
         boolean postgres = dbType == DbType.POSTGRESQL;
-        boolean mysqlDriver = !postgres
-                && connection.getMetaData().getDriverName().startsWith("MySQL");
-        var select = prepare(connection, mysqlDriver ? withServerTimeout(sql) : sql, binds);
+        var select = prepare(connection, postgres ? sql : withServerTimeout(sql), binds);
         try {
             if (postgres) {
                 select.setFetchSize(POSTGRES_FETCH_SIZE);
                 keepTextResults(select);
             } else {
+                select.setQueryTimeout(0);
+                boolean mysqlDriver = connection.getMetaData().getDriverName().startsWith("MySQL");
                 select.setFetchSize(mysqlDriver ? MYSQL_STREAMING : MARIADB_FETCH_SIZE);
             }
             return select;
@@ -169,12 +169,14 @@ final class DataChangeTableReader {
     }
 
     /**
-     * While it streams, the driver's own timeout ends with the first row, and a later one can be
-     * locked by someone else. A MariaDB server reads the hint as a comment, but its own driver sends
-     * the timeout to the server itself.
+     * The time limit, kept by the server alone: MariaDB runs what is in the first comment, MySQL
+     * follows the hint. A limit the driver keeps ends with the first row, and a later one can be
+     * locked by someone else. If it ends the read before that, MySQL's driver loses the open result
+     * and the connection cannot even roll back.
      */
     private String withServerTimeout(String select) {
-        return "SELECT /*+ MAX_EXECUTION_TIME(" + timeoutSeconds * 1_000L + ") */"
+        return "/*M!100100 SET STATEMENT max_statement_time=" + timeoutSeconds + " FOR */ "
+                + "SELECT /*+ MAX_EXECUTION_TIME(" + timeoutSeconds * 1_000L + ") */"
                 + select.substring("SELECT".length());
     }
 
@@ -212,14 +214,20 @@ final class DataChangeTableReader {
         }
     }
 
-    /** The rows of {@code table} with one of {@code keys}. */
+    /**
+     * The rows of {@code table} with one of {@code keys}, as they are now. Under REPEATABLE READ a
+     * plain read on MySQL and MariaDB shows the transaction's snapshot, which an earlier read or a
+     * catalog lookup may have taken before someone else's last change. A locking one does not, and
+     * the rows are locked already.
+     */
     PreparedStatement prepareReadByKey(Connection connection, String table, List<String> primaryKey,
                                        List<List<Object>> keys) throws SQLException {
         var predicate = "(" + String.join(" AND ", primaryKey.stream()
                 .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
         var binds = keys.stream().flatMap(List::stream).toList();
         var select = prepareRead(connection, "SELECT * FROM " + table + " WHERE "
-                + String.join(" OR ", Collections.nCopies(keys.size(), predicate)), binds);
+                + String.join(" OR ", Collections.nCopies(keys.size(), predicate))
+                + (dbType == DbType.POSTGRESQL ? "" : " FOR UPDATE"), binds);
         bindKeyText(select, binds);
         return select;
     }

@@ -31,6 +31,13 @@ class ConnectorCatalogTest {
         assertThat(catalog.byDbType(DbType.MSSQL)).isPresent();
     }
 
+    /** Tests that run the MariaDB driver are about the one customers get. */
+    @Test
+    void theMariaDbDriverOnTheTestClasspathIsTheShippedOne() {
+        assertThat(DriverCacheTestSupport.locateClasspathJar("org.mariadb.jdbc.Driver"))
+                .hasFileName(catalog.requireByDbType(DbType.MARIADB).jarFileName());
+    }
+
     @Test
     void byDbTypeForCustomIsEmpty() {
         // CUSTOM connectors (clickhouse) are reachable by id, not by dialect.

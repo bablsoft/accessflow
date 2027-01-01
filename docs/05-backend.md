@@ -412,7 +412,7 @@ Implemented in `proxy/internal/`:
     `autoCommit` is left at the HikariCP default (`true`). On PostgreSQL the pool's `readOnlyMode=always` driver property is what makes `setReadOnly(true)` effective under autocommit. A write may answer with rows — `UPDATE … RETURNING`, SQL Server `OUTPUT`, `EXPLAIN ANALYZE` of a write. It is run with `execute()`, never `executeLargeUpdate()`: the driver refuses a row-returning statement there only *after* the server has run and committed it, which recorded a request `FAILED` for a change that had happened. The rows are counted and dropped — they are never returned, so no mask or row cap has to apply to them — and they are a count of changed rows only for an `INSERT` / `UPDATE` / `DELETE`; a `DDL` or `OTHER` statement that answers with rows (a plan) reports `rowsAffected = 0`. The driver holds the returned rows in memory while they are counted. The `+1` row beyond the cap is read solely to mark the result `truncated=true` and is then discarded.
   - Transactional (DML batch wrapped in `BEGIN; … COMMIT;`): opens a single connection, sets `readOnly=false` and `autoCommit=false`, iterates the parser-supplied inner statements as separate `PreparedStatement`s, sums each statement's changed rows (counted as above, so a member with `RETURNING` works) into the response's `rowsAffected`, and `commit()`s. On any `SQLException`, the connection is rolled back (with any rollback failure attached as a suppressed exception) before the translator turns the original failure into `QueryExecutionFailedException` (preserving `sqlState` / `vendorCode`). Restricted-column filtering does not apply (transactions are DML-only).
 - `JdbcResultRowMapper` — converts `ResultSet` rows into JSON-friendly Java types: `null` for SQL NULL, `OffsetDateTime` for date/time/timestamp, `BigDecimal` for `NUMERIC`/`DECIMAL`, `"base64:<...>"` strings for `BYTEA`/`BLOB`, raw passthrough for PostgreSQL `JSON`/`JSONB`, `String` for PostgreSQL `UUID`, recursive mapping for `ARRAY`. Unknown types fall back to `toString()` with a `WARN` log.
-- `SqlExceptionTranslator` — package-private. Maps `SQLException` → `QueryExecutionException` subclasses. SQLState `57014` (PostgreSQL cancellation), `HY008` (MySQL/ODBC cancellation), and `70100` (MySQL connection killed) become `QueryExecutionTimeoutException`; everything else becomes `QueryExecutionFailedException` with the driver message captured in `detail` (alongside `sqlState` and `vendorCode`) and a generic localized message as `getMessage()`. The lifecycle service prefers `detail` when persisting `error_message` (AF-408). The message is verbatim unless the request carried a column mask, a restricted column or a row-security predicate: then `DefaultQueryExecutor` asks for it without the text the driver quoted — first line only, first quote character to last replaced by `***` — because that text is where a server prints the value a cast failed on. See [docs/07-security.md → Dynamic data masking policies](07-security.md#dynamic-data-masking-policies-af-381).
+- `SqlExceptionTranslator` — package-private. Maps `SQLException` → `QueryExecutionException` subclasses. SQLState `57014` (PostgreSQL cancellation), `HY008` (MySQL/ODBC cancellation), `70100` (MySQL connection killed), and MySQL error 3024 (`max_execution_time` exceeded, SQLState `HY000`) become `QueryExecutionTimeoutException`; everything else becomes `QueryExecutionFailedException` with the driver message captured in `detail` (alongside `sqlState` and `vendorCode`) and a generic localized message as `getMessage()`. The lifecycle service prefers `detail` when persisting `error_message` (AF-408). The message is verbatim unless the request carried a column mask, a restricted column or a row-security predicate: then `DefaultQueryExecutor` asks for it without the text the driver quoted — first line only, first quote character to last replaced by `***` — because that text is where a server prints the value a cast failed on. See [docs/07-security.md → Dynamic data masking policies](07-security.md#dynamic-data-masking-policies-af-381).
 
 Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above):
 
@@ -420,7 +420,7 @@ Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above
 |-----|---------|---------|
 | `max-rows` | `10000` | Global ceiling for SELECT result rows. Per-datasource `maxRowsPerQuery` is clamped to this. |
 | `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
-| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. |
+| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. MySQL Connector/J ignores it and holds the whole result, up to the row cap. |
 | `max-result-bytes` | `52428800` (50 MiB) | Per-result byte cap enforced during row materialization (#49). |
 | `max-concurrent` | `32` | Global in-flight execution budget across all datasources (#49). |
 | `acquire-timeout` | `5s` | How long an overflow execution waits for a permit before a 503 (#49). |
@@ -4237,7 +4237,8 @@ looked at statement by statement, whatever it starts with:
    (`DataChangePlan.Recordable.onKeys`), so it changes exactly the rows that are recorded. If it does
    not change all of them it is `ROWS_DIFFER`. Without a primary key such a statement is
    `UNSTABLE_ROWS`.
-3. The same rows are read again by primary key. Rows of a `DELETE` must be gone.
+3. The same rows are read again by primary key ([how](#change-ledger-read-back)). Rows of a `DELETE`
+   must be gone.
 4. `prepare` stores the change set in its own AccessFlow transaction as `PENDING`; the customer
    transaction commits; `confirm` marks the set `COMMITTED`.
 
@@ -4269,31 +4270,42 @@ trigger changes a key after the weaker lock was taken, PostgreSQL takes the stro
 does without the ledger. MySQL and MariaDB have no weaker lock to write with, so there it is always
 `FOR UPDATE`.
 
-<a id="change-ledger-streaming"></a>**How much of the read is in memory (#1682).** The capture stops
-when the rows pass `max-result-bytes`. That only limits memory when the driver hands rows over as they
-arrive, and each driver has to be asked for that in its own way. `DataChangeTableReader.prepareRead`
-does it for the locking read and for the read by primary key:
+<a id="change-ledger-streaming"></a>**How much of a read is in memory (#1682).** The capture stops
+when its estimate of the rows read passes `accessflow.proxy.execution.max-result-bytes` (50 MiB by
+default). That limits memory only when the driver hands rows over as they arrive, and each driver has to
+be asked for that in its own way. `DataChangeTableReader.prepareRead` does it for the locking read and
+for the read by primary key:
 
 | Driver | Rows it holds at a time | Fetch size set |
 |---|---|---|
 | PostgreSQL | up to 1,000 | `1000` |
-| MySQL Connector/J | 1 | `Integer.MIN_VALUE`. Any other value is ignored, and the driver holds the whole result |
+| MySQL Connector/J | 1 | `Integer.MIN_VALUE`. It ignores a positive value and holds the whole result |
 | MariaDB Connector/J | 1 | `1`. Rows arrive without being asked for, so this costs no round trip |
 
-The choice follows the driver's own name, not the engine, because an uploaded driver can be either.
-Three things follow from it:
+On MySQL and MariaDB the driver's own name decides, not the engine, because an uploaded driver can be
+either one. Reading this way has three consequences on these two engines:
 
 - **Nothing else may run while the rows are read.** MySQL's driver refuses another statement, and
   MariaDB's first loads all remaining rows into memory. So `DataChangeCapture.describe` comes before the
   read: `SELECT * FROM <table> WHERE FALSE FOR UPDATE` returns the columns and no row, and keeps the
   table's definition unchanged until the transaction ends.
-- **The time limit has to be the server's.** Once MySQL's driver streams, its own query timeout ends
-  with the first row, so a later row locked by someone else would be waited for longer. The read carries
-  a `MAX_EXECUTION_TIME` hint instead. `SqlExceptionTranslator` reports its error (3024) as a timeout.
-  MariaDB's driver sends `max_statement_time` itself. With MySQL's driver on a MariaDB server the hint
-  has no effect; there each wait ends at the server's lock timeout or the connection's network timeout.
-- **Stopping early does not shorten the transfer.** Neither driver can give up a result, so the rest,
-  at most `max_rows` rows, is still received and thrown away row by row.
+- **Only the server keeps the time limit.** A timeout that the driver keeps itself ends with the first
+  row, so a later row locked by someone else would be waited for longer. If it ends the read before
+  that, MySQL's driver loses track of the open result: the connection cannot even roll back, and the
+  rows stay locked. These two reads therefore turn the driver's timeout off and start with
+  `/*M!100100 SET STATEMENT max_statement_time=… FOR */ SELECT /*+ MAX_EXECUTION_TIME(…) */`. MariaDB
+  runs what is in the first comment and MySQL follows the second, whichever driver sends it. MySQL before
+  5.7.8 knows neither: there each wait ends at the server's lock timeout or the connection's network
+  timeout.
+- **Stopping early does not shorten the transfer.** Neither driver can give up a result, so the rest of
+  it is still received, and thrown away row by row.
+
+<a id="change-ledger-read-back"></a>**The read by key is a locking one on MySQL and MariaDB (#1686).**
+Under `REPEATABLE READ`, their default, a plain `SELECT` shows the transaction's snapshot. An earlier
+read in the same batch takes it, and on MySQL so does a catalog lookup. If another session then
+committed a change before the rows were locked, and the statement left that row as it was, a plain read
+would return the older values and the record would blame the statement for a change it did not make.
+`FOR UPDATE` always returns the current row, and the rows are locked by then.
 
 **What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
 whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
@@ -4308,7 +4320,7 @@ failed read from failing the transaction (`READ_FAILED`).
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
 | `ROWS_DIFFER` | the affected-row count differs from the rows read, or a deleted row is still there: a row that appeared in between, or a trigger that skipped or restored some |
-| `READ_FAILED` | the database refused one of the reads |
+| `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
 | `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
 
 Whether a function can change its result is asked of the database (`DataChangeTableReader`):
@@ -4348,10 +4360,11 @@ by triggers or foreign-key cascades; changes made outside AccessFlow. A right-to
 from the customer database only: values the ledger already holds stay until they expire or are purged
 (below).
 
-**Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, a few small
-catalog lookups, and the recorded rows as text in memory, up to `max_rows` rows and `max-result-bytes`. The database user needs `SELECT` on the
-tables it changes, and on PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement
-is a `DELETE`.
+**Cost.** Per recorded statement: two extra reads of its rows, one statement that returns only the
+table's columns, a few small catalog lookups, and a row lock taken slightly earlier. In memory: the rows
+as text, up to `max_rows` rows and `max-result-bytes`, plus what the driver holds
+([above](#change-ledger-streaming)). The database user needs `SELECT` on the tables it changes, and on
+PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement is a `DELETE`.
 
 **Reading.** `DefaultDataChangeLedgerService` shows that something was recorded to whoever may read
 the query (`QueryReadAccessService`), and the values to whoever may read its results: the submitter
