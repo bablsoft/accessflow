@@ -13,6 +13,7 @@ import type {
   DeploymentRollbackReviewStatus,
   DeploymentTicketDecision,
   GrantUsageRecommendation,
+  InvitationStatus,
   JobExecutionStatus,
   QueryStatus,
   RequestGroupItemStatus,
@@ -360,6 +361,20 @@ export const apiResponseDiffKindColor = (kind: ApiResponseDiffKind): ColorTriple
       return BAD;
     case 'CHANGED':
       return WARN;
+  }
+};
+
+/** User invitation (#1493): an expired one needs a resend, so it reads as a warning. */
+export const invitationStatusColor = (status: InvitationStatus): ColorTriple => {
+  switch (status) {
+    case 'PENDING':
+      return INFO;
+    case 'ACCEPTED':
+      return GOOD;
+    case 'EXPIRED':
+      return WARN;
+    case 'REVOKED':
+      return NEUTRAL;
   }
 };
 

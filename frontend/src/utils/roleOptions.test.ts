@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import type { RoleSummary } from '@/types/api';
-import { isReviewCapableRole, roleDisplayName, roleSelectOptions } from './roleOptions';
+import { defaultRoleId, isReviewCapableRole, roleDisplayName, roleSelectOptions } from './roleOptions';
 
 function role(partial: Partial<RoleSummary>): RoleSummary {
   return {
@@ -62,5 +62,13 @@ describe('isReviewCapableRole (#875)', () => {
     expect(isReviewCapableRole(role({ permissions: ['QUERY_SUBMIT', 'DEPLOYMENT_REVIEW'] }))).toBe(true);
     expect(isReviewCapableRole(role({ permissions: ['QUERY_SUBMIT', 'USER_MANAGE'] }))).toBe(false);
     expect(isReviewCapableRole(undefined)).toBe(false);
+  });
+});
+
+describe('defaultRoleId', () => {
+  it('is the system ANALYST role, never a custom one of that name', () => {
+    const custom = role({ id: 'r-1', name: 'ANALYST', system: false });
+    expect(defaultRoleId([custom, role({ id: 'r-2', name: 'ANALYST', system: true })])).toBe('r-2');
+    expect(defaultRoleId([custom])).toBeUndefined();
   });
 });

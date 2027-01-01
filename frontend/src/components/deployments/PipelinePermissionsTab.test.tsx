@@ -133,6 +133,7 @@ const groups: UserGroup[] = [
     name: 'Analysts',
     description: null,
     member_count: 4,
+    default_for_new_users: false,
     created_at: '2026-08-01T10:00:00Z',
     updated_at: '2026-08-01T10:00:00Z',
   },

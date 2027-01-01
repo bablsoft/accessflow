@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "电子邮箱为必填项。",
-      "role_required": "角色为必填项。"
+      "role_required": "角色为必填项。",
+      "groups_max": "最多选择 {{max}} 个用户组。"
     },
     "slack": {
       "app_id_required": "应用 ID 为必填项",
@@ -2235,7 +2236,6 @@
       "invite_email_modal_title": "邀请队友",
       "invite_email_submit": "发送邀请",
       "invite_email_success": "邀请邮件已发送",
-      "invitations_title": "待处理邀请",
       "invite_status": "状态",
       "invite_expires_at": "过期时间",
       "invite_resend": "重新发送",
@@ -2253,7 +2253,37 @@
       "filter_all_principals": "人员和服务账号",
       "filter_principal_humans": "仅人员",
       "filter_principal_service_accounts": "仅服务账号",
-      "service_account_hint": "在“服务账号”中管理此身份。"
+      "service_account_hint": "在“服务账号”中管理此身份。",
+      "tab_users": "用户",
+      "invitations": {
+        "tab": "邀请",
+        "search_placeholder": "搜索邮箱…",
+        "filter_status": "按状态筛选",
+        "filter_all_statuses": "所有状态",
+        "count": "邀请：{{count}}",
+        "col_invited_on": "邀请时间",
+        "row_actions": "{{email}} 的操作",
+        "select_row": "选择 {{email}}",
+        "selected": "已选择：{{count}}",
+        "resend_selected": "重新发送所选",
+        "revoke_selected": "撤销所选",
+        "clear_selection": "清除选择",
+        "bulk_resent": "已重新发送的邀请：{{count}}",
+        "bulk_revoked": "已撤销的邀请：{{count}}",
+        "bulk_resend_summary": "已重新发送：{{done}} · 失败：{{failed}}",
+        "bulk_revoke_summary": "已撤销：{{done}} · 失败：{{failed}}",
+        "bulk_revoke_confirm_title": "撤销所选邀请？",
+        "bulk_revoke_confirm_body": "已选择：{{count}}。这些邀请链接将停止工作。",
+        "load_error": "无法加载邀请",
+        "empty_title": "暂无邀请",
+        "empty_description": "通过邮件邀请他人。他们的邀请会显示在这里，接受后也会保留。",
+        "empty_filtered": "没有与搜索或筛选条件匹配的邀请。",
+        "label_groups": "用户组",
+        "groups_placeholder": "可选",
+        "groups_default_hint": "还会加入默认用户组：{{groups}}",
+        "groups_load_error": "无法加载用户组，因此只能发送不含用户组的邀请。{{reason}}",
+        "bulk_resend_uncertain": "服务器没有响应。邮件可能已经发送。重新发送前请检查新的过期时间。"
+      }
     },
     "audit": {
       "title": "审计日志",
@@ -2987,7 +3017,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "服务账号"
+      "member_service_account_hint": "服务账号",
+      "default_label": "新用户默认加入",
+      "default_hint": "新用户在创建时会加入此用户组。现有用户不受影响。请避免使用身份提供商也会分配的用户组。"
     },
     "datasource_health": {
       "title": "数据源健康",

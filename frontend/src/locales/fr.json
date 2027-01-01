@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "L'e-mail est obligatoire.",
-      "role_required": "Le rôle est obligatoire."
+      "role_required": "Le rôle est obligatoire.",
+      "groups_max": "Choisissez au maximum {{max}} groupes."
     },
     "slack": {
       "app_id_required": "L'ID de l'application est obligatoire",
@@ -2235,7 +2236,6 @@
       "invite_email_modal_title": "Inviter un coéquipier",
       "invite_email_submit": "Envoyer l'invitation",
       "invite_email_success": "E-mail d'invitation envoyé",
-      "invitations_title": "Invitations en attente",
       "invite_status": "Statut",
       "invite_expires_at": "Expire le",
       "invite_resend": "Renvoyer",
@@ -2253,7 +2253,37 @@
       "filter_all_principals": "Personnes et comptes de service",
       "filter_principal_humans": "Personnes uniquement",
       "filter_principal_service_accounts": "Comptes de service uniquement",
-      "service_account_hint": "Gérez cette identité depuis Comptes de service."
+      "service_account_hint": "Gérez cette identité depuis Comptes de service.",
+      "tab_users": "Utilisateurs",
+      "invitations": {
+        "tab": "Invitations",
+        "search_placeholder": "Rechercher un e-mail…",
+        "filter_status": "Filtrer par statut",
+        "filter_all_statuses": "Tous les statuts",
+        "count": "Invitations : {{count}}",
+        "col_invited_on": "Invité le",
+        "row_actions": "Actions pour {{email}}",
+        "select_row": "Sélectionner {{email}}",
+        "selected": "Sélection : {{count}}",
+        "resend_selected": "Renvoyer la sélection",
+        "revoke_selected": "Révoquer la sélection",
+        "clear_selection": "Effacer la sélection",
+        "bulk_resent": "Invitations renvoyées : {{count}}",
+        "bulk_revoked": "Invitations révoquées : {{count}}",
+        "bulk_resend_summary": "Renvoyées : {{done}} · Échecs : {{failed}}",
+        "bulk_revoke_summary": "Révoquées : {{done}} · Échecs : {{failed}}",
+        "bulk_revoke_confirm_title": "Révoquer les invitations sélectionnées ?",
+        "bulk_revoke_confirm_body": "Sélection : {{count}}. Leurs liens d'invitation cesseront de fonctionner.",
+        "load_error": "Échec du chargement des invitations",
+        "empty_title": "Aucune invitation pour le moment",
+        "empty_description": "Invitez des personnes par e-mail. Leurs invitations apparaissent ici, même après avoir été acceptées.",
+        "empty_filtered": "Aucune invitation ne correspond à votre recherche ou à votre filtre.",
+        "label_groups": "Groupes",
+        "groups_placeholder": "Facultatif",
+        "groups_default_hint": "Rejoint aussi les groupes par défaut : {{groups}}",
+        "groups_load_error": "Les groupes n'ont pas pu être chargés : seule une invitation sans groupe peut être envoyée. {{reason}}",
+        "bulk_resend_uncertain": "Aucune réponse du serveur. Les e-mails ont peut-être été envoyés. Vérifiez les nouvelles dates d'expiration avant de renvoyer."
+      }
     },
     "audit": {
       "title": "Journal d'audit",
@@ -2987,7 +3017,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "Compte de service"
+      "member_service_account_hint": "Compte de service",
+      "default_label": "Par défaut pour les nouveaux utilisateurs",
+      "default_hint": "Les nouveaux utilisateurs rejoignent ce groupe à leur création. Les utilisateurs existants ne changent pas. Évitez les groupes qu'un fournisseur d'identité attribue aussi."
     },
     "datasource_health": {
       "title": "Santé des sources de données",

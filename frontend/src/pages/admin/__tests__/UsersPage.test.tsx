@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
@@ -259,5 +259,65 @@ describe('UsersPage — text search (#1479)', () => {
     fireEvent.click(screen.getByText('find alice'));
     expect(await screen.findByText('Alice')).toBeInTheDocument();
     expect(screen.getByText('Matching users: 60')).toBeInTheDocument();
+  });
+});
+
+describe('UsersPage — tabs (#1493)', () => {
+  const Url = () => {
+    const { pathname, search } = useLocation();
+    return <output data-testid="url">{pathname + search}</output>;
+  };
+  const page0 = { page: 0, size: 20, total_elements: 1, total_pages: 1 };
+  const invitation = {
+    id: 'inv-1', email: 'new@example.com', display_name: null, role: 'ANALYST', role_id: 'r-1',
+    role_name: 'ANALYST', status: 'PENDING', groups: [], expires_at: '2026-06-01T00:00:00Z',
+    accepted_at: null, revoked_at: null, invited_by_user_id: 'u-1',
+    created_at: '2026-05-25T00:00:00Z',
+  };
+  const open = (url: string) => render(wrap(<><UsersPage /><Url /></>, url));
+
+  beforeEach(() => {
+    listUsers.mockReset().mockResolvedValue(page([user({})]));
+    listInvitations.mockReset().mockResolvedValue({ ...page0, content: [invitation] });
+    useAuthStore.setState({ user: null, accessToken: null });
+  });
+
+  it('opens the users by default and does not read the invitations', async () => {
+    open('/admin/users');
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('opens the invitations from ?tab=invitations', async () => {
+    open('/admin/users?tab=invitations&q=new');
+    expect(await screen.findByText('new@example.com')).toBeInTheDocument();
+    expect(listInvitations.mock.calls[0]![0]).toMatchObject({ q: 'new' });
+    expect(listUsers).not.toHaveBeenCalled();
+  });
+
+  it('opens the users for an unknown tab', async () => {
+    open('/admin/users?tab=nope');
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+  });
+
+  it("does not carry one list's search into the other", async () => {
+    open('/admin/users?q=alice&page=0');
+    await screen.findByText('Alice');
+    fireEvent.click(screen.getByText('Invitations'));
+    await screen.findByText('new@example.com');
+    expect(screen.getByTestId('url')).toHaveTextContent(/^\/admin\/users\?tab=invitations$/);
+    expect(listInvitations.mock.calls[0]![0]).toEqual({ page: 0, size: 20 });
+
+    fireEvent.click(screen.getByText('Users', { selector: '[role="tab"] *, [role="tab"]' }));
+    await screen.findByText('Alice');
+    expect(screen.getByTestId('url')).toHaveTextContent(/^\/admin\/users$/);
+  });
+
+  it('refreshes the open tab only', async () => {
+    open('/admin/users?tab=invitations');
+    await screen.findByText('new@example.com');
+    fireEvent.click(screen.getByText('Refresh'));
+    await waitFor(() => expect(listInvitations).toHaveBeenCalledTimes(2));
+    expect(listUsers).not.toHaveBeenCalled();
   });
 });

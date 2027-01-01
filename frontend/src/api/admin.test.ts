@@ -669,6 +669,7 @@ describe('api/admin', () => {
     role: 'ANALYST' as const,
     role_id: 'r-analyst',
     role_name: 'ANALYST',
+    groups: [],
     status: 'PENDING' as const,
     expires_at: '2026-05-20T00:00:00Z',
     accepted_at: null,
@@ -694,6 +695,28 @@ describe('api/admin', () => {
     });
     await adminApi.listInvitations();
     expect(get).toHaveBeenCalledWith('/api/v1/admin/users/invitations', { params: {} });
+  });
+
+  it('listInvitations sends the status and the search text', async () => {
+    get.mockResolvedValueOnce({
+      data: { content: [], page: 0, size: 20, total_elements: 0, total_pages: 0 },
+    });
+    await adminApi.listInvitations({ page: 1, size: 20, status: 'EXPIRED', q: 'bob' });
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/users/invitations', {
+      params: { page: 1, size: 20, status: 'EXPIRED', q: 'bob' },
+    });
+  });
+
+  it('bulkInvitationAction POSTs the ids and returns the results', async () => {
+    const results = [{ invitation_id: 'inv-1', status: 'SUCCESS' }];
+    post.mockResolvedValueOnce({ data: { results } });
+    await expect(
+      adminApi.bulkInvitationAction({ invitation_ids: ['inv-1'], action: 'REVOKE' }),
+    ).resolves.toEqual(results);
+    expect(post).toHaveBeenCalledWith('/api/v1/admin/users/invitations/bulk-action', {
+      invitation_ids: ['inv-1'],
+      action: 'REVOKE',
+    });
   });
 
   it('createInvitation POSTs the payload', async () => {

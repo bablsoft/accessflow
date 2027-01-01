@@ -9,6 +9,8 @@ import {
   auditSinkErrorMessage,
   datasourceAccessDenial,
   datasourceSecretRequired,
+  groupDefaultConflict,
+  invitationEmailConflict,
   decisionHookErrorMessage,
   queryReplayErrorMessage,
   apiReplayErrorMessage,
@@ -444,5 +446,29 @@ describe('datasourceAccessDenial (#1447)', () => {
     expect(datasourceAccessDenial(axiosError(403, { ...body, requestable: 'yes' }))?.requestable).toBe(
       false,
     );
+  });
+});
+
+describe('invitationEmailConflict and groupDefaultConflict (#1493)', () => {
+  const refusal = (error: string, detail?: string) => axiosError(409, { error, detail });
+
+  it.each(['INVITATION_EMAIL_ALREADY_MEMBER', 'DUPLICATE_PENDING_INVITATION'])(
+    'gives the email field the message of %s',
+    (code) => {
+      expect(invitationEmailConflict(refusal(code, 'Taken.'))).toBe('Taken.');
+      expect(invitationEmailConflict(refusal(code))).toBeNull();
+    },
+  );
+
+  it('gives the switch the message of a SCIM-managed group', () => {
+    expect(groupDefaultConflict(refusal('USER_GROUP_DEFAULT_SCIM_MANAGED', 'Managed.'))).toBe(
+      'Managed.',
+    );
+  });
+
+  it('leaves every other failure to the caller', () => {
+    expect(invitationEmailConflict(refusal('USER_GROUP_NAME_ALREADY_EXISTS', 'x'))).toBeNull();
+    expect(groupDefaultConflict(refusal('USER_GROUP_NAME_ALREADY_EXISTS', 'x'))).toBeNull();
+    expect(invitationEmailConflict(new Error('offline'))).toBeNull();
   });
 });
