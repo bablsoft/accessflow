@@ -469,9 +469,9 @@ first row is read.
 
 `StreamedRead` runs every `SELECT` and metadata statement of the JDBC path: query requests, grouped
 members, sample rows, discovery scans and affected-row counts, on the primary and on a read replica. It
-asks the driver for rows one at a time, so the byte cap also limits the driver's memory. In the test, a
-64 MB result under a 6.5 MB cap left 70 MB on the heap before this change. Now it is at most 9 MB with
-each driver against each server, also while the driver takes in the rows after the cut.
+asks the driver for rows one at a time, so the byte cap also limits the driver's memory. Measured with
+a 64 MB result under a 6.5 MB cap, 70 MB stayed on the heap before this change. Now it is at most 9 MB
+with each driver against each server, also while the driver takes in the rows after the cut.
 
 The driver's name decides, not the engine, because an uploaded driver can be used with either server:
 

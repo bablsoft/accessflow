@@ -26,10 +26,14 @@ import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -40,11 +44,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -73,13 +74,11 @@ class StreamedSelectIntegrationTest {
     private static final int WIDE_ROWS = 64;
     /** Three rows of a megabyte, which the cap counts as two each, fit under it. */
     private static final long WIDE_CAP = 6_500_000;
-    /** Far below the 64 MB of the whole result, and above the few rows that fit under the cap. */
-    private static final long MOST_HELD = 24_000_000;
+    /** Far below the 64 MB of the whole result, and above the rows under the cap and a full socket. */
+    private static final long MOST_TAKEN = 24_000_000;
     /** Every row takes half a second and is sent at once. The hint is not for the submitter to use. */
     private static final String SLOW_WIDE_ROWS =
             "SELECT /*+ MAX_EXECUTION_TIME(600000) */ id, body, SLEEP(0.5) FROM wide";
-    /** Slow enough to be measured, and all of it arrives within the second the driver gets for it. */
-    private static final String STEADY_WIDE_ROWS = "SELECT id, body, SLEEP(0.01) FROM wide";
     /** Two rows, and then the server is busy for minutes without sending anything. */
     private static final String STALLED_ROWS = "SELECT /*+ MAX_EXECUTION_TIME(600000) */ id, body, "
             + "IF(id < 3, 0, BENCHMARK(1000000000, SHA2('x', 512))) FROM wide ORDER BY id";
@@ -122,41 +121,53 @@ class StreamedSelectIntegrationTest {
         return type == DbType.MYSQL ? MYSQL : MARIADB;
     }
 
-    /** Counts the rows taken from the driver and the memory that is held meanwhile. */
-    private static final class ReadWatch extends JdbcResultRowMapper {
-        private long heapBefore;
-        private volatile int rows;
-        private volatile long heldBytes;
-        private Runnable afterFourRows = () -> { };
+    /**
+     * Stands between a driver and its server, and counts what the driver took. The heap would not
+     * tell: it is shared with every other test of the run.
+     */
+    private static final class Relay implements AutoCloseable {
 
-        void reset() {
-            rows = 0;
-            heldBytes = 0;
-            heapBefore = liveHeap();
-        }
+        private final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        private final AtomicLong taken = new AtomicLong();
 
-        /** Also while the driver takes in the rows nobody wants, when no row is asked for. */
-        <T> T measuring(Supplier<T> read) {
-            reset();
-            var done = new AtomicBoolean();
-            var sampler = Thread.ofPlatform().start(() -> {
-                while (!done.get()) {
-                    sample();
-                    // A collection stops the reader as well.
-                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100));
+        Relay(JdbcDatabaseContainer<?> container) throws IOException {
+            Thread.ofVirtual().start(() -> {
+                try {
+                    while (true) {
+                        var driver = server.accept();
+                        driver.setSendBufferSize(64 * 1024);
+                        var database = new Socket(container.getHost(), container.getFirstMappedPort());
+                        Thread.ofVirtual().start(() -> copy(driver, database, new AtomicLong()));
+                        Thread.ofVirtual().start(() -> copy(database, driver, taken));
+                    }
+                } catch (IOException ex) {
+                    // Closed.
                 }
             });
-            try {
-                return read.get();
-            } finally {
-                done.set(true);
-                await().until(() -> !sampler.isAlive());
+        }
+
+        private static void copy(Socket from, Socket to, AtomicLong copied) {
+            try (from; to) {
+                var buffer = new byte[64 * 1024];
+                for (int n; (n = from.getInputStream().read(buffer)) >= 0; ) {
+                    to.getOutputStream().write(buffer, 0, n);
+                    copied.addAndGet(n);
+                }
+            } catch (IOException ex) {
+                // The other direction closed both.
             }
         }
 
-        private synchronized void sample() {
-            heldBytes = Math.max(heldBytes, liveHeap() - heapBefore);
+        @Override
+        public void close() throws IOException {
+            server.close();
         }
+    }
+
+    /** Counts the rows taken from the driver. */
+    private static final class ReadWatch extends JdbcResultRowMapper {
+        private volatile int rows;
+        private Runnable afterFourRows = () -> { };
 
         @Override
         SelectExecutionResult materialize(ResultSet rs, int maxRows, long maxResultBytes, DbType dbType,
@@ -170,7 +181,6 @@ class StreamedSelectIntegrationTest {
                             var answer = method.invoke(rs, args);
                             if (method.getName().equals("next") && Boolean.TRUE.equals(answer)) {
                                 rows++;
-                                sample();
                                 if (rows == 4) {
                                     afterFourRows.run();
                                 }
@@ -183,11 +193,6 @@ class StreamedSelectIntegrationTest {
             return super.materialize(watched, maxRows, maxResultBytes, dbType, duration, restricted, masks,
                     filter, plan);
         }
-
-        static long liveHeap() {
-            System.gc();
-            return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
-        }
     }
 
     /** With one connection, so that two reads in a row get the same one if it is still there. */
@@ -197,7 +202,14 @@ class StreamedSelectIntegrationTest {
 
     private DefaultQueryExecutor executor(DbType type, String scheme, long maxBytes, int poolSize) {
         var container = container(type);
-        var url = scheme + container.getJdbcUrl().substring("jdbc:mysql:".length())
+        return executor(type, scheme, maxBytes, poolSize,
+                container.getHost() + ":" + container.getFirstMappedPort());
+    }
+
+    private DefaultQueryExecutor executor(DbType type, String scheme, long maxBytes, int poolSize,
+                                          String address) {
+        var container = container(type);
+        var url = scheme + "//" + address + "/" + container.getDatabaseName()
                 + "?allowPublicKeyRetrieval=true";
         var config = new HikariConfig();
         config.setJdbcUrl(url);
@@ -233,17 +245,24 @@ class StreamedSelectIntegrationTest {
     }
 
     @EveryPairing
-    void aResultPastTheByteCapIsNotHeldByTheDriver(DbType type, String scheme) {
-        var executor = executor(type, scheme, WIDE_CAP);
-        connectionId(executor);
+    void aResultPastTheByteCapStopsBeforeTheDriverTakesTheRest(DbType type, String scheme)
+            throws IOException {
+        try (var relay = new Relay(container(type))) {
+            var executor = executor(type, scheme, WIDE_CAP, 1, "127.0.0.1:" + relay.server.getLocalPort());
+            connectionId(executor);
+            var before = relay.taken.get();
+            var taken = new AtomicLong();
+            watch.rows = 0;
+            watch.afterFourRows = () -> taken.set(relay.taken.get() - before);
 
-        var result = watch.measuring(() -> select(executor, STEADY_WIDE_ROWS, null, 30));
+            var result = select(executor, "SELECT * FROM wide", null, 30);
 
-        assertThat(result.truncatedReason()).isEqualTo(SelectExecutionResult.TRUNCATED_BYTE_LIMIT);
-        assertThat(result.rowCount()).isEqualTo(3);
-        assertThat(watch.rows).isEqualTo(4);
-        assertThat(watch.heldBytes).isLessThan(MOST_HELD);
-        assertThat(connectionId(executor)).isPositive();
+            assertThat(result.truncatedReason()).isEqualTo(SelectExecutionResult.TRUNCATED_BYTE_LIMIT);
+            assertThat(result.rowCount()).isEqualTo(3);
+            assertThat(watch.rows).as("rows asked for").isEqualTo(4);
+            assertThat(taken.get()).as("bytes the driver took for them").isBetween(4_000_000L, MOST_TAKEN);
+            assertThat(connectionId(executor)).isPositive();
+        }
     }
 
     @EveryPairing
@@ -266,7 +285,7 @@ class StreamedSelectIntegrationTest {
     void aResultStandsWhenTheConnectionIsLostAfterIt(DbType type, String scheme) {
         var executor = executor(type, scheme, WIDE_CAP);
         var before = connectionId(executor);
-        watch.reset();
+        watch.rows = 0;
         watch.afterFourRows = () -> endSession(type, before);
 
         var result = select(executor, SLOW_WIDE_ROWS, null, 60);
