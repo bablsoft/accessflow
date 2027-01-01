@@ -64,6 +64,9 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID>, JpaSpec
 
     long countByRoleRef_Id(UUID roleId);
 
+    /** A system role is shared by every organization, so a count shown to one of them must use this. */
+    long countByOrganization_IdAndRoleRef_Id(UUID organizationId, UUID roleId);
+
     /**
      * Users in the organization whose effective role NAME matches (AF-522): the assigned role
      * row's name, or — for rows not yet linked to a role (mid-rolling-deploy) — the legacy enum

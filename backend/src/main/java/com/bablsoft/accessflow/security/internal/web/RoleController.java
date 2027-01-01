@@ -52,9 +52,12 @@ class RoleController {
     private final RoleAdminService roleAdminService;
     private final AuditLogService auditLogService;
 
+    // Also open to USER_MANAGE: its holders may assign any of these roles, and the user forms need them.
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('PERM_ROLE_MANAGE','PERM_USER_MANAGE')")
     @Operation(summary = "List the system and custom roles visible to the caller's organization")
     @ApiResponse(responseCode = "200", description = "Roles for the org")
+    @ApiResponse(responseCode = "403", description = "Caller holds neither ROLE_MANAGE nor USER_MANAGE")
     RoleListResponse list(Authentication authentication) {
         var caller = currentClaims(authentication);
         var roles = roleAdminService.list(caller.organizationId()).stream()

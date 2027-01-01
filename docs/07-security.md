@@ -372,6 +372,13 @@ permissions (`core.api.Permission`, 46 values grouped for display — see
   Deleting a role still assigned to users is rejected (`409 ROLE_IN_USE`); editing/deleting a
   system role is rejected (`409 ROLE_SYSTEM_IMMUTABLE`).
 
+**Reading the role list.** `GET /admin/roles` accepts `ROLE_MANAGE` **or** `USER_MANAGE`; everything
+else on `/admin/roles`, a single role included, and `/admin/permissions` need `ROLE_MANAGE`. The list
+gives a `USER_MANAGE` holder nothing new to assign: it holds the system roles and the organization's own
+custom roles, which are exactly the roles that permission may already give to a user. It does show that
+holder each role's description and permissions, so they can see what they are about to assign. System
+roles are shared by all organizations, so `assigned_user_count` covers the caller's organization only.
+
 **Enforcement.** Each permission maps to the Spring Security authority `PERM_<name>`; endpoints are
 gated `@PreAuthorize("hasAuthority('PERM_…')")` and service-layer checks test the caller's resolved
 permission set. The **access token** carries the role's resolved `permissions` claim (plus
@@ -492,6 +499,7 @@ applies first.
 | Manage notification channels | — | — | — | ✓ | — |
 | Configure AI provider | — | — | — | ✓ | — |
 | Manage users (invite/create/deactivate) (`USER_MANAGE`) | — | — | — | ✓ | — |
+| List roles to assign (`ROLE_MANAGE` or `USER_MANAGE`) | — | — | — | ✓ | — |
 | Invite users into user groups (`USER_MANAGE` and `GROUP_MANAGE`, #1491) | — | — | — | ✓ | — |
 | Configure SAML | — | — | — | ✓ | — |
 | Configure OAuth providers | — | — | — | ✓ | — |
