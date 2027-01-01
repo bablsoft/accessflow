@@ -30,8 +30,12 @@ import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
@@ -51,6 +55,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -129,18 +134,30 @@ class DataChangeCaptureIntegrationTest {
 
     /** With the driver of another scheme, as an uploaded one may be. */
     private Connection connect(DbType type, String scheme) throws SQLException {
+        return connect(type, scheme, null);
+    }
+
+    private Connection connect(DbType type, String scheme, Relay relay) throws SQLException {
         dbType = type;
-        JdbcDatabaseContainer<?> container = switch (type) {
-            case POSTGRESQL -> POSTGRES;
-            case MYSQL -> MYSQL;
-            default -> MARIADB;
-        };
+        var container = container(type);
         var url = container.getJdbcUrl();
         if (scheme != null) {
             url = scheme + url.substring("jdbc:mysql:".length())
                     + (url.contains("?") ? "&" : "?") + "allowPublicKeyRetrieval=true";
         }
+        if (relay != null) {
+            url = url.replace(container.getHost() + ":" + container.getFirstMappedPort(),
+                    "127.0.0.1:" + relay.server.getLocalPort());
+        }
         return DriverManager.getConnection(url, container.getUsername(), container.getPassword());
+    }
+
+    private static JdbcDatabaseContainer<?> container(DbType type) {
+        return switch (type) {
+            case POSTGRESQL -> POSTGRES;
+            case MYSQL -> MYSQL;
+            default -> MARIADB;
+        };
     }
 
     private Connection connectWithUsers(DbType type) throws SQLException {
@@ -192,13 +209,61 @@ class DataChangeCaptureIntegrationTest {
                         })));
     }
 
-    /** Counts the rows taken from every read of the table and the memory that is held meanwhile. */
+    /**
+     * Stands between a driver and its server, and counts what the driver took. The heap would not
+     * tell: it is shared with every other test of the run.
+     */
+    private static final class Relay implements AutoCloseable {
+
+        private final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        private final AtomicLong taken = new AtomicLong();
+
+        Relay(DbType type) throws IOException {
+            var container = container(type);
+            Thread.ofVirtual().start(() -> {
+                try {
+                    while (true) {
+                        var driver = server.accept();
+                        driver.setSendBufferSize(64 * 1024);
+                        var database = new Socket(container.getHost(), container.getFirstMappedPort());
+                        Thread.ofVirtual().start(() -> copy(driver, database, new AtomicLong()));
+                        Thread.ofVirtual().start(() -> copy(database, driver, taken));
+                    }
+                } catch (IOException ex) {
+                    // Closed.
+                }
+            });
+        }
+
+        private static void copy(Socket from, Socket to, AtomicLong copied) {
+            try (from; to) {
+                var buffer = new byte[64 * 1024];
+                for (int n; (n = from.getInputStream().read(buffer)) >= 0; ) {
+                    to.getOutputStream().write(buffer, 0, n);
+                    copied.addAndGet(n);
+                }
+            } catch (IOException ex) {
+                // The other direction closed both.
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            server.close();
+        }
+    }
+
+    /** Counts the rows taken from every read of the table, and what the driver had read by then. */
     private static final class ReadWatch {
 
-        private final long heapBefore = liveHeap();
+        private final Relay relay;
         private int rows;
-        private long heldBytes;
+        private long takenBytes;
         private int driverTimeout;
+
+        ReadWatch(Relay relay) {
+            this.relay = relay;
+        }
 
         Connection on(Connection connection) {
             return around(Connection.class, connection, (method, args, call) ->
@@ -221,16 +286,10 @@ class DataChangeCaptureIntegrationTest {
                 var answer = call.call();
                 if (method.equals("next") && Boolean.TRUE.equals(answer)) {
                     rows++;
-                    heldBytes = Math.max(heldBytes, liveHeap() - heapBefore);
+                    takenBytes = relay.taken.get();
                 }
                 return answer;
             });
-        }
-
-        private static long liveHeap() {
-            System.gc();
-            var runtime = Runtime.getRuntime();
-            return runtime.totalMemory() - runtime.freeMemory();
         }
     }
 
@@ -439,8 +498,8 @@ class DataChangeCaptureIntegrationTest {
     /** A value of a megabyte, which the capture counts as two. */
     private static final String WIDE_VALUE = "REPEAT('x', 1048576)";
     private static final long WIDE_CAP = 6_500_000;
-    /** Far below the 64 MB of the whole result, and above the few rows that fit under the cap. */
-    private static final long MOST_HELD = 24_000_000;
+    /** Far below the 64 MB of the whole result, and above the rows under the cap and a full socket. */
+    private static final long MOST_TAKEN = 24_000_000;
 
     private Connection connectWithWideTable(DbType type, String scheme, int rows, String body)
             throws SQLException {
@@ -462,14 +521,16 @@ class DataChangeCaptureIntegrationTest {
     /** Both shipped drivers, and each against the other's server. */
     @ParameterizedTest
     @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
-    void aReadPastTheByteCapStopsBeforeTheDriverHoldsTheRest(DbType type, String scheme) throws SQLException {
-        try (var connection = connectWithWideTable(type, scheme, WIDE_ROWS, WIDE_VALUE)) {
-            var watch = new ReadWatch();
+    void aReadPastTheByteCapStopsBeforeTheDriverHoldsTheRest(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, WIDE_ROWS, WIDE_VALUE);
+             var relay = new Relay(type); var connection = connect(type, scheme, relay)) {
+            connection.setAutoCommit(false);
+            var watch = new ReadWatch(relay);
             assertThatThrownBy(() -> wideCapture(true, 30)
                     .run(watch.on(connection), sql("UPDATE wide SET n = 1"), 0))
                     .hasMessage("error.data_change.too_large");
             assertThat(watch.rows).isEqualTo(4);
-            assertThat(watch.heldBytes).isLessThan(MOST_HELD);
+            assertThat(watch.takenBytes).isBetween(4_000_000L, MOST_TAKEN);
             assertThat(watch.driverTimeout).as("only the server keeps the time limit").isZero();
             connection.rollback();
 
@@ -483,26 +544,30 @@ class DataChangeCaptureIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
-    void aReadBackPastTheByteCapStopsTheSameWay(DbType type, String scheme) throws SQLException {
-        try (var connection = connectWithWideTable(type, scheme, WIDE_ROWS, "''")) {
-            var watch = new ReadWatch();
+    void aReadBackPastTheByteCapStopsTheSameWay(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, WIDE_ROWS, "''");
+             var relay = new Relay(type); var connection = connect(type, scheme, relay)) {
+            connection.setAutoCommit(false);
+            var watch = new ReadWatch(relay);
             assertThatThrownBy(() -> wideCapture(true, 30)
                     .run(watch.on(connection), sql("UPDATE wide SET body = " + WIDE_VALUE), 0))
                     .hasMessage("error.data_change.too_large");
             assertThat(watch.rows).as("every narrow row, then the wide ones up to the cap")
                     .isEqualTo(WIDE_ROWS + 4);
-            assertThat(watch.heldBytes).isLessThan(MOST_HELD);
+            assertThat(watch.takenBytes).isBetween(4_000_000L, MOST_TAKEN);
         }
     }
 
     /** The driver already has the first row by then, which is where its own timeout may end. */
     @ParameterizedTest
     @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
-    void aLockedRowFurtherOnStillEndsTheReadAtTheTimeout(DbType type, String scheme) throws SQLException {
-        try (var connection = connectWithWideTable(type, scheme, 2, WIDE_VALUE); var other = connect(type)) {
+    void aLockedRowFurtherOnStillEndsTheReadAtTheTimeout(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, 2, WIDE_VALUE); var other = connect(type);
+             var relay = new Relay(type); var connection = connect(type, scheme, relay)) {
+            connection.setAutoCommit(false);
             other.setAutoCommit(false);
             execute(other, "UPDATE wide SET n = 9 WHERE id = 2");
-            var watch = new ReadWatch();
+            var watch = new ReadWatch(relay);
             var start = System.nanoTime();
 
             assertTimesOut(watch.on(connection), 2);
