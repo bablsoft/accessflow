@@ -4777,6 +4777,9 @@ Which humans this service account may name in `X-AccessFlow-On-Behalf-Of`. A gra
 
 ### Roles & the permission catalog (`/admin/roles`, `/admin/permissions`) *(ROLE_MANAGE — system ADMIN)* (AF-522)
 
+Every endpoint here needs `ROLE_MANAGE`, with one exception: `GET /admin/roles` also accepts
+`USER_MANAGE`, because the forms that invite, create and edit users choose from that list.
+
 #### GET /admin/permissions
 
 Read-only view of the fixed, code-defined functional-permission catalog, grouped for the
@@ -4794,7 +4797,9 @@ permission-matrix UI. Admins compose roles from the catalog but can never add or
 
 #### GET /admin/roles
 
-Lists the 5 immutable global system roles plus the caller organization's custom roles.
+Lists the 5 immutable global system roles plus the caller organization's custom roles. Requires
+`ROLE_MANAGE` **or** `USER_MANAGE`. `assigned_user_count` counts only the caller organization's users,
+also for a system role.
 
 **Response 200:**
 ```json

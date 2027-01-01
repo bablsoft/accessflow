@@ -74,12 +74,13 @@ class DefaultRoleAdminServiceTest {
         when(roleRepository.findAllInScope(orgId)).thenReturn(List.of(system, custom));
         when(rolePermissionRepository.findAllByRole_Id(custom.getId()))
                 .thenReturn(List.of(new RolePermissionEntity(custom, Permission.QUERY_REVIEW)));
-        when(userRepository.countByRoleRef_Id(any())).thenReturn(3L);
+        when(userRepository.countByOrganization_IdAndRoleRef_Id(orgId, roleId)).thenReturn(3L);
 
         var result = service.list(orgId);
 
         assertThat(result).hasSize(2);
         assertThat(result.get(0).system()).isTrue();
+        assertThat(result.get(0).assignedUserCount()).isEqualTo(3L);
         assertThat(result.get(0).permissions())
                 .isEqualTo(SystemRolePermissions.of(UserRoleType.ADMIN));
         assertThat(result.get(1).name()).isEqualTo("Data Steward");
@@ -103,7 +104,6 @@ class DefaultRoleAdminServiceTest {
         when(organizationRepository.getReferenceById(orgId)).thenReturn(org);
         when(roleRepository.save(any(RoleEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(rolePermissionRepository.findAllByRole_Id(any())).thenReturn(List.of());
-        when(userRepository.countByRoleRef_Id(any())).thenReturn(0L);
 
         var view = service.create(new CreateRoleCommand(orgId, " Data Steward ", "desc",
                 Set.of(Permission.QUERY_REVIEW, Permission.QUERY_SUBMIT_SELECT)));
@@ -132,7 +132,6 @@ class DefaultRoleAdminServiceTest {
                 .thenReturn(false);
         when(rolePermissionRepository.findAllByRole_Id(roleId))
                 .thenReturn(List.of(new RolePermissionEntity(entity, Permission.AUDIT_LOG_VIEW)));
-        when(userRepository.countByRoleRef_Id(roleId)).thenReturn(0L);
 
         var view = service.update(roleId, orgId, new UpdateRoleCommand("New Name", "d",
                 Set.of(Permission.AUDIT_LOG_VIEW)));
