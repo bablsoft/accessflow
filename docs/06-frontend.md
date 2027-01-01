@@ -2798,12 +2798,19 @@ edit modal, hides *Deactivate* on their rows (the users API refuses a service ac
 USER_IS_SERVICE_ACCOUNT`, #1130 — `adminErrorMessage` surfaces that response's localised `detail`),
 and offers a *People and service accounts / People only / Service accounts only*
 filter that is server-side (`?principal_type=`) because an agent can sit on any page; the default
-shows everyone. The eight `listUsers`-fed pickers (group members, pipeline / connector / datasource
-permission grants, masking, row-security and export-policy reveal lists) badge agents through
-`renderUserOption`; `GroupDetailPage` badges members. `AttestationWorklistPage` and the campaign
+shows everyone. The user pickers (group members, datasource reviewers, pipeline / connector / datasource
+permission grants, and the masking, row-security, row-limit, export-policy and data-budget lists) badge
+agents through `renderUserOption`; `GroupDetailPage` badges members. `AttestationWorklistPage` and the campaign
 item table badge a service-account subject and the worklist adds an *Owned by {name}* / *No owner
 assigned* line from `subject_owner_*`, so a reviewer recognises the human accountable for a
 robot's grant.
+
+**Filling a user or group select.** A screen that only picks a user or a group reads
+`listUserOptions()` (`userKeys.options()`) or `listGroupOptions()` (`groupKeys.options()`), never
+`listUsers()` / `listAllGroups()`: those need `USER_MANAGE` / `GROUP_MANAGE`, which the permission
+guarding the screen does not include, and a refused list leaves the select empty. The options are
+complete, so search covers every active user, and `userSelectOptions` labels each one "Name (email)".
+`src/api/principalCallers.test.ts` lists the files that may call the full lists and fails on a new one.
 
 **On-behalf-of chips (#874).** `OnBehalfOfTag` (`src/components/common/`) is the one treatment:
 a blue `Tag` reading *on behalf of {name}* with a tooltip, the review queue's *Delegated* tag

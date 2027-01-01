@@ -25,14 +25,13 @@ vi.mock('@/api/admin', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/admin')>();
   return {
     ...original,
-    listUsers: () =>
-      Promise.resolve({ content: [], page: 0, size: 100, total_elements: 0, total_pages: 0 }),
+    listUserOptions: () => Promise.resolve([]),
   };
 });
 
 vi.mock('@/api/groups', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/groups')>();
-  return { ...original, listAllGroups: () => Promise.resolve([]) };
+  return { ...original, listGroupOptions: () => Promise.resolve([]) };
 });
 
 vi.mock('@/api/roles', async (importOriginal) => {

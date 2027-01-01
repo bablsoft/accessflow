@@ -1,4 +1,4 @@
-import type { PrincipalType, User } from '@/types/api';
+import type { PrincipalType, UserOption } from '@/types/api';
 
 /**
  * One option of a user `<Select>`. `label` stays a plain string so the pickers' `optionFilterProp`
@@ -11,13 +11,13 @@ export interface UserSelectOption {
 }
 
 /** The label a user picker shows: "Name (email)" when a display name exists, else the email. */
-export function userOptionLabel(user: Pick<User, 'email' | 'display_name'>): string {
+export function userOptionLabel(user: Pick<UserOption, 'email' | 'display_name'>): string {
   return user.display_name ? `${user.display_name} (${user.email})` : user.email;
 }
 
-/** Options for a user `<Select>` fed from `listUsers()`; absent `principal_type` = a person (#875). */
+/** Options for a user `<Select>` fed from `listUserOptions()` or `listUsers()`; absent `principal_type` = a person (#875). */
 export function userSelectOptions(
-  users: readonly Pick<User, 'id' | 'email' | 'display_name' | 'principal_type'>[],
+  users: readonly (Omit<UserOption, 'principal_type'> & Partial<Pick<UserOption, 'principal_type'>>)[],
 ): UserSelectOption[] {
   return users.map((user) => ({
     value: user.id,

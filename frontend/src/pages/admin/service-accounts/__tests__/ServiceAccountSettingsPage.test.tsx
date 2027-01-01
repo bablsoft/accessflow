@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { AxiosError, type AxiosResponse } from 'axios';
 import '@/i18n';
 import type { ServiceAccount } from '@/types/api';
-import { HUMANS, MCP_TOOLS, ROLES, account, key, page } from './fixtures';
+import { USER_OPTIONS, MCP_TOOLS, ROLES, account, key, page } from './fixtures';
 
 const getServiceAccount = vi.fn();
 const updateServiceAccount = vi.fn();
@@ -19,7 +19,7 @@ const listDelegatedPrincipals = vi.fn();
 const grantDelegatedPrincipal = vi.fn();
 const revokeDelegatedPrincipal = vi.fn();
 const listMcpTools = vi.fn();
-const listUsers = vi.fn();
+const listUserOptions = vi.fn();
 const listAuditEvents = vi.fn();
 
 vi.mock('@/api/serviceAccounts', async () => {
@@ -48,7 +48,7 @@ vi.mock('@/api/admin', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
   return {
     ...actual,
-    listUsers: (...args: unknown[]) => listUsers(...args),
+    listUserOptions: (...args: unknown[]) => listUserOptions(...args),
     listAuditEvents: (...args: unknown[]) => listAuditEvents(...args),
   };
 });
@@ -87,7 +87,7 @@ describe('ServiceAccountSettingsPage', () => {
     );
     listDelegatedPrincipals.mockResolvedValue([]);
     listMcpTools.mockResolvedValue(MCP_TOOLS);
-    listUsers.mockResolvedValue(HUMANS);
+    listUserOptions.mockResolvedValue(USER_OPTIONS);
     listAuditEvents.mockResolvedValue(page([]));
   });
 
@@ -137,6 +137,7 @@ describe('ServiceAccountSettingsPage', () => {
       }),
     );
     expect(await screen.findByText('Service account updated')).toBeInTheDocument();
+    await waitFor(() => expect(listUserOptions).toHaveBeenCalledTimes(2));
   });
 
   it('shows each key\'s application and sends a trimmed one on issue (#938)', async () => {
@@ -392,6 +393,7 @@ describe('ServiceAccountSettingsPage', () => {
     const pop = await screen.findByRole('tooltip');
     fireEvent.click(within(pop).getByRole('button', { name: 'Deactivate' }));
     await waitFor(() => expect(deactivateServiceAccount).toHaveBeenCalledWith('sa-1'));
+    await waitFor(() => expect(listUserOptions).toHaveBeenCalledTimes(2));
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to service accounts' }));
     expect(await screen.findByText('list-route')).toBeInTheDocument();

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
-import type { Datasource, DatasourcePermission, User } from '@/types/api';
+import type { Datasource, DatasourcePermission, UserOption } from '@/types/api';
 
 const getDatasource = vi.fn();
 const updateDatasource = vi.fn();
@@ -18,8 +18,8 @@ const deleteDatasource = vi.fn();
 const grantPermission = vi.fn();
 const grantGroupPermission = vi.fn();
 const getDatasourceSchema = vi.fn();
-const listUsers = vi.fn();
-const listAllGroups = vi.fn();
+const listUserOptions = vi.fn();
+const listGroupOptions = vi.fn();
 const listReviewers = vi.fn().mockResolvedValue([]);
 
 vi.mock('@/api/datasources', () => ({
@@ -64,10 +64,10 @@ vi.mock('@/api/changeLedger', async (importOriginal) => ({
 }));
 
 vi.mock('@/api/groups', () => ({
-  listAllGroups: (...args: unknown[]) => listAllGroups(...args),
+  listGroupOptions: (...args: unknown[]) => listGroupOptions(...args),
   groupKeys: {
     all: ['groups'] as const,
-    lists: () => ['groups', 'list'] as const,
+    options: () => ['groups', 'options'] as const,
   },
 }));
 
@@ -82,9 +82,9 @@ vi.mock('@/api/datasourceReviewers', () => ({
 
 vi.mock('@/api/admin', () => ({
   listAiConfigs: () => Promise.resolve([]),
-  listUsers: (...args: unknown[]) => listUsers(...args),
+  listUserOptions: (...args: unknown[]) => listUserOptions(...args),
   aiConfigKeys: { all: ['aiConfig'] as const, lists: () => ['aiConfig', 'list'] as const },
-  userKeys: { all: ['users'] as const, list: (_f: unknown) => ['users', 'list'] as const },
+  userKeys: { all: ['users'] as const, list: (_f: unknown) => ['users', 'list'] as const, options: () => ['users', 'options'] as const },
 }));
 
 vi.mock('@/api/queries', () => ({
@@ -169,7 +169,7 @@ describe('DatasourceSettingsPage — header connection test', () => {
     testConnection.mockReset();
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockResolvedValue([]);
   });
 
   it('leaves a failure on the page until it is closed', async () => {
@@ -263,8 +263,8 @@ describe('DatasourceSettingsPage — read replica section', () => {
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
   });
 
   it('renders no endpoint rows and an add button when datasource has no replicas', async () => {
@@ -526,8 +526,8 @@ describe('DatasourceSettingsPage — performance card', () => {
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
   });
 
   it('submits cache opt-in and TTL on save', async () => {
@@ -643,8 +643,8 @@ describe('DatasourceSettingsPage — Snowflake credential rotation', () => {
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
   });
 
   it('offers the key passphrase and hides the unused port field', async () => {
@@ -697,8 +697,8 @@ describe('DatasourceSettingsPage — cloud-credential connection fields', () => 
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
   });
 
   /**
@@ -845,19 +845,11 @@ describe('DatasourceSettingsPage — cloud-credential connection fields', () => 
   });
 });
 
-const analystUser: User = {
+const analystUser: UserOption = {
   id: 'u-analyst',
   email: 'analyst@example.com',
   display_name: 'Analyst',
-  role: 'ANALYST',
-  role_id: null,
-  role_name: 'ANALYST',
-  auth_provider: 'LOCAL',
-  active: true,
-  totp_enabled: false,
-  last_login_at: null,
-  preferred_language: null,
-  created_at: '2026-05-01T00:00:00Z',
+  principal_type: 'HUMAN',
 };
 
 function basePermission(over: Partial<DatasourcePermission>): DatasourcePermission {
@@ -910,20 +902,14 @@ describe('DatasourceSettingsPage — permissions tab', () => {
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
     grantPermission.mockReset();
     grantPermission.mockResolvedValue(basePermission({ can_read: true, can_break_glass: true }));
     getDatasourceSchema.mockReset();
     getDatasourceSchema.mockResolvedValue({ schemas: [] });
-    listUsers.mockReset();
-    listUsers.mockResolvedValue({
-      content: [analystUser],
-      page: 0,
-      size: 100,
-      total_elements: 1,
-      total_pages: 1,
-    });
+    listUserOptions.mockReset();
+    listUserOptions.mockResolvedValue([analystUser]);
   });
 
   it('grants a user access from the tab', async () => {
@@ -960,20 +946,14 @@ describe('DatasourceSettingsPage — bytes-scanned cap (#941)', () => {
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
     grantPermission.mockReset();
     grantPermission.mockResolvedValue(basePermission({ can_read: true }));
     getDatasourceSchema.mockReset();
     getDatasourceSchema.mockResolvedValue({ schemas: [] });
-    listUsers.mockReset();
-    listUsers.mockResolvedValue({
-      content: [analystUser],
-      page: 0,
-      size: 100,
-      total_elements: 1,
-      total_pages: 1,
-    });
+    listUserOptions.mockReset();
+    listUserOptions.mockResolvedValue([analystUser]);
   });
 
   function sentBody(): Record<string, unknown> {
@@ -1040,18 +1020,12 @@ describe('DatasourceSettingsPage — tabs for permission managers', () => {
     listPermissions.mockResolvedValue([]);
     listGroupPermissions.mockReset();
     listGroupPermissions.mockResolvedValue([]);
-    listAllGroups.mockReset();
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockReset();
+    listGroupOptions.mockResolvedValue([]);
     getDatasourceSchema.mockReset();
     getDatasourceSchema.mockResolvedValue({ schemas: [] });
-    listUsers.mockReset();
-    listUsers.mockResolvedValue({
-      content: [analystUser],
-      page: 0,
-      size: 100,
-      total_elements: 1,
-      total_pages: 1,
-    });
+    listUserOptions.mockReset();
+    listUserOptions.mockResolvedValue([analystUser]);
     useAuthStore.setState({ user: null, accessToken: null });
   });
 

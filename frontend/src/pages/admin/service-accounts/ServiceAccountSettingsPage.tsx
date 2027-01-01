@@ -13,6 +13,7 @@ import { ServiceAccountLimitsTab } from '@/components/serviceaccounts/ServiceAcc
 import { ServiceAccountOverviewTab } from '@/components/serviceaccounts/ServiceAccountOverviewTab';
 import { ServiceAccountPrincipalsTab } from '@/components/serviceaccounts/ServiceAccountPrincipalsTab';
 import { ServiceAccountToolsTab } from '@/components/serviceaccounts/ServiceAccountToolsTab';
+import { userKeys } from '@/api/admin';
 import {
   deactivateServiceAccount,
   getServiceAccount,
@@ -56,6 +57,7 @@ export function ServiceAccountSettingsPage() {
       message.success(t('admin.service_accounts.settings.deactivate_success'));
       void queryClient.invalidateQueries({ queryKey: serviceAccountKeys.detail(id) });
       void queryClient.invalidateQueries({ queryKey: serviceAccountKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
     },
     onError: (err) => showApiError(message, err, serviceAccountErrorMessage),
   });

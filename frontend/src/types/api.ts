@@ -171,6 +171,14 @@ export interface User {
   principal_type?: PrincipalType;
 }
 
+/** One row of GET /api/v1/admin/users/options: an active user, with only what a user select needs. */
+export interface UserOption {
+  id: string;
+  email: string;
+  display_name?: string | null;
+  principal_type: PrincipalType;
+}
+
 export interface MeProfile {
   id: string;
   email: string;
@@ -3901,6 +3909,9 @@ export interface UserGroup {
   created_at: string;
   updated_at: string;
 }
+
+/** One row of GET /api/v1/admin/groups/options: what a group select needs, without the members. */
+export type UserGroupOption = Pick<UserGroup, 'id' | 'name'>;
 
 export type UserGroupPage = PageEnvelope<UserGroup>;
 

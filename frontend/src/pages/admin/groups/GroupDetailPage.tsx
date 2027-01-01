@@ -14,7 +14,7 @@ import {
   listGroupMembers,
   removeGroupMember,
 } from '@/api/groups';
-import { listUsers, userKeys } from '@/api/admin';
+import { listUserOptions, userKeys } from '@/api/admin';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate } from '@/utils/dateFormat';
@@ -52,8 +52,8 @@ export function GroupDetailPage() {
   });
 
   const usersQuery = useQuery({
-    queryKey: userKeys.list({ size: 200 }),
-    queryFn: () => listUsers({ size: 200 }),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
     enabled: addOpen,
   });
 
@@ -82,9 +82,7 @@ export function GroupDetailPage() {
   });
 
   const memberUserIds = new Set(membersQuery.data?.map((m) => m.user_id) ?? []);
-  const availableUsers = (usersQuery.data?.content ?? []).filter(
-    (u) => u.active && !memberUserIds.has(u.id),
-  );
+  const availableUsers = (usersQuery.data ?? []).filter((u) => !memberUserIds.has(u.id));
 
   const columns = [
     {

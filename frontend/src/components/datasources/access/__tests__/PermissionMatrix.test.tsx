@@ -10,8 +10,8 @@ const listGroupPermissions = vi.fn();
 const revokePermission = vi.fn();
 const revokeGroupPermission = vi.fn();
 const getDatasourceSchema = vi.fn();
-const listUsers = vi.fn();
-const listAllGroups = vi.fn();
+const listUserOptions = vi.fn();
+const listGroupOptions = vi.fn();
 
 vi.mock('@/api/datasources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/datasources')>()),
@@ -23,11 +23,11 @@ vi.mock('@/api/datasources', async (importOriginal) => ({
 }));
 vi.mock('@/api/groups', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/groups')>()),
-  listAllGroups: (...args: unknown[]) => listAllGroups(...args),
+  listGroupOptions: (...args: unknown[]) => listGroupOptions(...args),
 }));
 vi.mock('@/api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/admin')>()),
-  listUsers: (...args: unknown[]) => listUsers(...args),
+  listUserOptions: (...args: unknown[]) => listUserOptions(...args),
 }));
 
 const { PermissionMatrix } = await import('../PermissionMatrix');
@@ -72,9 +72,9 @@ describe('PermissionMatrix', () => {
     listGroupPermissions.mockResolvedValue([]);
     revokePermission.mockResolvedValue(undefined);
     revokeGroupPermission.mockResolvedValue(undefined);
-    listAllGroups.mockResolvedValue([]);
+    listGroupOptions.mockResolvedValue([]);
     getDatasourceSchema.mockResolvedValue({ schemas: [] });
-    listUsers.mockResolvedValue({ content: [], page: 0, size: 100, total_elements: 0, total_pages: 0 });
+    listUserOptions.mockResolvedValue([]);
   });
 
   it('revokes a user grant and reads the list again', async () => {

@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.core.internal.persistence.repo;
 
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.PrincipalType;
+import com.bablsoft.accessflow.core.api.UserOptionView;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.UserEntity;
 import org.springframework.data.domain.Page;
@@ -57,6 +58,16 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID>, JpaSpec
               and u.active = true
             """)
     List<UserEntity> findAllActiveWithRoleByOrganization(@Param("organizationId") UUID organizationId);
+
+    @Query("""
+            select new com.bablsoft.accessflow.core.api.UserOptionView(
+                    u.id, u.email, u.displayName, u.principalType)
+            from UserEntity u
+            where u.organization.id = :organizationId
+              and u.active = true
+            order by lower(coalesce(nullif(u.displayName, ''), u.email)), u.email
+            """)
+    List<UserOptionView> findActiveOptions(@Param("organizationId") UUID organizationId);
 
     List<UserEntity> findAllByOrganization_IdAndRole(UUID organizationId, UserRoleType role);
 

@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.core.api.UserGroupMembershipNotFoundException;
 import com.bablsoft.accessflow.core.api.UserGroupMembershipSourceType;
 import com.bablsoft.accessflow.core.api.UserGroupNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.UserGroupNotFoundException;
+import com.bablsoft.accessflow.core.api.UserGroupOptionView;
 import com.bablsoft.accessflow.core.api.UserGroupView;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
@@ -81,6 +82,14 @@ class DefaultUserGroupServiceTest {
         assertThat(result.content()).hasSize(1);
         assertThat(result.content().get(0).name()).isEqualTo("Engineers");
         assertThat(result.content().get(0).memberCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void listOptionsReturnsTheOrganizationsGroups() {
+        var option = new UserGroupOptionView(UUID.randomUUID(), "Engineers");
+        when(userGroupRepository.findOptions(orgId)).thenReturn(List.of(option));
+
+        assertThat(service.listOptions(orgId)).containsExactly(option);
     }
 
     @Test
