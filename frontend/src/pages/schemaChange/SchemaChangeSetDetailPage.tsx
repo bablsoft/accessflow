@@ -7,6 +7,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PromotionLadder } from '@/components/schemaChange/PromotionLadder';
 import {
@@ -64,6 +66,7 @@ export default function SchemaChangeSetDetailPage() {
     queryFn: () => getSchemaChangeSet(id),
     enabled: !!id,
   });
+  const loadFailure = useLoadFailure(setQuery);
   const ladderQuery = useQuery({
     queryKey: schemaChangeKeys.ladder(id),
     queryFn: () => getSchemaChangeLadder(id),
@@ -180,22 +183,21 @@ export default function SchemaChangeSetDetailPage() {
     archived || freezing != null || promotionsQuery.isLoading || promotionsQuery.isError;
   const pipelineName = pipelinesQuery.data?.find((p) => p.id === set?.pipeline_id)?.name;
 
-  if (setQuery.isLoading) {
+  if (!set && loadFailure) {
+    return (
+      <DetailLoadErrorPage
+        docsAnchor="cfg-schema-changes"
+        title={t('schemaChange.list.title')}
+        failure={loadFailure}
+        backTo="/schema-change-sets"
+      />
+    );
+  }
+  if (!set) {
     return (
       <div className="u-p-6" data-testid="schema-change-detail-loading">
         <Skeleton active paragraph={{ rows: 10 }} />
       </div>
-    );
-  }
-  if (setQuery.isError || !set) {
-    return (
-      <Card size="small" style={{ margin: 24 }}>
-        <EmptyState
-          title={t('schemaChange.detail.notFound')}
-          description={apiErrorMessage(setQuery.error, () => t('schemaChange.detail.notFound'))}
-          action={<Button onClick={() => navigate('/schema-change-sets')}>{t('common.back')}</Button>}
-        />
-      </Card>
     );
   }
 
@@ -297,6 +299,11 @@ export default function SchemaChangeSetDetailPage() {
           </Space>
         }
       />
+      {loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="af-main-aside u-flex-1 u-p-6 u-gap-5 u-overflow-auto"
         style={{ ['--af-aside-w' as string]: 'minmax(280px, 380px)' }}

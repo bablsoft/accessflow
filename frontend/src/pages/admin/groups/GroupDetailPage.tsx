@@ -6,6 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
   addGroupMember,
@@ -14,7 +17,7 @@ import {
   listGroupMembers,
   removeGroupMember,
 } from '@/api/groups';
-import { listUsers, userKeys } from '@/api/admin';
+import { listUserOptions, userKeys } from '@/api/admin';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate } from '@/utils/dateFormat';
@@ -45,15 +48,18 @@ export function GroupDetailPage() {
     enabled: !!id,
   });
 
+  const loadFailure = useLoadFailure(groupQuery);
+
   const membersQuery = useQuery({
     queryKey: groupKeys.members(id ?? ''),
     queryFn: () => listGroupMembers(id!),
     enabled: !!id,
   });
+  const membersFailure = useLoadFailure(membersQuery);
 
   const usersQuery = useQuery({
-    queryKey: userKeys.list({ size: 200 }),
-    queryFn: () => listUsers({ size: 200 }),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
     enabled: addOpen,
   });
 
@@ -82,9 +88,7 @@ export function GroupDetailPage() {
   });
 
   const memberUserIds = new Set(membersQuery.data?.map((m) => m.user_id) ?? []);
-  const availableUsers = (usersQuery.data?.content ?? []).filter(
-    (u) => u.active && !memberUserIds.has(u.id),
-  );
+  const availableUsers = (usersQuery.data ?? []).filter((u) => !memberUserIds.has(u.id));
 
   const columns = [
     {
@@ -145,7 +149,16 @@ export function GroupDetailPage() {
     },
   ];
 
-  if (!id) return null;
+  if (!groupQuery.data && loadFailure) {
+    return (
+      <DetailLoadErrorPage
+        docsAnchor="cfg-groups"
+        title={t('admin.groups.title')}
+        failure={loadFailure}
+        backTo="/admin/groups"
+      />
+    );
+  }
 
   return (
     <>
@@ -168,20 +181,37 @@ export function GroupDetailPage() {
             <Button onClick={() => navigate('/admin/groups')}>
               {t('common.back')}
             </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setAddOpen(true)}
-            >
-              {t('admin.groups.add_member')}
-            </Button>
+            {groupQuery.data && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => setAddOpen(true)}
+              >
+                {t('admin.groups.add_member')}
+              </Button>
+            )}
           </Space>
         }
       />
+      {loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
 
-      {membersQuery.isLoading ? (
+      {groupQuery.data && membersFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <LoadError
+            title={t('admin.groups.members_load_error')}
+            error={membersFailure.error}
+            retrying={membersFailure.retrying}
+            onRetry={membersFailure.retry}
+          />
+        </div>
+      )}
+      {!groupQuery.data || (!membersQuery.data && !membersFailure) ? (
         <Skeleton active />
-      ) : (membersQuery.data?.length ?? 0) === 0 ? (
+      ) : !membersQuery.data ? null : membersQuery.data.length === 0 ? (
         <EmptyState
           title={t('admin.groups.members_empty.title')}
           description={t('admin.groups.members_empty.description')}
@@ -198,7 +228,7 @@ export function GroupDetailPage() {
       ) : (
         <DataTable
           rowKey="user_id"
-          dataSource={membersQuery.data ?? []}
+          dataSource={membersQuery.data}
           columns={columns}
           pagination={false}
         />

@@ -15,6 +15,7 @@ import com.bablsoft.accessflow.core.api.UpdateUserCommand;
 import com.bablsoft.accessflow.core.api.UserAdminService;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.UserOptionView;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
@@ -34,6 +35,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -66,6 +68,12 @@ class UserAdminServiceImpl implements UserAdminService {
         var pageable = PageAdapter.toSpringPageable(pageRequest, SORTABLE_PROPERTIES);
         var page = userRepository.findAll(UserSpecifications.forList(organizationId, principalType, q), pageable);
         return PageAdapter.toPageResponse(page.map(this::toView));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserOptionView> listActiveOptions(UUID organizationId) {
+        return userRepository.findActiveOptions(organizationId);
     }
 
     @Override

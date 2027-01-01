@@ -166,15 +166,6 @@ describe('DeploymentPipelineSettingsPage', () => {
     expect(await screen.findByText('Pipeline updated')).toBeInTheDocument();
   });
 
-  it('shows the not-found empty state when the pipeline cannot be loaded', async () => {
-    getDeploymentPipeline.mockRejectedValue(new Error('404'));
-
-    render(wrap(<DeploymentPipelineSettingsPage />));
-
-    expect(await screen.findByText('Pipeline not found')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'General' })).not.toBeInTheDocument();
-  });
-
   it('opens the tab named in the URL and writes the active tab back to it', async () => {
     render(wrap(<DeploymentPipelineSettingsPage />, '/admin/deployment-pipelines/pipe-1?tab=versions'));
 

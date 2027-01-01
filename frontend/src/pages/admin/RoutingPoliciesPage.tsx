@@ -39,7 +39,7 @@ import {
   updateRoutingPolicy,
 } from '@/api/routingPolicies';
 import { listDatasources } from '@/api/datasources';
-import { listAllGroups } from '@/api/groups';
+import { groupKeys, listGroupOptions } from '@/api/groups';
 import { listRoleOptions, roleKeys } from '@/api/roles';
 import { routingPolicyErrorMessage } from '@/utils/apiErrors';
 import {
@@ -101,8 +101,8 @@ export function RoutingPoliciesPage() {
   });
 
   const groupsQuery = useQuery({
-    queryKey: ['groups', 'all'],
-    queryFn: listAllGroups,
+    queryKey: groupKeys.options(),
+    queryFn: listGroupOptions,
     staleTime: 60_000,
   });
 

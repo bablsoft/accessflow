@@ -1,6 +1,8 @@
+import type { ComponentProps } from 'react';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import '@/i18n';
 import { AuthGuard } from '../AuthGuard';
 import { useAuthStore } from '@/store/authStore';
 import type { AuthUser } from '@/api/auth';
@@ -28,45 +30,77 @@ function setUser(partial: Partial<AuthUser> | null) {
   });
 }
 
-function renderGuard(requirePlatformAdmin: boolean) {
+function Location() {
+  return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
+function renderGuard(guard: Omit<ComponentProps<typeof AuthGuard>, 'children'>) {
   return render(
     <MemoryRouter initialEntries={['/secret']}>
+      <Location />
       <Routes>
         <Route
           path="/secret"
           element={
-            <AuthGuard requirePlatformAdmin={requirePlatformAdmin}>
+            <AuthGuard {...guard}>
               <div>secret content</div>
             </AuthGuard>
           }
         />
         <Route path="/dashboard" element={<div>dashboard page</div>} />
-        <Route path="/editor" element={<div>editor page</div>} />
         <Route path="/login" element={<div>login page</div>} />
       </Routes>
     </MemoryRouter>,
   );
 }
 
+function expectNoAccess() {
+  expect(
+    screen.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+  ).toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('/secret');
+  expect(screen.queryByText('secret content')).toBeNull();
+}
+
+describe('AuthGuard requirePermission', () => {
+  it('renders children for a holder of any one of the permissions', () => {
+    setUser({ permissions: ['QUERY_REVIEW'] });
+    renderGuard({ requirePermission: ['USER_MANAGE', 'QUERY_REVIEW'] });
+    expect(screen.getByText('secret content')).toBeInTheDocument();
+  });
+
+  it('shows anyone else the no-access screen, without naming the permission', () => {
+    setUser({ permissions: ['QUERY_SUBMIT_SELECT'] });
+    const { container } = renderGuard({ requirePermission: 'USER_MANAGE' });
+    expectNoAccess();
+    expect(container).not.toHaveTextContent(/USER_MANAGE|permission/i);
+  });
+
+  it('redirects an unauthenticated user to /login', () => {
+    setUser(null);
+    renderGuard({ requirePermission: 'USER_MANAGE' });
+    expect(screen.getByText('login page')).toBeInTheDocument();
+  });
+});
+
 describe('AuthGuard requirePlatformAdmin', () => {
   beforeEach(() => setUser(null));
 
   it('renders children for a platform admin', () => {
     setUser({ platform_admin: true });
-    renderGuard(true);
+    renderGuard({ requirePlatformAdmin: true });
     expect(screen.getByText('secret content')).toBeInTheDocument();
   });
 
-  it('redirects a non-platform-admin to their role home', () => {
+  it('shows a non-platform-admin the no-access screen and keeps the URL', () => {
     setUser({ platform_admin: false });
-    renderGuard(true);
-    expect(screen.getByText('dashboard page')).toBeInTheDocument();
-    expect(screen.queryByText('secret content')).toBeNull();
+    renderGuard({ requirePlatformAdmin: true });
+    expectNoAccess();
   });
 
   it('redirects an unauthenticated user to /login', () => {
     setUser(null);
-    renderGuard(true);
+    renderGuard({ requirePlatformAdmin: true });
     expect(screen.getByText('login page')).toBeInTheDocument();
   });
 });

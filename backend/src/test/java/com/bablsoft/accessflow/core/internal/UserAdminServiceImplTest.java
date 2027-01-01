@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.SessionRevocationService;
 import com.bablsoft.accessflow.core.api.UpdateUserCommand;
 import com.bablsoft.accessflow.core.api.UserIsServiceAccountException;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
+import com.bablsoft.accessflow.core.api.UserOptionView;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.events.UserDeactivatedEvent;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
@@ -72,6 +73,14 @@ class UserAdminServiceImplTest {
                 sessionRevocationService, newUserGroupAssigner);
         // System-role row missing → the service keeps the legacy enum-column behaviour.
         lenient().when(roleRepository.findByNameAndSystemTrue(any())).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void listActiveOptionsReturnsTheOrganizationsActiveUsers() {
+        var option = new UserOptionView(userId, "ana@example.com", "Ana", PrincipalType.HUMAN);
+        when(userRepository.findActiveOptions(orgId)).thenReturn(List.of(option));
+
+        assertThat(service.listActiveOptions(orgId)).containsExactly(option);
     }
 
     @Test

@@ -390,6 +390,27 @@ screen of that kind adds its permission there, not to `GET /admin/roles`.
 Everything else on `/admin/roles`, a single role and every write included, and `/admin/permissions` need
 `ROLE_MANAGE`.
 
+**Reading users and groups for a select.** `GET /admin/users` needs `USER_MANAGE` and `GET /admin/groups`
+needs `GROUP_MANAGE`, and so does every write on them. Screens that only pick a user or a group read
+`GET /admin/users/options` and `GET /admin/groups/options` instead. Both cover the caller's organization
+only.
+
+- **What they return.** A user option is id, email, display name and principal type, for active users only;
+  never a role, sign-in method, last sign-in or attributes. Email is included because a display name is
+  optional and not unique, and picking the wrong person would give them access or show them unmasked data. It
+  is not a new disclosure: `GET /me/review-delegations/candidates` already names colleagues by email to
+  every signed-in user, though it leaves out service accounts, which this read includes. A group option is id
+  and name; never a description, members or a member count. Some holders could not see group names before;
+  that is accepted, because a group cannot be picked without its name.
+- **Who may read both.** `DATASOURCE_PERMISSION_MANAGE`, `MASKING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`,
+  `ROW_LIMIT_POLICY_MANAGE`, `EXPORT_POLICY_MANAGE`, `DATA_BUDGET_MANAGE`, `API_CONNECTOR_MANAGE` and
+  `DEPLOYMENT_PIPELINE_MANAGE`.
+- **Who may read one.** Users: also `GROUP_MANAGE` (to add a member) and `SERVICE_ACCOUNT_MANAGE` (to name an
+  owner or a principal). Groups: also `ROUTING_POLICY_MANAGE`.
+
+Each of these permissions guards a write that takes a user or group id. A new screen with such a write adds
+its permission there, not to the full list.
+
 **Enforcement.** Each permission maps to the Spring Security authority `PERM_<name>`; endpoints are
 gated `@PreAuthorize("hasAuthority('PERM_…')")` and service-layer checks test the caller's resolved
 permission set. The **access token** carries the role's resolved `permissions` claim (plus
@@ -512,6 +533,7 @@ applies first.
 | Manage users (invite/create/deactivate) (`USER_MANAGE`) | — | — | — | ✓ | — |
 | List roles to assign (`ROLE_MANAGE`, `USER_MANAGE` or `SERVICE_ACCOUNT_MANAGE`) | — | — | — | ✓ | — |
 | List role names for a settings screen (`GET /admin/roles/options`; the permission of that screen) | — | — | — | ✓ | — |
+| List users or groups for a settings screen's select (`GET /admin/users/options`, `GET /admin/groups/options`; the permission of that screen) | — | — | — | ✓ | — |
 | Invite users into user groups (`USER_MANAGE` and `GROUP_MANAGE`, #1491) | — | — | — | ✓ | — |
 | Configure SAML | — | — | — | ✓ | — |
 | Configure OAuth providers | — | — | — | ✓ | — |
@@ -1881,6 +1903,17 @@ asks for confirmation. How it records is in
   reads, and without that row the values are not returned. The submitter's own pages are not audited:
   they count towards the data budget like the results of a query.
   The values themselves never reach `audit_log`.
+- **When a settings save fails.** `CHANGE_LEDGER_SETTINGS_UPDATED` is written before the save commits,
+  so a save whose audit row cannot be written is not saved. The audit log commits on its own
+  connection, so a save that is then rolled back is answered by a
+  `CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED` row carrying the attempted settings (#1679). The two commits
+  are not atomic, so after a failure at that moment trust the stored settings, not the trail:
+  - The connection is lost during `COMMIT`: AccessFlow treats the save as rolled back and writes the
+    `REVERTED` row, although the database may have committed it. The row looks like any other.
+  - The transaction manager cannot tell the outcome, or the `REVERTED` row cannot be written: there is
+    no second row, only an ERROR log line.
+  - The process dies between the two commits, or the audit connection is lost while the first row
+    commits: the `UPDATED` row can stay with no second row and no such log line.
 
 **Not covered.**
 

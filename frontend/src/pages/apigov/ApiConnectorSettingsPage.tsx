@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Checkbox, Collapse, Form, Input, InputNumber, Modal, Segmented, Select, Space, Switch, Tabs, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Space, Switch, Tabs, Tag, Typography, Upload } from 'antd';
 import { InboxOutlined } from '@ant-design/icons';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +12,8 @@ import { ApiConnectorLimitsTab } from '@/components/apigov/ApiConnectorLimitsTab
 import { ApiConnectorDriftTab } from '@/components/apigov/ApiConnectorDriftTab';
 import { ApiConnectorHealthBadge } from '@/components/apigov/ApiConnectorHealthBadge';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorKeys,
   deleteApiSchema,
@@ -62,6 +64,7 @@ import { showApiError } from '@/utils/showApiError';
 import { fmtDate } from '@/utils/dateFormat';
 import type {
   ApiAuthMethod,
+  ApiConnector,
   ApiOperation,
   ApiOperationFilter,
   ApiSchema,
@@ -109,57 +112,71 @@ export default function ApiConnectorSettingsPage() {
     queryFn: () => getApiConnector(id),
     enabled: !!id,
   });
+  const connector = connectorQuery.data;
+  const loadFailure = useLoadFailure(connectorQuery);
 
   return (
     <Page>
       <PageHeader
         docsAnchor="cfg-api-connectors"
-        title={connectorQuery.data?.name ?? t('apiGov.settings.title')}
-        subtitle={connectorQuery.data?.base_url}
+        title={connector?.name ?? t('apiGov.settings.title')}
+        subtitle={connector?.base_url}
         actions={
           <Space>
-            {connectorQuery.data && <CredentialsStaleTag connector={connectorQuery.data} />}
-            <ApiConnectorHealthBadge connectorId={id} />
+            {connector && <CredentialsStaleTag connector={connector} />}
+            {connector && <ApiConnectorHealthBadge connectorId={id} />}
             <Button onClick={() => navigate('/api-connectors')}>{t('common.back')}</Button>
           </Space>
         }
       />
+      {connector && loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
-        <Tabs
-          activeKey={activeTab}
-          onChange={selectTab}
-          items={[
-            { key: 'config', label: t('apiGov.settings.tabConfig'), children: <ConfigTab connectorId={id} /> },
-            { key: 'schema', label: t('apiGov.settings.tabSchema'), children: <SchemaTab connectorId={id} /> },
-            { key: 'operations', label: t('apiGov.settings.tabOperations'), children: <OperationsTab connectorId={id} /> },
-            {
-              key: 'drift',
-              label: t('apiGov.settings.tabDrift'),
-              children: (
-                <ApiConnectorDriftTab connectorId={id} onOpenPermissions={() => selectTab('permissions')} />
-              ),
-            },
-            { key: 'permissions', label: t('apiGov.settings.tabPermissions'), children: <ApiConnectorPermissionsTab connectorId={id} /> },
-            { key: 'variables', label: t('apiGov.settings.tabVariables'), children: <ApiConnectorVariablesTab connectorId={id} /> },
-            { key: 'masking', label: t('apiGov.settings.tabMasking'), children: <ApiConnectorMaskingTab connectorId={id} /> },
-            { key: 'classification', label: t('apiGov.settings.tabClassification'), children: <ApiConnectorClassificationTab connectorId={id} /> },
-            {
-              key: 'routing',
-              label: t('apiGov.settings.tabRouting'),
-              children: (
-                <ApiConnectorRoutingPoliciesTab connectorId={id} onOpenSimulate={() => selectTab('simulate')} />
-              ),
-            },
-            { key: 'simulate', label: t('apiGov.settings.tabSimulate'), children: <ApiConnectorSimulateTab connectorId={id} /> },
-            { key: 'limits', label: t('apiGov.settings.tabLimits'), children: <ApiConnectorLimitsTab connectorId={id} /> },
-          ]}
-        />
+        {!connector && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
+        {!connector && loadFailure && (
+          <DetailLoadError failure={loadFailure} backTo="/api-connectors" />
+        )}
+        {connector && (
+          <Tabs
+            activeKey={activeTab}
+            onChange={selectTab}
+            items={[
+              { key: 'config', label: t('apiGov.settings.tabConfig'), children: <ConfigTab connector={connector} /> },
+              { key: 'schema', label: t('apiGov.settings.tabSchema'), children: <SchemaTab connectorId={id} /> },
+              { key: 'operations', label: t('apiGov.settings.tabOperations'), children: <OperationsTab connectorId={id} /> },
+              {
+                key: 'drift',
+                label: t('apiGov.settings.tabDrift'),
+                children: (
+                  <ApiConnectorDriftTab connectorId={id} onOpenPermissions={() => selectTab('permissions')} />
+                ),
+              },
+              { key: 'permissions', label: t('apiGov.settings.tabPermissions'), children: <ApiConnectorPermissionsTab connectorId={id} /> },
+              { key: 'variables', label: t('apiGov.settings.tabVariables'), children: <ApiConnectorVariablesTab connectorId={id} /> },
+              { key: 'masking', label: t('apiGov.settings.tabMasking'), children: <ApiConnectorMaskingTab connectorId={id} /> },
+              { key: 'classification', label: t('apiGov.settings.tabClassification'), children: <ApiConnectorClassificationTab connectorId={id} /> },
+              {
+                key: 'routing',
+                label: t('apiGov.settings.tabRouting'),
+                children: (
+                  <ApiConnectorRoutingPoliciesTab connectorId={id} onOpenSimulate={() => selectTab('simulate')} />
+                ),
+              },
+              { key: 'simulate', label: t('apiGov.settings.tabSimulate'), children: <ApiConnectorSimulateTab connectorId={id} /> },
+              { key: 'limits', label: t('apiGov.settings.tabLimits'), children: <ApiConnectorLimitsTab connectorId={id} /> },
+            ]}
+          />
+        )}
       </PageBody>
     </Page>
   );
 }
 
-function ConfigTab({ connectorId }: { connectorId: string }) {
+function ConfigTab({ connector: c }: { connector: ApiConnector }) {
+  const connectorId = c.id;
   const { t } = useTranslation();
   const { dirty, markDirty, markClean } = useDirtyState();
   const { message } = App.useApp();
@@ -170,19 +187,13 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
   const aiAnalysisEnabled = Form.useWatch('ai_analysis_enabled', form) as boolean | undefined;
   const textToApiEnabled = Form.useWatch('text_to_api_enabled', form) as boolean | undefined;
   const aiRequired = aiAnalysisEnabled === true || textToApiEnabled === true;
-  const connectorQuery = useQuery({
-    queryKey: apiConnectorKeys.detail(connectorId),
-    queryFn: () => getApiConnector(connectorId),
-  });
   const [headers, setHeaders] = useState<KeyValuePair[]>([]);
   const [traceMapping, setTraceMapping] = useState<KeyValuePair[]>([]);
   const [rotateOpen, setRotateOpen] = useState(false);
   useEffect(() => {
-    if (connectorQuery.data) {
-      setHeaders(recordToPairs(connectorQuery.data.default_headers));
-      setTraceMapping(recordToPairs(connectorQuery.data.trace_header_mapping));
-    }
-  }, [connectorQuery.data]);
+    setHeaders(recordToPairs(c.default_headers));
+    setTraceMapping(recordToPairs(c.trace_header_mapping));
+  }, [c]);
   const aiConfigsQuery = useQuery({
     queryKey: aiConfigKeys.lists(),
     queryFn: listAiConfigs,
@@ -203,8 +214,6 @@ function ConfigTab({ connectorId }: { connectorId: string }) {
     },
     onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('apiGov.error'))),
   });
-  if (!connectorQuery.data) return null;
-  const c = connectorQuery.data;
   return (
     <>
       <RotateCredentialsModal connector={c} open={rotateOpen} onClose={() => setRotateOpen(false)} />

@@ -1,4 +1,4 @@
-import type { ServiceAccount, ServiceAccountKey } from '@/types/api';
+import type { ServiceAccount, ServiceAccountKey, UserOption } from '@/types/api';
 
 export function account(partial: Partial<ServiceAccount> = {}): ServiceAccount {
   return {
@@ -86,20 +86,8 @@ export const ROLES = [
   },
 ];
 
-export const HUMANS = page([
-  {
-    id: 'u-owner',
-    email: 'alice@example.com',
-    display_name: 'Alice',
-    role: 'ADMIN',
-    role_id: 'r-admin',
-    role_name: 'ADMIN',
-    auth_provider: 'LOCAL',
-    active: true,
-    totp_enabled: false,
-    last_login_at: null,
-    preferred_language: null,
-    created_at: '2026-01-01T00:00:00Z',
-    principal_type: 'HUMAN',
-  },
-]);
+/** What `GET /admin/users/options` returns: a service account is listed too. */
+export const USER_OPTIONS: UserOption[] = [
+  { id: 'u-owner', email: 'alice@example.com', display_name: 'Alice', principal_type: 'HUMAN' },
+  { id: 'u-bot', email: 'bot@example.com', display_name: 'Nightly bot', principal_type: 'SERVICE_ACCOUNT' },
+];

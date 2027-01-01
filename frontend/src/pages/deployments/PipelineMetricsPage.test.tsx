@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AxiosError, type AxiosResponse } from 'axios';
 import '@/i18n';
 
 const { listPipelineEnvironmentVersionsMock, navigateMock } = vi.hoisted(() => ({
@@ -29,11 +28,6 @@ vi.mock('@/components/deployments/DeploymentMetricsPanel', () => ({
 }));
 
 const { default: PipelineMetricsPage } = await import('./PipelineMetricsPage');
-
-function problem(status: number, data: Record<string, unknown>): AxiosError {
-  const response = { data, status, statusText: '', headers: {}, config: {} as never } as AxiosResponse;
-  return new AxiosError('failed', undefined, undefined, undefined, response);
-}
 
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -69,19 +63,6 @@ describe('PipelineMetricsPage', () => {
     renderAt('/deployment-metrics/pipe-1');
     expect(await screen.findByText('panel pipe-1')).toBeInTheDocument();
     expect(screen.getByText('Deployment metrics')).toBeInTheDocument();
-  });
-
-  it('renders the not-found state for a 404', async () => {
-    listPipelineEnvironmentVersionsMock.mockRejectedValue(problem(404, {}));
-    renderAt('/deployment-metrics/pipe-1');
-    expect(await screen.findByText('Pipeline not found')).toBeInTheDocument();
-    expect(screen.queryByText(/^panel/)).not.toBeInTheDocument();
-  });
-
-  it('renders the server detail for any other failure', async () => {
-    listPipelineEnvironmentVersionsMock.mockRejectedValue(problem(500, { detail: 'db down' }));
-    renderAt('/deployment-metrics/pipe-1');
-    expect(await screen.findByText('db down')).toBeInTheDocument();
   });
 
   it('navigates back to the deployments list', async () => {

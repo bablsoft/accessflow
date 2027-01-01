@@ -16,15 +16,15 @@ import {
   updateDeploymentGroupPermission,
   updateDeploymentPermission,
 } from '@/api/deploymentPipelines';
-import { listUsers, userKeys } from '@/api/admin';
-import { groupKeys, listAllGroups } from '@/api/groups';
+import { listUserOptions, userKeys } from '@/api/admin';
+import { groupKeys, listGroupOptions } from '@/api/groups';
 import { fmtDate } from '@/utils/dateFormat';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import type {
   DeploymentPipelineGroupPermission,
   DeploymentPipelinePermission,
-  User,
+  UserOption,
 } from '@/types/api';
 import { userSelectOptions } from '@/utils/userOptions';
 import { renderUserOption } from '@/components/common/renderUserOption';
@@ -178,20 +178,20 @@ export function PipelinePermissionsTab({ pipelineId }: { pipelineId: string }) {
     queryFn: () => listDeploymentGroupPermissions(pipelineId),
   });
   const usersQuery = useQuery({
-    queryKey: userKeys.list({ size: 100 }),
-    queryFn: () => listUsers({ size: 100 }),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
   });
   const groupsQuery = useQuery({
-    queryKey: groupKeys.lists(),
-    queryFn: () => listAllGroups(),
+    queryKey: groupKeys.options(),
+    queryFn: listGroupOptions,
   });
 
   const taken = useMemo(
     () => new Set((permsQuery.data ?? []).map((p) => p.user_id)),
     [permsQuery.data],
   );
-  const eligible: User[] = useMemo(
-    () => (usersQuery.data?.content ?? []).filter((u) => u.active && !taken.has(u.id)),
+  const eligible: UserOption[] = useMemo(
+    () => (usersQuery.data ?? []).filter((u) => !taken.has(u.id)),
     [usersQuery.data, taken],
   );
   const takenGroups = useMemo(

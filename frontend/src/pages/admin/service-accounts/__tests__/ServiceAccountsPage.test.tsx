@@ -6,12 +6,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { AxiosError, type AxiosResponse } from 'axios';
 import '@/i18n';
-import { HUMANS, MCP_TOOLS, ROLES, account, page } from './fixtures';
+import { USER_OPTIONS, MCP_TOOLS, ROLES, account, page } from './fixtures';
 
 const listServiceAccounts = vi.fn();
 const createServiceAccount = vi.fn();
 const listMcpTools = vi.fn();
-const listUsers = vi.fn();
+const listUserOptions = vi.fn();
 
 vi.mock('@/api/serviceAccounts', async () => {
   const actual = await vi.importActual<typeof import('@/api/serviceAccounts')>('@/api/serviceAccounts');
@@ -30,9 +30,10 @@ vi.mock('@/api/roles', () => ({
 
 vi.mock('@/api/admin', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
-  return { ...actual, listUsers: (...args: unknown[]) => listUsers(...args) };
+  return { ...actual, listUserOptions: (...args: unknown[]) => listUserOptions(...args) };
 });
 
+const { userKeys } = await import('@/api/admin');
 const { ServiceAccountsPage } = await import('../ServiceAccountsPage');
 
 function wrap(node: ReactNode) {
@@ -61,7 +62,7 @@ describe('ServiceAccountsPage', () => {
     listServiceAccounts.mockReset();
     createServiceAccount.mockReset();
     listMcpTools.mockReset();
-    listUsers.mockReset();
+    listUserOptions.mockReset();
     listServiceAccounts.mockResolvedValue(
       page([
         account(),
@@ -83,7 +84,7 @@ describe('ServiceAccountsPage', () => {
       ]),
     );
     listMcpTools.mockResolvedValue(MCP_TOOLS);
-    listUsers.mockResolvedValue(HUMANS);
+    listUserOptions.mockResolvedValue(USER_OPTIONS);
   });
 
   it('renders every column localized — never a raw enum value', async () => {
@@ -129,6 +130,7 @@ describe('ServiceAccountsPage', () => {
 
   it('creates an account from the modal with the READONLY default and navigates to it', async () => {
     createServiceAccount.mockResolvedValue(account({ id: 'sa-new' }));
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
 
     render(wrap(<ServiceAccountsPage />));
     await screen.findByText('CI bot');
@@ -151,6 +153,8 @@ describe('ServiceAccountsPage', () => {
       }),
     );
     expect(await screen.findByText('settings-route')).toBeInTheDocument();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: userKeys.all });
+    invalidate.mockRestore();
   });
 
   it('warns when a review-capable role is picked', async () => {

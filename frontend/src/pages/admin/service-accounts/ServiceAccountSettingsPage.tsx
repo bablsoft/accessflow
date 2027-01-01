@@ -4,7 +4,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { ManagedByTag } from '@/components/common/ManagedByTag';
 import { ServiceAccountActivityTab } from '@/components/serviceaccounts/ServiceAccountActivityTab';
 import { ServiceAccountAttributesTab } from '@/components/serviceaccounts/ServiceAccountAttributesTab';
@@ -13,6 +14,7 @@ import { ServiceAccountLimitsTab } from '@/components/serviceaccounts/ServiceAcc
 import { ServiceAccountOverviewTab } from '@/components/serviceaccounts/ServiceAccountOverviewTab';
 import { ServiceAccountPrincipalsTab } from '@/components/serviceaccounts/ServiceAccountPrincipalsTab';
 import { ServiceAccountToolsTab } from '@/components/serviceaccounts/ServiceAccountToolsTab';
+import { userKeys } from '@/api/admin';
 import {
   deactivateServiceAccount,
   getServiceAccount,
@@ -49,6 +51,7 @@ export function ServiceAccountSettingsPage() {
     enabled: !!id,
   });
   const account = accountQuery.data;
+  const loadFailure = useLoadFailure(accountQuery);
 
   const deactivateMutation = useMutation({
     mutationFn: () => deactivateServiceAccount(id),
@@ -56,6 +59,7 @@ export function ServiceAccountSettingsPage() {
       message.success(t('admin.service_accounts.settings.deactivate_success'));
       void queryClient.invalidateQueries({ queryKey: serviceAccountKeys.detail(id) });
       void queryClient.invalidateQueries({ queryKey: serviceAccountKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
     },
     onError: (err) => showApiError(message, err, serviceAccountErrorMessage),
   });
@@ -102,18 +106,15 @@ export function ServiceAccountSettingsPage() {
           </Space>
         }
       />
+      {account && loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
-        {accountQuery.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
-        {accountQuery.isError && (
-          // A 500 or a network failure is not "gone": keep the server detail and offer a retry.
-          <EmptyState
-            title={t('admin.service_accounts.settings.load_error')}
-            description={serviceAccountErrorMessage(accountQuery.error)}
-            action={<Button onClick={() => accountQuery.refetch()}>{t('common.retry')}</Button>}
-          />
-        )}
-        {!accountQuery.isLoading && !accountQuery.isError && !account && (
-          <EmptyState title={t('admin.service_accounts.settings.not_found')} />
+        {!account && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
+        {!account && loadFailure && (
+          <DetailLoadError failure={loadFailure} backTo="/admin/service-accounts" />
         )}
         {account && isBootstrapManaged(account) && (
           <Alert

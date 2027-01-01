@@ -21,7 +21,7 @@ import {
   serviceAccountKeys,
 } from '@/api/serviceAccounts';
 import { listRoles, roleKeys } from '@/api/roles';
-import { setupProgressKeys } from '@/api/admin';
+import { setupProgressKeys, userKeys } from '@/api/admin';
 import { SERVICE_ACCOUNT_SOURCES, enumOptions, serviceAccountSourceLabel } from '@/utils/enumLabels';
 import { timeAgo } from '@/utils/dateFormat';
 import { userDisplay } from '@/utils/userDisplay';
@@ -81,6 +81,7 @@ export function ServiceAccountsPage() {
       setCreateOpen(false);
       form.resetFields();
       void queryClient.invalidateQueries({ queryKey: serviceAccountKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: userKeys.all });
       void queryClient.invalidateQueries({ queryKey: setupProgressKeys.current() });
       navigate(`/admin/service-accounts/${created.id}`);
     },

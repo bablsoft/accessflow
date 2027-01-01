@@ -19,8 +19,8 @@ import {
   updateExportPolicy,
 } from '@/api/exportPolicies';
 import { resultExportKeys } from '@/api/resultExport';
-import { listUsers, userKeys } from '@/api/admin';
-import { groupKeys, listAllGroups } from '@/api/groups';
+import { listUserOptions, userKeys } from '@/api/admin';
+import { groupKeys, listGroupOptions } from '@/api/groups';
 import { listRoleOptions, roleKeys } from '@/api/roles';
 import {
   DATA_CLASSIFICATIONS,
@@ -31,7 +31,7 @@ import {
 } from '@/utils/enumLabels';
 import { roleSelectOptions } from '@/utils/roleOptions';
 import { watermarkFooter, watermarkHeader } from '@/utils/watermarkPreview';
-import { userDisplay } from '@/utils/userDisplay';
+import { userSelectOptions } from '@/utils/userOptions';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { useAuthStore } from '@/store/authStore';
@@ -40,7 +40,6 @@ import type {
   DataClassification,
   ExportPolicy,
   ExportPolicyMode,
-  User,
 } from '@/types/api';
 import { renderUserOption } from '@/components/common/renderUserOption';
 
@@ -292,13 +291,13 @@ function ExportPolicyModal({ open, dsId, policy, onClose }: ExportPolicyModalPro
   const currentUser = useAuthStore((s) => s.user);
 
   const usersQuery = useQuery({
-    queryKey: userKeys.list({ size: 100 }),
-    queryFn: () => listUsers({ size: 100 }),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
     enabled: open,
   });
   const groupsQuery = useQuery({
-    queryKey: groupKeys.lists(),
-    queryFn: () => listAllGroups(),
+    queryKey: groupKeys.options(),
+    queryFn: listGroupOptions,
     enabled: open,
   });
   const rolesQuery = useQuery({
@@ -311,14 +310,7 @@ function ExportPolicyModal({ open, dsId, policy, onClose }: ExportPolicyModalPro
     [rolesQuery.data, t],
   );
   const userOptions = useMemo(
-    () =>
-      (usersQuery.data?.content ?? [])
-        .filter((u: User) => u.active)
-        .map((u: User) => ({
-          value: u.id,
-          label: userDisplay(u.display_name, u.email),
-          principal_type: u.principal_type ?? 'HUMAN',
-        })),
+    () => userSelectOptions(usersQuery.data ?? []),
     [usersQuery.data],
   );
   const groupOptions = useMemo(

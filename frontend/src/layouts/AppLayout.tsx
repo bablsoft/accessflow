@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { buildNavGroups, Sidebar } from '@/components/common/Sidebar';
 import { activeNavEntry, flattenNav, visibleNavGroups } from '@/components/common/navModel';
+import { CommandPaletteContext } from '@/components/command/CommandPaletteContext';
 import { CommandPalette } from '@/components/command/CommandPalette';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useEnterAnimation } from '@/motion/useEnterAnimation';
@@ -92,6 +93,7 @@ function AppShell() {
     }
     setPaletteOpen(next);
   };
+  const openPalette = () => setPalette(true);
   // Shortcuts rest while a tour is open, but the sheet can open while one waits for its page.
   useEffect(() => {
     if (sheet.open) closeTour();
@@ -103,7 +105,7 @@ function AppShell() {
   }, [activeTourId, setHelpChatOpen]);
 
   useShortcut('palette.open', () => setPalette(!paletteOpen), { enabled: user !== null });
-  useShortcut('palette.open_slash', () => setPalette(true), { enabled: user !== null });
+  useShortcut('palette.open_slash', openPalette, { enabled: user !== null });
 
   if (!user) return null;
 
@@ -125,13 +127,15 @@ function AppShell() {
       <div className="af-app-main">
         <Topbar
           onOpenMobileNav={() => setMobileOpen(true)}
-          onOpenCommandPalette={() => setPalette(true)}
+          onOpenCommandPalette={openPalette}
         />
         <div className="af-app-content">
           <SetupProgressWidget />
           <main ref={pageRef} id="main-content" tabIndex={-1} className="af-app-content-page">
             <ErrorBoundary resetKey={location.pathname}>
-              <Outlet />
+              <CommandPaletteContext value={openPalette}>
+                <Outlet />
+              </CommandPaletteContext>
             </ErrorBoundary>
           </main>
         </div>

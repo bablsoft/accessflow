@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { listUsers, userKeys } from '@/api/admin';
+import { listUserOptions, userKeys } from '@/api/admin';
 import { userSelectOptions, type UserSelectOption } from '@/utils/userOptions';
-
-const HUMAN_PICKER_FILTERS = { size: 100, principal_type: 'HUMAN' as const };
 
 /**
  * Options for the owner / principal pickers (#875): active people only — a service account can
@@ -13,10 +11,10 @@ export function useHumanUserOptions(enabled: boolean): {
   loading: boolean;
 } {
   const query = useQuery({
-    queryKey: userKeys.list(HUMAN_PICKER_FILTERS),
-    queryFn: () => listUsers(HUMAN_PICKER_FILTERS),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
     enabled,
   });
-  const users = (query.data?.content ?? []).filter((user) => user.active);
+  const users = (query.data ?? []).filter((user) => user.principal_type === 'HUMAN');
   return { options: userSelectOptions(users), loading: query.isLoading };
 }

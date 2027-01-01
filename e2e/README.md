@@ -334,23 +334,24 @@ representative flows are UI-driven. Seven serial tests:
 keeping non-admins out of admin pages on the client. `beforeAll` invites a
 per-run unique ANALYST user (the realistic non-admin / non-reviewer role) via
 the admin invitation API + Mailcrab + the public accept endpoint, so each test
-starts from a known role state in a fresh Playwright context. Four scenarios:
+starts from a known role state in a fresh Playwright context. The scenarios:
 
 1. **Anonymous → /login** — no session; visiting `/editor` waits for the URL
    to flip to `/login` and asserts the form rendered (catches the case where
-   the SPA navigates but the LoginPage fails to mount).
-2. **ANALYST → /admin/users redirects to /editor** — UI-login as the invited
-   analyst, navigate to `/admin/users` (guarded by `requireRole='ADMIN'`),
-   wait for the URL to flip to `/editor`, and assert the `<h1>SQL editor</h1>`
-   rendered. Asserting the heading — not just the URL — distinguishes a real
-   render from a momentary pre-redirect URL flash.
-3. **ANALYST → /reviews redirects to /editor** — same flow against `/reviews`
-   (guarded by `requireRole=['REVIEWER','ADMIN']`).
-4. **ADMIN reaches all three** — UI-login as the bootstrap admin, navigate to
+   the SPA navigates but the LoginPage fails to mount). An unknown path does
+   the same.
+2. **ANALYST → /admin/users and /reviews show the no-access screen** — UI-login
+   as the invited analyst, open each page (guarded by `requirePermission`), and
+   assert the "You don't have access to this page" heading at the URL that was
+   asked for.
+3. **Unknown path** — signed in, the "Page not found" heading renders at that
+   URL, and its button opens the command palette.
+4. **Missing query** — `/queries/<random uuid>` shows the wording every detail
+   page uses for an item that does not exist or is not visible.
+5. **ADMIN reaches all three** — UI-login as the bootstrap admin, navigate to
    `/editor`, `/reviews`, and `/admin/users` in sequence; assert each URL
    stays and the route-specific `<h1>` ("SQL editor", "Review queue",
-   "Users") renders. Both assertions together prove the page actually loaded
-   instead of bouncing through a redirect.
+   "Users") renders.
 
 Backend RBAC (403 on the admin endpoints when called with a non-admin token)
 is covered indirectly by `admin-users-invitations.spec.ts`,

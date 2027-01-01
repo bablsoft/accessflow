@@ -34,14 +34,17 @@ vi.mock('@/api/admin', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/admin')>();
   return {
     ...original,
-    listUsers: () =>
-      Promise.resolve({ content: [], page: 0, size: 100, total_elements: 0, total_pages: 0 }),
+    listUserOptions: () =>
+      Promise.resolve([
+        { id: 'u-1', email: 'jane@example.com', display_name: 'Jane Smith', principal_type: 'HUMAN' },
+        { id: 'u-2', email: 'j.smith@example.com', display_name: 'Jane Smith', principal_type: 'HUMAN' },
+      ]),
   };
 });
 
 vi.mock('@/api/groups', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/groups')>();
-  return { ...original, listAllGroups: () => Promise.resolve([]) };
+  return { ...original, listGroupOptions: () => Promise.resolve([{ id: 'g-1', name: 'Billing' }]) };
 });
 
 vi.mock('@/api/roles', async (importOriginal) => {
@@ -175,6 +178,29 @@ describe('RowLimitTab', () => {
     expect(await screen.findByText('Auditor', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
     expect(
       screen.getByText('Release Manager', { selector: '.ant-select-item-option-content' }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers groups by name and users by name and email, so namesakes can be told apart', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByText('Add policy'));
+    await waitFor(() => expect(dialog()).toBeTruthy());
+
+    fireEvent.mouseDown(within(dialog()).getByLabelText('Applies to groups'));
+    expect(
+      await screen.findByText('Billing', { selector: '.ant-select-item-option-content' }),
+    ).toBeInTheDocument();
+
+    fireEvent.mouseDown(within(dialog()).getByLabelText('Applies to users'));
+    expect(
+      await screen.findByText('Jane Smith (jane@example.com)', {
+        selector: '.ant-select-item-option-content *',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Jane Smith (j.smith@example.com)', {
+        selector: '.ant-select-item-option-content *',
+      }),
     ).toBeInTheDocument();
   });
 

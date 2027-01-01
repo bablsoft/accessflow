@@ -15,6 +15,8 @@ import com.bablsoft.accessflow.security.internal.web.model.CreateUserGroupReques
 import com.bablsoft.accessflow.security.internal.web.model.UpdateUserGroupRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UserGroupMemberListResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserGroupMemberResponse;
+import com.bablsoft.accessflow.security.internal.web.model.UserGroupOptionListResponse;
+import com.bablsoft.accessflow.security.internal.web.model.UserGroupOptionResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserGroupPageResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserGroupResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -72,6 +74,23 @@ class AdminUserGroupController {
                         SpringPageableAdapter.toPageRequest(pageable))
                 .map(UserGroupResponse::from);
         return UserGroupPageResponse.from(page);
+    }
+
+    // Each permission guards a write that takes a group id; its holder gets nothing else from this controller.
+    @GetMapping("/options")
+    @PreAuthorize("hasAnyAuthority('PERM_DATASOURCE_PERMISSION_MANAGE','PERM_ROUTING_POLICY_MANAGE',"
+            + "'PERM_MASKING_POLICY_MANAGE','PERM_ROW_SECURITY_MANAGE','PERM_ROW_LIMIT_POLICY_MANAGE',"
+            + "'PERM_EXPORT_POLICY_MANAGE','PERM_DATA_BUDGET_MANAGE','PERM_API_CONNECTOR_MANAGE',"
+            + "'PERM_DEPLOYMENT_PIPELINE_MANAGE')")
+    @Operation(summary = "List the user groups for the settings screens that pick one")
+    @ApiResponse(responseCode = "200", description = "Id and name of each group for the org")
+    @ApiResponse(responseCode = "403", description = "Caller manages nothing that refers to a group")
+    UserGroupOptionListResponse options(Authentication authentication) {
+        var caller = currentClaims(authentication);
+        var groups = userGroupService.listOptions(caller.organizationId()).stream()
+                .map(UserGroupOptionResponse::from)
+                .toList();
+        return new UserGroupOptionListResponse(groups);
     }
 
     @PostMapping

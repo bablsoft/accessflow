@@ -4,16 +4,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PipelineVersionsTab } from '@/components/deployments/PipelineVersionsTab';
 import {
   deploymentVersionKeys,
   listPipelineEnvironmentVersions,
 } from '@/api/deploymentVersions';
-import { apiErrorMessage } from '@/utils/apiErrors';
-import { isAxiosError } from 'axios';
-
-const isNotFound = (err: unknown): boolean => isAxiosError(err) && err.response?.status === 404;
 
 /**
  * The per-pipeline version matrix as a standalone route.
@@ -34,6 +31,8 @@ export default function PipelineVersionsPage() {
     enabled: !!pipelineId,
   });
 
+  const loadFailure = useLoadFailure(matrixQuery);
+
   const pipelineName = matrixQuery.data?.[0]?.pipeline_name;
 
   return (
@@ -49,24 +48,11 @@ export default function PipelineVersionsPage() {
         actions={<Button onClick={() => navigate('/deployments')}>{t('common.back')}</Button>}
       />
       <PageBody>
-        {matrixQuery.isLoading && <Skeleton active paragraph={{ rows: 6 }} />}
-        {matrixQuery.isError &&
-          // 404 is the expected answer for a pipeline this caller may not see; anything else is a
-          // real failure and must not be dressed up as "your pipeline is gone".
-          (isNotFound(matrixQuery.error) ? (
-            <EmptyState
-              title={t('deploygov.versions.notFound')}
-              description={t('deploygov.versions.notFoundDescription')}
-            />
-          ) : (
-            <EmptyState
-              title={t('deploygov.error')}
-              description={apiErrorMessage(matrixQuery.error, () => t('deploygov.error'))}
-            />
-          ))}
-        {!matrixQuery.isLoading && !matrixQuery.isError && (
-          <PipelineVersionsTab pipelineId={pipelineId} />
+        {!matrixQuery.data && !loadFailure && <Skeleton active paragraph={{ rows: 6 }} />}
+        {!matrixQuery.data && loadFailure && (
+          <DetailLoadError failure={loadFailure} backTo="/deployments" />
         )}
+        {matrixQuery.data && <PipelineVersionsTab pipelineId={pipelineId} />}
       </PageBody>
     </Page>
   );

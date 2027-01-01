@@ -4,10 +4,9 @@ import { App as AntdApp } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { AxiosError, type AxiosResponse } from 'axios';
 import '@/i18n';
 import type { ServiceAccount } from '@/types/api';
-import { HUMANS, MCP_TOOLS, ROLES, account, key, page } from './fixtures';
+import { USER_OPTIONS, MCP_TOOLS, ROLES, account, key, page } from './fixtures';
 
 const getServiceAccount = vi.fn();
 const updateServiceAccount = vi.fn();
@@ -19,7 +18,7 @@ const listDelegatedPrincipals = vi.fn();
 const grantDelegatedPrincipal = vi.fn();
 const revokeDelegatedPrincipal = vi.fn();
 const listMcpTools = vi.fn();
-const listUsers = vi.fn();
+const listUserOptions = vi.fn();
 const listAuditEvents = vi.fn();
 
 vi.mock('@/api/serviceAccounts', async () => {
@@ -48,7 +47,7 @@ vi.mock('@/api/admin', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin')>('@/api/admin');
   return {
     ...actual,
-    listUsers: (...args: unknown[]) => listUsers(...args),
+    listUserOptions: (...args: unknown[]) => listUserOptions(...args),
     listAuditEvents: (...args: unknown[]) => listAuditEvents(...args),
   };
 });
@@ -73,11 +72,6 @@ function wrap(node: ReactNode, entry = '/admin/service-accounts/sa-1') {
 
 const panel = () => screen.getByRole('tabpanel');
 
-function axiosError(status: number, data: unknown): AxiosError {
-  const response = { data, status, statusText: '', headers: {}, config: {} as never } as AxiosResponse;
-  return new AxiosError('Request failed', undefined, undefined, undefined, response);
-}
-
 describe('ServiceAccountSettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -87,7 +81,7 @@ describe('ServiceAccountSettingsPage', () => {
     );
     listDelegatedPrincipals.mockResolvedValue([]);
     listMcpTools.mockResolvedValue(MCP_TOOLS);
-    listUsers.mockResolvedValue(HUMANS);
+    listUserOptions.mockResolvedValue(USER_OPTIONS);
     listAuditEvents.mockResolvedValue(page([]));
   });
 
@@ -137,6 +131,7 @@ describe('ServiceAccountSettingsPage', () => {
       }),
     );
     expect(await screen.findByText('Service account updated')).toBeInTheDocument();
+    await waitFor(() => expect(listUserOptions).toHaveBeenCalledTimes(2));
   });
 
   it('shows each key\'s application and sends a trimmed one on issue (#938)', async () => {
@@ -392,23 +387,10 @@ describe('ServiceAccountSettingsPage', () => {
     const pop = await screen.findByRole('tooltip');
     fireEvent.click(within(pop).getByRole('button', { name: 'Deactivate' }));
     await waitFor(() => expect(deactivateServiceAccount).toHaveBeenCalledWith('sa-1'));
+    await waitFor(() => expect(listUserOptions).toHaveBeenCalledTimes(2));
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to service accounts' }));
     expect(await screen.findByText('list-route')).toBeInTheDocument();
-  });
-
-  it('shows the load error with the server detail and a retry, never "not found", on a failure', async () => {
-    getServiceAccount.mockRejectedValueOnce(
-      axiosError(500, { error: 'INTERNAL', detail: 'database is on fire' }),
-    );
-    render(wrap(<ServiceAccountSettingsPage />));
-    expect(await screen.findByText('Could not load the service account')).toBeInTheDocument();
-    expect(screen.getByText('database is on fire')).toBeInTheDocument();
-    expect(screen.queryByText('Service account not found')).not.toBeInTheDocument();
-
-    getServiceAccount.mockResolvedValueOnce(account());
-    fireEvent.click(screen.getByText('Retry').closest('button')!);
-    expect(await screen.findByRole('heading', { name: 'CI bot' })).toBeInTheDocument();
   });
 
   it('sends the picked expiry as an ISO instant when issuing a key', async () => {

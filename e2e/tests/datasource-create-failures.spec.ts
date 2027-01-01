@@ -64,11 +64,11 @@ async function fillConnection(
 //   1. Wrong password / unknown host at the "Test" step → 422 failure Alert naming the
 //      cause, Next stays disabled, and the fix button lands on the responsible field.
 //   2. Duplicate name at the "Connection" step → 409 shown on the Name field, wizard stays put.
-//   3. Non-admin (ANALYST) visiting /datasources/new → AuthGuard bounces to /editor.
+//   3. Non-admin (ANALYST) visiting /datasources/new → AuthGuard shows the no-access screen.
 //
 // Wired as a serial describe block because tests 2 & 3 depend on state arranged
 // in beforeAll (a pre-existing datasource for the name collision and an
-// invited ANALYST user for the redirect assertion). Playwright already runs
+// invited ANALYST user for the no-access assertion). Playwright already runs
 // workers=1 so this is mostly belt-and-braces.
 test.describe.serial('datasource create wizard — failure paths', () => {
   let arrangedDatasource: CreatedDatasource | null = null;
@@ -85,7 +85,7 @@ test.describe.serial('datasource create wizard — failure paths', () => {
 
     // Test 3 — provision an ANALYST via the invitation flow. Mirrors the
     // exchange that auth-invitation.spec.ts drives via UI, but does it via
-    // the API helpers because we're testing the AuthGuard redirect, not the
+    // the API helpers because we're testing the AuthGuard no-access screen, not the
     // invitation UX.
     await inviteUserViaApi(
       request,
@@ -223,15 +223,16 @@ test.describe.serial('datasource create wizard — failure paths', () => {
     await expect(page.getByRole('button', { name: 'Test connection' })).toHaveCount(0);
   });
 
-  test('non-admin (ANALYST) visiting /datasources/new is redirected to their role home', async ({ page }) => {
+  test('non-admin (ANALYST) visiting /datasources/new sees the no-access screen', async ({ page }) => {
     await login(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
     await page.goto('/datasources/new');
 
-    // AuthGuard with requireRole="ADMIN" replaces the wizard with a
-    // <Navigate to={homePathForRole(role)} replace /> when the logged-in user isn't an
-    // admin — /dashboard for a non-auditor. The redirect is silent — no 403 page.
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 10_000 });
+    // AuthGuard shows the no-access screen in place of the wizard (#1510).
+    await expect(
+      page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/datasources\/new$/);
 
     // Sanity check: the wizard's page title ("Add datasource", i18n key
     // datasources.create.title) must NOT be rendered.

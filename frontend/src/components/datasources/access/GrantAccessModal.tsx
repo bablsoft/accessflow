@@ -5,14 +5,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { BytesInput } from '@/components/common/BytesInput';
 import { renderUserOption } from '@/components/common/renderUserOption';
-import { listUsers, userKeys } from '@/api/admin';
+import { listUserOptions, userKeys } from '@/api/admin';
 import {
   datasourceKeys,
   getDatasourceSchema,
   grantGroupPermission,
   grantPermission,
 } from '@/api/datasources';
-import { groupKeys, listAllGroups } from '@/api/groups';
+import { groupKeys, listGroupOptions } from '@/api/groups';
 import { datasourceGrantErrorMessage } from '@/utils/apiErrors';
 import { BYTES_CAP_MIN, supportsBytesCap } from '@/utils/bytesCap';
 import { fmtNum } from '@/utils/dateFormat';
@@ -44,7 +44,7 @@ import type {
   DatasourcePermission,
   DbType,
   QueryShape,
-  User,
+  UserOption,
 } from '@/types/api';
 
 type GrantTarget = 'user' | 'group';
@@ -99,14 +99,14 @@ export function GrantAccessModal({
   const rowLimitHasNoEffect = typeof rowLimit === 'number' && rowLimit >= maxRowsPerQuery;
 
   const usersQuery = useQuery({
-    queryKey: userKeys.list({ size: 100 }),
-    queryFn: () => listUsers({ size: 100 }),
+    queryKey: userKeys.options(),
+    queryFn: listUserOptions,
     enabled: open,
   });
 
   const groupsQuery = useQuery({
-    queryKey: groupKeys.lists(),
-    queryFn: () => listAllGroups(),
+    queryKey: groupKeys.options(),
+    queryFn: listGroupOptions,
     enabled: open,
   });
 
@@ -125,9 +125,9 @@ export function GrantAccessModal({
   }, [open, form]);
 
   const taken = useMemo(() => new Set(existingUserIds), [existingUserIds]);
-  const eligible: User[] = useMemo(
+  const eligible: UserOption[] = useMemo(
     () =>
-      (usersQuery.data?.content ?? []).filter((u) => u.active && !taken.has(u.id)),
+      (usersQuery.data ?? []).filter((u) => !taken.has(u.id)),
     [usersQuery.data, taken],
   );
 

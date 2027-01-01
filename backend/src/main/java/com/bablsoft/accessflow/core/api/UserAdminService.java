@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.core.api;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -12,6 +13,12 @@ public interface UserAdminService {
      */
     PageResponse<UserView> listUsers(UUID organizationId, PrincipalType principalType, String q,
                                      PageRequest pageRequest);
+
+    /**
+     * Every active user of the organization, for callers that only need to pick one: ordered by display
+     * name, or by email without one, ignoring case.
+     */
+    List<UserOptionView> listActiveOptions(UUID organizationId);
 
     /**
      * Creates a user and nothing else. The service-account, bootstrap and setup-wizard paths write

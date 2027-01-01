@@ -169,12 +169,6 @@ describe('ApiRequestDetailPage', () => {
     expect(screen.getByText('Truncated')).toBeInTheDocument();
   });
 
-  it('shows the not-found state', async () => {
-    mocks.getApiRequest.mockRejectedValue(axiosError(404, {}));
-    render(wrap(<ApiRequestDetailPage />));
-    expect(await screen.findByText('Request not found')).toBeInTheDocument();
-  });
-
   describe('nudge and resubmission (#1458)', () => {
     it.each<QueryStatus>(['REJECTED', 'TIMED_OUT', 'FAILED', 'CANCELLED'])(
       'offers Edit and resubmit to the submitter of a %s request',

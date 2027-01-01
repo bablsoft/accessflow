@@ -14,6 +14,8 @@ import com.bablsoft.accessflow.security.internal.web.model.AdminUserResponse;
 import com.bablsoft.accessflow.security.internal.web.model.CreateUserRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UpdateUserRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UserAttributesResponse;
+import com.bablsoft.accessflow.security.internal.web.model.UserOptionListResponse;
+import com.bablsoft.accessflow.security.internal.web.model.UserOptionResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserPageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -75,6 +77,24 @@ class AdminUserController {
                         SpringPageableAdapter.toPageRequest(pageable))
                 .map(AdminUserResponse::from);
         return UserPageResponse.from(page);
+    }
+
+    // Each permission guards a write that takes a user id; its holder gets nothing else from this controller.
+    @GetMapping("/options")
+    @PreAuthorize("hasAnyAuthority('PERM_DATASOURCE_PERMISSION_MANAGE','PERM_MASKING_POLICY_MANAGE',"
+            + "'PERM_ROW_SECURITY_MANAGE','PERM_ROW_LIMIT_POLICY_MANAGE','PERM_EXPORT_POLICY_MANAGE',"
+            + "'PERM_DATA_BUDGET_MANAGE','PERM_API_CONNECTOR_MANAGE','PERM_DEPLOYMENT_PIPELINE_MANAGE',"
+            + "'PERM_GROUP_MANAGE','PERM_SERVICE_ACCOUNT_MANAGE')")
+    @Operation(summary = "List the active users for the settings screens that pick one")
+    @ApiResponse(responseCode = "200",
+            description = "Id, email, display name and principal type of each active user for the org")
+    @ApiResponse(responseCode = "403", description = "Caller manages nothing that refers to a user")
+    UserOptionListResponse options(Authentication authentication) {
+        var caller = currentClaims(authentication);
+        var users = userAdminService.listActiveOptions(caller.organizationId()).stream()
+                .map(UserOptionResponse::from)
+                .toList();
+        return new UserOptionListResponse(users);
     }
 
     @PostMapping

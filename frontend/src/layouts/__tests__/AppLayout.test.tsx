@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { AuthUser } from '@/api/auth';
+import { useOpenCommandPalette } from '@/components/command/CommandPaletteContext';
 import type { PendingReviewsPage } from '@/types/api';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 
@@ -278,6 +279,25 @@ describe('AppLayout — shell behaviour', () => {
     expect(palette()).toBe('false');
     fireEvent.click(screen.getByText('open-palette'));
     expect(palette()).toBe('true');
+  });
+
+  it('lets a page open the palette', () => {
+    function PageWithSearch() {
+      const openPalette = useOpenCommandPalette();
+      return <button type="button" onClick={openPalette}>search from the page</button>;
+    }
+    render(
+      wrap(
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="*" element={<PageWithSearch />} />
+          </Route>
+        </Routes>,
+      ),
+    );
+    expect(screen.getByTestId('palette-mock').dataset.open).toBe('false');
+    fireEvent.click(screen.getByText('search from the page'));
+    expect(screen.getByTestId('palette-mock').dataset.open).toBe('true');
   });
 
   it('opens the palette with /, and closes the cheat sheet when the palette opens over it', async () => {

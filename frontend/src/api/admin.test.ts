@@ -80,6 +80,13 @@ describe('api/admin', () => {
     expect(get).toHaveBeenCalledWith('/api/v1/admin/users', { params: {} });
   });
 
+  it('listUserOptions GETs /admin/users/options and unwraps the users array', async () => {
+    const option = { id: 'u-1', email: 'alice@example.com', principal_type: 'HUMAN' };
+    get.mockResolvedValueOnce({ data: { users: [option] } });
+    expect(await adminApi.listUserOptions()).toEqual([option]);
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/users/options');
+  });
+
   it('createUser POSTs the body to /admin/users', async () => {
     post.mockResolvedValueOnce({ data: userFixture });
     await adminApi.createUser({
@@ -487,6 +494,7 @@ describe('api/admin', () => {
     expect(adminApi.userKeys.lists()).toEqual(['users', 'list']);
     expect(adminApi.userKeys.list({ page: 0 })).toEqual(['users', 'list', { page: 0 }]);
     expect(adminApi.userKeys.detail('u-1')).toEqual(['users', 'detail', 'u-1']);
+    expect(adminApi.userKeys.options()).toEqual(['users', 'options']);
   });
 
   it('auditKeys produce stable factory output', () => {

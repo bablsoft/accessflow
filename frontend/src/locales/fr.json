@@ -56,6 +56,26 @@
     "unsaved_close_body": "Ce que vous avez saisi ici n'a pas été enregistré. Si vous fermez maintenant, ce sera perdu.",
     "unsaved_hint": "Modifications non enregistrées"
   },
+  "route_status": {
+    "not_found": {
+      "title": "Page introuvable",
+      "description": "Cette adresse ne correspond à aucune page d'AccessFlow. Vérifiez qu'elle ne contient pas d'erreur de frappe ou recherchez ce dont vous avez besoin."
+    },
+    "forbidden": {
+      "title": "Vous n'avez pas accès à cette page",
+      "description": "Votre rôle n'inclut pas cet espace. Adressez-vous à un administrateur si vous en avez besoin."
+    },
+    "resource": {
+      "title": "Introuvable",
+      "description": "Cet élément n'existe pas ou vous n'y avez pas accès.",
+      "back": "Retour à la liste"
+    },
+    "load_error": "Impossible de charger cette page",
+    "refresh_error": "Impossible d'actualiser cette page",
+    "go_home": "Aller à l'accueil",
+    "go_back": "Revenir en arrière",
+    "open_search": "Ouvrir la recherche"
+  },
   "nav": {
     "editor": "Éditeur SQL",
     "queries": "Historique des requêtes",
@@ -861,8 +881,6 @@
       "metadata_title": "Métadonnées",
       "linked_tickets_title": "Tickets liés",
       "linked_tickets_status": "Statut : {{status}}",
-      "not_found_message": "Requête introuvable.",
-      "back_to_history": "Retour à l'historique",
       "cancel_query": "Annuler la requête",
       "cancel_confirm_title": "Annuler cette requête ?",
       "cancel_confirm_body": "La requête sera marquée ANNULÉE et retirée de la file de revue. Cette action est irréversible.",
@@ -1143,8 +1161,7 @@
       "approved": "Requête approuvée",
       "rejected": "Requête rejetée",
       "own_query": "Vous ne pouvez pas examiner votre propre requête.",
-      "not_pending": "Cette requête n'est plus en attente d'examen.",
-      "not_found": "Requête introuvable."
+      "not_pending": "Cette requête n'est plus en attente d'examen."
     },
     "col_delegated": "Délégué",
     "delegated": "Délégué",
@@ -1574,8 +1591,6 @@
       "activity_col_when": "Quand",
       "activity_empty": "Aucune requête n'a encore été soumise sur cette source.",
       "activity_load_error": "Impossible de charger les requêtes récentes",
-      "not_found_message": "Source de données introuvable.",
-      "back_to_list": "Retour à la liste",
       "tab_masking": "Masquage · {{count}}",
       "masking": {
         "title": "Politiques de masquage",
@@ -2192,6 +2207,7 @@
       "offers_help": "Elles déterminent si « Demander l'accès » et « Demander l’effacement » sont affichés à cette organisation, jamais ce qu'elle peut utiliser. Un administrateur d'organisation peut les modifier sur /admin/governance-domains.",
       "quota_help": "Laissez vide ou à 0 pour illimité.",
       "usage_title": "Utilisation",
+      "usage_load_error": "Impossible de charger l’utilisation",
       "usage_datasources": "Sources de données",
       "usage_users": "Utilisateurs actifs",
       "usage_queries": "Requêtes (dernières 24 h)",
@@ -3100,6 +3116,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "Impossible de charger les membres du groupe",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -3571,8 +3588,6 @@
       "review_role_warning": "Ce rôle peut approuver des demandes. Un compte de service qui le détient devient un approbateur éligible — un agent pourrait approuver ce qu'un autre agent a soumis.",
       "settings": {
         "back": "Retour aux comptes de service",
-        "load_error": "Impossible de charger le compte de service",
-        "not_found": "Compte de service introuvable",
         "bootstrap_banner_title": "Géré par la configuration de bootstrap",
         "bootstrap_banner_body": "Ce compte est déclaré par ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_<n>_{EMAIL, DISPLAY_NAME, ROLE, API_KEY_NAME, API_KEY}. Son e-mail, son nom, son rôle et sa clé déclarée sont en lecture seule ici et ne changent que dans cette configuration ; tout le reste reste modifiable.",
         "tab_overview": "Vue d'ensemble",
@@ -5878,8 +5893,6 @@
     },
     "detail": {
       "subtitle": "Détail de la campagne",
-      "back": "Retour aux campagnes",
-      "load_error": "Impossible de charger la campagne",
       "open_now": "Ouvrir maintenant",
       "open_success": "Campagne ouverte",
       "cancel": "Annuler la campagne",
@@ -5897,6 +5910,7 @@
       "section_revoked": "Révoqués",
       "items_title": "Éléments",
       "items_empty": "Cette campagne n’a pas encore d’éléments.",
+      "items_load_error": "Impossible de charger les éléments de la campagne",
       "col_subject": "Sujet",
       "col_resource": "Ressource",
       "col_capabilities": "Capacités",
@@ -6530,7 +6544,6 @@
       "scheduled": "Planifié",
       "truncated": "Tronqué",
       "previewTruncated": "Aperçu limité de la réponse. Utilisez « Télécharger la réponse complète » pour obtenir le corps entier.",
-      "notFound": "Requête introuvable",
       "submitter": "Demandeur",
       "filterAllSubmitters": "Tous les demandeurs",
       "traceId": "ID de trace",
@@ -7076,7 +7089,6 @@
     },
     "detail": {
       "title": "Request group",
-      "notFound": "Request group not found.",
       "status": "Status",
       "risk": "Aggregate risk",
       "members": "Steps",
@@ -7165,7 +7177,6 @@
     },
     "detail": {
       "subtitle": "Pipeline {{pipeline}}",
-      "notFound": "Ensemble de modifications introuvable",
       "editDetails": "Modifier les détails",
       "updated": "Ensemble de modifications mis à jour",
       "updateError": "Impossible de mettre à jour l'ensemble de modifications",
@@ -7325,7 +7336,6 @@
       "versionFilterPlaceholder": "Version exacte",
       "countLabel": "{{total}} déploiements",
       "empty": "Aucune demande de déploiement pour le moment",
-      "notFound": "Demande de déploiement introuvable",
       "verificationTag": "vérification {{status}}"
     },
     "detail": {
@@ -7471,9 +7481,8 @@
       "empty": "Rien de déployé pour le moment",
       "emptyDescription": "Dès qu'un déploiement s'exécute, la version qu'il a installée sur chaque environnement apparaît ici.",
       "emptyFiltered": "Aucun environnement ne correspond à ces filtres",
+      "loadError": "Impossible de charger les versions déployées",
       "tabEmpty": "Aucun environnement pour le moment — ajoutez-en un dans l'onglet Environnements",
-      "notFound": "Pipeline introuvable",
-      "notFoundDescription": "Ce pipeline n'existe pas, ou vous n'y avez pas accès.",
       "upToDate": "À jour",
       "driftBehind": "En retard sur la dernière version",
       "driftNeverDeployed": "Jamais déployé",
@@ -7586,7 +7595,6 @@
       "deleteConfirmTitle": "Supprimer ce pipeline ?",
       "deleteConfirmBody": "Ses environnements, autorisations et fenêtres de gel associées seront supprimés, et les exécutions CI ne pourront plus le résoudre.",
       "empty": "Aucun pipeline de déploiement pour le moment",
-      "notFound": "Pipeline introuvable",
       "openSettings": "Paramètres"
     },
     "settings": {

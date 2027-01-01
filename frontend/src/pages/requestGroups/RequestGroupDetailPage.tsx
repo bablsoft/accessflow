@@ -3,9 +3,10 @@ import { App, Button, Card, Descriptions, Input, Modal, Skeleton, Space } from '
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { EmptyState } from '@/components/common/EmptyState';
 import { Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { RequestGroupStatusPill } from '@/components/common/RequestGroupStatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { useAuthStore } from '@/store/authStore';
@@ -46,6 +47,8 @@ export default function RequestGroupDetailPage() {
     enabled: !!id,
     refetchInterval: (q) => pendingAiPoll(q.state.data?.status),
   });
+
+  const loadFailure = useLoadFailure(groupQuery);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: requestGroupKeys.detail(id) });
@@ -109,11 +112,16 @@ export default function RequestGroupDetailPage() {
           <Button onClick={() => navigate('/request-groups')}>{t('common.back')}</Button>
         }
       />
+      {group && loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="u-flex-1 u-p-6 u-flex u-col u-gap-4 u-overflow-auto"
       >
-        {groupQuery.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
-        {!groupQuery.isLoading && !group && <EmptyState size="sm" title={t('requestGroups.detail.notFound')} />}
+        {!group && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
+        {!group && loadFailure && <DetailLoadError failure={loadFailure} backTo="/request-groups" />}
         {group && (
           <>
             <Card size="small">
