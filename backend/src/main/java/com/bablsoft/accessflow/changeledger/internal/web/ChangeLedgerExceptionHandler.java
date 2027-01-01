@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.changeledger.api.ChangeLedgerSettingsConcurrentUp
 import com.bablsoft.accessflow.changeledger.api.ChangeLedgerUnsupportedEngineException;
 import com.bablsoft.accessflow.changeledger.api.DataChangeEntryNotFoundException;
 import com.bablsoft.accessflow.changeledger.api.DataChangeValuesForbiddenException;
+import com.bablsoft.accessflow.changeledger.api.RecordedValuesRangeInvalidException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -47,6 +48,12 @@ class ChangeLedgerExceptionHandler {
     ProblemDetail handleEntryNotFound(DataChangeEntryNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "DATA_CHANGE_NOT_FOUND",
                 "error.data_change.not_found");
+    }
+
+    @ExceptionHandler(RecordedValuesRangeInvalidException.class)
+    ProblemDetail handleRangeInvalid(RecordedValuesRangeInvalidException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "RECORDED_VALUES_RANGE_INVALID",
+                "error.data_change.range_invalid");
     }
 
     private ProblemDetail problem(HttpStatus status, String code, String key, Object... args) {

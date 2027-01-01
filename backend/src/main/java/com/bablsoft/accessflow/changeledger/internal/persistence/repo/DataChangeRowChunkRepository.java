@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.changeledger.internal.persistence.repo;
 
 import com.bablsoft.accessflow.changeledger.internal.persistence.entity.DataChangeRowChunkEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,4 +21,14 @@ public interface DataChangeRowChunkRepository extends JpaRepository<DataChangeRo
             """)
     List<DataChangeRowChunkEntity> findCovering(@Param("entryId") UUID entryId,
                                                 @Param("from") int from, @Param("to") int to);
+
+    /** No chunk of a purged entry may stay, so this does not ask which purge marked it. */
+    @Modifying
+    @Query("""
+            delete from DataChangeRowChunkEntity c
+            where c.entryId in (select e.id from DataChangeEntryEntity e
+                                where e.datasourceId = :datasourceId
+                                  and e.purgedAt is not null)
+            """)
+    int deleteOfPurgedEntries(@Param("datasourceId") UUID datasourceId);
 }

@@ -383,5 +383,11 @@ public enum AuditAction {
     CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED,
 
     /** #1656: someone other than the submitter read recorded row values; carries the reader. */
-    DATA_CHANGE_VALUES_READ
+    DATA_CHANGE_VALUES_READ,
+
+    /** #1680: recorded row values were removed before they expired; carries the acting user. */
+    DATA_CHANGE_VALUES_PURGED,
+
+    /** #1680: a purge rolled back after its PURGED row was written; carries the acting user. */
+    DATA_CHANGE_VALUES_PURGE_REVERTED
 }

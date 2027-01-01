@@ -111,4 +111,44 @@ test.describe.serial('data change ledger (#1656)', () => {
     await card.getByRole('button', { name: 'Show rows' }).click();
     await expect(card.getByText('Grace')).toBeVisible();
   });
+
+  test('an admin deletes recorded values early, and the change stays listed', async ({ page, request }) => {
+    const queryId = await run(request, `UPDATE ${TABLE} SET balance = 50 WHERE id = 1`);
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/datasources/${datasource?.id}/settings`);
+    await clickTab(page, 'Change ledger');
+
+    const section = page.getByRole('region', { name: 'Delete recorded values early' });
+    await section.getByLabel('Query ID').fill(queryId);
+    await expect(section.getByText('Matching changes: 1, rows: 1.')).toBeVisible();
+    await section.getByLabel('Reason').fill('E2E erasure follow-up');
+    const dialog = page.getByRole('dialog', { name: 'Delete these recorded values?' });
+
+    // Enter confirms a date in the picker. It must not ask about the purge without that date.
+    const until = section.getByLabel('Recorded until');
+    await until.fill('2020-01-02');
+    await until.press('Enter');
+    await expect(section.getByText('No recorded values match.')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await section.locator('.ant-picker').nth(1).hover();
+    await section.locator('.ant-picker-clear').click();
+    await expect(section.getByText('Matching changes: 1, rows: 1.')).toBeVisible();
+
+    // Nor may a typed date be shown and not applied when the field is left with the mouse.
+    await section.getByLabel('Recorded from').fill('2020-01-01');
+    await section.getByText('Delete recorded values early').click();
+
+    await section.getByRole('button', { name: 'Delete values' }).click();
+    await expect(dialog.getByText(`Query: ${queryId}`)).toBeVisible();
+    await expect(dialog.getByText('From: Jan 1, 2020, start of day')).toBeVisible();
+    await expect(dialog.getByText('To: no end date')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Delete values' }).click();
+    await expect(page.getByText('Recorded values deleted. Changes: 1, rows: 1.')).toBeVisible();
+
+    await page.goto(`/queries/${queryId}`);
+    const card = page.getByTestId('data-changes-card');
+    await expect(card.getByText(TABLE)).toBeVisible();
+    await expect(card.getByText(/Values deleted on/)).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Show rows' })).toHaveCount(0);
+  });
 });

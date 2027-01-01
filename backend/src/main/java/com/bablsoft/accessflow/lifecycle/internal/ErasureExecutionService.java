@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RecordedChangeValuesLookupService;
 import com.bablsoft.accessflow.core.api.RowSecurityDirective;
 import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
@@ -33,6 +34,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -48,7 +50,7 @@ import java.util.stream.Stream;
  * {@code DATA_ERASURE_COMPLETED} only when a table was in scope and no delete failed. A run with a
  * failed delete, and a run with no table in scope, fail the request and are written as
  * {@code DATA_ERASURE_FAILED} with the reason, the tables whose delete ran and the tables that
- * failed.
+ * failed. Either row also names what the data change ledger still holds for the tables (#1680).
  */
 @Service
 @RequiredArgsConstructor
@@ -68,6 +70,7 @@ public class ErasureExecutionService {
     private final ErasureConditionCodec conditionCodec;
     private final QueryExecutor queryExecutor;
     private final LifecycleDatasourceGuard datasourceGuard;
+    private final RecordedChangeValuesLookupService recordedChangeValuesLookupService;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -114,7 +117,7 @@ public class ErasureExecutionService {
         var failureReason = failureReason(tables, failures);
         boolean ok = failureReason == null;
         recordRun(entity, totalAffected, perTable, ok);
-        writeAudit(entity, totalAffected, erased, failures, failureReason);
+        writeAudit(entity, totalAffected, tables, erased, failures, failureReason);
         finalizeRequest(entity, totalAffected, ok, failures);
         log.info("Erasure {} executed: {} rows across {} tables ({} failed)", requestId,
                 totalAffected, tables.size(), failures.size());
@@ -210,8 +213,8 @@ public class ErasureExecutionService {
      * CEF export show a row's action without its metadata. {@code tables} holds the tables whose
      * delete ran.
      */
-    private void writeAudit(DeletionRequestEntity entity, long affected, List<String> erased,
-                            List<String> failed, String failureReason) {
+    private void writeAudit(DeletionRequestEntity entity, long affected, List<String> scope,
+                            List<String> erased, List<String> failed, String failureReason) {
         var metadata = new LinkedHashMap<String, Object>();
         metadata.put("affected_rows", affected);
         metadata.put("tables", List.copyOf(erased));
@@ -221,6 +224,7 @@ public class ErasureExecutionService {
         if (!failed.isEmpty()) {
             metadata.put("failed_tables", List.copyOf(failed));
         }
+        putLedgerEntries(metadata, entity, scope);
         metadata.put("method", "ERASURE");
         metadata.put("subject_identifier",
                 entity.getSubjectIdentifier() == null ? "" : entity.getSubjectIdentifier());
@@ -237,6 +241,29 @@ public class ErasureExecutionService {
                     null));
         } catch (RuntimeException ex) {
             log.error("Audit write failed for erasure {}", entity.getId(), ex);
+        }
+    }
+
+    /**
+     * An erasure deletes from the customer database only. What the data change ledger still holds for
+     * the tables is counted here, so that an administrator knows to purge it; the values are encrypted
+     * and often masked, so the subject's own rows cannot be told apart. A failed count never fails the
+     * erasure.
+     */
+    private void putLedgerEntries(Map<String, Object> metadata, DeletionRequestEntity entity,
+                                  List<String> scope) {
+        if (scope.isEmpty()) {
+            return;
+        }
+        try {
+            var entries = recordedChangeValuesLookupService.countByRecordedTable(
+                    entity.getOrganizationId(), entity.getDatasourceId(), scope);
+            if (!entries.isEmpty()) {
+                metadata.put("change_ledger_entries", entries);
+            }
+        } catch (RuntimeException ex) {
+            log.error("Could not count change ledger entries for erasure {}", entity.getId(), ex);
+            metadata.put("change_ledger_check_failed", true);
         }
     }
 

@@ -6,7 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { ChangeLedgerSettings } from '@/types/api';
 
-const { getSettings, updateSettings } = vi.hoisted(() => ({
+const { getSettings, updateSettings, listRecorded } = vi.hoisted(() => ({
+  listRecorded: vi.fn(),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
 }));
@@ -15,6 +16,7 @@ vi.mock('@/api/changeLedger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/changeLedger')>()),
   getChangeLedgerSettings: getSettings,
   updateChangeLedgerSettings: updateSettings,
+  listRecordedValues: listRecorded,
 }));
 
 const { ChangeLedgerTab } = await import('./ChangeLedgerTab');
@@ -50,6 +52,7 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: /Save chan
 
 describe('ChangeLedgerTab', () => {
   beforeEach(() => {
+    listRecorded.mockReset().mockResolvedValue([]);
     getSettings.mockReset().mockResolvedValue(off);
     updateSettings.mockReset().mockResolvedValue({ ...on, version: 0 });
   });
@@ -147,6 +150,14 @@ describe('ChangeLedgerTab', () => {
 
     expect(await screen.findByText(/PostgreSQL, MySQL and MariaDB datasources only/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Save changes/ })).not.toBeInTheDocument();
+    expect(listRecorded).not.toHaveBeenCalled();
+  });
+
+  it('offers to delete what is already recorded, also while recording is off', async () => {
+    renderTab();
+
+    expect(await screen.findByText('Delete recorded values early')).toBeInTheDocument();
+    expect(await screen.findByText(/No recorded values are kept/)).toBeInTheDocument();
   });
 
   it('says why the settings could not be loaded', async () => {
