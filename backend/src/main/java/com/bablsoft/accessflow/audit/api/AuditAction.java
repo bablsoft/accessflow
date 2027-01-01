@@ -379,6 +379,9 @@ public enum AuditAction {
     /** #1656: a datasource's change-ledger settings were replaced; carries the acting user. */
     CHANGE_LEDGER_SETTINGS_UPDATED,
 
+    /** #1679: a settings save rolled back after its UPDATED row was written; carries the acting user. */
+    CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED,
+
     /** #1656: someone other than the submitter read recorded row values; carries the reader. */
     DATA_CHANGE_VALUES_READ
 }

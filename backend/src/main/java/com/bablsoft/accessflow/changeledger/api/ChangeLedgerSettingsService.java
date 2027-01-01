@@ -14,7 +14,12 @@ public interface ChangeLedgerSettingsService {
     ChangeLedgerSettings get(UUID datasourceId, UUID organizationId);
 
     /**
-     * Replaces the settings and writes the audit row in the same transaction.
+     * Replaces the settings. The {@code CHANGE_LEDGER_SETTINGS_UPDATED} audit row is written before
+     * the save commits: if it cannot be written, nothing is saved. The audit log commits on its own
+     * connection, so a save that is then rolled back is followed by a
+     * {@code CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED} row; a commit reported as unknown is logged at
+     * ERROR instead. A connection lost during {@code COMMIT} counts as rolled back, although the
+     * server may have committed.
      *
      * @throws ChangeLedgerUnsupportedEngineException     when enabling it on an engine it cannot record
      * @throws ChangeLedgerSettingsConcurrentUpdateException when {@code command.version()} is stale

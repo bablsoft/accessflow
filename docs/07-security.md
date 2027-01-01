@@ -1897,6 +1897,17 @@ asks for confirmation. How it records is in
   reads, and without that row the values are not returned. The submitter's own pages are not audited:
   they count towards the data budget like the results of a query.
   The values themselves never reach `audit_log`.
+- **When a settings save fails.** `CHANGE_LEDGER_SETTINGS_UPDATED` is written before the save commits,
+  so a save whose audit row cannot be written is not saved. The audit log commits on its own
+  connection, so a save that is then rolled back is answered by a
+  `CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED` row carrying the attempted settings (#1679). The two commits
+  are not atomic, so after a failure at that moment trust the stored settings, not the trail:
+  - The connection is lost during `COMMIT`: AccessFlow treats the save as rolled back and writes the
+    `REVERTED` row, although the database may have committed it. The row looks like any other.
+  - The transaction manager cannot tell the outcome, or the `REVERTED` row cannot be written: there is
+    no second row, only an ERROR log line.
+  - The process dies between the two commits, or the audit connection is lost while the first row
+    commits: the `UPDATED` row can stay with no second row and no such log line.
 
 **Not covered.**
 

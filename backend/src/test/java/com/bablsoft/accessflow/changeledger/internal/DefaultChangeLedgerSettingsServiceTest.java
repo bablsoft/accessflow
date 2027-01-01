@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.changeledger.internal;
 
+import com.bablsoft.accessflow.CapturedLogs;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
@@ -22,6 +23,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -211,5 +215,73 @@ class DefaultChangeLedgerSettingsServiceTest {
 
         assertThatThrownBy(() -> service().update(datasourceId, orgId, command(true, null), actorId, auditContext))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aSaveThatRollsBackAfterItsAuditRowIsRecordedAsReverted() {
+        updateCompletingWith(TransactionSynchronization.STATUS_ROLLED_BACK, auditContext);
+
+        var audit = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, times(2)).record(audit.capture());
+        assertThat(audit.getAllValues().getFirst().action())
+                .isEqualTo(AuditAction.CHANGE_LEDGER_SETTINGS_UPDATED);
+        assertThat(audit.getAllValues().get(1)).isEqualTo(new AuditEntry(
+                AuditAction.CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED, AuditResourceType.DATASOURCE,
+                datasourceId, orgId, actorId,
+                Map.of("attempted", Map.of("enabled", true, "max_rows", 2000, "retention_days", 90,
+                        "reject_unrecordable", true)),
+                "203.0.113.9", "test-agent"));
+    }
+
+    @Test
+    void aRevertWithoutAnAuditContextIsRecordedWithoutAddress() {
+        updateCompletingWith(TransactionSynchronization.STATUS_ROLLED_BACK, null);
+
+        var audit = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService, times(2)).record(audit.capture());
+        assertThat(audit.getAllValues().get(1).ipAddress()).isNull();
+        assertThat(audit.getAllValues().get(1).userAgent()).isNull();
+    }
+
+    @Test
+    void aCommittedSaveIsNotRecordedAsReverted() {
+        updateCompletingWith(TransactionSynchronization.STATUS_COMMITTED, auditContext);
+
+        verify(auditLogService, times(1)).record(any());
+    }
+
+    @Test
+    void aCommitOfUnknownOutcomeIsLoggedAndWritesNoRevertedRow() {
+        try (var logs = CapturedLogs.start()) {
+            updateCompletingWith(TransactionSynchronization.STATUS_UNKNOWN, auditContext);
+
+            assertThat(logs.text()).contains("unknown state", datasourceId.toString());
+        }
+        verify(auditLogService, times(1)).record(any());
+    }
+
+    @Test
+    void aRevertThatCannotBeAuditedIsLoggedNotThrown() {
+        when(auditLogService.record(any())).thenReturn(UUID.randomUUID())
+                .thenThrow(new IllegalStateException("audit down"));
+
+        try (var logs = CapturedLogs.start()) {
+            updateCompletingWith(TransactionSynchronization.STATUS_ROLLED_BACK, auditContext);
+
+            assertThat(logs.text()).contains("could not be audited", datasourceId.toString(), "audit down");
+        }
+        verify(auditLogService, times(2)).record(any());
+    }
+
+    private void updateCompletingWith(int status, RequestAuditContext context) {
+        datasourceIs(DbType.POSTGRESQL);
+        when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service().update(datasourceId, orgId, command(true, null), actorId, context);
+            TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCompletion(status));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 }

@@ -1505,8 +1505,11 @@ included — fails; when `false` it runs and leaves an entry with the reason but
 | 409 | `CHANGE_LEDGER_SETTINGS_CONCURRENT_UPDATE` | the settings changed since `version` was read |
 | 422 | `CHANGE_LEDGER_UNSUPPORTED_ENGINE` | `enabled: true` on an engine that cannot be recorded (`db_type` names it) |
 
-Every save is audited as `CHANGE_LEDGER_SETTINGS_UPDATED`; a save whose audit row cannot be written
-is rolled back.
+Every save is audited as `CHANGE_LEDGER_SETTINGS_UPDATED`. The row is written before the save
+commits: if it cannot be written, nothing is saved. The audit log commits on its own connection, so a
+save that is then rolled back is followed by a `CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED` row carrying
+the attempted settings (a commit reported as unknown writes no row and is logged at ERROR). The limits
+are in [07-security.md → Data change ledger](07-security.md#data-change-ledger-1656).
 
 ### Sensitive-data discovery (AF-623)
 
