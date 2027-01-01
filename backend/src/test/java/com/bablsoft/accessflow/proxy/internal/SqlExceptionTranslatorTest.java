@@ -112,6 +112,17 @@ class SqlExceptionTranslatorTest {
     }
 
     @Test
+    void mysqlExecutionTimeLimitMapsToTimeout() {
+        assertThat(translator().translate(new SQLException("maximum statement execution time exceeded",
+                "HY000", 3024), timeout, Locale.ENGLISH))
+                .isInstanceOf(QueryExecutionTimeoutException.class);
+        assertThat(translator().translate(new SQLException("something else", "HY000", 1105), timeout,
+                Locale.ENGLISH)).isInstanceOf(QueryExecutionFailedException.class);
+        assertThat(translator().translate(new SQLException("another server's 3024", "72000", 3024),
+                timeout, Locale.ENGLISH)).isInstanceOf(QueryExecutionFailedException.class);
+    }
+
+    @Test
     void otherSqlStatesMapToFailed() {
         var ex = new SQLException("relation does not exist", "42P01", 7);
 

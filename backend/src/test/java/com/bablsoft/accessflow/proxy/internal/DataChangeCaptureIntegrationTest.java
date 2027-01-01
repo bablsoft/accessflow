@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
+import com.bablsoft.accessflow.core.api.QueryExecutionTimeoutException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DataChange;
 import com.bablsoft.accessflow.proxy.api.DataChangeAfterState;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.StaticMessageSource;
@@ -33,15 +35,20 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -113,15 +120,23 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** With the driver AccessFlow ships for the engine. */
     private Connection connect(DbType type) throws SQLException {
+        return connect(type, type == DbType.MARIADB ? "jdbc:mariadb:" : null);
+    }
+
+    /** With the driver of another scheme, as an uploaded one may be. */
+    private Connection connect(DbType type, String scheme) throws SQLException {
         dbType = type;
         JdbcDatabaseContainer<?> container = switch (type) {
             case POSTGRESQL -> POSTGRES;
             case MYSQL -> MYSQL;
             default -> MARIADB;
         };
-        return DriverManager.getConnection(container.getJdbcUrl(), container.getUsername(),
-                container.getPassword());
+        var url = container.getJdbcUrl();
+        return DriverManager.getConnection(
+                scheme == null ? url : scheme + url.substring("jdbc:mysql:".length()),
+                container.getUsername(), container.getPassword());
     }
 
     private Connection connectWithUsers(DbType type) throws SQLException {
@@ -148,17 +163,65 @@ class DataChangeCaptureIntegrationTest {
 
     /** The connection, calling {@code hook} with each statement before it is prepared. */
     private static Connection onPrepare(Connection connection, PrepareHook hook) {
-        return (Connection) Proxy.newProxyInstance(DataChangeCaptureIntegrationTest.class.getClassLoader(),
-                new Class<?>[] {Connection.class}, (proxy, method, args) -> {
-                    if (method.getName().equals("prepareStatement")) {
-                        hook.before(args[0].toString());
-                    }
-                    try {
-                        return method.invoke(connection, args);
-                    } catch (InvocationTargetException ex) {
-                        throw ex.getCause();
-                    }
-                });
+        return around(Connection.class, connection, (method, args, call) -> {
+            if (method.equals("prepareStatement")) {
+                hook.before(args[0].toString());
+            }
+            return call.call();
+        });
+    }
+
+    @FunctionalInterface
+    private interface Around {
+        Object invoke(String method, Object[] args, Callable<Object> call) throws Exception;
+    }
+
+    private static <T> T around(Class<T> type, T target, Around around) {
+        return type.cast(Proxy.newProxyInstance(DataChangeCaptureIntegrationTest.class.getClassLoader(),
+                new Class<?>[] {type}, (proxy, method, args) ->
+                        around.invoke(method.getName(), args, () -> {
+                            try {
+                                return method.invoke(target, args);
+                            } catch (InvocationTargetException ex) {
+                                throw ex.getCause() instanceof Exception cause ? cause : ex;
+                            }
+                        })));
+    }
+
+    /** Counts the rows taken from every read of the table and the memory that is held meanwhile. */
+    private static final class ReadWatch {
+
+        private final long heapBefore = liveHeap();
+        private int rows;
+        private long heldBytes;
+
+        Connection on(Connection connection) {
+            return around(Connection.class, connection, (method, args, call) ->
+                    method.equals("prepareStatement") && args[0].toString().contains("* FROM wide")
+                            ? watch((PreparedStatement) call.call()) : call.call());
+        }
+
+        private PreparedStatement watch(PreparedStatement statement) {
+            return around(PreparedStatement.class, statement, (method, args, call) ->
+                    method.equals("executeQuery") ? watch((ResultSet) call.call()) : call.call());
+        }
+
+        private ResultSet watch(ResultSet result) {
+            return around(ResultSet.class, result, (method, args, call) -> {
+                var answer = call.call();
+                if (method.equals("next") && Boolean.TRUE.equals(answer)) {
+                    rows++;
+                    heldBytes = Math.max(heldBytes, liveHeap() - heapBefore);
+                }
+                return answer;
+            });
+        }
+
+        private static long liveHeap() {
+            System.gc();
+            var runtime = Runtime.getRuntime();
+            return runtime.totalMemory() - runtime.freeMemory();
+        }
     }
 
     private static long count(Connection connection, String from) throws SQLException {
@@ -172,13 +235,20 @@ class DataChangeCaptureIntegrationTest {
     private DataChangeCapture capture(DataChangePolicy policy, long maxBytes,
                                       DataChangeOrigin.Kind kind, List<String> restricted,
                                       List<ColumnMaskDirective> masks, List<String> denied) {
+        return capture(policy, maxBytes, 30, kind, restricted, masks, denied);
+    }
+
+    private DataChangeCapture capture(DataChangePolicy policy, long maxBytes, int timeoutSeconds,
+                                      DataChangeOrigin.Kind kind, List<String> restricted,
+                                      List<ColumnMaskDirective> masks, List<String> denied) {
         var messages = new StaticMessageSource();
         messages.setUseCodeAsDefaultMessage(true);
         var request = new QueryExecutionRequest(UUID.randomUUID(), "UPDATE x SET y = 1", QueryType.UPDATE,
                 null, null, restricted, masks, List.of(), false, null, List.of())
                 .withDataChangeOrigin(new DataChangeOrigin(UUID.randomUUID(), kind, UUID.randomUUID()),
                         denied);
-        return new DataChangeCapture(recorder, messages, request, dbType, policy, 30, maxBytes);
+        return new DataChangeCapture(recorder, messages, request, dbType, policy,
+                timeoutSeconds, maxBytes);
     }
 
     private DataChangeCapture capture(int maxRows, boolean rejectUnrecordable) {
@@ -352,6 +422,117 @@ class DataChangeCaptureIntegrationTest {
                     List.of(), List.of(), List.of());
             assertThatThrownBy(() -> after.run(connection, sql("UPDATE users SET age = 1"), 0))
                     .hasMessage("error.data_change.too_large");
+        }
+    }
+
+    private static final int WIDE_ROWS = 64;
+    /** A value of a megabyte, which the capture counts as two. */
+    private static final String WIDE_VALUE = "REPEAT('x', 1048576)";
+    private static final long WIDE_CAP = 6_500_000;
+    /** Far below the 64 MB of the whole result, and above the few rows that fit under the cap. */
+    private static final long MOST_HELD = 24_000_000;
+
+    private Connection connectWithWideTable(DbType type, String scheme, int rows, String body)
+            throws SQLException {
+        var connection = connect(type, scheme);
+        execute(connection, "DROP TABLE IF EXISTS wide",
+                "CREATE TABLE wide (id INT PRIMARY KEY, n INT, body LONGTEXT)",
+                "INSERT INTO wide VALUES " + IntStream.rangeClosed(1, rows)
+                        .mapToObj(i -> "(" + i + ", 0, '')").collect(Collectors.joining(", ")),
+                "UPDATE wide SET body = " + body);
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    private DataChangeCapture wideCapture(boolean rejectUnrecordable, int timeoutSeconds) {
+        return capture(new DataChangePolicy(1_000, rejectUnrecordable), WIDE_CAP, timeoutSeconds,
+                DataChangeOrigin.Kind.QUERY_REQUEST, List.of(), List.of(), List.of());
+    }
+
+    /** Both shipped drivers, and MySQL's against a MariaDB server. */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:"})
+    void aReadPastTheByteCapStopsBeforeTheDriverHoldsTheRest(DbType type, String scheme) throws SQLException {
+        try (var connection = connectWithWideTable(type, scheme, WIDE_ROWS, WIDE_VALUE)) {
+            var watch = new ReadWatch();
+            assertThatThrownBy(() -> wideCapture(true, 30)
+                    .run(watch.on(connection), sql("UPDATE wide SET n = 1"), 0))
+                    .hasMessage("error.data_change.too_large");
+            assertThat(watch.rows).isEqualTo(4);
+            assertThat(watch.heldBytes).isLessThan(MOST_HELD);
+            connection.rollback();
+
+            var lenient = wideCapture(false, 30);
+            assertThat(lenient.run(connection, sql("UPDATE wide SET n = 1"), 0)).isEqualTo(WIDE_ROWS);
+            lenient.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.TOO_LARGE);
+            assertThat(count(connection, "wide WHERE n = 1")).isEqualTo(WIDE_ROWS);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:"})
+    void aReadBackPastTheByteCapStopsTheSameWay(DbType type, String scheme) throws SQLException {
+        try (var connection = connectWithWideTable(type, scheme, WIDE_ROWS, "''")) {
+            var watch = new ReadWatch();
+            assertThatThrownBy(() -> wideCapture(true, 30)
+                    .run(watch.on(connection), sql("UPDATE wide SET body = " + WIDE_VALUE), 0))
+                    .hasMessage("error.data_change.too_large");
+            assertThat(watch.rows).as("every narrow row, then the wide ones up to the cap")
+                    .isEqualTo(WIDE_ROWS + 4);
+            assertThat(watch.heldBytes).isLessThan(MOST_HELD);
+        }
+    }
+
+    /** The driver already has the first row by then, which is where its own timeout may end. */
+    @ParameterizedTest
+    @EnumSource(names = {"MYSQL", "MARIADB"})
+    void aLockedRowFurtherOnStillEndsTheReadAtTheTimeout(DbType type) throws SQLException {
+        var scheme = type == DbType.MYSQL ? "jdbc:mysql:" : "jdbc:mariadb:";
+        try (var connection = connectWithWideTable(type, scheme, 2, WIDE_VALUE); var other = connect(type)) {
+            other.setAutoCommit(false);
+            execute(other, "UPDATE wide SET n = 9 WHERE id = 2");
+            var watch = new ReadWatch();
+            var start = System.nanoTime();
+            var messages = new StaticMessageSource();
+            messages.setUseCodeAsDefaultMessage(true);
+
+            assertThatThrownBy(() -> wideCapture(true, 2)
+                    .run(watch.on(connection), sql("UPDATE wide SET n = 1"), 0))
+                    .isInstanceOfSatisfying(SQLException.class, ex ->
+                            assertThat(new SqlExceptionTranslator(messages)
+                                    .translate(ex, Duration.ofSeconds(2), Locale.ENGLISH))
+                                    .isInstanceOf(QueryExecutionTimeoutException.class));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(20));
+            assertThat(watch.rows).as("the first row was read before the wait").isEqualTo(1);
+            other.rollback();
+            connection.rollback();
+            assertThat(count(connection, "wide WHERE n = 0")).isEqualTo(2);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void theTableKeepsItsDefinitionBetweenTheLookupsAndTheRead(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type); var other = connect(type)) {
+            execute(other, type == DbType.POSTGRESQL ? "SET lock_timeout = '500ms'"
+                    : "SET SESSION lock_wait_timeout = 1");
+            var refused = new ArrayList<SQLException>();
+            var capture = capture(10, true);
+            capture.run(onPrepare(connection, prepared -> {
+                if (readsRows(prepared)) {
+                    try {
+                        execute(other, "ALTER TABLE users ADD COLUMN extra INT");
+                    } catch (SQLException ex) {
+                        refused.add(ex);
+                    }
+                }
+            }), sql("UPDATE users SET age = 1 WHERE id = 1"), 0);
+            capture.commit(connection);
+
+            assertThat(refused).hasSize(1);
+            assertThat(recorded().columns()).hasSize(3);
         }
     }
 
@@ -542,11 +723,17 @@ class DataChangeCaptureIntegrationTest {
         return connection;
     }
 
+    /** Not the statement before it, which only asks for the columns. */
+    private static boolean readsRows(String prepared) {
+        return prepared.contains("* FROM ") && prepared.contains(" FOR ")
+                && !prepared.contains("WHERE FALSE");
+    }
+
     /** What the read of the rows ends in. */
     private String lockTaken(Connection connection, String statement) throws SQLException {
         var reads = new ArrayList<String>();
         capture(10, true).run(onPrepare(connection, prepared -> {
-            if (prepared.startsWith("SELECT * FROM") && prepared.contains(" FOR ")) {
+            if (readsRows(prepared)) {
                 reads.add(prepared);
             }
         }), sql(statement), 0);

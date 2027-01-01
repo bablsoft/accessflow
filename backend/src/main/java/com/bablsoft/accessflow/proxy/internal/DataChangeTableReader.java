@@ -20,7 +20,14 @@ import java.util.TreeMap;
 /** The reads a data change capture adds to a customer transaction, per engine (#1656). */
 final class DataChangeTableReader {
 
-    static final int FETCH_SIZE = 1_000;
+    private static final int POSTGRES_FETCH_SIZE = 1_000;
+    /** MySQL Connector/J keeps every row in memory for any other value. */
+    private static final int MYSQL_STREAMING = Integer.MIN_VALUE;
+    /**
+     * How many rows MariaDB Connector/J holds at a time. They arrive without being asked for, so a
+     * small number costs no round trip.
+     */
+    private static final int MARIADB_FETCH_SIZE = 1;
 
     private static final String POSTGRES_PRIMARY_KEY = """
             SELECT a.attname
@@ -126,20 +133,49 @@ final class DataChangeTableReader {
         }
     }
 
-    /** A statement whose values {@link #readRow} reads. */
+    /**
+     * Answers with the columns of the table and no row. It locks like the read that follows, which
+     * keeps the table's definition as it is from here to the end of the transaction.
+     */
+    PreparedStatement prepareDescribe(Connection connection, DataChangePlan.Recordable plan)
+            throws SQLException {
+        return prepare(connection, "SELECT * FROM " + plan.tableName() + " WHERE FALSE FOR UPDATE",
+                List.of());
+    }
+
+    /**
+     * A SELECT whose values {@link #readRow} reads, without the driver holding all of them in
+     * memory. Until its result is closed the connection must run nothing else. By the driver and not
+     * the engine, as an uploaded one may be either: MariaDB's refuses the value MySQL's needs.
+     */
     PreparedStatement prepareRead(Connection connection, String sql, List<Object> binds)
             throws SQLException {
-        var select = prepare(connection, sql, binds);
+        boolean postgres = dbType == DbType.POSTGRESQL;
+        boolean mysqlDriver = !postgres
+                && connection.getMetaData().getDriverName().startsWith("MySQL");
+        var select = prepare(connection, mysqlDriver ? withServerTimeout(sql) : sql, binds);
         try {
-            select.setFetchSize(FETCH_SIZE);
-            if (dbType == DbType.POSTGRESQL) {
+            if (postgres) {
+                select.setFetchSize(POSTGRES_FETCH_SIZE);
                 keepTextResults(select);
+            } else {
+                select.setFetchSize(mysqlDriver ? MYSQL_STREAMING : MARIADB_FETCH_SIZE);
             }
             return select;
         } catch (SQLException | RuntimeException ex) {
             select.close();
             throw ex;
         }
+    }
+
+    /**
+     * While it streams, the driver's own timeout ends with the first row, and a later one can be
+     * locked by someone else. A MariaDB server reads the hint as a comment, but its own driver sends
+     * the timeout to the server itself.
+     */
+    private String withServerTimeout(String select) {
+        return "SELECT /*+ MAX_EXECUTION_TIME(" + timeoutSeconds * 1_000L + ") */"
+                + select.substring("SELECT".length());
     }
 
     /**

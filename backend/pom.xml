@@ -165,6 +165,17 @@
             <version>12.10.0.jre11</version>
             <scope>test</scope>
         </dependency>
+        <!--
+          Test-only, and pinned to the version connectors/mariadb/connector.json ships rather than
+          the one the Spring Boot BOM manages: DataChangeCaptureIntegrationTest checks how this
+          driver reads a large result (#1682), so it has to run the driver customers get.
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <version>3.5.3</version>
+            <scope>test</scope>
+        </dependency>
 
         <dependency>
             <groupId>com.github.jsqlparser</groupId>

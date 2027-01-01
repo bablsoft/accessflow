@@ -4220,7 +4220,9 @@ looked at statement by statement, whatever it starts with:
    `SELECT * FROM <table> WHERE <the statement's WHERE>` from the statement as rewritten for row
    security and soft delete, with the same binds. It ends in `FOR UPDATE`, or on PostgreSQL in
    `FOR NO KEY UPDATE` where that is enough ([below](#change-ledger-lock)). The rows it returns are
-   locked, so nobody else changes them before the commit.
+   locked, so nobody else changes them before the commit. Everything the capture has to know about the
+   table — its columns, its primary key, its storage engine — is asked before that read
+   ([below](#change-ledger-streaming)).
 2. The statement runs, and its affected-row count must match what was read. The locked rows still meet
    a condition on their own columns, so for such a `WHERE` an equal count means equal rows — unless
    the statement itself moves what the `WHERE` reads. Two things can make it pick other rows than
@@ -4266,6 +4268,32 @@ The record does not depend on the choice: both locks keep everyone else from cha
 trigger changes a key after the weaker lock was taken, PostgreSQL takes the stronger one itself, as it
 does without the ledger. MySQL and MariaDB have no weaker lock to write with, so there it is always
 `FOR UPDATE`.
+
+<a id="change-ledger-streaming"></a>**How much of the read is in memory (#1682).** The capture stops
+when the rows pass `max-result-bytes`. That only limits memory when the driver hands rows over as they
+arrive, and each driver has to be asked for that in its own way. `DataChangeTableReader.prepareRead`
+does it for the locking read and for the read by primary key:
+
+| Driver | Rows it holds at a time | Fetch size set |
+|---|---|---|
+| PostgreSQL | up to 1,000 | `1000` |
+| MySQL Connector/J | 1 | `Integer.MIN_VALUE`. Any other value is ignored, and the driver holds the whole result |
+| MariaDB Connector/J | 1 | `1`. Rows arrive without being asked for, so this costs no round trip |
+
+The choice follows the driver's own name, not the engine, because an uploaded driver can be either.
+Three things follow from it:
+
+- **Nothing else may run while the rows are read.** MySQL's driver refuses another statement, and
+  MariaDB's first loads all remaining rows into memory. So `DataChangeCapture.describe` comes before the
+  read: `SELECT * FROM <table> WHERE FALSE FOR UPDATE` returns the columns and no row, and keeps the
+  table's definition unchanged until the transaction ends.
+- **The time limit has to be the server's.** Once MySQL's driver streams, its own query timeout ends
+  with the first row, so a later row locked by someone else would be waited for longer. The read carries
+  a `MAX_EXECUTION_TIME` hint instead. `SqlExceptionTranslator` reports its error (3024) as a timeout.
+  MariaDB's driver sends `max_statement_time` itself. With MySQL's driver on a MariaDB server the hint
+  has no effect; there each wait ends at the server's lock timeout or the connection's network timeout.
+- **Stopping early does not shorten the transfer.** Neither driver can give up a result, so the rest,
+  at most `max_rows` rows, is still received and thrown away row by row.
 
 **What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
 whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
@@ -4321,7 +4349,7 @@ from the customer database only: values the ledger already holds stay until they
 (below).
 
 **Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, a few small
-catalog lookups, and up to `max_rows` rows of text in memory. The database user needs `SELECT` on the
+catalog lookups, and the recorded rows as text in memory, up to `max_rows` rows and `max-result-bytes`. The database user needs `SELECT` on the
 tables it changes, and on PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement
 is a `DELETE`.
 
