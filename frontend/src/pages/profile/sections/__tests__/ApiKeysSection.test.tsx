@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AxiosError, type AxiosResponse } from 'axios';
 import dayjs from 'dayjs';
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -49,6 +50,30 @@ describe('ApiKeysSection', () => {
     listApiKeys.mockResolvedValueOnce([]);
     render(wrap(<ApiKeysSection />));
     expect(await screen.findByText("You haven't created any API keys yet.")).toBeInTheDocument();
+
+    // The same button as above the list.
+    const create = screen.getAllByRole('button', { name: 'Create API key' });
+    expect(create).toHaveLength(2);
+    fireEvent.click(create[1]!);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does not claim that there are no keys while they load or cannot be read (#1511)', async () => {
+    listApiKeys.mockRejectedValueOnce(new AxiosError('failed', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 500,
+      data: { detail: 'database is on fire' },
+    } as AxiosResponse));
+    render(wrap(<ApiKeysSection />));
+    expect(screen.queryByText("You haven't created any API keys yet.")).toBeNull();
+
+    expect(await screen.findByText('Could not load your API keys')).toBeInTheDocument();
+    expect(screen.getByText('database is on fire')).toBeInTheDocument();
+    expect(screen.queryByText("You haven't created any API keys yet.")).toBeNull();
+
+    listApiKeys.mockResolvedValueOnce([baseKey]);
+    fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(await screen.findByText('ci')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load your API keys')).toBeNull();
   });
 
   it('shows existing keys with their prefix and status', async () => {

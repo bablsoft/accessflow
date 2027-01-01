@@ -326,7 +326,8 @@ export function InvitationsTab({ onInvite, onInviteMany, bulk }: InvitationsTabP
           columns={columns}
           loading={isPlaceholderData}
           scroll={{ x: 'max-content' }}
-          emptyTitle={t('admin.users.invitations.empty_filtered')}
+          filtered={filtered}
+          onClearFilters={() => applyFilter({ q: '', status: null })}
           page={page}
           pageSize={PAGE_SIZE}
           total={data?.total_elements ?? 0}

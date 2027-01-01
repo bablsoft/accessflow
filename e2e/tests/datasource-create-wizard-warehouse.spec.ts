@@ -4,7 +4,7 @@ import { login } from '../helpers/login';
 
 async function openWizard(page: Page): Promise<void> {
   await page.goto('/datasources');
-  await page.getByRole('button', { name: 'Add datasource' }).click();
+  await page.getByRole('button', { name: 'Add datasource' }).first().click();
   await page.waitForURL('**/datasources/new', { timeout: 10_000 });
 }
 

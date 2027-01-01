@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from 'antd';
+import '@/i18n';
 import {
   DataTable,
   ErrorBoundary,
@@ -89,6 +90,88 @@ describe('DataTable', () => {
     );
     expect(screen.getByText('Nothing yet')).toBeInTheDocument();
     expect(screen.getByText('Add one')).toBeInTheDocument();
+  });
+
+  it('keeps the header and offers to clear the filters when they match nothing', () => {
+    const onClearFilters = vi.fn();
+    render(
+      <DataTable<Row>
+        rowKey="id"
+        columns={columns}
+        dataSource={[]}
+        filtered
+        onClearFilters={onClearFilters}
+        emptyTitle="Nothing yet"
+        emptyAction={<button type="button">Add</button>}
+      />,
+    );
+    expect(screen.getByText('Name')).toBeInTheDocument();
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing yet')).toBeNull();
+    expect(screen.queryByText('Add')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces an empty table, and its skeleton, with the failure', () => {
+    const failure = { error: new Error('down'), retrying: true, retry: vi.fn(), loaded: false };
+    const { container } = render(
+      <DataTable<Row>
+        skeleton
+        rowKey="id"
+        columns={columns}
+        failure={failure}
+        errorTitle="Could not load the rows"
+        emptyTitle="Nothing yet"
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the rows');
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.queryByText('Name')).toBeNull();
+    expect(screen.queryByText('Nothing yet')).toBeNull();
+  });
+
+  it('keeps the same rows mounted below a failure', () => {
+    const failure = { error: new Error('down'), retrying: false, retry: vi.fn(), loaded: true };
+    const table = (failed: boolean) => (
+      <DataTable<Row>
+        rowKey="id"
+        columns={columns}
+        dataSource={rows}
+        failure={failed ? failure : null}
+      />
+    );
+    const { rerender } = render(table(false));
+    const before = screen.getByText('alpha');
+    rerender(table(true));
+    expect(screen.getByText('alpha')).toBe(before);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the list');
+    fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(failure.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the table and its pager below a failed refresh when a filter hides every row', () => {
+    const table = (loaded: boolean) => (
+      <DataTable<Row>
+        rowKey="id"
+        columns={columns}
+        dataSource={[]}
+        filtered
+        onClearFilters={vi.fn()}
+        failure={{ error: new Error('down'), retrying: false, retry: vi.fn(), loaded }}
+        page={0}
+        total={45}
+      />
+    );
+    const { container, rerender } = render(table(true));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Name')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+    expect(container.querySelector('.ant-pagination')).not.toBeNull();
+
+    rerender(table(false));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Name')).toBeNull();
   });
 
   it('activates a row by click and Enter, but not from an inner control', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Flex, Form, Input, InputNumber, Modal, Select, Skeleton, Space, Switch } from 'antd';
+import { App, Button, Flex, Form, Input, InputNumber, Modal, Select, Space, Switch } from 'antd';
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -27,7 +27,7 @@ import {
   type RoutingFormConditionRow,
 } from '@/components/conditions/routingOperands';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { GovernancePresetHint } from '@/components/admin/GovernancePresetHint';
 import { Pill } from '@/components/common/Pill';
 import {
@@ -93,6 +93,7 @@ export function RoutingPoliciesPage() {
     queryKey: routingPolicyKeys.lists(),
     queryFn: listRoutingPolicies,
   });
+  const failure = useLoadFailure(policiesQuery);
 
   const datasourcesQuery = useQuery({
     queryKey: ['datasources', 'list', { page: 0, size: 200 }],
@@ -121,6 +122,10 @@ export function RoutingPoliciesPage() {
   );
 
   const isOpen = creating || editing !== null;
+  const openCreate = () => {
+    setEditing(null);
+    setCreating(true);
+  };
 
   useEffect(() => {
     if (creating) {
@@ -335,10 +340,7 @@ export function RoutingPoliciesPage() {
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              onClick={() => {
-                setEditing(null);
-                setCreating(true);
-              }}
+              onClick={openCreate}
             >
               {t('admin.routing_policies.add_button')}
             </Button>
@@ -346,133 +348,130 @@ export function RoutingPoliciesPage() {
         }
       />
       <PageBody flush>
-        {policiesQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : policiesQuery.isError ? (
-          <EmptyState
-            title={t('admin.routing_policies.load_error')}
-            description={routingPolicyErrorMessage(policiesQuery.error)}
-          />
-        ) : policies.length === 0 ? (
-          <EmptyState
-            title={t('admin.routing_policies.title')}
-            description={t('admin.routing_policies.empty')}
-            action={offerPresets ? <GovernancePresetHint /> : undefined}
-          />
-        ) : (
-          <DataTable<RoutingPolicy>
-            rowKey="id"
-            size="middle"
-            dataSource={policies}
-            scroll={{ x: 'max-content' }}
-            pagination={false}
-            columns={[
-              {
-                title: t('admin.routing_policies.col_order'),
-                width: 90,
-                render: (_v, _p, index) => (
-                  <div className="u-flex u-gap-1">
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<ArrowUpOutlined />}
-                      aria-label={t('admin.routing_policies.move_up')}
-                      disabled={index === 0 || reorderMutation.isPending}
-                      onClick={() => move(index, -1)}
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<ArrowDownOutlined />}
-                      aria-label={t('admin.routing_policies.move_down')}
-                      disabled={index === policies.length - 1 || reorderMutation.isPending}
-                      onClick={() => move(index, 1)}
-                    />
-                  </div>
-                ),
-              },
-              {
-                title: t('admin.routing_policies.col_priority'),
-                dataIndex: 'priority',
-                width: 90,
-                render: (v) => <span className="mono">{v}</span>,
-              },
-              {
-                title: t('admin.routing_policies.col_name'),
-                dataIndex: 'name',
-                render: (v) => <span className="u-fw-500">{v}</span>,
-              },
-              {
-                title: t('admin.routing_policies.col_action'),
-                dataIndex: 'action',
-                width: 150,
-                render: (v: RoutingAction) => (
-                  <Pill
-                    fg="var(--fg-default)"
-                    bg="var(--status-neutral-bg)"
-                    border="var(--status-neutral-border)"
-                    size="sm"
-                  >
-                    {routingActionLabel(t, v)}
-                  </Pill>
-                ),
-              },
-              {
-                title: t('admin.routing_policies.col_scope'),
-                dataIndex: 'datasource_id',
-                width: 150,
-                render: (v: string | null) => (
-                  <span className="muted">{datasourceName(v)}</span>
-                ),
-              },
-              {
-                title: t('admin.routing_policies.col_condition'),
-                dataIndex: 'condition',
-                render: (_v, policy) => (
-                  <span className="muted">{conditionSummary(t, policy.condition)}</span>
-                ),
-              },
-              {
-                title: t('admin.routing_policies.col_enabled'),
-                dataIndex: 'enabled',
-                width: 90,
-                render: (v: boolean, policy) => (
-                  <Switch
+        <DataTable<RoutingPolicy>
+          rowKey="id"
+          skeleton={policiesQuery.isPending}
+          failure={failure}
+          errorTitle={t('admin.routing_policies.load_error')}
+          emptyTitle={t('admin.routing_policies.title')}
+          emptyDescription={t('admin.routing_policies.empty')}
+          emptyAction={
+            <div className="u-flex u-col u-items-center u-gap-3">
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                {t('admin.routing_policies.add_button')}
+              </Button>
+              {offerPresets && <GovernancePresetHint />}
+            </div>
+          }
+          dataSource={policies}
+          scroll={{ x: 'max-content' }}
+          pagination={false}
+          columns={[
+            {
+              title: t('admin.routing_policies.col_order'),
+              width: 90,
+              render: (_v, _p, index) => (
+                <div className="u-flex u-gap-1">
+                  <Button
                     size="small"
-                    checked={v}
-                    aria-label={t('admin.routing_policies.col_enabled')}
-                    onChange={(checked) => toggleEnabled(policy, checked)}
+                    type="text"
+                    icon={<ArrowUpOutlined />}
+                    aria-label={t('admin.routing_policies.move_up')}
+                    disabled={index === 0 || reorderMutation.isPending}
+                    onClick={() => move(index, -1)}
                   />
-                ),
-              },
-              {
-                title: t('admin.routing_policies.col_actions'),
-                width: 110,
-                render: (_v, policy) => (
-                  <div className="u-flex u-gap-1">
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<EditOutlined />}
-                      aria-label={t('common.edit')}
-                      onClick={() => {
-                        setCreating(false);
-                        setEditing(policy);
-                      }}
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      aria-label={t('common.delete')}
-                      onClick={() => onDelete(policy)}
-                    />
-                  </div>
-                ),
-              },
-            ]}
-          />
-        )}
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<ArrowDownOutlined />}
+                    aria-label={t('admin.routing_policies.move_down')}
+                    disabled={index === policies.length - 1 || reorderMutation.isPending}
+                    onClick={() => move(index, 1)}
+                  />
+                </div>
+              ),
+            },
+            {
+              title: t('admin.routing_policies.col_priority'),
+              dataIndex: 'priority',
+              width: 90,
+              render: (v) => <span className="mono">{v}</span>,
+            },
+            {
+              title: t('admin.routing_policies.col_name'),
+              dataIndex: 'name',
+              render: (v) => <span className="u-fw-500">{v}</span>,
+            },
+            {
+              title: t('admin.routing_policies.col_action'),
+              dataIndex: 'action',
+              width: 150,
+              render: (v: RoutingAction) => (
+                <Pill
+                  fg="var(--fg-default)"
+                  bg="var(--status-neutral-bg)"
+                  border="var(--status-neutral-border)"
+                  size="sm"
+                >
+                  {routingActionLabel(t, v)}
+                </Pill>
+              ),
+            },
+            {
+              title: t('admin.routing_policies.col_scope'),
+              dataIndex: 'datasource_id',
+              width: 150,
+              render: (v: string | null) => (
+                <span className="muted">{datasourceName(v)}</span>
+              ),
+            },
+            {
+              title: t('admin.routing_policies.col_condition'),
+              dataIndex: 'condition',
+              render: (_v, policy) => (
+                <span className="muted">{conditionSummary(t, policy.condition)}</span>
+              ),
+            },
+            {
+              title: t('admin.routing_policies.col_enabled'),
+              dataIndex: 'enabled',
+              width: 90,
+              render: (v: boolean, policy) => (
+                <Switch
+                  size="small"
+                  checked={v}
+                  aria-label={t('admin.routing_policies.col_enabled')}
+                  onChange={(checked) => toggleEnabled(policy, checked)}
+                />
+              ),
+            },
+            {
+              title: t('admin.routing_policies.col_actions'),
+              width: 110,
+              render: (_v, policy) => (
+                <div className="u-flex u-gap-1">
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<EditOutlined />}
+                    aria-label={t('common.edit')}
+                    onClick={() => {
+                      setCreating(false);
+                      setEditing(policy);
+                    }}
+                  />
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<DeleteOutlined />}
+                    aria-label={t('common.delete')}
+                    onClick={() => onDelete(policy)}
+                  />
+                </div>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <Modal

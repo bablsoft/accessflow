@@ -39,7 +39,7 @@ test('admin creates an API connector and uploads an OpenAPI schema', async ({ pa
   );
 
   // Create connector
-  await page.getByRole('button', { name: /New connector/i }).click();
+  await page.getByRole('button', { name: /New connector/i }).first().click();
   await page.getByLabel('Name', { exact: true }).fill(CONNECTOR_NAME);
   await page.getByLabel('Base URL').fill('https://petstore.example.com');
   // AI analysis is on by default, so an AI config must be assigned (#512). Pick the seeded one.
@@ -185,7 +185,7 @@ test('admin edits an API connector permission in place (AF-530)', async ({ page,
   // Create a connector to grant on.
   const connectorName = `PermEdit ${Date.now()}`;
   await page.goto('/api-connectors');
-  await page.getByRole('button', { name: /New connector/i }).click();
+  await page.getByRole('button', { name: /New connector/i }).first().click();
   await page.getByLabel('Name', { exact: true }).fill(connectorName);
   await page.getByLabel('Base URL').fill('https://perm-edit.example.com');
   await page.getByLabel('AI config').click();

@@ -396,9 +396,11 @@ test.describe.serial('admin audit log — list, filter, drawer, chain verify', (
     await page.getByPlaceholder('Resource id').fill(bogusUuid);
     await emptyResponse;
 
-    await expect(page.getByText('No audit events match the current filter.')).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole('table')).toHaveCount(0);
+    await expect(page.getByText('No matches', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('tr.ant-table-row')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder('Resource id')).toHaveValue('');
   });
 });

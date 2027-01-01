@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Modal, Popconfirm, Skeleton, Space } from 'antd';
+import { App, Button, Form, Modal, Popconfirm, Space } from 'antd';
 import type { FormInstance } from 'antd';
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createGroup,
   deleteGroup,
@@ -42,6 +43,8 @@ export function GroupsListPage() {
     queryKey: groupKeys.list({ page, size }),
     queryFn: () => listGroups({ page, size }),
   });
+  const failure = useLoadFailure(groupsQuery);
+  const pastEnd = useLastPageFallback(page, groupsQuery.data?.total_pages, setPage);
 
   const showError = (error: unknown) =>
     showApiError(message, error, (e) => apiErrorMessage(e, () => t('errors.admin_generic')));
@@ -157,8 +160,6 @@ export function GroupsListPage() {
     },
   ];
 
-  const isEmpty = !groupsQuery.isLoading && (groupsQuery.data?.content.length ?? 0) === 0;
-
   return (
     <>
       <PageHeader
@@ -176,40 +177,32 @@ export function GroupsListPage() {
         }
       />
 
-      {groupsQuery.isLoading ? (
-        <Skeleton active />
-      ) : isEmpty ? (
-        <EmptyState
-          title={t('admin.groups.empty.title')}
-          description={t('admin.groups.empty.description')}
-          action={
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setCreateOpen(true)}
-            >
-              {t('admin.groups.create')}
-            </Button>
-          }
-        />
-      ) : (
-        <DataTable
-          rowKey="id"
-          dataSource={groupsQuery.data?.content ?? []}
-          columns={columns}
-          pagination={{
-            current: page + 1,
-            pageSize: size,
-            total: groupsQuery.data?.total_elements ?? 0,
-            onChange: (newPage, newSize) => {
-              setPage(newPage - 1);
-              setSize(newSize);
-            },
-            showSizeChanger: true,
-            pageSizeOptions: ['10', '20', '50', '100'],
-          }}
-        />
-      )}
+      <DataTable
+        rowKey="id"
+        skeleton={groupsQuery.isPending || pastEnd}
+        failure={failure}
+        errorTitle={t('admin.groups.load_error')}
+        emptyTitle={t('admin.groups.empty.title')}
+        emptyDescription={t('admin.groups.empty.description')}
+        emptyAction={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            {t('admin.groups.create')}
+          </Button>
+        }
+        dataSource={groupsQuery.data?.content ?? []}
+        columns={columns}
+        pagination={{
+          current: page + 1,
+          pageSize: size,
+          total: groupsQuery.data?.total_elements ?? 0,
+          onChange: (newPage, newSize) => {
+            setPage(newPage - 1);
+            setSize(newSize);
+          },
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '50', '100'],
+        }}
+      />
 
       <Modal
         title={t('admin.groups.create_modal_title')}

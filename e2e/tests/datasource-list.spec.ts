@@ -106,16 +106,14 @@ test.describe.serial('datasource list — search, delete-via-settings, empty sta
     await expect(page.getByText(datasourceA.name, { exact: true })).toBeVisible();
     await expect(page.getByText(datasourceB.name, { exact: true })).toHaveCount(0);
 
-    // No-match string → grid's filtered.length === 0 branch fires
-    // (DatasourceListPage.tsx:97-100). The same empty copy is reused whether
-    // the underlying list is empty or just filtered.
+    // A search that matches nothing is not an empty list: it says so and can be cleared (#1511).
     await search.fill('zzz-no-match-zzz');
-    await expect(
-      page.getByText('No datasources yet — add one to get started.'),
-    ).toBeVisible();
+    await expect(page.getByText('No matches', { exact: true })).toBeVisible();
+    await expect(page.getByText('No datasources yet — add one to get started.')).toHaveCount(0);
 
-    // Reset so the next test inherits a clean filter.
-    await search.fill('');
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(search).toHaveValue('');
+    await expect(page.getByText(datasourceB.name, { exact: true })).toBeVisible();
   });
 
   test('delete via settings page navigates back and marks card inactive', async ({ page }) => {

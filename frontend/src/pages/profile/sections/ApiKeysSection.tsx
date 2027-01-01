@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Alert, App, Button, DatePicker, Form, Input, Modal, Popconfirm, Skeleton, Space, Typography } from 'antd';
+import { Alert, App, Button, DatePicker, Form, Input, Modal, Popconfirm, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { apiKeysKeys, createApiKey, listApiKeys, revokeApiKey } from '@/api/apiKeys';
 import type { ApiKey, CreateApiKeyInput, CreateApiKeyResponse } from '@/types/api';
 import { apiErrorTraceId, profileErrorMessage } from '@/utils/apiErrors';
@@ -33,6 +33,7 @@ export function ApiKeysSection() {
     queryKey: apiKeysKeys.list,
     queryFn: listApiKeys,
   });
+  const failure = useLoadFailure(listQuery);
 
   const createMutation = useMutation({
     mutationFn: (input: CreateApiKeyInput) => createApiKey(input),
@@ -140,10 +141,6 @@ export function ApiKeysSection() {
     },
   ];
 
-  if (listQuery.isLoading) {
-    return <Skeleton active />;
-  }
-
   return (
     <Space orientation="vertical" size="middle" className="u-w-full">
       {error && (
@@ -163,19 +160,24 @@ export function ApiKeysSection() {
         </Button>
       </div>
 
-      {listQuery.data && listQuery.data.length > 0 ? (
-        <DataTable<ApiKey>
-          dataSource={listQuery.data}
-          rowKey="id"
-          columns={columns}
-          pagination={false}
-          size="small"
-          scroll={{ x: 'max-content' }}
-          aria-label={t('profile.api_keys.title')}
-        />
-      ) : (
-        <EmptyState size="sm" title={t('profile.api_keys.empty')} />
-      )}
+      <DataTable<ApiKey>
+        dataSource={listQuery.data ?? []}
+        rowKey="id"
+        skeleton={listQuery.isPending}
+        failure={failure}
+        errorTitle={t('profile.api_keys.load_error')}
+        emptyTitle={t('profile.api_keys.empty')}
+        emptyAction={
+          <Button type="primary" onClick={() => setCreateOpen(true)}>
+            {t('profile.api_keys.create')}
+          </Button>
+        }
+        columns={columns}
+        pagination={false}
+        size="small"
+        scroll={{ x: 'max-content' }}
+        aria-label={t('profile.api_keys.title')}
+      />
 
       <Modal
         title={t('profile.api_keys.create_title')}

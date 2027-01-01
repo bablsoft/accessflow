@@ -108,7 +108,11 @@ export function UsersPage() {
           }
           tabBarStyle={{ padding: '0 var(--gutter)', marginBottom: 0 }}
           items={[
-            { key: 'users', label: t('admin.users.tab_users'), children: <UsersTab /> },
+            {
+              key: 'users',
+              label: t('admin.users.tab_users'),
+              children: <UsersTab onInvite={() => setInvitingByEmail(true)} />,
+            },
             {
               key: 'invitations',
               label: t('admin.users.invitations.tab'),

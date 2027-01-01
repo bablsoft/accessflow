@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Input, Modal, Popconfirm, Select, Skeleton, Switch, Tag } from 'antd';
+import { App, Button, Form, Input, Modal, Popconfirm, Select, Switch, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,8 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createDeploymentPipeline,
   deleteDeploymentPipeline,
@@ -48,6 +50,8 @@ export function DeploymentPipelinesPage() {
     queryKey: deploymentPipelineKeys.list({ page, size: PAGE_SIZE }),
     queryFn: () => listDeploymentPipelines({ page, size: PAGE_SIZE }),
   });
+  const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
   const reviewPlansQuery = useQuery({
     queryKey: reviewPlanKeys.lists(),
     queryFn: () => listReviewPlans(),
@@ -193,28 +197,30 @@ export function DeploymentPipelinesPage() {
         }
       />
       <div className="u-flex-1 u-p-3 u-overflow-auto">
-        {listQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<DeploymentPipeline>
-            rowKey="id"
-            dataSource={listQuery.data?.content ?? []}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('deploygov.pipelines.empty')}
-            onRowActivate={(row) => navigate(`/admin/deployment-pipelines/${row.id}`)}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: listQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<DeploymentPipeline>
+          rowKey="id"
+          skeleton={listQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('deploygov.pipelines.loadError')}
+          emptyTitle={t('deploygov.pipelines.empty')}
+          emptyDescription={t('deploygov.pipelines.emptyDescription')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+              {t('deploygov.pipelines.add')}
+            </Button>
+          }
+          dataSource={listQuery.data?.content ?? []}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          onRowActivate={(row) => navigate(`/admin/deployment-pipelines/${row.id}`)}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: listQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </div>
       <Modal
         open={createOpen}

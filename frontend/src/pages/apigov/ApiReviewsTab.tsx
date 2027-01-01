@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, App, Button, Input, Modal, Select, Skeleton, Tooltip } from 'antd';
+import { Alert, App, Button, Input, Modal, Select, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,8 @@ import {
   useTriageKeys,
 } from '@/components/review/triage';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import '@/components/review/triage/triage.css';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { useTourOpen } from '@/components/tour/useTour';
@@ -66,6 +68,14 @@ export function ApiReviewsTab() {
   const [verb, setVerb] = useState<string | 'all'>('all');
   const [risk, setRisk] = useState<RiskLevel | 'all'>('all');
   const [page, setPage] = useState(0);
+  const isFiltered = !!q || connector !== 'all' || verb !== 'all' || risk !== 'all';
+  const clearFilters = () => {
+    setQ('');
+    setConnector('all');
+    setVerb('all');
+    setRisk('all');
+    setPage(0);
+  };
 
   const filters = useMemo(
     () => ({
@@ -81,6 +91,8 @@ export function ApiReviewsTab() {
     queryKey: apiRequestKeys.reviewQueue(filters),
     queryFn: () => listPendingApiReviews(filters),
   });
+  const failure = useLoadFailure(queueQuery);
+  const pastEnd = useLastPageFallback(page, queueQuery.data?.total_pages, setPage);
 
   const connectorsQuery = useQuery({
     queryKey: apiConnectorKeys.list({ size: 100 }),
@@ -318,34 +330,33 @@ export function ApiReviewsTab() {
       </FilterBar>
       <div className={`af-triage${filtered.length > 0 ? ' af-triage--split' : ''}`}>
       <PageBody flush {...tourAnchor('reviews-list')}>
-        {queueQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<PendingApiReview>
-            rowKey="api_request_id"
-            rowClassName={(row) => (row.api_request_id === active?.api_request_id ? 'af-triage-row-active' : '')}
-            dataSource={filtered}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('apiGov.reviews.empty')}
-            onRow={(row) => ({
-              onClick: () =>
-                split ? setActiveId(row.api_request_id) : navigate(`/api-requests/${row.api_request_id}`),
-              onDoubleClick: () => navigate(`/api-requests/${row.api_request_id}`),
-              style: { cursor: 'pointer' },
-            })}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: queueQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<PendingApiReview>
+          rowKey="api_request_id"
+          skeleton={queueQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('reviews.load_error')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('apiGov.reviews.empty')}
+          emptyDescription={t('apiGov.reviews.emptyDescription')}
+          rowClassName={(row) => (row.api_request_id === active?.api_request_id ? 'af-triage-row-active' : '')}
+          dataSource={filtered}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          onRow={(row) => ({
+            onClick: () =>
+              split ? setActiveId(row.api_request_id) : navigate(`/api-requests/${row.api_request_id}`),
+            onDoubleClick: () => navigate(`/api-requests/${row.api_request_id}`),
+            style: { cursor: 'pointer' },
+          })}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: queueQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </PageBody>
       {split && filtered.length > 0 && (
         <aside {...tourAnchor('reviews-preview')} className="af-triage-preview">

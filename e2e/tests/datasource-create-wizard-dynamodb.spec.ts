@@ -14,7 +14,7 @@ test('DynamoDB wizard shows region + custom endpoint and hides host/port', async
   await login(page);
 
   await page.goto('/datasources');
-  await page.getByRole('button', { name: 'Add datasource' }).click();
+  await page.getByRole('button', { name: 'Add datasource' }).first().click();
   await page.waitForURL('**/datasources/new', { timeout: 10_000 });
 
   // ── Type step — pick the DynamoDB connector (an installable NoSQL engine plugin) ──

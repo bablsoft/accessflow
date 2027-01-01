@@ -21,7 +21,7 @@ test('admin configures connector masking policy and classification tag', async (
   await page.waitForResponse(
     (r) => r.request().method() === 'GET' && r.url().includes('/api/v1/api-connectors') && r.ok(),
   );
-  await page.getByRole('button', { name: /New connector/i }).click();
+  await page.getByRole('button', { name: /New connector/i }).first().click();
   await page.getByLabel('Name', { exact: true }).fill(CONNECTOR_NAME);
   await page.getByLabel('Base URL').fill('https://masking.example.com');
   await page.getByLabel('AI config').click();

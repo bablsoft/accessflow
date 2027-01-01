@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Skeleton, Space } from 'antd';
+import { App, Button, Space } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import { Avatar } from '@/components/common/Avatar';
 import {
@@ -51,10 +51,12 @@ export default function AttestationWorklistPage() {
   // Paged rather than a fixed 50-row slab: the server now orders staleness-first (#625), and
   // silently truncating that ordering would hide exactly the grants the ordering surfaces.
   const filters: WorklistFilters = { page, size: PAGE_SIZE };
-  const { data, isLoading, refetch } = useQuery({
+  const worklistQuery = useQuery({
     queryKey: attestationKeys.worklistFor(filters),
     queryFn: () => listAttestationWorklist(filters),
   });
+  const failure = useLoadFailure(worklistQuery);
+  const { data } = worklistQuery;
 
   const items = data?.content ?? [];
 
@@ -222,7 +224,7 @@ export default function AttestationWorklistPage() {
         title={t('attestation.worklist.title')}
         subtitle={t('attestation.worklist.subtitle')}
         actions={
-          <Button icon={<ReloadOutlined />} onClick={() => refetch()}>
+          <Button icon={<ReloadOutlined />} onClick={() => void worklistQuery.refetch()}>
             {t('common.refresh')}
           </Button>
         }
@@ -256,50 +258,46 @@ export default function AttestationWorklistPage() {
             </Button>
           </div>
         )}
-        {isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : items.length === 0 && page > 0 ? (
-          // The list shrank under us (the last items on this page were just decided). Drop back
-          // rather than rendering an empty state with no pager to escape from.
-          <EmptyState
-            title={t('attestation.worklist.page_empty_title')}
-            description={t('attestation.worklist.page_empty_description')}
-            action={
-              <Button type="primary" onClick={() => setPage(0)}>
-                {t('attestation.worklist.back_to_first_page')}
-              </Button>
-            }
-          />
-        ) : items.length === 0 ? (
-          <EmptyState
-            title={t('attestation.worklist.empty_title')}
-            description={t('attestation.worklist.empty_description')}
-          />
-        ) : (
-          <DataTable<AttestationItem>
-            rowKey="id"
-            dataSource={items}
-            columns={columns}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: data?.total_elements ?? 0,
-              // Clear the selection when the page changes. Bulk decide posts selectedRowKeys, so
-              // carrying a selection across pages would let a reviewer revoke grants they can no
-              // longer see — the count in the action bar being the only hint.
-              onChange: (p) => {
-                setSelectedRowKeys([]);
-                setPage(p - 1);
-              },
-            }}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            rowSelection={{
-              selectedRowKeys,
-              onChange: (keys) => setSelectedRowKeys(keys as string[]),
-            }}
-          />
-        )}
+        <DataTable<AttestationItem>
+          rowKey="id"
+          skeleton={worklistQuery.isPending}
+          failure={failure}
+          errorTitle={t('attestation.worklist.load_error')}
+          {...(page > 0
+            ? {
+                // The list shrank under us: the last items on this page were just decided.
+                emptyTitle: t('attestation.worklist.page_empty_title'),
+                emptyDescription: t('attestation.worklist.page_empty_description'),
+                emptyAction: (
+                  <Button type="primary" onClick={() => setPage(0)}>
+                    {t('attestation.worklist.back_to_first_page')}
+                  </Button>
+                ),
+              }
+            : {
+                emptyTitle: t('attestation.worklist.empty_title'),
+                emptyDescription: t('attestation.worklist.empty_description'),
+              })}
+          dataSource={items}
+          columns={columns}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: data?.total_elements ?? 0,
+            // Clear the selection when the page changes. Bulk decide posts selectedRowKeys, so
+            // carrying a selection across pages would let a reviewer revoke grants they can no
+            // longer see — the count in the action bar being the only hint.
+            onChange: (p) => {
+              setSelectedRowKeys([]);
+              setPage(p - 1);
+            },
+          }}
+          scroll={{ x: 'max-content' }}
+          rowSelection={{
+            selectedRowKeys,
+            onChange: (keys) => setSelectedRowKeys(keys as string[]),
+          }}
+        />
       </PageBody>
       <AttestationRevokeModal
         open={revokeTargetId !== null}

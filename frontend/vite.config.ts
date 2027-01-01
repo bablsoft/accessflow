@@ -87,6 +87,8 @@ export default defineConfig({
         'src/components/common/AuthGuard.tsx',
         'src/components/common/DetailLoadError.tsx',
         'src/components/common/EmptyState.tsx',
+        'src/components/common/ListState.tsx',
+        'src/components/layout/DataTable.tsx',
         'src/components/common/RouteStatus.tsx',
         'src/components/common/PageHeader.tsx',
         'src/config/docs.ts',

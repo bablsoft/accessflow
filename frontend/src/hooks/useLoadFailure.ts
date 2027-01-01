@@ -6,6 +6,8 @@ export interface LoadFailure {
   /** The read is running again; the failure stands until it settles. */
   retrying: boolean;
   retry: () => void;
+  /** What was read before is still there, if only no row of it: the failure is a failed refresh. */
+  loaded: boolean;
 }
 
 /**
@@ -25,5 +27,6 @@ export function useLoadFailure(query: UseQueryResult<unknown, Error>): LoadFailu
     error: query.error ?? lastError,
     retrying: query.isFetching,
     retry: () => void query.refetch(),
+    loaded: query.data !== undefined && !query.isPlaceholderData,
   };
 }

@@ -1,4 +1,4 @@
-import { App, Button, Input, Modal, Skeleton, Space, Tag, Tooltip } from 'antd';
+import { App, Button, Input, Modal, Space, Tag, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useState } from 'react';
@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Avatar } from '@/components/common/Avatar';
 import { timeAgo } from '@/utils/dateFormat';
 import { showApiError } from '@/utils/showApiError';
@@ -26,10 +26,11 @@ export function AccessRequestsQueuePage() {
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [rejectComment, setRejectComment] = useState('');
 
-  const { data, isLoading, refetch } = useQuery({
+  const queueQuery = useQuery({
     queryKey: accessRequestKeys.queueFor({ size: 50 }),
     queryFn: () => listPendingAccessRequests({ size: 50 }),
   });
+  const failure = useLoadFailure(queueQuery);
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: accessRequestKeys.all });
 
@@ -148,25 +149,23 @@ export function AccessRequestsQueuePage() {
         title={t('access.queue.title')}
         subtitle={t('access.queue.subtitle')}
         actions={
-          <Button icon={<ReloadOutlined />} onClick={() => refetch()}>
+          <Button icon={<ReloadOutlined />} onClick={() => void queueQuery.refetch()}>
             {t('common.refresh')}
           </Button>
         }
       />
 
-      {isLoading ? (
-        <Skeleton active />
-      ) : (data?.content.length ?? 0) === 0 ? (
-        <EmptyState title={t('access.queue.empty')} />
-      ) : (
-        <DataTable
-          rowKey="id"
-          columns={columns}
-          dataSource={data?.content ?? []}
-          pagination={false}
-          size="middle"
-        />
-      )}
+      <DataTable
+        rowKey="id"
+        skeleton={queueQuery.isPending}
+        failure={failure}
+        errorTitle={t('access.queue.load_error')}
+        emptyTitle={t('access.queue.empty')}
+        emptyDescription={t('access.queue.empty_description')}
+        columns={columns}
+        dataSource={queueQuery.data?.content ?? []}
+        pagination={false}
+      />
 
       <Modal
         open={rejectTarget !== null}

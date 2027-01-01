@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Button, DatePicker, Drawer, Select, Skeleton, Space, message } from 'antd';
+import { Alert, Button, DatePicker, Drawer, Select, Space, message } from 'antd';
 import type { TableColumnsType } from 'antd';
 import dayjs from 'dayjs';
 import {
@@ -19,7 +19,6 @@ import {
   SavedViewsPicker,
 } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
 import { Avatar } from '@/components/common/Avatar';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
 import { ClientApplicationTag } from '@/components/common/ClientApplicationTag';
@@ -33,6 +32,7 @@ import {
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { useDefaultView } from '@/hooks/useSavedViews';
 import { adminErrorMessage, apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
@@ -174,6 +174,28 @@ export function AuditLogPage() {
   const ready = useDefaultView('audit_log', listState);
   const { values, set } = listState;
   const { page, sort } = values;
+  const isFiltered = !!(
+    values.action ||
+    values.resource_type ||
+    values.actor_id ||
+    values.on_behalf_of_user_id ||
+    values.application_name ||
+    values.resource_id ||
+    values.from ||
+    values.to
+  );
+  // Unlike `reset`, this keeps the sort.
+  const clearFilters = () =>
+    set({
+      action: null,
+      resource_type: null,
+      actor_id: null,
+      on_behalf_of_user_id: null,
+      application_name: '',
+      resource_id: null,
+      from: null,
+      to: null,
+    });
   const [detail, setDetail] = useState<AuditEvent | null>(null);
   const [chainResult, setChainResult] = useState<AuditChainResult | null>(null);
   const [chainError, setChainError] = useState<string | null>(null);
@@ -229,6 +251,7 @@ export function AuditLogPage() {
     // The table stays mounted while another order or page loads, so its header keeps the focus.
     placeholderData: keepPreviousData,
   });
+  const failure = useLoadFailure(auditQuery);
 
   const events = auditQuery.data?.content ?? [];
   const setPage = useCallback((next: number) => set({ page: next }), [set]);
@@ -500,33 +523,28 @@ export function AuditLogPage() {
         </div>
       )}
       <PageBody flush>
-        {showSkeleton ? (
-          <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />
-        ) : auditQuery.isError ? (
-          <EmptyState
-            title={t('admin.audit.load_error')}
-            description={adminErrorMessage(auditQuery.error)}
-          />
-        ) : events.length === 0 ? (
-          <EmptyState title={t('admin.audit.title')} description={t('admin.audit.empty')} />
-        ) : (
-          <DataTable<AuditEvent>
-            rowKey="id"
-            size="middle"
-            loading={auditQuery.isPlaceholderData}
-            dataSource={events}
-            scroll={{ x: 'max-content' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: auditQuery.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-            onRowActivate={(record) => setDetail(record)}
-            columns={visible}
-            onChange={onCreatedSort<AuditEvent>((next) => set({ sort: next }))}
-          />
-        )}
+        <DataTable<AuditEvent>
+          rowKey="id"
+          skeleton={showSkeleton}
+          failure={failure}
+          errorTitle={t('admin.audit.load_error')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('admin.audit.empty_title')}
+          emptyDescription={t('admin.audit.empty_description')}
+          loading={auditQuery.isPlaceholderData}
+          dataSource={events}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: auditQuery.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+          onRowActivate={(record) => setDetail(record)}
+          columns={visible}
+          onChange={onCreatedSort<AuditEvent>((next) => set({ sort: next }))}
+        />
       </PageBody>
       <Drawer
         open={!!detail}

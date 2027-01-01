@@ -48,7 +48,7 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page, 
 
   // ── 1. Land on the datasource list and open the wizard ──────────────────────────
   await page.goto('/datasources');
-  await page.getByRole('button', { name: 'Add datasource' }).click();
+  await page.getByRole('button', { name: 'Add datasource' }).first().click();
   await page.waitForURL('**/datasources/new', { timeout: 10_000 });
 
   // ── 2. Type step — the bundled PostgreSQL option advertises "Bundled" ───────────

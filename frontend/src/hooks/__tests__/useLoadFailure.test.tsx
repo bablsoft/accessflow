@@ -49,7 +49,7 @@ describe('useLoadFailure', () => {
       .mockRejectedValueOnce(down)
       .mockReturnValueOnce(new Promise<string>((resolve) => { release = resolve; }));
     const { result, invalidate } = setup(read);
-    await waitFor(() => expect(result.current.failure).toMatchObject({ error: down, retrying: false }));
+    await waitFor(() => expect(result.current.failure).toMatchObject({ error: down, retrying: false, loaded: false }));
 
     invalidate();
     await waitFor(() => expect(result.current.failure?.retrying).toBe(true));
@@ -79,6 +79,7 @@ describe('useLoadFailure', () => {
     invalidate();
     await waitFor(() => expect(result.current.failure?.error?.message).toBe('down'));
     expect(result.current.data).toBe('ok');
+    expect(result.current.failure?.loaded).toBe(true);
   });
 
   it('starts another key without the failure of the last one', async () => {
@@ -100,6 +101,7 @@ describe('useLoadFailure', () => {
     rerender({ page: 1 });
     expect(result.current).toEqual({ data: 'page 0', failure: null });
     await waitFor(() => expect(result.current.failure?.error?.message).toBe('down'));
+    expect(result.current.failure?.loaded).toBe(false);
 
     read.mockImplementation(pending);
     invalidate();

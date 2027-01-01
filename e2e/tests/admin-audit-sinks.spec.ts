@@ -163,7 +163,7 @@ test.describe.serial('/admin/audit-sinks — sink CRUD + health + test (#628)', 
     await page.goto('/admin/audit-sinks');
     await waitForSinksListReady(page);
 
-    await page.getByRole('button', { name: 'Add sink' }).click();
+    await page.getByRole('button', { name: 'Add sink' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add audit sink' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -207,7 +207,7 @@ test.describe.serial('/admin/audit-sinks — sink CRUD + health + test (#628)', 
     await page.goto('/admin/audit-sinks');
     await waitForSinksListReady(page);
 
-    await page.getByRole('button', { name: 'Add sink' }).click();
+    await page.getByRole('button', { name: 'Add sink' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add audit sink' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -302,7 +302,7 @@ test.describe.serial('/admin/audit-sinks — sink CRUD + health + test (#628)', 
     page.on('request', guard);
 
     try {
-      await page.getByRole('button', { name: 'Add sink' }).click();
+      await page.getByRole('button', { name: 'Add sink' }).first().click();
       const dialog = page.getByRole('dialog', { name: 'Add audit sink' });
       await expect(dialog).toBeVisible({ timeout: 10_000 });
 

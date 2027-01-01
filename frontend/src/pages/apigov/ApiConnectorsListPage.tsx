@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorKeys,
   createApiConnector,
@@ -61,6 +62,7 @@ export default function ApiConnectorsListPage() {
     queryKey: apiConnectorKeys.list({ size: 100 }),
     queryFn: () => listApiConnectors({ size: 100 }),
   });
+  const failure = useLoadFailure(connectorsQuery);
 
   const aiConfigsQuery = useQuery({
     queryKey: aiConfigKeys.lists(),
@@ -218,11 +220,19 @@ export default function ApiConnectorsListPage() {
       <PageBody>
         <DataTable<ApiConnector>
           rowKey="id"
-          loading={connectorsQuery.isLoading}
+          skeleton={connectorsQuery.isPending}
+          failure={failure}
+          errorTitle={t('apiGov.connectors.loadError')}
           dataSource={connectorsQuery.data?.content ?? []}
           columns={columns}
           pagination={false}
           emptyTitle={t('apiGov.connectors.empty')}
+          emptyDescription={t('apiGov.connectors.emptyDesc')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
+              {t('apiGov.connectors.new')}
+            </Button>
+          }
         />
       </PageBody>
 

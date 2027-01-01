@@ -57,7 +57,10 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
     <FilterBar.Count>{…}</FilterBar.Count>
   </FilterBar>
   <PageBody flush>
-    <DataTable rowKey="id" skeleton={query.isPending} page={page} total={…}
+    <DataTable rowKey="id" skeleton={query.isPending} failure={useLoadFailure(query)}
+               filtered={isFiltered} onClearFilters={reset}
+               emptyTitle={…} emptyDescription={…} emptyAction={canSubmit && <Button … />}
+               page={page} total={…}
                onPageChange={setPage} onRowActivate={(r) => navigate(`/queries/${r.id}`)} />
   </PageBody>
 </Page>
@@ -66,7 +69,20 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 - `PageBody width`: `full` (tables, dashboards; add `flush` for a table), `reading` (detail
   pages), `form` (settings forms). It is the page's only scroll container.
 - Boxes are `SurfaceCard`; form groups are `Section`; status labels are a `*Pill` or `StatusTag`
-  (never `Tag color=`); empty tables pass `emptyTitle` to `DataTable`.
+  (never `Tag color=`).
+- **A list tells three states apart** (`QueryListPage.tsx`), and `DataTable` draws all of them:
+  - *Could not load* — `failure` takes the result of `useLoadFailure(query)`: the server's `detail`
+    and **Retry**. It wins over `skeleton`; rows already loaded stay below it. `errorTitle` names
+    the list.
+  - *No match* — `filtered` is true while any filter differs from its default, and `onClearFilters`
+    resets every filter and the page. Count a filter that narrows only the loaded rows too. On a list
+    that opens on *pending*, neither that nor *All* counts (`RollbackReviewsTab`).
+  - *Nothing here yet* — `emptyTitle`, `emptyDescription` and `emptyAction`, the next step. Repeat
+    the page's primary button, with the same label and handler, and pass it only to a user who may
+    use it. Without such a step, the description says how rows get here.
+  A card grid wraps its cards in `ListState` (`src/components/common/ListState.tsx`,
+  `DatasourceListPage.tsx`), which takes the same props for these states, but `loading` and `empty`
+  for what `DataTable` reads from `skeleton` and `dataSource`. Do not write these branches in a page.
 - Every table is a `DataTable` — never Ant Design's `Table` directly. It accepts every `Table`
   prop; `skeleton` replaces the table while the first page loads (`loading` stays Ant Design's
   overlay spinner, for refetches), `onRowActivate` makes rows open on click **and Enter**, and
@@ -98,11 +114,11 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 - [ ] Error toasts go through `showApiError(message, err, builder)`
       (`src/utils/showApiError.tsx:5`), where the builder is the domain handler from
       `src/utils/apiErrors.ts` or `apiErrorMessage(e, () => t('…'))`.
-- [ ] `Skeleton` while loading (not a centred spinner); `<EmptyState>` when empty. Route groups
-      lazy-loaded via `React.lazy`.
-- [ ] A failed read shows `<LoadError>` with **Retry**, never an empty list
-      (`QueryListPage.tsx`). Where a WebSocket event invalidates the query, take the failure from
-      `useLoadFailure(query)` (`src/hooks/useLoadFailure.ts`), not from `isError`.
+- [ ] `Skeleton` while loading (not a centred spinner). Route groups lazy-loaded via `React.lazy`.
+- [ ] A list passes `failure`, `emptyTitle` and, if it has filters, `filtered` + `onClearFilters` to
+      `DataTable` or `ListState`. Take the failure from `useLoadFailure(query)`
+      (`src/hooks/useLoadFailure.ts`), never from `isError`. A list page has a row in
+      `src/pages/__tests__/listPageStates.test.tsx`.
 - [ ] A detail page passes the `useLoadFailure` of its main query to `DetailLoadError`
       (`src/components/common/DetailLoadError.tsx`; see `RequestGroupDetailPage.tsx`), or to
       `DetailLoadErrorPage` when its header needs the item: a 404 is the shared "does not exist, or
@@ -127,6 +143,8 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
   `showApiError` is the same bug wearing a helper.
 - **A list that reads only `data` and `isLoading`** → a 500 renders as "No data" or "All caught
   up", which tells the user there is nothing to do.
+- **One empty text for "no rows" and "no match"** → "No datasources yet" after a mistyped search
+  tells the user that their datasources are gone.
 - **Server data in Zustand** → two sources of truth, and no cache invalidation. If a non-React
   caller needs it, use `useQueryClient().getQueryData(...)`.
 - **`useEffect` + `useState` to fetch** → no dedupe, no retry, no invalidation, and a race on

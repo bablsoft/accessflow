@@ -447,7 +447,7 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     await expect(page.getByText(/Request failed with status code/)).toHaveCount(0);
   });
 
-  test('empty list renders AntD No data empty state', async ({ page }) => {
+  test('an empty list leads to the SQL editor (#1511)', async ({ page }) => {
     // Stub the list GET to return an empty paginated page. The export
     // endpoint and other routes fall through to the real backend.
     await page.route('**/api/v1/queries**', async (route) => {
@@ -477,14 +477,28 @@ test.describe.serial('query list filters + CSV export on /queries', () => {
     await page.goto('/queries');
     await waitForListReady(page);
 
-    // AntD enUS locale renders the default emptyText as "No data".
-    // ConfigProvider locale={enUS} is wired in src/main.tsx.
-    await expect(
-      page.locator('.ant-table-placeholder .ant-empty-description', {
-        hasText: 'No data',
-      }),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('No queries yet', { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
     await expect(page.locator('tr.ant-table-row')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Open the SQL editor' }).click();
+    await expect(page).toHaveURL(/\/editor$/);
+  });
+
+  test('filters that match nothing can be cleared (#1511)', async ({ page }) => {
+    if (!datasourceA) throw new Error('beforeAll did not create datasources');
+
+    await login(page);
+    await page.goto(`/queries?datasource_id=${datasourceA.id}&status=TIMED_OUT`);
+
+    await expect(page.getByText('No matches', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('No queries yet')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/queries$/);
   });
 
   test('500 from the list endpoint does not crash the page', async ({

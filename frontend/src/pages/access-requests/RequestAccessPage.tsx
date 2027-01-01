@@ -7,7 +7,7 @@ import { Link, useSearchParams, type Location } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { AccessStatusPill } from '@/components/common/AccessStatusPill';
 import { usePresetKey } from '@/hooks/usePresetKey';
 import { formatDurationCompact, remainingTtlMs } from '@/utils/accessTtl';
@@ -262,6 +262,7 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
     queryKey: accessRequestKeys.mine({ size: 50 }),
     queryFn: () => listMyAccessRequests({ size: 50 }),
   });
+  const mineFailure = useLoadFailure(mine);
 
   // The single most relevant request to surface above the form: the newest one
   // that is still pending approval or an approved grant that hasn't expired yet.
@@ -447,19 +448,17 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
         )}
 
         <h2 className="u-text-lg" style={{ margin: '0 0 12px' }}>{t('access.request.my_requests')}</h2>
-        {mine.isLoading ? (
-          <Skeleton active />
-        ) : (mine.data?.content.length ?? 0) === 0 ? (
-          <EmptyState title={t('access.request.empty')} />
-        ) : (
-          <DataTable
-            rowKey="id"
-            columns={columns}
-            dataSource={mine.data?.content ?? []}
-            pagination={false}
-            size="middle"
-          />
-        )}
+        <DataTable
+          rowKey="id"
+          skeleton={mine.isPending}
+          failure={mineFailure}
+          errorTitle={t('access.request.load_error')}
+          emptyTitle={t('access.request.empty')}
+          emptyDescription={t('access.request.empty_description')}
+          columns={columns}
+          dataSource={mine.data?.content ?? []}
+          pagination={false}
+        />
 
         <h2 className="u-text-lg" style={{ margin: '32px 0 12px' }}>{t('access.request.new_heading')}</h2>
         <Card className="u-mb-6 u-max-w-text">

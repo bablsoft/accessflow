@@ -26,6 +26,7 @@ const failure = (status: number, detail?: string): LoadFailure => ({
   } as AxiosResponse),
   retrying: false,
   retry: vi.fn(),
+  loaded: false,
 });
 
 describe('DetailLoadError', () => {
