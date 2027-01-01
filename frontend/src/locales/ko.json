@@ -1151,6 +1151,17 @@
     "comment_show_less": "접기"
   },
   "datasources": {
+    "favorites": {
+      "add": "{{name}}을(를) 즐겨찾기에 추가",
+      "remove": "{{name}}을(를) 즐겨찾기에서 제거",
+      "limit_reached": "즐겨찾는 데이터소스는 최대 {{max}}개까지 지정할 수 있습니다. 다른 항목을 추가하려면 하나를 제거하세요.",
+      "save_error": "즐겨찾기를 저장하지 못했습니다"
+    },
+    "picker": {
+      "group_favorites": "즐겨찾기",
+      "group_recent": "최근 사용",
+      "group_all": "모든 데이터소스"
+    },
     "list": {
       "title": "데이터소스",
       "subtitle": "AccessFlow를 통해 프록시되는 연결된 고객 데이터베이스입니다.",

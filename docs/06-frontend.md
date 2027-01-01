@@ -99,6 +99,8 @@ accessflow-ui/
 │   │   │   ├── ConnectionFailureAlert.tsx # Why a connection test failed: cause, detail, trace id, action
 │   │   │   ├── MaskingTab.tsx       # Dynamic data masking policies tab + create/edit modal (AF-381)
 │   │   │   ├── RowSecurityTab.tsx    # Row-level security policies tab + create/edit modal (AF-380)
+│   │   │   ├── DatasourceSelect.tsx  # The editor's datasource picker: favourites, recents, the rest (#1499)
+│   │   │   ├── DatasourceFavoriteButton.tsx # The star beside the picker and on a datasource card (#1499)
 │   │   │   ├── SchemaObjectTree.tsx  # Searchable schema→table→column tree (AF-443)
 │   │   │   ├── SampleDataPreview.tsx # Read-only RLS/masking-aware sample-row table (AF-443)
 │   │   │   ├── SampleDataDrawer.tsx  # Drawer hosting SampleDataPreview (AF-443)
@@ -158,6 +160,8 @@ accessflow-ui/
 │   │   ├── usePresetKey.ts         # Tells a page that a link to itself brought a new preset (#1479)
 │   │   ├── useColumnVisibility.ts  # A list's visible columns + the chooser's options (#1506)
 │   │   ├── useSavedViews.ts        # A list's saved views, applying one, and the default view (#1507)
+│   │   ├── usePreferenceValue.ts   # One server-owned key of the preference document: read, write, roll back (#1469, #1499)
+│   │   ├── useDatasourceShortcuts.ts # Favourite and recently used datasources (#1499)
 │   │   ├── useOnboardingState.ts   # What the user has seen of the welcome, tours and release notes (#1469)
 │   │   ├── useGettingStarted.ts    # Steps of the welcome card, and whether to show it (#1470)
 │   │   ├── useWhatsNew.ts          # What changed since the version the user last saw (#1473)
@@ -252,6 +256,7 @@ accessflow-ui/
 │   │   └── user.ts
 │   │
 │   ├── utils/
+│   │   ├── datasourceOrder.ts       # Groups datasources: favourites, recents, the rest (#1499)
 │   │   ├── riskColors.ts            # Risk level → Ant Design color token map
 │   │   ├── statusColors.ts          # Query status → color map
 │   │   ├── dateFormat.ts            # Consistent date/time formatting
@@ -305,7 +310,7 @@ Features:
   - **Ownership is checked in the page**, because `GET /queries/{id}` also answers reviewers and administrators. Someone else's query, a query in any other status and one run of a recurring series (`isOwnResubmittable`, `utils/resubmission.ts`) are not loaded and never send `resubmission_of`. The active tab then stays as it is, under the `ResubmissionUnavailable` notice. A failed read shows the server's message there. The same check runs on a restored tab, which keeps its text but is submitted without the link. Break-glass never sends the link.
   - **`staleTime: 0` and `isFetchedAfterMount`, not `refetchOnMount: 'always'`.** After *Cancel and edit* the cached detail still says `PENDING_REVIEW`, so the page waits for a fresh read. The page stays mounted when only the search parameter changes, and there `refetchOnMount` does nothing: with the app's 30 s `staleTime` it would wait for ever.
 - **Keyboard shortcuts** — `⌘↵` / `Ctrl+↵` submits, `⌘⇧↵` / `Ctrl+⇧+↵` runs the AI analysis, `⌥↵` / `Alt+↵` runs the dry run; each is a no-op while its button is disabled or a modal is open, and each is shown as a `kbd` hint on its button. They are entries of the [shortcut registry](#keyboard-shortcuts), which listens for chords in the **capture** phase because CodeMirror binds `Mod-Enter` itself. The guards are inside the handlers, not in `enabled`: a gated chord must still be taken, or CodeMirror would add a blank line to the statement. (`⌘⇧A` / `⌘⇧D` were not used: browsers reserve them.)
-- **Datasource picker** — the `SchemaTree` select is searchable. Below 900px, where the schema column is hidden, `QueryAuthoringPanel` renders a searchable picker in the centre toolbar instead.
+- **Datasource picker** (#1499) — `components/datasources/DatasourceSelect.tsx`, a searchable select with a star for the selected datasource. Favourites come first, then the last five datasources the user submitted to, then the rest; a datasource is listed once. See [Favourite and recent datasources](#favourite-and-recent-datasources-1499). `SchemaTree` renders it above the tree. Below 900px, where the schema column is hidden, `QueryAuthoringPanel` renders it in the centre toolbar instead. The group-member drawer uses it too.
 - **Why Submit is disabled** — when the AI analysis gate holds Submit back, the reason is shown inline above the justification (`.af-editor-submit-hint`, `role="status"`), not only in the button's tooltip.
 - **Query-syntax selector** — when the engine mode declares more than one syntax (MongoDB: Shell / JSON), the toolbar shows an Ant Design `Segmented` control; the SQL **Format** button renders only when the mode's `canFormat` is true (SQL engines). The submitted text still goes in the `sql` field; the backend auto-detects the form. **Text-to-query** is gated on the mode's `supportsTextToSql`, which is now `true` for every shipped engine including NoSQL (AF-439); it is still additionally gated per-datasource on `text_to_sql_enabled` + a bound `ai_config_id`. On a successful generation `TextToSqlBar` returns a `syntax` hint that `useQueryAuthoring` applies (e.g. switching a MongoDB draft to Shell or JSON) before inserting the draft. The registry also supplies `defaultResultView`, which `QueryDetailPage` passes to `QueryResultsTable` (MongoDB results open in the JSON document view).
 - **Suggestions rail** (#776) — the right rail's third `Segmented` tab, beside AI analysis and Dry run. Lists draft queries mined from the organisation's own approved history on the selected datasource (`GET /datasources/{id}/query-suggestions`), each with the evidence behind it — how often it was approved, by how many people, how recently. **Apply as draft** fills the editor through `applyHistorySuggestion`, which tags the change `history_suggestion` so the submission carries `submission_reason=HISTORY_SUGGESTION`; Submit re-gates on a fresh analysis exactly as it does for an applied AI suggestion. The backend has already filtered the list to what the viewer may run, so the panel contains no permission logic of its own, and its subtitle says explicitly that an applied draft is still analysed and reviewed.
@@ -1713,7 +1718,7 @@ The drawer / save modal / load modal / detail drawer / diff view each ship a Vit
 - Page structure comes from `src/components/layout`: `Page`, `PageBody` (`width="full|reading|form"`, the page's single scroller), `FilterBar` (+ `.Search`, `.Count`), `DataTable` (every table in the app: the Ant Design `Table` with `size="middle"` by default, a first-load `skeleton`, an `EmptyState` placeholder through `emptyTitle`, zero-based server paging, and rows that activate on click or Enter through `onRowActivate`; it passes every other `Table` prop through), `SurfaceCard`, `Section`, `StatusTag` and `useConfirm`. `AppLayout` renders the routed page inside `<main id="main-content">` behind a skip link and an `ErrorBoundary` that resets on navigation; lazy routes show `RouteFallback` while their chunk loads. An ESLint `no-restricted-syntax` warning flags hand-rolled page gutters and font sizes off the type scale.
 - Signed-out pages (login, first-run setup, invitation, forgot / reset password) share `components/auth/AuthLayout.tsx`: the brand row with the real `APP_VERSION`, one centred card (`.af-card`, also an e2e hook) headed by an `<h1>`, an optional public language switcher and footer. Pass `wide` for forms with more than a couple of fields.
 - Tabbed settings pages keep the active tab in `?tab=` through `hooks/useUrlTab` (an unknown value falls back to the first tab; the fallback is not written to the URL). `DatasourceSettingsPage` and `OAuth2ConfigPage` use it, alongside the pages that already read the parameter directly.
-- `DatasourceListPage` renders each datasource as an `<article>` whose name is a real link stretched over the card (`.af-ds-card-name::after`), so the card is reachable and activatable by keyboard; the review-plan link sits above it as its own target. Loading shows skeleton cards, a failed load an `EmptyState` with **Retry**.
+- `DatasourceListPage` renders each datasource as an `<article>` whose name is a real link stretched over the card (`.af-ds-card-name::after`), so the card is reachable and activatable by keyboard; the review-plan link and the favourite star (#1499) sit above it as targets of their own. Favourites come first, by name; the other cards keep the server's order. Loading shows skeleton cards, a failed load an `EmptyState` with **Retry**.
 - **Grouped tabs.** A settings page with more tabs than fit in one row uses `GroupedTabs` (`components/layout`) inside `.af-split`, with the content in `.af-split-panel` (`role="tabpanel"`, `aria-labelledby={groupedTabId(panelId, tab)}`), driven by `useUrlTab`. `DatasourceSettingsPage` is the one user so far.
 - **Wizards.** A multi-step flow uses `WizardLayout` (header, step band, a scrolling body, a footer that stays in view; `width` caps the body at `--w-form` by default, `reading` and `full` widen it), `WizardSteps` (AntD `Steps`; `canOpen` / `onOpen` make earlier steps clickable, `optional: true` labels a skippable step), `WizardStep` (the step's `h2`, which receives focus on a step change unless the step focused a field itself) and `WizardFooter` (`start` = Back and Cancel, `status`, `end` = Skip and the one primary action). The primary button is `htmlType="submit"` with `form="<form id>"`, so Enter submits. `useWizardStep(keys, fallback, canShow)` keeps the step in `?step=` with history entries, so the browser's Back button walks the steps, and falls back when the URL names a step the wizard cannot show yet. A wizard that saves part-way must let the user go back and update that record, and must say on Cancel that the record is kept.
 - **Unsaved changes.** `main.tsx` mounts a data router (`createBrowserRouter` with a single `path: '*'` route rendering the app), which keeps the `<Routes>` table in `App.tsx` unchanged and makes `useBlocker` available. Three pieces in `components/layout`:
@@ -1865,27 +1870,54 @@ preference document, `onboarding.state`. The
 { "welcome_dismissed": true, "steps": ["review_queue"], "tours_seen": ["editor"], "whats_new_seen": "2.11.0" }
 ```
 
-`hooks/useOnboardingState.ts` is the only code that knows the key. Unlike the synced preferences above,
-this is server state and stays in the TanStack Query cache: never copy it into a store, and never add it
-to `SYNCED_KEYS`.
-
-- **It never fetches.** It subscribes to the cache entry that `usePreferencesSync` fills. It does not call
-  `useQuery` for it: a second observer replaces the options of the query, and a retry would then run
-  without the sync's fetcher.
-- **`ready` is false** until the document has been read, also when that failed. Render nothing until then.
-  A failed read or write shows no toast.
-- **Writes** show at once and are taken back when they fail: a pending write is laid over the cached
-  document on read, and enters it only when the server has stored it. They go out one at a time, and a value that is
-  already stored sends nothing. Before `ready`, a write does nothing. Fields and ids that this version does
-  not know are ignored when read and kept when written, because a newer version may have stored them.
-  The whole value is sent, so of two devices writing at the same time the last one wins; at worst a tour is
-  offered again.
+`hooks/useOnboardingState.ts` is the only code that knows the key. It reads and writes it through
+`usePreferenceValue` (below). Fields and ids that this version does not know are ignored when read and
+kept when written, because a newer version may have stored them. A failed read or write shows no toast.
+Of two devices writing at the same time the last one wins; at worst a tour is offered again.
 
 `utils/personas.ts` says who a user is for onboarding: `resolvePersonas(user, t)` returns `requester` (the
 sidebar offers `editor` or `request-access`), `reviewer` (it offers `reviews`) and `admin`
 (the `SETUP_PROGRESS_VIEW` permission). They add up. None of them reads a role name, so custom roles
 count, and the first two follow the governance domains as the sidebar does. `navEntryVisible(user, t, id)` answers for a
 single entry, and `visibleNavItem(user, t, id)` returns it.
+
+### Preference keys outside the store
+
+Unlike the synced preferences above, some keys of the document are server state and stay in the TanStack
+Query cache: `onboarding.state`, `datasources.favorites` and `datasources.recent`. Never copy them into a
+store, and never add them to `SYNCED_KEYS`. `hooks/usePreferenceValue.ts` (`key`, `parse`, `onError`)
+returns `{ value, ready, write }` for one key:
+
+- **It never fetches.** It subscribes to the cache entry that `usePreferencesSync` fills. It does not call
+  `useQuery` for it: a second observer replaces the options of the query, and a retry would then run
+  without the sync's fetcher.
+- **`ready` is false** until the document has been read, also when that failed. Render nothing until then.
+- **Writes** show at once and are taken back when they fail: a pending write is laid over the cached
+  document on read, and enters it only when the server has stored it. They go out one at a time per key,
+  and a value that is already stored sends nothing. Before `ready`, a write does nothing. The whole value
+  is sent, so of two devices writing the same key at the same time the last one wins.
+- **A change must be safe to apply twice** ("add this id", never "toggle"), because it can briefly lie
+  over a document that already contains it. `parse` must be a stable reference.
+
+### Favourite and recent datasources (#1499)
+
+`hooks/useDatasourceShortcuts.ts` owns two keys, each a list of datasource ids, so that a star and a
+recent use never overwrite each other:
+
+| Preference key | Value | Written by |
+|---|---|---|
+| `datasources.favorites` | at most 50 ids | The star in the picker and on the cards of `/datasources`. One more is refused with a message; a failed write shows the server's `detail` |
+| `datasources.recent` | at most 5 ids, newest first | A successful submission or break-glass run in the query editor. A failure is silent |
+
+- **They only order a list.** They grant nothing and hide nothing. Only ids are stored, never names.
+- **Intersect before showing.** `groupDatasources` (`utils/datasourceOrder.ts`) drops every id that is not
+  in the list the page already holds. That list is what the server lets the user see, so the id of a
+  deleted or foreign datasource shows nothing. Such an id still counts towards the 50: it is not pruned,
+  because the picker loads at most 100 datasources and a missing one may simply not have been loaded.
+- **Without either, the picker is flat**, in the server's order. Before the preferences are read, or when
+  that failed, it is flat and has no star.
+- **The picker filters with its own `filterOption`.** AntD's `optionFilterProp` also matches the label of a
+  group, so typing "rec" would list everything under *Recent*.
 
 ### List state and column chooser (#1506)
 

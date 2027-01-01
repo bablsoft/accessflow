@@ -14,6 +14,16 @@ const { analyzeOnlyMock, dryRunQueryMock, evaluateSqlReviewMock } = vi.hoisted((
   evaluateSqlReviewMock: vi.fn(),
 }));
 
+const shortcuts = vi.hoisted(() => ({
+  ready: true,
+  favorites: [] as string[],
+  recent: [] as string[],
+  isFavorite: (id: string): boolean => shortcuts.favorites.includes(id),
+  toggleFavorite: vi.fn(),
+  recordUse: vi.fn(),
+}));
+vi.mock('@/hooks/useDatasourceShortcuts', () => ({ useDatasourceShortcuts: () => shortcuts }));
+
 vi.mock('@/api/queries', () => ({
   analyzeOnly: analyzeOnlyMock,
   dryRunQuery: dryRunQueryMock,
@@ -143,6 +153,29 @@ describe('QueryAuthoringPanel', () => {
     expect(count).toHaveTextContent('1 blocking');
     expect(within(screen.getByTestId('sql-review-strip')).getByText('Star')).toBeInTheDocument();
     expect(screen.getByTestId('editor-findings')).toHaveTextContent('select_star');
+  });
+
+  it('offers the same picker in the toolbar where the schema column is hidden (#1499)', () => {
+    const matchMedia = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation(
+        (query) =>
+          ({
+            matches: query.includes('900px'),
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            addListener: () => {},
+            removeListener: () => {},
+          }) as unknown as MediaQueryList,
+      );
+    try {
+      render(wrap(<Harness ds={pgDs} />));
+      expect(screen.getByRole('combobox', { name: 'Datasource' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Add Production to favourites' }));
+      expect(shortcuts.toggleFavorite).toHaveBeenCalledWith('ds-1');
+    } finally {
+      matchMedia.mockRestore();
+    }
   });
 
   it('never renders the strip for an engine the rule catalog does not cover', () => {

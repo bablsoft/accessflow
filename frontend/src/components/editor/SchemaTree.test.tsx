@@ -1,8 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Datasource } from '@/types/api';
 import '@/i18n';
+
+const shortcuts = vi.hoisted(() => ({
+  ready: true,
+  favorites: [] as string[],
+  recent: [] as string[],
+  isFavorite: (id: string): boolean => shortcuts.favorites.includes(id),
+  toggleFavorite: vi.fn(),
+  recordUse: vi.fn(),
+}));
+vi.mock('@/hooks/useDatasourceShortcuts', () => ({ useDatasourceShortcuts: () => shortcuts }));
 
 vi.mock('@/hooks/useSchemaIntrospect', () => ({
   useSchemaIntrospect: () => ({ data: { schemas: [] }, isLoading: false, isError: false }),
@@ -46,6 +56,16 @@ describe('SchemaTree — request access link (#1450)', () => {
     renderTree();
     expect(screen.queryByRole('link', { name: /Request access/ })).not.toBeInTheDocument();
   });
+});
+
+it('labels the datasource picker and groups its options (#1499)', () => {
+  shortcuts.favorites = [ds.id];
+  renderTree();
+  const combobox = screen.getByRole('combobox', { name: 'Datasource' });
+  expect(screen.getByRole('button', { name: 'Remove Production from favourites' })).toBeVisible();
+  fireEvent.mouseDown(combobox);
+  expect(screen.getByText('Favourites')).toBeInTheDocument();
+  shortcuts.favorites = [];
 });
 
 it('is what the first step of the editor tour points at (#1472)', () => {

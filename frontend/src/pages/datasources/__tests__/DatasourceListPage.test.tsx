@@ -10,6 +10,16 @@ const { listDatasourcesMock, listReviewPlansMock } = vi.hoisted(() => ({
   listReviewPlansMock: vi.fn(),
 }));
 
+const shortcuts = vi.hoisted(() => ({
+  ready: true,
+  favorites: [] as string[],
+  recent: [] as string[],
+  isFavorite: (id: string): boolean => shortcuts.favorites.includes(id),
+  toggleFavorite: vi.fn(),
+  recordUse: vi.fn(),
+}));
+vi.mock('@/hooks/useDatasourceShortcuts', () => ({ useDatasourceShortcuts: () => shortcuts }));
+
 vi.mock('@/api/datasources', async () => {
   const actual = await vi.importActual<typeof import('@/api/datasources')>('@/api/datasources');
   return { ...actual, listDatasources: listDatasourcesMock };
@@ -63,6 +73,7 @@ describe('DatasourceListPage', () => {
   beforeEach(() => {
     listDatasourcesMock.mockReset();
     listReviewPlansMock.mockReset();
+    Object.assign(shortcuts, { ready: true, favorites: [] });
     listReviewPlansMock.mockResolvedValue([{ id: 'plan-1', name: 'Two approvers' }]);
   });
 
@@ -103,6 +114,44 @@ describe('DatasourceListPage', () => {
     expect(screen.getByText('legacy')).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'zzz' } });
     expect(screen.getByText('No datasources yet — add one to get started.')).toBeInTheDocument();
+  });
+
+  describe('favourites (#1499)', () => {
+    const cards = () =>
+      [...document.querySelectorAll('.af-ds-card-name')].map((name) => name.textContent);
+    const three = page([
+      ds({ name: 'zebra' }),
+      ds({ id: 'ds-2', name: 'orders' }),
+      ds({ id: 'ds-3', name: 'ledger' }),
+    ]);
+
+    it('keeps the order of the server without favourites', async () => {
+      listDatasourcesMock.mockResolvedValue(three);
+      renderPage();
+      await screen.findByText('zebra');
+      expect(cards()).toEqual(['zebra', 'orders', 'ledger']);
+    });
+
+    it('puts favourites first, and toggles one from its card, outside the link', async () => {
+      shortcuts.favorites = ['ds-2', 'ds-3'];
+      listDatasourcesMock.mockResolvedValue(three);
+      renderPage();
+      await screen.findByText('zebra');
+      expect(cards()).toEqual(['ledger', 'orders', 'zebra']);
+
+      const star = screen.getByRole('button', { name: 'Add zebra to favourites' });
+      expect(star.closest('a')).toBeNull();
+      fireEvent.click(star);
+      expect(shortcuts.toggleFavorite).toHaveBeenCalledExactlyOnceWith('ds-1');
+    });
+
+    it('shows no star while the preferences are not known', async () => {
+      shortcuts.ready = false;
+      listDatasourcesMock.mockResolvedValue(three);
+      renderPage();
+      await screen.findByText('zebra');
+      expect(screen.queryByTestId('datasource-favorite-toggle')).toBeNull();
+    });
   });
 
   it('offers a retry when the list fails to load', async () => {

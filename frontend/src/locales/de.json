@@ -1151,6 +1151,17 @@
     "comment_show_less": "Weniger anzeigen"
   },
   "datasources": {
+    "favorites": {
+      "add": "{{name}} zu den Favoriten hinzufügen",
+      "remove": "{{name}} aus den Favoriten entfernen",
+      "limit_reached": "Sie können höchstens {{max}} Datenquellen als Favoriten speichern. Entfernen Sie eine, um eine andere hinzuzufügen.",
+      "save_error": "Ihre Favoriten konnten nicht gespeichert werden"
+    },
+    "picker": {
+      "group_favorites": "Favoriten",
+      "group_recent": "Zuletzt verwendet",
+      "group_all": "Alle Datenquellen"
+    },
     "list": {
       "title": "Datenquellen",
       "subtitle": "Verbundene Kunden-Datenbanken, die über AccessFlow vermittelt werden.",

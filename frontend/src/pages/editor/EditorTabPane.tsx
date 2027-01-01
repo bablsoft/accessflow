@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useAuthStore } from '@/store/authStore';
 import { tourAnchor } from '@/components/tour/tourAnchor';
+import { useDatasourceShortcuts } from '@/hooks/useDatasourceShortcuts';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { QueryAuthoringPanel } from '@/components/editor/QueryAuthoringPanel';
 import { RecurrencePicker } from '@/components/editor/RecurrencePicker';
@@ -82,6 +83,7 @@ export function EditorTabPane({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { accessRequests } = useGovernanceDomains();
+  const { recordUse } = useDatasourceShortcuts();
   const userId = useAuthStore((s) => s.user?.id);
   const [breakGlassOpen, setBreakGlassOpen] = useState(false);
   const [breakGlassJustification, setBreakGlassJustification] = useState('');
@@ -164,10 +166,11 @@ export function EditorTabPane({
           recurrenceMode !== 'none' && recurrenceUntil ? recurrenceUntil.toISOString() : null,
         ...(resubmissionOf && !originalLost ? { resubmission_of: resubmissionOf } : {}),
       }),
-    // The statement as submitted: the editor may have moved on by the time the answer arrives.
-    onMutate: () => ({ sql }),
-    onSuccess: (created) => {
+    // As submitted: the editor may have moved on by the time the answer arrives.
+    onMutate: () => ({ sql, datasourceId: ds.id }),
+    onSuccess: (created, _variables, submitted) => {
       refreshAfterSubmission();
+      recordUse(submitted.datasourceId);
       // The original now names the query that replaced it.
       if (resubmissionOf) {
         void queryClient.invalidateQueries({
@@ -205,8 +208,10 @@ export function EditorTabPane({
     mutationKey,
     mutationFn: () =>
       breakGlassSubmit({ datasource_id: ds.id, sql, justification: breakGlassJustification }),
-    onSuccess: (result) => {
+    onMutate: () => ({ datasourceId: ds.id }),
+    onSuccess: (result, _variables, submitted) => {
       refreshAfterSubmission();
+      recordUse(submitted.datasourceId);
       message.success({ content: t('editor.break_glass_success'), duration: 2.5 });
       setBreakGlassOpen(false);
       setBreakGlassJustification('');

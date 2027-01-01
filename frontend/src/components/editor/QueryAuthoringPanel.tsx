@@ -1,9 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Button, Segmented, Select } from 'antd';
+import { Button, Segmented } from 'antd';
 import { ThunderboltOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { ResizeHandle } from '@/components/layout';
 import { RiskPill } from '@/components/common/RiskPill';
+import { DatasourceSelect } from '@/components/datasources/DatasourceSelect';
 import { SqlEditor } from '@/components/editor/SqlEditor';
 import { SqlReviewFindingsStrip } from '@/components/editor/SqlReviewFindingsStrip';
 import { AiHintPanel } from '@/components/editor/AiHintPanel';
@@ -100,14 +101,13 @@ export function QueryAuthoringPanel({
         <div className="af-editor-toolbar">
           {narrow && variant !== 'drawer' && (
             // Below 900px the schema column, and with it the datasource picker, is hidden.
-            <Select
+            <DatasourceSelect
               size="small"
               className="af-editor-toolbar-ds"
               aria-label={t('editor.datasource_label')}
-              showSearch={{ optionFilterProp: 'label' }}
               value={ds.id}
               onChange={onChangeDs}
-              options={datasources.map((d) => ({ value: d.id, label: d.name }))}
+              datasources={datasources}
             />
           )}
           <span className="mono muted u-text-2xs">
