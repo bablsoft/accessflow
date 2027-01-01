@@ -132,7 +132,7 @@ test('admin creates a PostgreSQL datasource through the wizard', async ({ page, 
   await pickSelectOption(page, page.getByRole('combobox', { name: 'Review plan' }), plan.name);
   await expect(page.getByText('No review plan selected.', { exact: false })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Grant access' }).click();
+  await page.getByRole('button', { name: 'Grant access' }).first().click();
   const grantDialog = page.getByRole('dialog').filter({ hasText: 'Grant datasource access' });
   const userCombobox = grantDialog.getByRole('combobox', { name: 'User' });
   await userCombobox.click();

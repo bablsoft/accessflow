@@ -133,7 +133,7 @@ test.describe.serial('deployment routing policies (#691)', () => {
     request,
   }) => {
     const panel = await openRoutingTab(page);
-    await panel.getByRole('button', { name: 'Add policy' }).click();
+    await panel.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add routing policy' });
     await expect(dialog).toBeVisible();
 
@@ -282,7 +282,7 @@ test.describe.serial('deployment routing policies (#691)', () => {
     page,
   }) => {
     const panel = await openRoutingTab(page);
-    await panel.getByRole('button', { name: 'Add policy' }).click();
+    await panel.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add routing policy' });
     await dialog.locator('#deployment_routing_policy_name').fill(`e2e-routing-dupe-${stamp}`);
     await dialog.locator('#deployment_routing_policy_priority').fill(String(basePriority));

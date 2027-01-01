@@ -170,7 +170,7 @@ test.describe.serial('privileged-access report (#968)', () => {
       ]);
       expect(byKind.ok()).toBe(true);
       // A break-glass-only identity is not a QUERY_ADMIN row.
-      await expect(page.getByText('No privileged access')).toBeVisible();
+      await expect(page.getByText('No matches', { exact: true })).toBeVisible();
     } finally {
       await ctx.close();
     }

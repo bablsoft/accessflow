@@ -6,6 +6,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag, useDirtyClose } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createDeploymentFreezeWindow,
   deleteDeploymentFreezeWindow,
@@ -128,6 +129,7 @@ export function PipelineFreezeWindowsTab({ pipelineId }: { pipelineId: string })
     queryKey: deploymentFreezeWindowKeys.list({ size: FETCH_SIZE }),
     queryFn: () => listDeploymentFreezeWindows({ size: FETCH_SIZE }),
   });
+  const failure = useLoadFailure(windowsQuery);
   const environmentsQuery = useQuery({
     queryKey: deploymentPipelineKeys.environments(pipelineId),
     queryFn: () => listDeploymentEnvironments(pipelineId),
@@ -288,23 +290,31 @@ export function PipelineFreezeWindowsTab({ pipelineId }: { pipelineId: string })
   ];
 
   const discardGuard = useDirtyClose(modalFor !== null);
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
+      {t('deploygov.freezeWindows.add')}
+    </Button>
+  );
+
   return (
     <div className="u-flex u-col u-gap-4 u-max-w-reading">
       <div className="muted u-text-xs u-leading-normal">
         {t('deploygov.freezeWindows.hint')}
       </div>
       <div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalFor('create')}>
-          {t('deploygov.freezeWindows.add')}
-        </Button>
+        {addButton}
       </div>
       <DataTable<DeploymentFreezeWindow>
         rowKey="id"
         size="small"
         pagination={false}
-        loading={windowsQuery.isLoading}
+        skeleton={windowsQuery.isPending}
+        failure={failure}
+        errorTitle={t('deploygov.freezeWindows.loadError')}
         dataSource={visible}
         emptyTitle={t('deploygov.freezeWindows.empty')}
+        emptyDescription={t('deploygov.freezeWindows.emptyDescription')}
+        emptyAction={addButton}
         columns={columns}
       />
       <WeekStrip windows={visible} />

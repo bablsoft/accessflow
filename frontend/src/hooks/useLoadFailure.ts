@@ -30,3 +30,19 @@ export function useLoadFailure(query: UseQueryResult<unknown, Error>): LoadFailu
     loaded: query.data !== undefined && !query.isPlaceholderData,
   };
 }
+
+/**
+ * One failure for a list built from several reads: the first speaks for all, and **Retry** repeats
+ * every failed one. The list keeps its rows only if all of them were read before.
+ */
+export function combineLoadFailures(failures: (LoadFailure | null)[]): LoadFailure | null {
+  const failed = failures.filter((failure) => failure !== null);
+  const [first] = failed;
+  if (!first) return null;
+  return {
+    error: first.error,
+    retrying: failed.some((failure) => failure.retrying),
+    retry: () => failed.forEach((failure) => failure.retry()),
+    loaded: failed.every((failure) => failure.loaded),
+  };
+}

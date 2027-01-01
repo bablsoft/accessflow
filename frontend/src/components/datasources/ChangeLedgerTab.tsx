@@ -4,7 +4,8 @@ import axios from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FormActions, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { ChangeLedgerPurgeSection } from './ChangeLedgerPurgeSection';
 import {
   changeLedgerKeys,
@@ -30,6 +31,7 @@ export function ChangeLedgerTab({ dsId }: { dsId: string }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  const failure = useLoadFailure(settingsQuery);
   const settings = settingsQuery.data;
 
   return (
@@ -40,12 +42,12 @@ export function ChangeLedgerTab({ dsId }: { dsId: string }) {
           {t('datasources.settings.change_ledger.description')}
         </div>
       </div>
-      {settingsQuery.isError ? (
-        <EmptyState
+      {failure && !settings ? (
+        <LoadError
           title={t('datasources.settings.change_ledger.load_error')}
-          description={apiErrorMessage(settingsQuery.error, () =>
-            t('datasources.settings.change_ledger.load_error'),
-          )}
+          error={failure.error}
+          onRetry={failure.retry}
+          retrying={failure.retrying}
         />
       ) : !settings ? (
         <Skeleton active paragraph={{ rows: 5 }} />

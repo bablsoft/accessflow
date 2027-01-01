@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Input, Skeleton, Typography, Tag } from 'antd';
+import { App, Button, Input, Typography, Tag } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { DriverStatusBadge } from '@/components/datasources/DriverStatusBadge';
 import { connectorKeys, installConnector, listConnectors } from '@/api/connectors';
 import { datasourceKeys } from '@/api/datasources';
@@ -26,6 +27,7 @@ export default function ConnectorsPage() {
     queryKey: connectorKeys.lists(),
     queryFn: listConnectors,
   });
+  const failure = useLoadFailure(listQuery);
 
   const installMutation = useMutation({
     mutationFn: installConnector,
@@ -98,14 +100,17 @@ export default function ConnectorsPage() {
       <div
         className="u-flex-1 u-p-6 u-flex u-col u-gap-4 u-overflow-auto"
       >
-        {listQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : listQuery.isError ? (
-          <EmptyState title={t('connectors.load_error')} description={t('errors.connector_generic')} />
-        ) : filtered.length === 0 ? (
-          <EmptyState title={t('connectors.empty_title')} description={t('connectors.empty_description')} />
-        ) : (
-          groups.map((group) => (
+        <ListState
+          loading={listQuery.isPending}
+          failure={failure}
+          errorTitle={t('connectors.load_error')}
+          empty={filtered.length === 0}
+          filtered={!!search.trim()}
+          onClearFilters={() => setSearch('')}
+          emptyTitle={t('connectors.empty_title')}
+          emptyDescription={t('connectors.empty_description')}
+        >
+          {groups.map((group) => (
             <section key={group.category} className="u-flex u-col u-gap-3">
               <Typography.Title level={5} className="u-m-0">
                 {group.label}
@@ -123,8 +128,8 @@ export default function ConnectorsPage() {
                 ))}
               </div>
             </section>
-          ))
-        )}
+          ))}
+        </ListState>
       </div>
     </Page>
   );

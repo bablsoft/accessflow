@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createExportPolicy,
   deleteExportPolicy,
@@ -54,6 +54,7 @@ export function ExportPolicyTab({ dsId }: { dsId: string }) {
     queryKey: exportPolicyKeys.list(dsId),
     queryFn: () => listExportPolicies(dsId),
   });
+  const failure = useLoadFailure(policiesQuery);
   const policies = policiesQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -91,6 +92,12 @@ export function ExportPolicyTab({ dsId }: { dsId: string }) {
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+      {t('datasources.settings.export_policies.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -104,89 +111,85 @@ export function ExportPolicyTab({ dsId }: { dsId: string }) {
             {t('datasources.settings.export_policies.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          {t('datasources.settings.export_policies.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!policiesQuery.isLoading && policies.length === 0 ? (
-        <EmptyState
-          title={t('datasources.settings.export_policies.empty_title')}
-          description={t('datasources.settings.export_policies.empty_description')}
-        />
-      ) : (
-        <DataTable<ExportPolicy>
-          rowKey="id"
-          size="middle"
-          loading={policiesQuery.isLoading}
-          dataSource={policies}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('datasources.settings.export_policies.col_mode'),
-              dataIndex: 'mode',
-              width: 180,
-              render: (v: ExportPolicyMode) => <Tag>{exportPolicyModeLabel(t, v)}</Tag>,
+      <DataTable<ExportPolicy>
+        rowKey="id"
+        size="middle"
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.export_policies.load_error')}
+        emptyTitle={t('datasources.settings.export_policies.empty_title')}
+        emptyDescription={t('datasources.settings.export_policies.empty_description')}
+        emptyAction={addButton}
+        dataSource={policies}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('datasources.settings.export_policies.col_mode'),
+            dataIndex: 'mode',
+            width: 180,
+            render: (v: ExportPolicyMode) => <Tag>{exportPolicyModeLabel(t, v)}</Tag>,
+          },
+          {
+            title: t('datasources.settings.export_policies.col_details'),
+            render: (_v, p) => <PolicyDetails policy={p} />,
+          },
+          {
+            title: t('datasources.settings.export_policies.col_applies_to'),
+            render: (_v, p) => <AppliesToSummary policy={p} />,
+          },
+          {
+            title: t('datasources.settings.export_policies.col_enabled'),
+            width: 90,
+            align: 'center',
+            render: (_v, p) => {
+              const label = p.enabled
+                ? t('datasources.settings.export_policies.label_enabled')
+                : t('datasources.settings.export_policies.state_disabled');
+              return (
+                <Tooltip title={label}>
+                  {p.enabled ? (
+                    <CheckCircleOutlined
+                      aria-label={label}
+                      className="u-fg-success"
+                    />
+                  ) : (
+                    <MinusCircleOutlined aria-label={label} className="muted" />
+                  )}
+                </Tooltip>
+              );
             },
-            {
-              title: t('datasources.settings.export_policies.col_details'),
-              render: (_v, p) => <PolicyDetails policy={p} />,
-            },
-            {
-              title: t('datasources.settings.export_policies.col_applies_to'),
-              render: (_v, p) => <AppliesToSummary policy={p} />,
-            },
-            {
-              title: t('datasources.settings.export_policies.col_enabled'),
-              width: 90,
-              align: 'center',
-              render: (_v, p) => {
-                const label = p.enabled
-                  ? t('datasources.settings.export_policies.label_enabled')
-                  : t('datasources.settings.export_policies.state_disabled');
-                return (
-                  <Tooltip title={label}>
-                    {p.enabled ? (
-                      <CheckCircleOutlined
-                        aria-label={label}
-                        className="u-fg-success"
-                      />
-                    ) : (
-                      <MinusCircleOutlined aria-label={label} className="muted" />
-                    )}
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: t('datasources.settings.export_policies.col_actions'),
-              width: 120,
-              align: 'right',
-              render: (_v, p) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('datasources.settings.export_policies.edit')}
-                    onClick={() => onEdit(p)}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('datasources.settings.export_policies.delete')}
-                    onClick={() => onDelete(p)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('datasources.settings.export_policies.col_actions'),
+            width: 120,
+            align: 'right',
+            render: (_v, p) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('datasources.settings.export_policies.edit')}
+                  onClick={() => onEdit(p)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('datasources.settings.export_policies.delete')}
+                  onClick={() => onDelete(p)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <ExportPolicyModal
         open={modalOpen}

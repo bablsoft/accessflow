@@ -253,7 +253,7 @@ describe('DeploymentVersionsPage', () => {
     listDeploymentEnvironmentVersionsMock.mockResolvedValue(page([]));
     await chooseOption('Drift', 'Behind latest only');
 
-    expect(await screen.findByText('No environments match these filters')).toBeInTheDocument();
+    expect(await screen.findByText('No matches')).toBeInTheDocument();
     expect(screen.queryByText('Nothing deployed yet')).not.toBeInTheDocument();
   });
 
@@ -261,8 +261,6 @@ describe('DeploymentVersionsPage', () => {
     listDeploymentEnvironmentVersionsMock.mockRejectedValue(new Error('boom'));
     render(wrap(<DeploymentVersionsPage />));
 
-    expect(
-      await screen.findByText('Deployment governance request failed'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Could not load the deployed versions')).toBeInTheDocument();
   });
 });

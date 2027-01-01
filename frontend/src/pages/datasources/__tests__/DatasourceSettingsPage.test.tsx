@@ -878,12 +878,9 @@ function basePermission(over: Partial<DatasourcePermission>): DatasourcePermissi
 async function openGrantModal() {
   await waitFor(() => expect(screen.getByRole('tab', { name: /Permissions/ })).toBeInTheDocument());
   fireEvent.click(screen.getByRole('tab', { name: /Permissions/ }));
-  // Page-level "Grant access" button carries a + icon, so its accessible name
-  // is "plus Grant access" — match by regex.
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: /Grant access/ })).toBeInTheDocument(),
-  );
-  fireEvent.click(screen.getByRole('button', { name: /Grant access/ }));
+  // The "Grant access" buttons carry a + icon, so their accessible name is "plus Grant access" —
+  // match by regex. Without permissions, the empty list repeats the button of the header.
+  fireEvent.click((await screen.findAllByRole('button', { name: /Grant access/ }))[0]!);
   const dialog = await screen.findByRole('dialog');
   return dialog;
 }

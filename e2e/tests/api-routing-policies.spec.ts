@@ -114,7 +114,7 @@ test.describe.serial('api routing policies (#1330)', () => {
     // Not the empty state: an organization-wide policy left by another spec would also be listed.
     await expect(panel.locator('.ant-table-row', { hasText: policyName })).toHaveCount(0);
 
-    await panel.getByRole('button', { name: 'Add policy' }).click();
+    await panel.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('#api_routing_policy_name').fill(policyName);
     await dialog.locator('#api_routing_policy_action').click();

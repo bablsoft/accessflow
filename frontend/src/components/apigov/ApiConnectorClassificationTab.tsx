@@ -4,7 +4,7 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorClassificationKeys,
   createApiConnectorClassificationTags,
@@ -40,6 +40,7 @@ export function ApiConnectorClassificationTab({ connectorId }: { connectorId: st
     queryKey: apiConnectorClassificationKeys.list(connectorId),
     queryFn: () => listApiConnectorClassificationTags(connectorId),
   });
+  const failure = useLoadFailure(tagsQuery);
   const tags = tagsQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -69,6 +70,12 @@ export function ApiConnectorClassificationTab({ connectorId }: { connectorId: st
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
+      {t('apiGov.settings.classification.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -80,71 +87,67 @@ export function ApiConnectorClassificationTab({ connectorId }: { connectorId: st
             {t('apiGov.settings.classification.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
-          {t('apiGov.settings.classification.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!tagsQuery.isLoading && tags.length === 0 ? (
-        <EmptyState
-          title={t('apiGov.settings.classification.empty_title')}
-          description={t('apiGov.settings.classification.empty_description')}
-        />
-      ) : (
-        <DataTable<ApiConnectorClassificationTag>
-          rowKey="id"
-          size="middle"
-          loading={tagsQuery.isLoading}
-          dataSource={tags}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('apiGov.settings.classification.col_field'),
-              render: (_v, tag) => (
-                <span className="mono u-text-xs">
-                  {tag.operation_id ? `${tag.operation_id} · ` : ''}
-                  {tag.field_ref}
-                </span>
-              ),
-            },
-            {
-              title: t('apiGov.settings.classification.col_matcher'),
-              dataIndex: 'matcher_type',
-              width: 130,
-              render: (v: ApiMaskingMatcherType) => <Tag>{apiMaskingMatcherTypeLabel(t, v)}</Tag>,
-            },
-            {
-              title: t('apiGov.settings.classification.col_classification'),
-              dataIndex: 'classification',
-              width: 130,
-              render: (v: DataClassification) => <StatusTag tone="danger">{dataClassificationLabel(t, v)}</StatusTag>,
-            },
-            {
-              title: t('apiGov.settings.classification.col_note'),
-              dataIndex: 'note',
-              render: (v: string | null) =>
-                v ? <span className="u-text-xs">{v}</span> : <span className="muted">—</span>,
-            },
-            {
-              title: t('apiGov.settings.classification.col_actions'),
-              width: 80,
-              align: 'right',
-              render: (_v, tag) => (
-                <Button
-                  size="small"
-                  type="text"
-                  danger
-                  icon={<DeleteOutlined />}
-                  aria-label={t('apiGov.settings.classification.delete')}
-                  onClick={() => onDelete(tag)}
-                  disabled={deleteMutation.isPending}
-                />
-              ),
-            },
-          ]}
-        />
-      )}
+      <DataTable<ApiConnectorClassificationTag>
+        rowKey="id"
+        size="middle"
+        skeleton={tagsQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.classification.load_error')}
+        emptyTitle={t('apiGov.settings.classification.empty_title')}
+        emptyDescription={t('apiGov.settings.classification.empty_description')}
+        emptyAction={addButton}
+        dataSource={tags}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('apiGov.settings.classification.col_field'),
+            render: (_v, tag) => (
+              <span className="mono u-text-xs">
+                {tag.operation_id ? `${tag.operation_id} · ` : ''}
+                {tag.field_ref}
+              </span>
+            ),
+          },
+          {
+            title: t('apiGov.settings.classification.col_matcher'),
+            dataIndex: 'matcher_type',
+            width: 130,
+            render: (v: ApiMaskingMatcherType) => <Tag>{apiMaskingMatcherTypeLabel(t, v)}</Tag>,
+          },
+          {
+            title: t('apiGov.settings.classification.col_classification'),
+            dataIndex: 'classification',
+            width: 130,
+            render: (v: DataClassification) => <StatusTag tone="danger">{dataClassificationLabel(t, v)}</StatusTag>,
+          },
+          {
+            title: t('apiGov.settings.classification.col_note'),
+            dataIndex: 'note',
+            render: (v: string | null) =>
+              v ? <span className="u-text-xs">{v}</span> : <span className="muted">—</span>,
+          },
+          {
+            title: t('apiGov.settings.classification.col_actions'),
+            width: 80,
+            align: 'right',
+            render: (_v, tag) => (
+              <Button
+                size="small"
+                type="text"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label={t('apiGov.settings.classification.delete')}
+                onClick={() => onDelete(tag)}
+                disabled={deleteMutation.isPending}
+              />
+            ),
+          },
+        ]}
+      />
 
       <ApiConnectorClassificationDerivationPanel connectorId={connectorId} />
 

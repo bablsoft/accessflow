@@ -213,7 +213,7 @@ test.describe.serial('result-export governance (#626)', () => {
       timeout: 15_000,
     });
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
 
     // Default mode is WATERMARK — the live preview renders the stamp template.

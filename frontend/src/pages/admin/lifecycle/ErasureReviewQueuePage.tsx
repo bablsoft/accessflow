@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Input, Modal, Skeleton, Tooltip } from 'antd';
+import { App, Button, Input, Modal, Tooltip } from 'antd';
 import { CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   approveErasure,
   lifecycleKeys,
@@ -36,6 +37,8 @@ export default function ErasureReviewQueuePage() {
     queryKey: lifecycleKeys.erasureQueue(filters),
     queryFn: () => listErasureQueue(filters),
   });
+  const failure = useLoadFailure(queueQuery);
+  const pastEnd = useLastPageFallback(page, queueQuery.data?.total_pages, setPage);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: lifecycleKeys.erasures() });
@@ -78,126 +81,117 @@ export default function ErasureReviewQueuePage() {
         }
       />
       <PageBody flush>
-        {queueQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : queueQuery.isError ? (
-          <EmptyState
-            title={t('lifecycle.erasure_review.load_error')}
-            description={adminErrorMessage(queueQuery.error)}
-          />
-        ) : requests.length === 0 ? (
-          <EmptyState
-            title={t('lifecycle.erasure_review.empty_title')}
-            description={t('lifecycle.erasure_review.empty_description')}
-          />
-        ) : (
-          <DataTable<ErasureRequest>
-            rowKey="id"
-            size="middle"
-            dataSource={requests}
-            scroll={{ x: 'max-content' }}
-            expandable={{
-              expandedRowRender: (r) => (
-                <div className="u-text-xs">
-                  <div className="muted">{t('lifecycle.erasure_review.scope_label')}</div>
-                  <pre className="mono u-pre-wrap" style={{ margin: '4px 0 0' }}>
-                    {r.scope_snapshot ?? t('lifecycle.erasure_review.no_scope')}
-                  </pre>
+        <DataTable<ErasureRequest>
+          rowKey="id"
+          skeleton={queueQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('lifecycle.erasure_review.load_error')}
+          emptyTitle={t('lifecycle.erasure_review.empty_title')}
+          emptyDescription={t('lifecycle.erasure_review.empty_description')}
+          size="middle"
+          dataSource={requests}
+          scroll={{ x: 'max-content' }}
+          expandable={{
+            expandedRowRender: (r) => (
+              <div className="u-text-xs">
+                <div className="muted">{t('lifecycle.erasure_review.scope_label')}</div>
+                <pre className="mono u-pre-wrap" style={{ margin: '4px 0 0' }}>
+                  {r.scope_snapshot ?? t('lifecycle.erasure_review.no_scope')}
+                </pre>
+              </div>
+            ),
+          }}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: queueQuery.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+          columns={[
+            {
+              title: t('lifecycle.erasure.col_subject'),
+              dataIndex: 'subject_identifier',
+              render: (v: string | null, r) => {
+                const conditionCount = r.conditions?.conditions.length ?? 0;
+                const scopeBits: string[] = [];
+                if (conditionCount > 0) {
+                  scopeBits.push(t('lifecycle.config.n_conditions', { count: conditionCount }));
+                }
+                if (r.raw_where) scopeBits.push(t('lifecycle.config.has_raw_where'));
+                return (
+                  <div>
+                    <div className="u-text-sm">{v ?? r.target_table ?? '—'}</div>
+                    <div className="mono muted u-text-2xs">
+                      {r.subject_type
+                        ? lifecycleSubjectTypeLabel(t, r.subject_type)
+                        : t('lifecycle.config.custom_scope')}
+                      {r.datasource_name ? ` · ${r.datasource_name}` : ''}
+                    </div>
+                    {scopeBits.length > 0 && (
+                      <div className="mono muted u-text-2xs">
+                        {scopeBits.join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                );
+              },
+            },
+            {
+              title: t('lifecycle.erasure_review.col_requested_by'),
+              dataIndex: 'requested_by_email',
+              width: 200,
+              render: (v: string | null) => <span className="muted">{v ?? '—'}</span>,
+            },
+            {
+              title: t('lifecycle.erasure.col_status'),
+              dataIndex: 'status',
+              width: 140,
+              render: (status: ErasureRequest['status']) => (
+                <StatusTag tone={erasureStatusTagColor(status)}>{erasureStatusLabel(t, status)}</StatusTag>
+              ),
+            },
+            {
+              title: t('lifecycle.erasure.col_created'),
+              dataIndex: 'created_at',
+              width: 160,
+              render: (v: string) => <span className="muted">{fmtDate(v)}</span>,
+            },
+            {
+              title: t('lifecycle.policies.col_actions'),
+              key: 'actions',
+              width: 180,
+              align: 'right' as const,
+              render: (_v, r) => (
+                <div className="u-flex u-gap-2 u-justify-end">
+                  <Tooltip title={t('lifecycle.erasure_review.approve')}>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={<CheckOutlined />}
+                      loading={approveMutation.isPending && approveMutation.variables === r.id}
+                      onClick={() => approveMutation.mutate(r.id)}
+                    >
+                      {t('lifecycle.erasure_review.approve')}
+                    </Button>
+                  </Tooltip>
+                  <Tooltip title={t('lifecycle.erasure_review.reject')}>
+                    <Button
+                      size="small"
+                      danger
+                      icon={<CloseOutlined />}
+                      onClick={() => {
+                        setRejectComment('');
+                        setRejectTarget(r);
+                      }}
+                    >
+                      {t('lifecycle.erasure_review.reject')}
+                    </Button>
+                  </Tooltip>
                 </div>
               ),
-            }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: queueQuery.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-            columns={[
-              {
-                title: t('lifecycle.erasure.col_subject'),
-                dataIndex: 'subject_identifier',
-                render: (v: string | null, r) => {
-                  const conditionCount = r.conditions?.conditions.length ?? 0;
-                  const scopeBits: string[] = [];
-                  if (conditionCount > 0) {
-                    scopeBits.push(t('lifecycle.config.n_conditions', { count: conditionCount }));
-                  }
-                  if (r.raw_where) scopeBits.push(t('lifecycle.config.has_raw_where'));
-                  return (
-                    <div>
-                      <div className="u-text-sm">{v ?? r.target_table ?? '—'}</div>
-                      <div className="mono muted u-text-2xs">
-                        {r.subject_type
-                          ? lifecycleSubjectTypeLabel(t, r.subject_type)
-                          : t('lifecycle.config.custom_scope')}
-                        {r.datasource_name ? ` · ${r.datasource_name}` : ''}
-                      </div>
-                      {scopeBits.length > 0 && (
-                        <div className="mono muted u-text-2xs">
-                          {scopeBits.join(' · ')}
-                        </div>
-                      )}
-                    </div>
-                  );
-                },
-              },
-              {
-                title: t('lifecycle.erasure_review.col_requested_by'),
-                dataIndex: 'requested_by_email',
-                width: 200,
-                render: (v: string | null) => <span className="muted">{v ?? '—'}</span>,
-              },
-              {
-                title: t('lifecycle.erasure.col_status'),
-                dataIndex: 'status',
-                width: 140,
-                render: (status: ErasureRequest['status']) => (
-                  <StatusTag tone={erasureStatusTagColor(status)}>{erasureStatusLabel(t, status)}</StatusTag>
-                ),
-              },
-              {
-                title: t('lifecycle.erasure.col_created'),
-                dataIndex: 'created_at',
-                width: 160,
-                render: (v: string) => <span className="muted">{fmtDate(v)}</span>,
-              },
-              {
-                title: t('lifecycle.policies.col_actions'),
-                key: 'actions',
-                width: 180,
-                align: 'right' as const,
-                render: (_v, r) => (
-                  <div className="u-flex u-gap-2 u-justify-end">
-                    <Tooltip title={t('lifecycle.erasure_review.approve')}>
-                      <Button
-                        size="small"
-                        type="primary"
-                        icon={<CheckOutlined />}
-                        loading={approveMutation.isPending && approveMutation.variables === r.id}
-                        onClick={() => approveMutation.mutate(r.id)}
-                      >
-                        {t('lifecycle.erasure_review.approve')}
-                      </Button>
-                    </Tooltip>
-                    <Tooltip title={t('lifecycle.erasure_review.reject')}>
-                      <Button
-                        size="small"
-                        danger
-                        icon={<CloseOutlined />}
-                        onClick={() => {
-                          setRejectComment('');
-                          setRejectTarget(r);
-                        }}
-                      >
-                        {t('lifecycle.erasure_review.reject')}
-                      </Button>
-                    </Tooltip>
-                  </div>
-                ),
-              },
-            ]}
-          />
-        )}
+            },
+          ]}
+        />
       </PageBody>
 
       <Modal

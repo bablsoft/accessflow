@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { App, Button, DatePicker, Drawer, Input, Modal, Select, Skeleton, Space, Tooltip } from 'antd';
+import { App, Button, DatePicker, Drawer, Input, Modal, Select, Space, Tooltip } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { ReloadOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Avatar } from '@/components/common/Avatar';
 import { BreakGlassStatusPill } from '@/components/common/BreakGlassStatusPill';
 import {
@@ -61,6 +62,22 @@ export default function BreakGlassLogPage() {
     queryKey: breakGlassKeys.list(filters),
     queryFn: () => listBreakGlassEvents(filters),
   });
+  const failure = useLoadFailure(eventsQuery);
+  const pastEnd = useLastPageFallback(page, eventsQuery.data?.total_pages, setPage);
+
+  // The list opens on what is waiting. "All" without rows is not a missed match: there are none.
+  const isFiltered =
+    (status !== 'PENDING_REVIEW' && status !== 'all') ||
+    datasourceId !== 'all' ||
+    !!userId.trim() ||
+    !!range;
+  const clearFilters = () => {
+    setStatus('PENDING_REVIEW');
+    setDatasourceId('all');
+    setUserId('');
+    setRange(null);
+    setPage(0);
+  };
 
   const datasourcesQuery = useQuery({
     queryKey: datasourceKeys.list({ page: 0, size: 100 }),
@@ -151,127 +168,119 @@ export default function BreakGlassLogPage() {
         </span>
       </FilterBar>
       <PageBody>
-        {eventsQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 8 }} />
-        ) : eventsQuery.isError ? (
-          <EmptyState
-            title={t('breakglass.load_error')}
-            description={adminErrorMessage(eventsQuery.error)}
-          />
-        ) : events.length === 0 ? (
-          <EmptyState
-            icon={<ThunderboltOutlined className="u-text-xl" />}
-            title={t('breakglass.empty_title')}
-            description={t('breakglass.empty_description')}
-          />
-        ) : (
-          <DataTable<BreakGlassEvent>
-            rowKey="id"
-            size="middle"
-            dataSource={events}
-            scroll={{ x: 'max-content' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: eventsQuery.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-            onRowActivate={(record) => setDetail(record)}
-            columns={[
-              {
-                title: t('breakglass.col_executed'),
-                dataIndex: 'created_at',
-                width: 120,
-                render: (v) => <span className="muted">{timeAgo(v)}</span>,
-              },
-              {
-                title: t('breakglass.col_user'),
-                width: 220,
-                render: (_v, e) => {
-                  const name =
-                    userDisplay(e.submitted_by_display_name, e.submitted_by_email) ||
-                    t('breakglass.user_unknown');
-                  return (
-                    <div className="u-flex u-items-center u-gap-2">
-                      <Avatar name={name} size={20} />
-                      <div>
-                        <div className="u-text-xs">{name}</div>
-                        {e.submitted_by_email && (
-                          <div className="mono muted u-text-2xs">
-                            {e.submitted_by_email}
-                          </div>
-                        )}
-                      </div>
+        <DataTable<BreakGlassEvent>
+          rowKey="id"
+          skeleton={eventsQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('breakglass.load_error')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('breakglass.empty_title')}
+          emptyDescription={t('breakglass.empty_description')}
+          size="middle"
+          dataSource={events}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: eventsQuery.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+          onRowActivate={(record) => setDetail(record)}
+          columns={[
+            {
+              title: t('breakglass.col_executed'),
+              dataIndex: 'created_at',
+              width: 120,
+              render: (v) => <span className="muted">{timeAgo(v)}</span>,
+            },
+            {
+              title: t('breakglass.col_user'),
+              width: 220,
+              render: (_v, e) => {
+                const name =
+                  userDisplay(e.submitted_by_display_name, e.submitted_by_email) ||
+                  t('breakglass.user_unknown');
+                return (
+                  <div className="u-flex u-items-center u-gap-2">
+                    <Avatar name={name} size={20} />
+                    <div>
+                      <div className="u-text-xs">{name}</div>
+                      {e.submitted_by_email && (
+                        <div className="mono muted u-text-2xs">
+                          {e.submitted_by_email}
+                        </div>
+                      )}
                     </div>
-                  );
-                },
+                  </div>
+                );
               },
-              {
-                title: t('breakglass.col_datasource'),
-                dataIndex: 'datasource_name',
-                width: 160,
-                render: (v: string | null) =>
-                  v ? (
-                    <span className="mono u-text-xs">
-                      {v}
-                    </span>
-                  ) : (
-                    <span className="muted">—</span>
-                  ),
-              },
-              {
-                title: t('breakglass.col_justification'),
-                dataIndex: 'justification',
-                render: (v: string) => (
-                  <span className="u-text-xs">
-                    {v.length > 80 ? `${v.slice(0, 80)}…` : v}
+            },
+            {
+              title: t('breakglass.col_datasource'),
+              dataIndex: 'datasource_name',
+              width: 160,
+              render: (v: string | null) =>
+                v ? (
+                  <span className="mono u-text-xs">
+                    {v}
                   </span>
+                ) : (
+                  <span className="muted">—</span>
                 ),
-              },
-              {
-                title: t('breakglass.col_status'),
-                dataIndex: 'status',
-                width: 140,
-                render: (v: BreakGlassEventStatus) => <BreakGlassStatusPill status={v} size="sm" />,
-              },
-              {
-                title: t('breakglass.col_actions'),
-                width: 140,
-                render: (_v, e) => {
-                  // The submitter, and the human an agent broke glass for, can never sign off
-                  // the retro-review (#1129); the server refuses it too.
-                  const isOwnEvent =
-                    currentUserId != null &&
-                    (e.submitted_by_user_id === currentUserId ||
-                      e.on_behalf_of_user_id === currentUserId);
-                  return (
-                    <Space size={4} onClick={(ev) => ev.stopPropagation()}>
-                      <Tooltip
-                        title={
-                          isOwnEvent && e.status === 'PENDING_REVIEW'
-                            ? t('breakglass.acknowledge_self_disabled')
-                            : undefined
-                        }
+            },
+            {
+              title: t('breakglass.col_justification'),
+              dataIndex: 'justification',
+              render: (v: string) => (
+                <span className="u-text-xs">
+                  {v.length > 80 ? `${v.slice(0, 80)}…` : v}
+                </span>
+              ),
+            },
+            {
+              title: t('breakglass.col_status'),
+              dataIndex: 'status',
+              width: 140,
+              render: (v: BreakGlassEventStatus) => <BreakGlassStatusPill status={v} size="sm" />,
+            },
+            {
+              title: t('breakglass.col_actions'),
+              width: 140,
+              render: (_v, e) => {
+                // The submitter, and the human an agent broke glass for, can never sign off
+                // the retro-review (#1129); the server refuses it too.
+                const isOwnEvent =
+                  currentUserId != null &&
+                  (e.submitted_by_user_id === currentUserId ||
+                    e.on_behalf_of_user_id === currentUserId);
+                return (
+                  <Space size={4} onClick={(ev) => ev.stopPropagation()}>
+                    <Tooltip
+                      title={
+                        isOwnEvent && e.status === 'PENDING_REVIEW'
+                          ? t('breakglass.acknowledge_self_disabled')
+                          : undefined
+                      }
+                    >
+                      <Button
+                        size="small"
+                        disabled={e.status !== 'PENDING_REVIEW' || isOwnEvent}
+                        onClick={() => {
+                          setAckTarget(e);
+                          setAckComment('');
+                        }}
+                        data-testid={`acknowledge-${e.id}`}
                       >
-                        <Button
-                          size="small"
-                          disabled={e.status !== 'PENDING_REVIEW' || isOwnEvent}
-                          onClick={() => {
-                            setAckTarget(e);
-                            setAckComment('');
-                          }}
-                          data-testid={`acknowledge-${e.id}`}
-                        >
-                          {t('breakglass.action_acknowledge')}
-                        </Button>
-                      </Tooltip>
-                    </Space>
-                  );
-                },
+                        {t('breakglass.action_acknowledge')}
+                      </Button>
+                    </Tooltip>
+                  </Space>
+                );
               },
-            ]}
-          />
-        )}
+            },
+          ]}
+        />
       </PageBody>
 
       <Modal

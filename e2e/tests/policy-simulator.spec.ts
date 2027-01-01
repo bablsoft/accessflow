@@ -166,7 +166,7 @@ test.describe.serial('policy simulator (AF-630)', () => {
     await page.goto(`/datasources/${datasource.id}/settings`);
     await page.getByRole('tab', { name: /Row security/ }).click();
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add row security policy' }).first();
     await dialog.locator('#table_name').fill('public.demo');
     await dialog.locator('#column_name').fill('tenant_id');
@@ -209,7 +209,7 @@ test.describe.serial('policy simulator (AF-630)', () => {
     await page.goto(`/datasources/${datasource.id}/settings`);
     await page.getByRole('tab', { name: /Masking/ }).click();
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add masking policy' }).first();
     await dialog.locator('#column_ref').fill('public.demo.email');
     await dialog.getByText('Add masking policy').click();

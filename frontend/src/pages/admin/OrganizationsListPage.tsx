@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Form, Input, InputNumber, Modal, Skeleton, Tag } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Tag } from 'antd';
 import { CheckCircleOutlined, PlusOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createOrganization,
   disableOrganization,
@@ -39,6 +39,7 @@ export function OrganizationsListPage() {
     queryKey: organizationKeys.lists(),
     queryFn: () => listOrganizations({ size: 100 }),
   });
+  const failure = useLoadFailure(orgsQuery);
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateOrganizationInput) => createOrganization(payload),
@@ -96,6 +97,12 @@ export function OrganizationsListPage() {
 
   const orgs = orgsQuery.data?.content ?? [];
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+      {t('admin.organizations.add_button')}
+    </Button>
+  );
+
   return (
     <Page>
       <PageHeader
@@ -107,99 +114,88 @@ export function OrganizationsListPage() {
             <Button icon={<ReloadOutlined />} onClick={() => orgsQuery.refetch()}>
               {t('common.refresh')}
             </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-              {t('admin.organizations.add_button')}
-            </Button>
+            {addButton}
           </>
         }
       />
       <PageBody flush>
-        {orgsQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : orgsQuery.isError ? (
-          <EmptyState
-            title={t('admin.organizations.load_error')}
-            description={organizationErrorMessage(orgsQuery.error)}
-          />
-        ) : orgs.length === 0 ? (
-          <EmptyState
-            title={t('admin.organizations.title')}
-            description={t('admin.organizations.empty')}
-          />
-        ) : (
-          <DataTable<Organization>
-            rowKey="id"
-            size="middle"
-            dataSource={orgs}
-            scroll={{ x: 'max-content' }}
-            pagination={{ pageSize: 20 }}
-            columns={[
-              {
-                title: t('admin.organizations.col_name'),
-                dataIndex: 'name',
-                render: (v: string, org) => (
-                  <Button type="link" className="u-p-0 u-fw-500"
-                    onClick={() => navigate(`/admin/organizations/${org.id}`)}>
-                    {v}
-                  </Button>
+        <DataTable<Organization>
+          rowKey="id"
+          skeleton={orgsQuery.isPending}
+          failure={failure}
+          errorTitle={t('admin.organizations.load_error')}
+          emptyTitle={t('admin.organizations.empty')}
+          emptyAction={addButton}
+          size="middle"
+          dataSource={orgs}
+          scroll={{ x: 'max-content' }}
+          pagination={{ pageSize: 20 }}
+          columns={[
+            {
+              title: t('admin.organizations.col_name'),
+              dataIndex: 'name',
+              render: (v: string, org) => (
+                <Button type="link" className="u-p-0 u-fw-500"
+                  onClick={() => navigate(`/admin/organizations/${org.id}`)}>
+                  {v}
+                </Button>
+              ),
+            },
+            {
+              title: t('admin.organizations.col_slug'),
+              dataIndex: 'slug',
+              render: (v: string) => <span className="mono muted">{v}</span>,
+            },
+            {
+              title: t('admin.organizations.col_status'),
+              dataIndex: 'disabled',
+              width: 120,
+              render: (disabled: boolean) =>
+                disabled ? (
+                  <Tag icon={<StopOutlined />} color="error">
+                    {t('admin.organizations.status_disabled')}
+                  </Tag>
+                ) : (
+                  <Tag icon={<CheckCircleOutlined />} color="success">
+                    {t('admin.organizations.status_enabled')}
+                  </Tag>
                 ),
-              },
-              {
-                title: t('admin.organizations.col_slug'),
-                dataIndex: 'slug',
-                render: (v: string) => <span className="mono muted">{v}</span>,
-              },
-              {
-                title: t('admin.organizations.col_status'),
-                dataIndex: 'disabled',
-                width: 120,
-                render: (disabled: boolean) =>
-                  disabled ? (
-                    <Tag icon={<StopOutlined />} color="error">
-                      {t('admin.organizations.status_disabled')}
-                    </Tag>
-                  ) : (
-                    <Tag icon={<CheckCircleOutlined />} color="success">
-                      {t('admin.organizations.status_enabled')}
-                    </Tag>
-                  ),
-              },
-              {
-                title: t('admin.organizations.col_max_datasources'),
-                dataIndex: 'max_datasources',
-                width: 120,
-                render: (v: number | null) => <span className="mono">{formatQuota(t, v)}</span>,
-              },
-              {
-                title: t('admin.organizations.col_max_users'),
-                dataIndex: 'max_users',
-                width: 110,
-                render: (v: number | null) => <span className="mono">{formatQuota(t, v)}</span>,
-              },
-              {
-                title: t('admin.organizations.col_max_queries'),
-                dataIndex: 'max_queries_per_day',
-                width: 130,
-                render: (v: number | null) => <span className="mono">{formatQuota(t, v)}</span>,
-              },
-              {
-                title: t('admin.organizations.col_actions'),
-                width: 160,
-                render: (_v, org) => (
-                  <Button
-                    size="small"
-                    danger={!org.disabled}
-                    onClick={() => onToggleDisabled(org)}
-                  >
-                    {org.disabled
-                      ? t('admin.organizations.enable_action')
-                      : t('admin.organizations.disable_action')}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-        )}
+            },
+            {
+              title: t('admin.organizations.col_max_datasources'),
+              dataIndex: 'max_datasources',
+              width: 120,
+              render: (v: number | null) => <span className="mono">{formatQuota(t, v)}</span>,
+            },
+            {
+              title: t('admin.organizations.col_max_users'),
+              dataIndex: 'max_users',
+              width: 110,
+              render: (v: number | null) => <span className="mono">{formatQuota(t, v)}</span>,
+            },
+            {
+              title: t('admin.organizations.col_max_queries'),
+              dataIndex: 'max_queries_per_day',
+              width: 130,
+              render: (v: number | null) => <span className="mono">{formatQuota(t, v)}</span>,
+            },
+            {
+              title: t('admin.organizations.col_actions'),
+              width: 160,
+              render: (_v, org) => (
+                <Button
+                  size="small"
+                  danger={!org.disabled}
+                  onClick={() => onToggleDisabled(org)}
+                >
+                  {org.disabled
+                    ? t('admin.organizations.enable_action')
+                    : t('admin.organizations.disable_action')}
+                </Button>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <Modal

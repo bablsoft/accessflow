@@ -4,7 +4,7 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createClassificationTags,
   dataClassificationKeys,
@@ -37,6 +37,7 @@ export function ClassificationTab({ dsId }: { dsId: string }) {
     queryKey: dataClassificationKeys.list(dsId),
     queryFn: () => listClassificationTags(dsId),
   });
+  const failure = useLoadFailure(tagsQuery);
   const tags = tagsQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -62,6 +63,12 @@ export function ClassificationTab({ dsId }: { dsId: string }) {
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
+      {t('datasources.settings.classification.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -73,75 +80,71 @@ export function ClassificationTab({ dsId }: { dsId: string }) {
             {t('datasources.settings.classification.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
-          {t('datasources.settings.classification.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!tagsQuery.isLoading && tags.length === 0 ? (
-        <EmptyState
-          title={t('datasources.settings.classification.empty_title')}
-          description={t('datasources.settings.classification.empty_description')}
-        />
-      ) : (
-        <DataTable<DataClassificationTag>
-          rowKey="id"
-          size="middle"
-          loading={tagsQuery.isLoading}
-          dataSource={tags}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('datasources.settings.classification.col_object'),
-              render: (_v, tag) => (
-                <span className="mono u-text-xs">
-                  {tag.column_name ? `${tag.table_name}.${tag.column_name}` : tag.table_name}
-                </span>
-              ),
-            },
-            {
-              title: t('datasources.settings.classification.col_scope'),
-              width: 110,
-              render: (_v, tag) => (
-                <span className="muted u-text-xs">
-                  {tag.column_name
-                    ? t('datasources.settings.classification.scope_column')
-                    : t('datasources.settings.classification.scope_table')}
-                </span>
-              ),
-            },
-            {
-              title: t('datasources.settings.classification.col_classification'),
-              dataIndex: 'classification',
-              width: 150,
-              render: (v: DataClassification) => <StatusTag tone="danger">{dataClassificationLabel(t, v)}</StatusTag>,
-            },
-            {
-              title: t('datasources.settings.classification.col_note'),
-              dataIndex: 'note',
-              render: (v: string | null) =>
-                v ? <span className="u-text-xs">{v}</span> : <span className="muted">—</span>,
-            },
-            {
-              title: t('datasources.settings.classification.col_actions'),
-              width: 80,
-              align: 'right',
-              render: (_v, tag) => (
-                <Button
-                  size="small"
-                  type="text"
-                  danger
-                  icon={<DeleteOutlined />}
-                  aria-label={t('datasources.settings.classification.delete')}
-                  onClick={() => onDelete(tag)}
-                  disabled={deleteMutation.isPending}
-                />
-              ),
-            },
-          ]}
-        />
-      )}
+      <DataTable<DataClassificationTag>
+        rowKey="id"
+        size="middle"
+        skeleton={tagsQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.classification.load_error')}
+        emptyTitle={t('datasources.settings.classification.empty_title')}
+        emptyDescription={t('datasources.settings.classification.empty_description')}
+        emptyAction={addButton}
+        dataSource={tags}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('datasources.settings.classification.col_object'),
+            render: (_v, tag) => (
+              <span className="mono u-text-xs">
+                {tag.column_name ? `${tag.table_name}.${tag.column_name}` : tag.table_name}
+              </span>
+            ),
+          },
+          {
+            title: t('datasources.settings.classification.col_scope'),
+            width: 110,
+            render: (_v, tag) => (
+              <span className="muted u-text-xs">
+                {tag.column_name
+                  ? t('datasources.settings.classification.scope_column')
+                  : t('datasources.settings.classification.scope_table')}
+              </span>
+            ),
+          },
+          {
+            title: t('datasources.settings.classification.col_classification'),
+            dataIndex: 'classification',
+            width: 150,
+            render: (v: DataClassification) => <StatusTag tone="danger">{dataClassificationLabel(t, v)}</StatusTag>,
+          },
+          {
+            title: t('datasources.settings.classification.col_note'),
+            dataIndex: 'note',
+            render: (v: string | null) =>
+              v ? <span className="u-text-xs">{v}</span> : <span className="muted">—</span>,
+          },
+          {
+            title: t('datasources.settings.classification.col_actions'),
+            width: 80,
+            align: 'right',
+            render: (_v, tag) => (
+              <Button
+                size="small"
+                type="text"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label={t('datasources.settings.classification.delete')}
+                onClick={() => onDelete(tag)}
+                disabled={deleteMutation.isPending}
+              />
+            ),
+          },
+        ]}
+      />
 
       <ClassificationDerivationPanel dsId={dsId} />
 

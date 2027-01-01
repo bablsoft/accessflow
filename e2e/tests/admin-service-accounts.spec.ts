@@ -89,7 +89,7 @@ test.describe('service-accounts admin UI (#875, #876)', () => {
 
     // Issue a key: the plaintext appears once, in the show-once modal.
     await clickTab(page, 'API keys');
-    await activeTabPanel(page).getByRole('button', { name: 'Issue key' }).click();
+    await activeTabPanel(page).getByRole('button', { name: 'Issue key' }).first().click();
     const issueDialog = page.getByRole('dialog').filter({ hasText: 'Issue an API key' });
     await issueDialog.getByLabel('Key name').fill('github-actions');
     await issueDialog.getByRole('button', { name: 'Issue key' }).click();

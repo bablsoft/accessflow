@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, useDirtyClose } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { isValidMaskingFieldRef } from '@/utils/maskingFieldRef';
 import {
   apiConnectorMaskingPolicyKeys,
@@ -60,6 +60,7 @@ export function ApiConnectorMaskingTab({ connectorId }: { connectorId: string })
     queryKey: apiConnectorMaskingPolicyKeys.list(connectorId),
     queryFn: () => listApiConnectorMaskingPolicies(connectorId),
   });
+  const failure = useLoadFailure(policiesQuery);
   const policies = policiesQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -86,6 +87,19 @@ export function ApiConnectorMaskingTab({ connectorId }: { connectorId: string })
     });
   };
 
+  const addButton = (
+    <Button
+      type="primary"
+      icon={<PlusOutlined />}
+      onClick={() => {
+        setEditing(null);
+        setModalOpen(true);
+      }}
+    >
+      {t('apiGov.settings.masking.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -97,107 +111,96 @@ export function ApiConnectorMaskingTab({ connectorId }: { connectorId: string })
             {t('apiGov.settings.masking.description')}
           </div>
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-        >
-          {t('apiGov.settings.masking.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!policiesQuery.isLoading && policies.length === 0 ? (
-        <EmptyState
-          title={t('apiGov.settings.masking.empty_title')}
-          description={t('apiGov.settings.masking.empty_description')}
-        />
-      ) : (
-        <DataTable<ApiConnectorMaskingPolicy>
-          rowKey="id"
-          size="middle"
-          loading={policiesQuery.isLoading}
-          dataSource={policies}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('apiGov.settings.masking.col_matcher'),
-              dataIndex: 'matcher_type',
-              width: 150,
-              render: (v: ApiMaskingMatcherType) => <Tag>{apiMaskingMatcherTypeLabel(t, v)}</Tag>,
+      <DataTable<ApiConnectorMaskingPolicy>
+        rowKey="id"
+        size="middle"
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.masking.load_error')}
+        emptyTitle={t('apiGov.settings.masking.empty_title')}
+        emptyDescription={t('apiGov.settings.masking.empty_description')}
+        emptyAction={addButton}
+        dataSource={policies}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('apiGov.settings.masking.col_matcher'),
+            dataIndex: 'matcher_type',
+            width: 150,
+            render: (v: ApiMaskingMatcherType) => <Tag>{apiMaskingMatcherTypeLabel(t, v)}</Tag>,
+          },
+          {
+            title: t('apiGov.settings.masking.col_field'),
+            render: (_v, p) => (
+              <span className="mono u-text-xs">
+                {p.operation_id ? `${p.operation_id} · ` : ''}
+                {p.field_ref}
+              </span>
+            ),
+          },
+          {
+            title: t('apiGov.settings.masking.col_strategy'),
+            dataIndex: 'strategy',
+            width: 170,
+            render: (v: MaskingStrategy) => <Tag>{maskingStrategyLabel(t, v)}</Tag>,
+          },
+          {
+            title: t('apiGov.settings.masking.col_reveal'),
+            render: (_v, p) => <RevealSummary policy={p} />,
+          },
+          {
+            title: t('apiGov.settings.masking.col_enabled'),
+            width: 90,
+            align: 'center',
+            render: (_v, p) => {
+              const label = p.enabled
+                ? t('apiGov.settings.masking.label_enabled')
+                : t('apiGov.settings.masking.state_disabled');
+              return (
+                <Tooltip title={label}>
+                  {p.enabled ? (
+                    <CheckCircleOutlined aria-label={label} className="u-fg-success" />
+                  ) : (
+                    <MinusCircleOutlined aria-label={label} className="muted" />
+                  )}
+                </Tooltip>
+              );
             },
-            {
-              title: t('apiGov.settings.masking.col_field'),
-              render: (_v, p) => (
-                <span className="mono u-text-xs">
-                  {p.operation_id ? `${p.operation_id} · ` : ''}
-                  {p.field_ref}
-                </span>
-              ),
-            },
-            {
-              title: t('apiGov.settings.masking.col_strategy'),
-              dataIndex: 'strategy',
-              width: 170,
-              render: (v: MaskingStrategy) => <Tag>{maskingStrategyLabel(t, v)}</Tag>,
-            },
-            {
-              title: t('apiGov.settings.masking.col_reveal'),
-              render: (_v, p) => <RevealSummary policy={p} />,
-            },
-            {
-              title: t('apiGov.settings.masking.col_enabled'),
-              width: 90,
-              align: 'center',
-              render: (_v, p) => {
-                const label = p.enabled
-                  ? t('apiGov.settings.masking.label_enabled')
-                  : t('apiGov.settings.masking.state_disabled');
-                return (
-                  <Tooltip title={label}>
-                    {p.enabled ? (
-                      <CheckCircleOutlined aria-label={label} className="u-fg-success" />
-                    ) : (
-                      <MinusCircleOutlined aria-label={label} className="muted" />
-                    )}
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: t('apiGov.settings.masking.col_actions'),
-              width: 110,
-              align: 'right',
-              render: (_v, p) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('apiGov.settings.masking.edit')}
-                    onClick={() => {
-                      setEditing(p);
-                      setModalOpen(true);
-                    }}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('apiGov.settings.masking.delete')}
-                    onClick={() => onDelete(p)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('apiGov.settings.masking.col_actions'),
+            width: 110,
+            align: 'right',
+            render: (_v, p) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('apiGov.settings.masking.edit')}
+                  onClick={() => {
+                    setEditing(p);
+                    setModalOpen(true);
+                  }}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('apiGov.settings.masking.delete')}
+                  onClick={() => onDelete(p)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <MaskingPolicyModal
         open={modalOpen}

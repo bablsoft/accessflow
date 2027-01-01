@@ -230,7 +230,12 @@ export function MyRequestsPage() {
     if (requests.errors.some(({ kind }) => !filters.kinds.length || filters.kinds.includes(kind))) {
       return { emptyTitle: t('myRequests.empty_partial_title') };
     }
-    if (isFiltered) return { emptyTitle: t('myRequests.empty_filtered_title') };
+    if (isFiltered) {
+      return {
+        filtered: true,
+        onClearFilters: () => setFilters({ kinds: [], statusGroup: null }),
+      };
+    }
     return {
       emptyTitle: t('myRequests.empty_title'),
       emptyDescription: t('myRequests.empty_description'),
