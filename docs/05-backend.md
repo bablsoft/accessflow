@@ -4217,9 +4217,10 @@ looked at statement by statement, whatever it starts with:
 
 1. `DataChangePlan` decides from the syntax tree whether the statement changes existing rows and
    whether they can be named. If so it builds
-   `SELECT * FROM <table> WHERE <the statement's WHERE> FOR UPDATE` from the statement as rewritten
-   for row security and soft delete, with the same binds. The rows it returns are locked, so nobody
-   else changes them before the commit.
+   `SELECT * FROM <table> WHERE <the statement's WHERE>` from the statement as rewritten for row
+   security and soft delete, with the same binds. It ends in `FOR UPDATE`, or on PostgreSQL in
+   `FOR NO KEY UPDATE` where that is enough ([below](#change-ledger-lock)). The rows it returns are
+   locked, so nobody else changes them before the commit.
 2. The statement runs, and its affected-row count must match what was read. The locked rows still meet
    a condition on their own columns, so for such a `WHERE` an equal count means equal rows — unless
    the statement itself moves what the `WHERE` reads. Two things can make it pick other rows than
@@ -4242,6 +4243,29 @@ If `prepare` fails, the customer transaction is rolled back. If the customer dat
 commit with a rollback, the set is discarded. If the outcome is unknown — a lost connection during
 the commit, or AccessFlow stopping between the two steps — the set stays `PENDING`: the change may or
 may not have been applied, and the record says no more than that.
+
+<a id="change-ledger-lock"></a>**Which lock (#1681).** On PostgreSQL `FOR UPDATE` also blocks an insert
+into a table that references the row. Without the ledger, an `UPDATE` that changes no key does not
+block it. So `DataChangeTableReader.lockClause` reads the rows with `FOR NO KEY UPDATE` when the
+statement is an `UPDATE` (a soft delete included) that assigns no key column.
+
+Key columns are those of a unique index that a foreign key can reference, and the partition key,
+because changing it moves the row, which PostgreSQL does as a delete and an insert. Columns of a
+partial or expression index, and `INCLUDE` columns, do not count: PostgreSQL itself takes the weaker
+lock for them. The keys of partitions and child tables count as well.
+
+`FOR UPDATE` stays for a `DELETE`, for an `UPDATE` that assigns a key column, and where it is unclear:
+
+- a view, which does not show the keys of its table, or a foreign table;
+- a table partitioned by an expression;
+- a table with a generated key column, which can change without being assigned;
+- an assignment to a field of a composite column (`SET place.city = …`);
+- a server older than PostgreSQL 12, whose catalog does not have everything the lookup reads.
+
+The record does not depend on the choice: both locks keep everyone else from changing the row. If a
+trigger changes a key after the weaker lock was taken, PostgreSQL takes the stronger one itself, as it
+does without the ledger. MySQL and MariaDB have no weaker lock to write with, so there it is always
+`FOR UPDATE`.
 
 **What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
 whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
@@ -4296,9 +4320,10 @@ by triggers or foreign-key cascades; changes made outside AccessFlow. A right-to
 from the customer database only: values the ledger already holds stay until they expire or are purged
 (below).
 
-**Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, and up to
-`max_rows` rows of text in memory. The database user needs `SELECT` on the tables it changes, and on
-PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement is a `DELETE`.
+**Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, a few small
+catalog lookups, and up to `max_rows` rows of text in memory. The database user needs `SELECT` on the
+tables it changes, and on PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement
+is a `DELETE`.
 
 **Reading.** `DefaultDataChangeLedgerService` shows that something was recorded to whoever may read
 the query (`QueryReadAccessService`), and the values to whoever may read its results: the submitter
