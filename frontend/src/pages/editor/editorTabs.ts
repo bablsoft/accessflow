@@ -11,6 +11,8 @@ export interface EditorTab {
   datasourceId: string | null;
   sql: string;
   justification: string;
+  /** The declined query this one is sent in place of (#1458). */
+  resubmissionOf: string | null;
 }
 
 export interface EditorTabsState {
@@ -19,7 +21,7 @@ export interface EditorTabsState {
   tabs: EditorTab[];
 }
 
-export type EditorTabContent = Pick<EditorTab, 'datasourceId' | 'sql' | 'justification'>;
+export type EditorTabContent = Omit<EditorTab, 'id' | 'title'>;
 
 export const EDITOR_TABS_MAX = 10;
 export const EDITOR_TAB_TITLE_MAX = 40;
@@ -37,7 +39,15 @@ function newTabId(): string {
 }
 
 function newTab(seed: Partial<EditorTabContent> = {}): EditorTab {
-  return { id: newTabId(), title: null, datasourceId: null, sql: '', justification: '', ...seed };
+  return {
+    id: newTabId(),
+    title: null,
+    datasourceId: null,
+    sql: '',
+    justification: '',
+    resubmissionOf: null,
+    ...seed,
+  };
 }
 
 function oneTab(tab: EditorTab): EditorTabsState {
@@ -71,13 +81,43 @@ export function addTab(
   return { activeId: tab.id, tabs: [...state.tabs, tab] };
 }
 
-/** Closing the active tab activates its right neighbour, else the left; the last one is replaced. */
+/** Puts a fresh tab in the place of `id` and activates it. The new id makes the page mount it anew. */
+export function replaceTab(
+  state: EditorTabsState,
+  id: string,
+  seed: Partial<EditorTabContent>,
+): EditorTabsState {
+  if (!state.tabs.some((tab) => tab.id === id)) return state;
+  const fresh = newTab(seed);
+  return { activeId: fresh.id, tabs: state.tabs.map((tab) => (tab.id === id ? fresh : tab)) };
+}
+
+/**
+ * Opens a query that comes from outside the editor: in the active tab when that is blank, else in a
+ * new one. `null` at the cap, where something would have to give way. Content that names no
+ * datasource is for the one the user was working on.
+ */
+export function openInTab(
+  state: EditorTabsState,
+  content: Partial<EditorTabContent>,
+): EditorTabsState | null {
+  const active = activeTab(state);
+  const seed = { datasourceId: active.datasourceId, ...content };
+  if (isTabBlank(active)) return replaceTab(state, active.id, seed);
+  return state.tabs.length < EDITOR_TABS_MAX ? addTab(state, seed) : null;
+}
+
+/**
+ * Closing the active tab activates its right neighbour, else the left. The last one is replaced by
+ * a blank tab on the same datasource.
+ */
 export function closeTab(state: EditorTabsState, id: string): EditorTabsState {
   const index = state.tabs.findIndex((tab) => tab.id === id);
-  if (index < 0) return state;
+  const closed = state.tabs[index];
+  if (!closed) return state;
   const tabs = state.tabs.filter((tab) => tab.id !== id);
   const neighbour = tabs[index] ?? tabs[index - 1];
-  if (!neighbour) return emptyTabsState();
+  if (!neighbour) return oneTab(newTab({ datasourceId: closed.datasourceId }));
   return { activeId: state.activeId === id ? neighbour.id : state.activeId, tabs };
 }
 
@@ -107,12 +147,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseContent(value: Record<string, unknown>): EditorTabContent | null {
-  const { datasourceId, sql, justification } = value;
+  const { datasourceId, sql, justification, resubmissionOf } = value;
   if (typeof sql !== 'string' || typeof justification !== 'string') return null;
   return {
     datasourceId: typeof datasourceId === 'string' ? datasourceId : null,
     sql,
     justification,
+    resubmissionOf: typeof resubmissionOf === 'string' ? resubmissionOf : null,
   };
 }
 
@@ -203,11 +244,11 @@ export function saveEditorTabs(userId: string | undefined, state: EditorTabsStat
   }
 }
 
-export function clearEditorTabs(userId: string | undefined): void {
-  if (!userId) return;
-  try {
-    remove(userId);
-  } catch {
-    // See saveEditorTabs.
-  }
+/**
+ * Closes a tab in storage only, from what is stored now: the answer to a submission can arrive when
+ * the page that sent it is gone and the other tabs have been edited since.
+ */
+export function closeStoredTab(userId: string | undefined, id: string): void {
+  const stored = loadEditorTabs(userId);
+  if (stored) saveEditorTabs(userId, closeTab(stored, id));
 }

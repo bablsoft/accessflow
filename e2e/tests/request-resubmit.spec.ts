@@ -120,7 +120,8 @@ test.describe('edit and resubmit (#1458)', () => {
     await login(page, analystEmail, ANALYST_PASSWORD);
     await page.goto(`/queries/${submitted.id}`);
     await page.getByRole('button', { name: 'Edit and resubmit' }).click();
-    await expect(page).toHaveURL(new RegExp(`/editor\\?resubmit=${submitted.id}$`));
+    // The query is in a tab of its own, and the parameter that brought it is gone again (#1498).
+    await expect(page).toHaveURL(/\/editor$/);
 
     const banner = page.getByTestId('resubmission-banner');
     const editor = page.locator('.cm-content');

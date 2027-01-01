@@ -694,9 +694,25 @@
     "access_denied_ask_admin": "访问申请无法解决此问题。请联系管理员修改你的权限。",
     "access_denied_ask_admin_for_access": "请联系管理员申请访问权限。",
     "schema_request_access": "缺少某张表？申请访问",
-    "draft_restored": "已恢复您上次访问时的草稿。",
     "preset_datasource_unavailable": "您无法使用为此查询选择的数据源，因此已改选 {{name}}。请在提交前确认。",
-    "draft_discard": "放弃草稿"
+    "tabs": {
+      "default_title": "查询 {{n}}",
+      "has_query": "包含查询",
+      "add": "新建标签页",
+      "limit_reached": "最多可打开 {{max}} 个标签页。请先关闭一个再打开新的。",
+      "more": "更多标签页",
+      "close": "关闭 {{title}}",
+      "close_listed": "关闭此标签页",
+      "close_confirm_title": "关闭“{{title}}”？",
+      "close_confirm_body": "其中的查询和理由将被丢弃。",
+      "close_confirm_ok": "关闭标签页",
+      "rename": "标签页名称",
+      "preset_replace_title": "替换此标签页中的查询？",
+      "preset_replace_body": "所有标签页都已占用，新查询只能替换当前显示的查询。当前查询及其理由将被丢弃。",
+      "preset_replace_ok": "替换",
+      "restored_one": "已恢复您上次访问时的 {{count}} 个查询。",
+      "restored_other": "已恢复您上次访问时的 {{count}} 个查询。"
+    }
   },
   "dry_run_panel": {
     "title": "执行计划",

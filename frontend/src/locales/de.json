@@ -694,9 +694,25 @@
     "access_denied_ask_admin": "Eine Zugriffsanfrage kann das nicht beheben. Bitte einen Administrator, deine Berechtigung zu ändern.",
     "access_denied_ask_admin_for_access": "Bitte einen Administrator um Zugriff.",
     "schema_request_access": "Fehlt eine Tabelle? Zugriff anfragen",
-    "draft_restored": "Entwurf von Ihrem letzten Besuch wiederhergestellt.",
     "preset_datasource_unavailable": "Die für diese Abfrage gewählte Datenquelle ist für Sie nicht verfügbar. Stattdessen ist {{name}} ausgewählt. Prüfen Sie das, bevor Sie die Abfrage einreichen.",
-    "draft_discard": "Entwurf verwerfen"
+    "tabs": {
+      "default_title": "Abfrage {{n}}",
+      "has_query": "enthält eine Abfrage",
+      "add": "Neuer Tab",
+      "limit_reached": "Sie können bis zu {{max}} Tabs öffnen. Schließen Sie einen, um einen weiteren zu öffnen.",
+      "more": "Weitere Tabs",
+      "close": "{{title}} schließen",
+      "close_listed": "Diesen Tab schließen",
+      "close_confirm_title": "„{{title}}“ schließen?",
+      "close_confirm_body": "Die Abfrage und ihre Begründung werden verworfen.",
+      "close_confirm_ok": "Tab schließen",
+      "rename": "Tab-Name",
+      "preset_replace_title": "Abfrage in diesem Tab ersetzen?",
+      "preset_replace_body": "Alle Tabs sind belegt, daher kann die neue Abfrage nur anstelle der angezeigten geöffnet werden. Diese Abfrage und ihre Begründung werden verworfen.",
+      "preset_replace_ok": "Ersetzen",
+      "restored_one": "{{count}} Abfrage von Ihrem letzten Besuch wiederhergestellt.",
+      "restored_other": "{{count}} Abfragen von Ihrem letzten Besuch wiederhergestellt."
+    }
   },
   "dry_run_panel": {
     "title": "Ausführungsplan",

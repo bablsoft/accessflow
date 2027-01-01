@@ -22,9 +22,9 @@ vi.mock('@/api/sqlReview', async () => {
   return { ...actual, evaluateSqlReview: evaluateSqlReviewMock };
 });
 
-const { useQueryAuthoring } = await import('./useQueryAuthoring');
+const { EMPTY_AUTHORING_STATE, useQueryAuthoring } = await import('./useQueryAuthoring');
 type SqlChangeSource = import('./useQueryAuthoring').SqlChangeSource;
-type AuthoringSnapshot = import('./useQueryAuthoring').AuthoringSnapshot;
+type AuthoringState = import('./useQueryAuthoring').AuthoringState;
 
 const baseDs: Datasource = {
   id: 'ds-1',
@@ -235,84 +235,124 @@ describe('useQueryAuthoring', () => {
     expect(result.current.dryRunResult).toBeNull();
   });
 
-  describe('snapshot seam (#1497)', () => {
+  describe('state kept by the host (#1498)', () => {
     const analysis = { risk_level: 'LOW', risk_score: 10, summary: 'ok', issues: [] };
     const dryRun = { supported: true, engine_id: 'pg', duration_ms: 3 };
     const kept = {
+      analyzing: false,
       analysis,
       analyzedSql: 'select 1',
+      dryRunning: false,
       dryRunResult: dryRun,
       dryRunSql: 'select 1',
       syntax: 'json',
       rightPanel: 'plan',
-    } as unknown as AuthoringSnapshot;
+    } as unknown as AuthoringState;
 
-    it('starts from a snapshot without running anything again', () => {
-      const { result, rerender } = renderHook(
-        ({ sql }) =>
-          useQueryAuthoring({ ds: mongoDs, sql, onSqlChange: vi.fn(), initial: kept }),
-        { initialProps: { sql: 'select 1' }, wrapper },
-      );
+    /** A host that outlives the hook, as the editor page outlives the pane of a tab. */
+    function hosted(ds: Datasource, initial: AuthoringState = EMPTY_AUTHORING_STATE) {
+      let state = initial;
+      const mount = (initialSql = 'select 1') => {
+        const view = renderHook(
+          ({ sql }) =>
+            useQueryAuthoring({
+              ds,
+              sql,
+              onSqlChange: vi.fn(),
+              host: {
+                state,
+                update: (patch) => {
+                  state = { ...state, ...patch };
+                },
+              },
+            }),
+          { initialProps: { sql: initialSql }, wrapper },
+        );
+        return { ...view, refresh: (sql = initialSql) => view.rerender({ sql }) };
+      };
+      return { mount, state: () => state };
+    }
+
+    it('starts from what the host kept, without running anything again', () => {
+      const { result, refresh } = hosted(mongoDs, kept).mount();
       expect(result.current.hasFreshAnalysis).toBe(true);
       expect(result.current.dryRunResult).toBe(dryRun);
       expect(result.current.dryRunStale).toBe(false);
       expect(result.current.effectiveSyntax).toBe('json');
       expect(result.current.rightPanel).toBe('plan');
-      expect(result.current.snapshot()).toEqual(kept);
       expect(analyzeOnlyMock).not.toHaveBeenCalled();
       expect(dryRunQueryMock).not.toHaveBeenCalled();
 
-      rerender({ sql: 'select 2' });
+      refresh('select 2');
       expect(result.current.analysisStale).toBe(true);
       expect(result.current.hasFreshAnalysis).toBe(false);
       expect(result.current.dryRunStale).toBe(true);
     });
 
-    it('hands out the latest analysis, dry run, syntax and rail', async () => {
+    it('hands the host the latest analysis, dry run, syntax and rail', async () => {
       analyzeOnlyMock.mockResolvedValue(analysis);
       dryRunQueryMock.mockResolvedValue(dryRun);
-      const { result } = setup(mongoDs, 'select 1');
-      expect(result.current.snapshot()).toEqual({
-        analysis: null,
-        analyzedSql: null,
-        dryRunResult: null,
-        dryRunSql: null,
-        syntax: undefined,
-        rightPanel: 'ai',
-      });
+      const host = hosted(mongoDs);
+      const { result } = host.mount();
 
       act(() => result.current.analyze());
-      await waitFor(() => expect(result.current.hasFreshAnalysis).toBe(true));
+      await waitFor(() => expect(host.state().analysis).toEqual(analysis));
       act(() => result.current.dryRun());
-      await waitFor(() => expect(result.current.dryRunResult).not.toBeNull());
+      await waitFor(() => expect(host.state().dryRunResult).toEqual(dryRun));
       act(() => result.current.setSyntax('json'));
-      expect(result.current.snapshot()).toEqual(kept);
+      expect(host.state()).toEqual(kept);
+      act(() => result.current.setRightPanel('suggestions'));
+      expect(host.state().rightPanel).toBe('suggestions');
     });
 
-    it('drops the old result as soon as a new run starts, and a failed run brings none back', async () => {
-      const { result } = renderHook(
-        () => useQueryAuthoring({ ds: baseDs, sql: 'select 1', onSqlChange: vi.fn(), initial: kept }),
-        { wrapper },
-      );
-      let failAnalysis = (_: Error) => {};
-      let failDryRun = (_: Error) => {};
-      analyzeOnlyMock.mockReturnValue(new Promise((_, reject) => { failAnalysis = reject; }));
-      dryRunQueryMock.mockReturnValue(new Promise((_, reject) => { failDryRun = reject; }));
+    it('delivers a result that arrives after the unmount, and shows the run as going on until then', async () => {
+      let answer = (_: unknown) => {};
+      analyzeOnlyMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      const host = hosted(baseDs);
+      const first = host.mount();
+      act(() => first.result.current.analyze());
+      await waitFor(() => expect(analyzeOnlyMock).toHaveBeenCalled());
+      first.unmount();
 
-      act(() => {
-        result.current.analyze();
-        result.current.dryRun();
-      });
-      await waitFor(() => expect(result.current.analyzing && result.current.dryRunning).toBe(true));
-      expect(result.current.hasFreshAnalysis).toBe(false);
-      expect(result.current.dryRunResult).toBeNull();
+      const second = host.mount();
+      expect(second.result.current.analyzing).toBe(true);
+      expect(second.result.current.canAnalyze).toBe(false);
 
-      await waitFor(() => expect(dryRunQueryMock).toHaveBeenCalled());
-      failAnalysis(new Error('boom'));
-      failDryRun(new Error('boom'));
-      await waitFor(() => expect(result.current.analyzing || result.current.dryRunning).toBe(false));
-      expect(result.current.analysis).toBeNull();
-      expect(result.current.dryRunResult).toBeNull();
+      await act(async () => answer(analysis));
+      await waitFor(() => expect(host.state().analyzing).toBe(false));
+      second.refresh();
+      expect(second.result.current.hasFreshAnalysis).toBe(true);
+      expect(analyzeOnlyMock).toHaveBeenCalledOnce();
     });
+  });
+
+  it('drops the old result as soon as a new run starts, and a failed run brings none back', async () => {
+    analyzeOnlyMock.mockResolvedValue({ risk_level: 'LOW', risk_score: 1, summary: 's', issues: [] });
+    dryRunQueryMock.mockResolvedValue({ supported: true, engine_id: 'pg', duration_ms: 3 });
+    const { result } = setup(baseDs, 'select 1');
+    act(() => {
+      result.current.analyze();
+      result.current.dryRun();
+    });
+    await waitFor(() => expect(result.current.hasFreshAnalysis && !!result.current.dryRunResult).toBe(true));
+
+    let failAnalysis = (_: Error) => {};
+    let failDryRun = (_: Error) => {};
+    analyzeOnlyMock.mockReturnValue(new Promise((_, reject) => { failAnalysis = reject; }));
+    dryRunQueryMock.mockReturnValue(new Promise((_, reject) => { failDryRun = reject; }));
+    act(() => {
+      result.current.analyze();
+      result.current.dryRun();
+    });
+    await waitFor(() => expect(result.current.analyzing && result.current.dryRunning).toBe(true));
+    expect(result.current.hasFreshAnalysis).toBe(false);
+    expect(result.current.dryRunResult).toBeNull();
+
+    await waitFor(() => expect(dryRunQueryMock).toHaveBeenCalledTimes(2));
+    failAnalysis(new Error('boom'));
+    failDryRun(new Error('boom'));
+    await waitFor(() => expect(result.current.analyzing || result.current.dryRunning).toBe(false));
+    expect(result.current.analysis).toBeNull();
+    expect(result.current.dryRunResult).toBeNull();
   });
 });
