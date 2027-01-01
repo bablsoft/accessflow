@@ -3598,6 +3598,9 @@ export interface UserInvitation {
   role: Role | null;
   role_id: string | null;
   role_name: string | null;
+  /** The invited groups that still exist, by name (#1491). */
+  groups: { id: string; name: string }[];
+  /** Worked out by the server: a pending invitation past `expires_at` reads `EXPIRED`. */
   status: InvitationStatus;
   expires_at: string;
   accepted_at: string | null;
@@ -3612,6 +3615,30 @@ export interface InviteUserInput {
   email: string;
   display_name?: string | null;
   role_id: string;
+  /** Needs GROUP_MANAGE; at most 20 (#1491). */
+  group_ids?: string[];
+}
+
+export type BulkInvitationAction = 'RESEND' | 'REVOKE';
+
+export type BulkInvitationActionStatus = 'SUCCESS' | 'NOT_FOUND' | 'INVALID_STATE' | 'FAILED';
+
+export interface BulkInvitationActionInput {
+  /** 1–100 ids. */
+  invitation_ids: string[];
+  action: BulkInvitationAction;
+}
+
+export interface BulkInvitationActionResult {
+  invitation_id: string;
+  status: BulkInvitationActionStatus;
+  error_code?: string;
+  /** Why the row was refused, in the caller's language; absent on success. */
+  error?: string;
+}
+
+export interface BulkInvitationActionResponse {
+  results: BulkInvitationActionResult[];
 }
 
 export interface InvitationPreview {
@@ -3831,6 +3858,8 @@ export interface UserGroup {
   name: string;
   description: string | null;
   member_count: number;
+  /** Every newly created person joins the group once, at creation (#1490). */
+  default_for_new_users: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -3840,11 +3869,13 @@ export type UserGroupPage = PageEnvelope<UserGroup>;
 export interface CreateUserGroupInput {
   name: string;
   description?: string | null;
+  default_for_new_users?: boolean;
 }
 
 export interface UpdateUserGroupInput {
   name?: string;
   description?: string | null;
+  default_for_new_users?: boolean;
 }
 
 export interface UserGroupMember {

@@ -159,7 +159,7 @@ end-to-end, including the SMTP send + email scrape via Mailcrab:
    `POST /api/v1/auth/invitations/{token}/accept` request leaves the browser.
 3. **Happy path** — two browser contexts (admin + invitee). Admin logs in, opens
    the **Invite via email** modal, sends an invitation for a per-run unique
-   address, and asserts the pending-invitations table updates. The spec pulls
+   address, and asserts that it is listed on the **Invitations** tab. The spec pulls
    the token from Mailcrab, the invitee context visits `/invite/{token}`,
    asserts the preview greeting renders ("You have been invited to E2E Test Org
    as ANALYST"), sets a new password, gets redirected to `/login`, and finally
@@ -356,6 +356,13 @@ Backend RBAC (403 on the admin endpoints when called with a non-admin token)
 is covered indirectly by `admin-users-invitations.spec.ts`,
 `admin-users-crud.spec.ts`, and `reviews-self-approval-blocked.spec.ts` — this
 spec stays single-purpose on the React guard.
+
+`tests/admin-users-invitations.spec.ts` walks an invitation through its
+lifecycle on the **Invitations** tab of `/admin/users` (invite, resend, revoke,
+accept) and revokes two selected ones at once. `tests/admin-default-groups.spec.ts`
+(#1493) turns on **Default for new users** on a group, invites someone, and finds
+them among its members. Both are in `SERIAL_SPECS`; the second because a default
+group is joined by every user that another spec creates.
 
 **Deployment governance** (epic AF-682) is covered by six specs, all seeding
 their pipeline through the real admin API and cleaning it up in `afterAll`:

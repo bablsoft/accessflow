@@ -163,6 +163,25 @@ export function systemSmtpSecretRequired(err: unknown): string | null {
   return body?.error === 'SYSTEM_SMTP_SECRET_REQUIRED' && body.detail ? body.detail : null;
 }
 
+const INVITATION_EMAIL_CONFLICTS = [
+  'INVITATION_EMAIL_ALREADY_MEMBER',
+  'DUPLICATE_PENDING_INVITATION',
+];
+
+const conflictDetail = (err: unknown, codes: readonly string[]): string | null => {
+  if (!axios.isAxiosError(err)) return null;
+  const body = (err as AxiosError<ProblemDetail>).response?.data;
+  return body?.error && codes.includes(body.error) && body.detail ? body.detail : null;
+};
+
+/** The server's message when an invitation is refused because of its email address (#1491). */
+export const invitationEmailConflict = (err: unknown): string | null =>
+  conflictDetail(err, INVITATION_EMAIL_CONFLICTS);
+
+/** The server's message when a SCIM-managed group cannot be a default group (#1490). */
+export const groupDefaultConflict = (err: unknown): string | null =>
+  conflictDetail(err, ['USER_GROUP_DEFAULT_SCIM_MANAGED']);
+
 export function isTotpRequiredError(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
   const ax = err as AxiosError<ProblemDetail>;

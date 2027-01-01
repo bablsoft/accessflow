@@ -1890,8 +1890,8 @@ single entry, and `visibleNavItem(user, t, id)` returns it.
 ### List state and column chooser (#1506)
 
 The queries list (filters, page), the audit log (filters, sort, page), the users list (text search,
-page) and the Queries tab of the review hub (sort, page) keep their state in the URL, so a reload,
-back navigation and a pasted link restore it.
+page), the invitations list (status, text search, page) and the Queries tab of the review hub (sort,
+page) keep their state in the URL, so a reload, back navigation and a pasted link restore it.
 
 - **`useListUrlState(spec)`** returns `{ values, set, reset, spec, freshEntry }`; the last two are for
   [saved views](#saved-views-1507). `spec` is a constant outside the
@@ -2435,7 +2435,13 @@ the page already loaded.
 
 ### User invitations on `/admin/users`
 
-The primary action button is now a `Dropdown.Button` — the default click sends an email invitation (`POST /admin/users/invitations`), while the dropdown menu still exposes the legacy "Create with password" path (`POST /admin/users`). A **Pending invitations** table below the user list shows invitations and exposes per-row resend / revoke actions (`POST /admin/users/invitations/{id}/resend`, `DELETE /admin/users/invitations/{id}`).
+The primary action button is a `Dropdown.Button` — the default click sends an email invitation (`POST /admin/users/invitations`), while the dropdown menu still exposes the "Create with password" path (`POST /admin/users`).
+
+The page has two tabs (#1493), deep-linkable as `?tab=users` (the default) and `?tab=invitations`: `pages/admin/users/UsersTab.tsx` and `InvitationsTab.tsx`. Both lists keep `q` and `page` in the URL under the same names, so only the open tab is mounted (`destroyOnHidden`) and switching tabs keeps nothing but `tab`.
+
+**Invitations tab.** A server-paginated list of every invitation, newest first, with its status (*Pending*, *Expired*, *Accepted*, *Revoked*), role and groups. `status`, `q` (email) and `page` are server-side. No `sort` is sent, because the endpoint's default carries the tie-breaker. Each row can be resent (`POST …/invitations/{id}/resend`) or revoked (`DELETE …/invitations/{id}`) while it is pending or expired. Only such rows can be selected, and **Resend selected** / **Revoke selected** cover the selected rows on the current page (`POST …/invitations/bulk-action`). If the server skips some of them, an alert above the table names each with its reason; the reasons are not put in the rows, because a skipped row may be gone after the refetch. The list is refetched after a failed bulk call too: a proxy can time out while the server still finishes the batch.
+
+**Invite modal** (`InviteByEmailModal.tsx`). **Groups** (at most 20, matching the backend) is shown only with `GROUP_MANAGE`, which the server requires for a non-empty `group_ids` and for the group list itself. Below the field are the names of the [default groups](05-backend.md#default-groups-for-new-users-1490) that the person joins in any case. The two 409s about the address (`INVITATION_EMAIL_ALREADY_MEMBER`, `DUPLICATE_PENDING_INVITATION`) show on the email field and the modal stays open.
 
 The **Edit user** modal includes an **Attributes** key/value editor (AF-380, a `Form.List`) bound to `users.attributes`. Current values are loaded via `GET /admin/users/{id}/attributes` (`getUserAttributes`) and saved through the existing `PUT /admin/users/{id}` with the `attributes` field. These attributes resolve in row-security predicates as `:user.<key>` (up to 50 entries; key ≤ 128, value ≤ 512 chars — validation parity with the backend).
 
@@ -2445,7 +2451,10 @@ Every user row's action menu has a **Data usage** item (#942) that opens `compon
 
 `GroupsListPage` (`/admin/groups`, lazy, admin-only) is a paginated `<Table>` of the org's user
 groups (name → link to detail, description, `member_count`, `created_at`) with create / edit
-(`Modal` + `Form`, `name` `1–128`, `description` `max 512`) and `Popconfirm` delete. Clicking a
+(`Modal` + the shared `GroupFormFields.tsx`: `name` `1–128`, `description` `max 512`, and the
+**Default for new users** switch, `default_for_new_users`) and `Popconfirm` delete. A default group
+carries a tag in the list and on its detail page. The server refuses to mark a group that an identity
+provider manages over SCIM (409 `USER_GROUP_DEFAULT_SCIM_MANAGED`); the reason shows on the switch. Clicking a
 group name opens `GroupDetailPage` (`/admin/groups/:id`): a members `<Table>` (email, display
 name, a `source` tag — `MANUAL` blue / `IDP` gold — and `joined_at`) with **Add member** (a
 searchable user `Select` filtered to active non-members) and per-row remove. API access lives in

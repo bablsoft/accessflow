@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "Էլ. փոստը պարտադիր է։",
-      "role_required": "Դերը պարտադիր է։"
+      "role_required": "Դերը պարտադիր է։",
+      "groups_max": "Ընտրեք առավելագույնը {{max}} խումբ։"
     },
     "slack": {
       "app_id_required": "Հավելվածի ID-ն պարտադիր է",
@@ -2224,7 +2225,6 @@
       "invite_email_modal_title": "Հրավիրել գործընկերոջ",
       "invite_email_submit": "Ուղարկել հրավեր",
       "invite_email_success": "Հրավերի նամակն ուղարկված է",
-      "invitations_title": "Սպասող հրավերներ",
       "invite_status": "Կարգավիճակ",
       "invite_expires_at": "Ավարտվում է",
       "invite_resend": "Կրկին ուղարկել",
@@ -2242,7 +2242,36 @@
       "filter_all_principals": "Անձինք և ծառայողական հաշիվներ",
       "filter_principal_humans": "Միայն անձինք",
       "filter_principal_service_accounts": "Միայն ծառայողական հաշիվներ",
-      "service_account_hint": "Կառավարեք այս ինքնությունը Ծառայողական հաշիվներ բաժնից։"
+      "service_account_hint": "Կառավարեք այս ինքնությունը Ծառայողական հաշիվներ բաժնից։",
+      "tab_users": "Օգտատերեր",
+      "invitations": {
+        "tab": "Հրավերներ",
+        "search_placeholder": "Որոնել էլ. փոստ…",
+        "filter_status": "Զտել ըստ կարգավիճակի",
+        "filter_all_statuses": "Բոլոր կարգավիճակները",
+        "count": "Հրավերներ՝ {{count}}",
+        "col_invited_on": "Հրավիրվել է",
+        "row_actions": "Գործողություններ {{email}}-ի համար",
+        "select_row": "Ընտրել {{email}}",
+        "selected": "Ընտրված է՝ {{count}}",
+        "resend_selected": "Կրկին ուղարկել ընտրվածները",
+        "revoke_selected": "Հետ կանչել ընտրվածները",
+        "clear_selection": "Մաքրել ընտրությունը",
+        "bulk_resent": "Կրկին ուղարկված հրավերներ՝ {{count}}",
+        "bulk_revoked": "Հետ կանչված հրավերներ՝ {{count}}",
+        "bulk_resend_summary": "Կրկին ուղարկված՝ {{done}} · Բաց թողնված՝ {{skipped}}",
+        "bulk_revoke_summary": "Հետ կանչված՝ {{done}} · Բաց թողնված՝ {{skipped}}",
+        "bulk_revoke_confirm_title": "Հետ կանչե՞լ ընտրված հրավերները։",
+        "bulk_revoke_confirm_body": "Ընտրված է՝ {{count}}։ Դրանց հրավերի հղումներն այլևս չեն աշխատի։",
+        "load_error": "Չհաջողվեց բեռնել հրավերները",
+        "empty_title": "Հրավերներ դեռ չկան",
+        "empty_description": "Հրավիրեք մարդկանց էլ. փոստով։ Նրանց հրավերները կերևան այստեղ, նաև ընդունվելուց հետո։",
+        "empty_filtered": "Ձեր որոնմանը կամ զտիչին համապատասխանող հրավեր չկա։",
+        "label_groups": "Խմբեր",
+        "groups_placeholder": "Ոչ պարտադիր",
+        "groups_default_hint": "Միանում է նաև լռելյայն խմբերին՝ {{groups}}",
+        "groups_load_error": "Չհաջողվեց բեռնել խմբերը, ուստի կարելի է ուղարկել միայն առանց խմբերի հրավեր։ {{reason}}"
+      }
     },
     "audit": {
       "title": "Աուդիտի մատյան",
@@ -2976,7 +3005,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "Ծառայողական հաշիվ"
+      "member_service_account_hint": "Ծառայողական հաշիվ",
+      "default_label": "Լռելյայն նոր օգտատերերի համար",
+      "default_hint": "Նոր օգտատերերը միանում են այս խմբին ստեղծվելու պահին։ Գոյություն ունեցող օգտատերերը չեն փոխվում։ Խուսափեք այն խմբերից, որոնք նշանակում է նաև ինքնության մատակարարը։"
     },
     "datasource_health": {
       "title": "Տվյալների աղբյուրների վիճակ",
