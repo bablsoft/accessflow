@@ -223,15 +223,16 @@ test.describe.serial('datasource create wizard — failure paths', () => {
     await expect(page.getByRole('button', { name: 'Test connection' })).toHaveCount(0);
   });
 
-  test('non-admin (ANALYST) visiting /datasources/new is redirected to their role home', async ({ page }) => {
+  test('non-admin (ANALYST) visiting /datasources/new sees the no-access screen', async ({ page }) => {
     await login(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
     await page.goto('/datasources/new');
 
-    // AuthGuard with requireRole="ADMIN" replaces the wizard with a
-    // <Navigate to={homePathForRole(role)} replace /> when the logged-in user isn't an
-    // admin — /dashboard for a non-auditor. The redirect is silent — no 403 page.
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 10_000 });
+    // AuthGuard shows the no-access screen in place of the wizard (#1510).
+    await expect(
+      page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/datasources\/new$/);
 
     // Sanity check: the wizard's page title ("Add datasource", i18n key
     // datasources.create.title) must NOT be rendered.

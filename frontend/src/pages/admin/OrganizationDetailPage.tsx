@@ -17,7 +17,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Page, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   getOrganization,
   getOrganizationUsage,
@@ -54,6 +55,8 @@ export function OrganizationDetailPage() {
     queryFn: () => getOrganization(id),
     enabled: !!id,
   });
+
+  const loadFailure = useLoadFailure(orgQuery);
 
   const usageQuery = useQuery({
     queryKey: organizationKeys.usage(id),
@@ -99,21 +102,18 @@ export function OrganizationDetailPage() {
     });
   };
 
-  if (orgQuery.isLoading) {
-    return <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />;
-  }
-  if (orgQuery.isError || !orgQuery.data) {
+  if (!orgQuery.data && loadFailure) {
     return (
-      <EmptyState
-        title={t('admin.organizations.load_error')}
-        description={organizationErrorMessage(orgQuery.error)}
-        action={
-          <Button onClick={() => navigate('/admin/organizations')}>
-            {t('admin.organizations.back_to_list')}
-          </Button>
-        }
+      <DetailLoadErrorPage
+        docsAnchor="cfg-organizations"
+        title={t('admin.organizations.title')}
+        failure={loadFailure}
+        backTo="/admin/organizations"
       />
     );
+  }
+  if (!orgQuery.data) {
+    return <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />;
   }
 
   const org = orgQuery.data;

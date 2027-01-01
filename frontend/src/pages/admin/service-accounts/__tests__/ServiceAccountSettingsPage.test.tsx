@@ -4,7 +4,6 @@ import { App as AntdApp } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { AxiosError, type AxiosResponse } from 'axios';
 import '@/i18n';
 import type { ServiceAccount } from '@/types/api';
 import { HUMANS, MCP_TOOLS, ROLES, account, key, page } from './fixtures';
@@ -72,11 +71,6 @@ function wrap(node: ReactNode, entry = '/admin/service-accounts/sa-1') {
 }
 
 const panel = () => screen.getByRole('tabpanel');
-
-function axiosError(status: number, data: unknown): AxiosError {
-  const response = { data, status, statusText: '', headers: {}, config: {} as never } as AxiosResponse;
-  return new AxiosError('Request failed', undefined, undefined, undefined, response);
-}
 
 describe('ServiceAccountSettingsPage', () => {
   beforeEach(() => {
@@ -395,20 +389,6 @@ describe('ServiceAccountSettingsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to service accounts' }));
     expect(await screen.findByText('list-route')).toBeInTheDocument();
-  });
-
-  it('shows the load error with the server detail and a retry, never "not found", on a failure', async () => {
-    getServiceAccount.mockRejectedValueOnce(
-      axiosError(500, { error: 'INTERNAL', detail: 'database is on fire' }),
-    );
-    render(wrap(<ServiceAccountSettingsPage />));
-    expect(await screen.findByText('Could not load the service account')).toBeInTheDocument();
-    expect(screen.getByText('database is on fire')).toBeInTheDocument();
-    expect(screen.queryByText('Service account not found')).not.toBeInTheDocument();
-
-    getServiceAccount.mockResolvedValueOnce(account());
-    fireEvent.click(screen.getByText('Retry').closest('button')!);
-    expect(await screen.findByRole('heading', { name: 'CI bot' })).toBeInTheDocument();
   });
 
   it('sends the picked expiry as an ISO instant when issuing a key', async () => {

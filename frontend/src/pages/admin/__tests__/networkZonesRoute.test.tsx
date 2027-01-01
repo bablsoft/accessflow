@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useSetupStore } from '@/store/setupStore';
 import type { AuthUser } from '@/api/auth';
 import { App } from '@/App';
+import '@/i18n';
 
 vi.mock('@/layouts/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
 vi.mock('@/pages/admin/NetworkZonesPage', () => ({
@@ -56,11 +57,12 @@ describe('network zones route', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/admin/network-zones');
   });
 
-  it('sends anyone else home, including an SSO_CONFIGURE holder', async () => {
+  it('shows anyone else the no-access screen, including an SSO_CONFIGURE holder', async () => {
     useAuthStore.setState({ user: user(['SSO_CONFIGURE']) });
     renderAt('/admin/network-zones');
 
-    expect(await screen.findByTestId('location')).not.toHaveTextContent('/admin/network-zones');
+    expect(await screen.findByText("You don't have access to this page")).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/admin/network-zones');
     expect(screen.queryByText('network zones page')).not.toBeInTheDocument();
   });
 });

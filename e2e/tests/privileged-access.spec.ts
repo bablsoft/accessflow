@@ -12,7 +12,7 @@
 //   3. An analyst whose only access is an ordinary can_read grant does NOT appear.
 //   4. The page renders through the real API from the sidebar, and its filters reach the
 //      request as query parameters.
-//   5. An analyst is redirected away — the route is gated on the report permissions.
+//   5. An analyst sees the no-access screen — the route is gated on the report permissions.
 //
 // Runs in the `parallel` project: every assertion is `user_id`-scoped on the seeded admin or
 // a run-unique user, so concurrent specs adding their own admins or grants cannot flip it.
@@ -176,15 +176,17 @@ test.describe.serial('privileged-access report (#968)', () => {
     }
   });
 
-  test('an analyst is redirected away from the report', async ({ browser }) => {
+  test('an analyst sees the no-access screen instead of the report', async ({ browser }) => {
     const ctx = await browser.newContext();
     try {
       const page = await ctx.newPage();
       await login(page, plainEmail, ANALYST_PASSWORD);
       await page.goto(ROUTE);
 
-      // AuthGuard sends an unauthorized user to their home path rather than showing a 403.
-      await expect(page).not.toHaveURL(new RegExp(`${ROUTE}$`), { timeout: 15_000 });
+      await expect(
+        page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(page).toHaveURL(new RegExp(`${ROUTE}$`));
     } finally {
       await ctx.close();
     }

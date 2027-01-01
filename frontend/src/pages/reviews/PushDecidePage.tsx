@@ -5,10 +5,11 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { SqlBlock } from '@/components/common/SqlBlock';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
 import { RiskPill } from '@/components/common/RiskPill';
-import { EmptyState } from '@/components/common/EmptyState';
 import { useAuthStore } from '@/store/authStore';
 import { getQuery, queryKeys } from '@/api/queries';
 import { decideFromPush, reviewKeys, type PushDecision } from '@/api/reviews';
@@ -35,11 +36,13 @@ export default function PushDecidePage() {
 
   const usesTotp = user?.totp_enabled ?? false;
 
-  const { data: query, isLoading, isError } = useQuery({
+  const queryQuery = useQuery({
     queryKey: queryKeys.detail(id ?? ''),
     queryFn: () => getQuery(id ?? ''),
     enabled: Boolean(id),
   });
+  const query = queryQuery.data;
+  const loadFailure = useLoadFailure(queryQuery);
 
   const isOwnQuery = Boolean(query && user && query.submitted_by.id === user.id);
   const notPending = Boolean(query && query.status !== 'PENDING_REVIEW');
@@ -67,10 +70,8 @@ export default function PushDecidePage() {
   return (
     <div className="u-p-4 u-mx-auto" style={{ maxWidth: 520 }}>
       <PageHeader title={t('reviews.decide.title')} subtitle={t('reviews.decide.subtitle')} />
-      {isLoading && <Skeleton active paragraph={{ rows: 6 }} />}
-      {isError && (
-        <EmptyState title={t('reviews.decide.not_found')} />
-      )}
+      {!query && !loadFailure && <Skeleton active paragraph={{ rows: 6 }} />}
+      {!query && loadFailure && <DetailLoadError failure={loadFailure} backTo="/reviews" />}
       {query && (
         <Card>
           <Space orientation="vertical" size="middle" className="u-w-full">

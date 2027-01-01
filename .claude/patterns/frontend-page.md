@@ -103,6 +103,10 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 - [ ] A failed read shows `<LoadError>` with **Retry**, never an empty list
       (`QueryListPage.tsx`). Where a WebSocket event invalidates the query, take the failure from
       `useLoadFailure(query)` (`src/hooks/useLoadFailure.ts`), not from `isError`.
+- [ ] A detail page whose item cannot be read shows `DetailLoadError`
+      (`src/components/common/DetailLoadError.tsx`, or `DetailLoadErrorPage` when its header needs the
+      item): a 404 is the shared "does not exist, or you do not have access to it", anything else is
+      `LoadError`. Never word a 500 as "not found", and never return `null`.
 - [ ] Config only via `getApiBaseUrl()` / `getWsUrl()` from `src/config/runtimeConfig.ts:15`.
 - [ ] All requests through `src/api/client.ts` — never a bare `fetch`.
 - [ ] New user-facing flow → an `e2e/tests/` spec in the same PR ([e2e-spec.md](e2e-spec.md)).

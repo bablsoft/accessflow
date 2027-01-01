@@ -9,7 +9,6 @@ import {
   PlayCircleOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
-import { isAxiosError } from 'axios';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,6 +16,8 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, GroupedTabs, Page, Section, groupedTabId, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { BytesInput } from '@/components/common/BytesInput';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { StatusPill } from '@/components/common/StatusPill';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
@@ -129,6 +130,8 @@ export function DatasourceSettingsPage() {
     retry: false,
   });
 
+  const loadFailure = useLoadFailure(dsQuery);
+
   const permissionsQuery = useQuery({
     queryKey: id ? datasourceKeys.permissions(id) : ['datasources', 'permissions', 'idle'],
     queryFn: () => listPermissions(id!),
@@ -219,27 +222,20 @@ export function DatasourceSettingsPage() {
     });
   };
 
-  if (dsQuery.isLoading) {
+  if (!dsQuery.data && loadFailure) {
+    return (
+      <DetailLoadErrorPage
+        docsAnchor="cfg-datasources"
+        title={t('datasources.list.title')}
+        failure={loadFailure}
+        backTo="/datasources"
+      />
+    );
+  }
+  if (!dsQuery.data) {
     return (
       <div className="u-p-10 u-text-center">
         <div className="muted">{t('datasources.settings.loading')}</div>
-      </div>
-    );
-  }
-
-  if (dsQuery.isError || !dsQuery.data) {
-    const status = isAxiosError(dsQuery.error) ? dsQuery.error.response?.status : undefined;
-    const isNotFound = status === 404;
-    return (
-      <div className="u-p-10 u-text-center">
-        <div className="muted">
-          {isNotFound
-            ? t('datasources.settings.not_found_message')
-            : t('datasources.settings.load_error')}
-        </div>
-        <Button onClick={() => navigate('/datasources')} className="u-mt-3">
-          {t('datasources.settings.back_to_list')}
-        </Button>
       </div>
     );
   }

@@ -50,13 +50,16 @@ test.describe.serial('Scheduled jobs monitor (#923)', () => {
     await expect(drawer.getByText('Could not load the execution history')).toHaveCount(0);
   });
 
-  test('org admin who is not a platform admin has no nav entry and is redirected', async ({ page }) => {
+  test('org admin who is not a platform admin has no nav entry and no access', async ({ page }) => {
     await login(page, ORG_ADMIN_EMAIL, ORG_ADMIN_PASSWORD);
 
     await expect(page.getByRole('link', { name: /Scheduled jobs/ })).toHaveCount(0);
 
     await page.goto('/admin/jobs');
-    await page.waitForURL('**/dashboard', { timeout: 10_000 });
+    await expect(
+      page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/admin\/jobs$/);
     await expect(page.getByRole('heading', { name: 'Scheduled jobs' })).toHaveCount(0);
   });
 });

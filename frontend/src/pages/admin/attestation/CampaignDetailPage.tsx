@@ -12,6 +12,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Pill } from '@/components/common/Pill';
 import { Avatar } from '@/components/common/Avatar';
@@ -60,6 +62,8 @@ export default function CampaignDetailPage() {
     enabled: !!id,
   });
 
+  const loadFailure = useLoadFailure(campaignQuery);
+
   const itemFilters: CampaignItemsFilters = useMemo(
     () => ({ page, size: PAGE_SIZE }),
     [page],
@@ -107,21 +111,18 @@ export default function CampaignDetailPage() {
   const campaign = campaignQuery.data;
   const items = itemsQuery.data?.content ?? [];
 
-  if (campaignQuery.isLoading) {
-    return <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />;
-  }
-  if (campaignQuery.isError || !campaign) {
+  if (!campaign && loadFailure) {
     return (
-      <EmptyState
-        title={t('attestation.detail.load_error')}
-        description={adminErrorMessage(campaignQuery.error)}
-        action={
-          <Button onClick={() => navigate('/admin/attestation')}>
-            {t('attestation.detail.back')}
-          </Button>
-        }
+      <DetailLoadErrorPage
+        docsAnchor="cfg-attestation"
+        title={t('attestation.list.title')}
+        failure={loadFailure}
+        backTo="/admin/attestation"
       />
     );
+  }
+  if (!campaign) {
+    return <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />;
   }
 
   const statusColor = attestationCampaignStatusColor(campaign.status);

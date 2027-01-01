@@ -11,7 +11,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   aiConfigKeys,
   getAiConfig,
@@ -87,6 +88,7 @@ export default function AiConfigEditPage() {
     },
     enabled: Boolean(id),
   });
+  const loadFailure = useLoadFailure(cfgQuery);
 
   useEffect(() => {
     if (cfgQuery.data) {
@@ -172,15 +174,17 @@ export default function AiConfigEditPage() {
     }
   };
 
-  if (cfgQuery.isLoading || !cfgQuery.data) {
-    if (cfgQuery.isError) {
-      return (
-        <EmptyState
-          title={t('admin.ai_configs.load_error')}
-          description={adminErrorMessage(cfgQuery.error)}
-        />
-      );
-    }
+  if (!cfgQuery.data && loadFailure) {
+    return (
+      <DetailLoadErrorPage
+        docsAnchor="cfg-ai"
+        title={t('admin.ai_configs.title')}
+        failure={loadFailure}
+        backTo="/admin/ai-configs"
+      />
+    );
+  }
+  if (!cfgQuery.data) {
     return (
       <div className="u-p-gutter">
         <Skeleton active paragraph={{ rows: 8 }} />

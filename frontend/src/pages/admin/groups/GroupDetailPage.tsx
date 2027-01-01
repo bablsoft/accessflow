@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
   addGroupMember,
@@ -44,6 +46,8 @@ export function GroupDetailPage() {
     queryFn: () => getGroup(id!),
     enabled: !!id,
   });
+
+  const loadFailure = useLoadFailure(groupQuery);
 
   const membersQuery = useQuery({
     queryKey: groupKeys.members(id ?? ''),
@@ -145,7 +149,16 @@ export function GroupDetailPage() {
     },
   ];
 
-  if (!id) return null;
+  if (!groupQuery.data && loadFailure) {
+    return (
+      <DetailLoadErrorPage
+        docsAnchor="cfg-groups"
+        title={t('admin.groups.title')}
+        failure={loadFailure}
+        backTo="/admin/groups"
+      />
+    );
+  }
 
   return (
     <>
@@ -168,18 +181,20 @@ export function GroupDetailPage() {
             <Button onClick={() => navigate('/admin/groups')}>
               {t('common.back')}
             </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setAddOpen(true)}
-            >
-              {t('admin.groups.add_member')}
-            </Button>
+            {groupQuery.data && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => setAddOpen(true)}
+              >
+                {t('admin.groups.add_member')}
+              </Button>
+            )}
           </Space>
         }
       />
 
-      {membersQuery.isLoading ? (
+      {!groupQuery.data || membersQuery.isLoading ? (
         <Skeleton active />
       ) : (membersQuery.data?.length ?? 0) === 0 ? (
         <EmptyState

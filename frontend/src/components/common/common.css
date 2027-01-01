@@ -16,8 +16,9 @@
   font-size: var(--text-xl);
 }
 .af-empty-title {
+  font-size: inherit;
   font-weight: 600;
-  margin-bottom: var(--sp-1);
+  margin: 0 0 var(--sp-1);
 }
 .af-empty-description {
   font-size: var(--text-sm);

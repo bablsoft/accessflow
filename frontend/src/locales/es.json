@@ -56,6 +56,25 @@
     "unsaved_close_body": "Lo que has escrito aquí no se ha guardado. Si cierras ahora, se perderá.",
     "unsaved_hint": "Cambios sin guardar"
   },
+  "route_status": {
+    "not_found": {
+      "title": "Página no encontrada",
+      "description": "Esta dirección no corresponde a ninguna página de AccessFlow. Comprueba si hay errores al escribirla o busca lo que necesitas."
+    },
+    "forbidden": {
+      "title": "No tienes acceso a esta página",
+      "description": "Tu rol no incluye esta área. Pide ayuda a un administrador si la necesitas."
+    },
+    "resource": {
+      "title": "No encontrado",
+      "description": "Este elemento no existe o no tienes acceso a él.",
+      "back": "Volver a la lista"
+    },
+    "load_error": "No se pudo cargar esta página",
+    "go_home": "Ir al inicio",
+    "go_back": "Volver atrás",
+    "open_search": "Abrir la búsqueda"
+  },
   "nav": {
     "editor": "Editor SQL",
     "queries": "Historial de consultas",
@@ -861,8 +880,6 @@
       "metadata_title": "Metadatos",
       "linked_tickets_title": "Tickets vinculados",
       "linked_tickets_status": "Estado: {{status}}",
-      "not_found_message": "Consulta no encontrada.",
-      "back_to_history": "Volver al historial",
       "cancel_query": "Cancelar consulta",
       "cancel_confirm_title": "¿Cancelar esta consulta?",
       "cancel_confirm_body": "La consulta se marcará como CANCELADA y se eliminará de la cola de revisión. Esta acción no se puede deshacer.",
@@ -1123,8 +1140,7 @@
       "approved": "Consulta aprobada",
       "rejected": "Consulta rechazada",
       "own_query": "No puedes revisar tu propia consulta.",
-      "not_pending": "Esta consulta ya no está pendiente de revisión.",
-      "not_found": "Consulta no encontrada."
+      "not_pending": "Esta consulta ya no está pendiente de revisión."
     },
     "col_delegated": "Delegado",
     "delegated": "Delegado",
@@ -1554,8 +1570,6 @@
       "activity_col_when": "Cuándo",
       "activity_empty": "Aún no se han enviado consultas contra esta fuente de datos.",
       "activity_load_error": "No se pudieron cargar las consultas recientes",
-      "not_found_message": "Fuente de datos no encontrada.",
-      "back_to_list": "Volver a la lista",
       "tab_masking": "Enmascaramiento · {{count}}",
       "masking": {
         "title": "Políticas de enmascaramiento",
@@ -3551,8 +3565,6 @@
       "review_role_warning": "Este rol puede aprobar solicitudes. Una cuenta de servicio con él se convierte en aprobador elegible: un agente podría aprobar lo que otro agente envió.",
       "settings": {
         "back": "Volver a cuentas de servicio",
-        "load_error": "No se pudo cargar la cuenta de servicio",
-        "not_found": "Cuenta de servicio no encontrada",
         "bootstrap_banner_title": "Gestionada por la configuración de bootstrap",
         "bootstrap_banner_body": "Esta cuenta está declarada por ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_<n>_{EMAIL, DISPLAY_NAME, ROLE, API_KEY_NAME, API_KEY}. Su correo, nombre, rol y clave declarada son de solo lectura aquí y solo cambian en esa configuración; todo lo demás sigue siendo editable.",
         "tab_overview": "Resumen",
@@ -5858,8 +5870,6 @@
     },
     "detail": {
       "subtitle": "Detalle de la campaña",
-      "back": "Volver a campañas",
-      "load_error": "No se pudo cargar la campaña",
       "open_now": "Abrir ahora",
       "open_success": "Campaña abierta",
       "cancel": "Cancelar campaña",
@@ -6510,7 +6520,6 @@
       "scheduled": "Programado",
       "truncated": "Truncado",
       "previewTruncated": "Se muestra una vista previa limitada de la respuesta. Use «Descargar respuesta completa» para obtener el cuerpo completo.",
-      "notFound": "Solicitud no encontrada",
       "submitter": "Remitente",
       "filterAllSubmitters": "Todos los remitentes",
       "traceId": "ID de traza",
@@ -7056,7 +7065,6 @@
     },
     "detail": {
       "title": "Request group",
-      "notFound": "Request group not found.",
       "status": "Status",
       "risk": "Aggregate risk",
       "members": "Steps",
@@ -7145,7 +7153,6 @@
     },
     "detail": {
       "subtitle": "Pipeline {{pipeline}}",
-      "notFound": "Conjunto de cambios no encontrado",
       "editDetails": "Editar detalles",
       "updated": "Conjunto de cambios actualizado",
       "updateError": "No se pudo actualizar el conjunto de cambios",
@@ -7305,7 +7312,6 @@
       "versionFilterPlaceholder": "Versión exacta",
       "countLabel": "{{total}} despliegues",
       "empty": "Aún no hay solicitudes de despliegue",
-      "notFound": "Solicitud de despliegue no encontrada",
       "verificationTag": "verificación {{status}}"
     },
     "detail": {
@@ -7452,8 +7458,6 @@
       "emptyDescription": "En cuanto se ejecute un despliegue, la versión que deje en cada entorno aparecerá aquí.",
       "emptyFiltered": "Ningún entorno coincide con estos filtros",
       "tabEmpty": "Aún no hay entornos: añada uno en la pestaña Entornos",
-      "notFound": "Pipeline no encontrado",
-      "notFoundDescription": "Este pipeline no existe o usted no tiene acceso a él.",
       "upToDate": "Al día",
       "driftBehind": "Por detrás de la última",
       "driftNeverDeployed": "Nunca desplegado",
@@ -7566,7 +7570,6 @@
       "deleteConfirmTitle": "¿Eliminar este pipeline?",
       "deleteConfirmBody": "Se eliminarán sus entornos, concesiones y ventanas de congelación asociadas, y las ejecuciones de CI ya no podrán resolverlo.",
       "empty": "Aún no hay pipelines de despliegue",
-      "notFound": "Pipeline no encontrado",
       "openSettings": "Configuración"
     },
     "settings": {

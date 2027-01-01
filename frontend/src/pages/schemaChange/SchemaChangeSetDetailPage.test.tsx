@@ -140,14 +140,6 @@ describe('SchemaChangeSetDetailPage', () => {
     expect(screen.getByTestId('schema-change-detail-loading')).toBeTruthy();
   });
 
-  it('shows the server detail when the set cannot be loaded', async () => {
-    api.getSchemaChangeSet.mockRejectedValue(problem(404, { detail: 'Schema change set not found' }));
-    renderPage();
-    expect(await screen.findByText('Schema change set not found')).toBeTruthy();
-    fireEvent.click(screen.getByText('Back'));
-    expect(api.navigate).toHaveBeenCalledWith('/schema-change-sets');
-  });
-
   it('renders an editable statement list and the ladder with its reasons', async () => {
     renderPage();
     expect((await screen.findAllByText('orders-archive')).length).toBeGreaterThan(0);

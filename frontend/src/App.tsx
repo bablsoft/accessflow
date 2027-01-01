@@ -4,6 +4,7 @@ import { App as AntdApp } from 'antd';
 import { SessionConfirmCloser } from '@/components/auth/SessionConfirmCloser';
 import { SessionQueryProvider } from '@/components/auth/SessionQueryProvider';
 import { AuthGuard } from '@/components/common/AuthGuard';
+import { NotFoundPage } from '@/components/common/RouteStatus';
 import { MessageBridgeBinder } from '@/components/common/MessageBridgeBinder';
 import { NavigationBridgeBinder } from '@/components/common/NavigationBridgeBinder';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -992,8 +993,9 @@ export function App() {
               </AuthGuard>
             }
           />
+          {/* Inside the guard, so an unknown path shows the app shell, or /login when signed out. */}
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
-        <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
     </AntdApp>
   );
