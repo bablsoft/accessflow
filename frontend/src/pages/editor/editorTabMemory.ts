@@ -16,8 +16,6 @@ export interface EditorTabMemory extends AuthoringState {
   submissionReason: SubmissionReason;
   /** The last refused submission (#1450), kept with the statement it was about. */
   refusal: { denial: DatasourceAccessDenial; sql: string } | null;
-  /** A submission is on its way, also when the tab was left meanwhile. */
-  submitting: boolean;
   /** Why `?resubmit=` filled nothing in. */
   resubmitProblem: { error: unknown } | null;
 }
@@ -30,6 +28,5 @@ export const EMPTY_TAB_MEMORY: EditorTabMemory = {
   recurrenceUntil: null,
   submissionReason: 'USER_SUBMITTED',
   refusal: null,
-  submitting: false,
   resubmitProblem: null,
 };

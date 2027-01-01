@@ -18,14 +18,19 @@ export function TextToSqlBar({ datasourceId, onGenerated }: TextToSqlBarProps) {
 
   const mutation = useMutation({
     mutationFn: () => generateSql({ datasource_id: datasourceId, prompt: prompt.trim() }),
-    onSuccess: (res) => {
-      onGenerated(res.sql, res.syntax);
-      message.success(t('editor.text_to_sql.success'));
-    },
-    onError: (err) => {
-      message.error(textToSqlErrorMessage(err));
-    },
   });
+  // Callbacks of this call, not of the mutation: they are dropped when the bar is gone. An answer
+  // that comes after another tab was opened must not replace what has been typed since (#1498).
+  const generate = () =>
+    mutation.mutate(undefined, {
+      onSuccess: (res) => {
+        onGenerated(res.sql, res.syntax);
+        message.success(t('editor.text_to_sql.success'));
+      },
+      onError: (err) => {
+        message.error(textToSqlErrorMessage(err));
+      },
+    });
 
   const canGenerate = prompt.trim().length > 0 && !mutation.isPending;
 
@@ -49,14 +54,14 @@ export function TextToSqlBar({ datasourceId, onGenerated }: TextToSqlBarProps) {
           onPressEnter={(e) => {
             if (!e.shiftKey && canGenerate) {
               e.preventDefault();
-              mutation.mutate();
+              generate();
             }
           }}
         />
         <Button
           icon={mutation.isPending ? <LoadingOutlined /> : <RobotOutlined />}
           disabled={!canGenerate}
-          onClick={() => mutation.mutate()}
+          onClick={generate}
         >
           {mutation.isPending
             ? t('editor.text_to_sql.generating')

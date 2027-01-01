@@ -38,7 +38,9 @@ function newTabId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function newTab(seed: Partial<EditorTabContent> = {}): EditorTab {
+type TabSeed = Partial<Omit<EditorTab, 'id'>>;
+
+function newTab(seed: TabSeed = {}): EditorTab {
   return {
     id: newTabId(),
     title: null,
@@ -85,7 +87,7 @@ export function addTab(
 export function replaceTab(
   state: EditorTabsState,
   id: string,
-  seed: Partial<EditorTabContent>,
+  seed: TabSeed,
 ): EditorTabsState {
   if (!state.tabs.some((tab) => tab.id === id)) return state;
   const fresh = newTab(seed);
@@ -94,8 +96,8 @@ export function replaceTab(
 
 /**
  * Opens a query that comes from outside the editor: in the active tab when that is blank, else in a
- * new one. `null` at the cap, where something would have to give way. Content that names no
- * datasource is for the one the user was working on.
+ * new one, else in another blank one. `null` when something would have to give way. Content that
+ * names no datasource is for the one the user was working on.
  */
 export function openInTab(
   state: EditorTabsState,
@@ -103,8 +105,10 @@ export function openInTab(
 ): EditorTabsState | null {
   const active = activeTab(state);
   const seed = { datasourceId: active.datasourceId, ...content };
-  if (isTabBlank(active)) return replaceTab(state, active.id, seed);
-  return state.tabs.length < EDITOR_TABS_MAX ? addTab(state, seed) : null;
+  if (!isTabBlank(active) && state.tabs.length < EDITOR_TABS_MAX) return addTab(state, seed);
+  const blank = isTabBlank(active) ? active : state.tabs.find(isTabBlank);
+  // A name the user gave the blank tab stays.
+  return blank ? replaceTab(state, blank.id, { ...seed, title: blank.title }) : null;
 }
 
 /**

@@ -1198,6 +1198,50 @@ describe('QueryEditorPage — edit and resubmit (#1458)', () => {
     expect(tabNames()).toHaveLength(2);
   });
 
+  it('drops the resubmission when the user follows a plain link while it is being read', async () => {
+    let answer = (_: QueryDetail) => {};
+    getQueryMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    open('/editor?resubmit=q-old');
+    await waitFor(() => expect(getQueryMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('blank'));
+    expect(await sql()).toHaveValue('');
+    await act(async () => answer(original));
+    expect(await sql()).toHaveValue('');
+    expect(tabNames()).toHaveLength(1);
+  });
+
+  it('keeps a closed notice closed over a switch of tabs', async () => {
+    getQueryMock.mockResolvedValue({ ...original, status: 'PENDING_REVIEW' });
+    open('/editor?resubmit=q-old');
+    const notice = await screen.findByTestId('resubmission-unavailable');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByTestId('editor-tab-add'));
+    goToTab('Query 1');
+    expect(screen.queryByTestId('resubmission-unavailable')).toBeNull();
+  });
+
+  it('drops a lost link for good when its notice is closed', async () => {
+    keepTabs({ datasourceId: 'ds-target', sql: 'select narrowed', resubmissionOf: 'q-old' });
+    getQueryMock.mockRejectedValue(new Error('404'));
+    open('/editor');
+    const notice = await screen.findByTestId('resubmission-unavailable');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(keptTabs()[0]).toMatchObject({ resubmissionOf: null }));
+    expect(await sql()).toHaveValue('select narrowed');
+  });
+
+  it('warns about a lost datasource that is not the one of the original', async () => {
+    keepTabs({ datasourceId: 'ds-gone', sql: 'select narrowed', resubmissionOf: 'q-old' });
+    getDatasourceMock.mockReset().mockRejectedValue(new Error('404'));
+    open('/editor');
+    expect(await screen.findByTestId('resubmission-banner')).not.toHaveTextContent(
+      'no longer available',
+    );
+    expect(
+      screen.getByText(new RegExp(`not available to you, so ${first.name} is selected instead`)),
+    ).toBeInTheDocument();
+  });
+
   it('asks before a query takes the place of another when all tabs are in use', async () => {
     keepTabs(
       { datasourceId: 'ds-target', sql: 'select 1', justification: 'mine' },
@@ -1417,6 +1461,69 @@ describe('QueryEditorPage — tabs (#1498)', () => {
     expect(submitQueryMock).toHaveBeenCalledOnce();
     expect(navigateMock).not.toHaveBeenCalled();
     expect(keptTabs().map((tab) => tab.sql)).toEqual(['select b2']);
+  });
+
+  it('closes a submitted tab on the page the user came back to, and is not sent again there', async () => {
+    const answer = deferred<{ id: string }>();
+    submitQueryMock.mockReturnValue(answer.promise);
+    keepTabs({ datasourceId: 'ds-plain', sql: 'select a' }, { datasourceId: 'ds-plain', sql: 'select b' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = render(wrap(<QueryEditorPage />, client));
+    await screen.findByLabelText('sql-editor');
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    first.unmount();
+
+    render(wrap(<QueryEditorPage />, client));
+    await screen.findByLabelText('sql-editor');
+    expect(screen.getByRole('button', { name: /Submitting/i })).toBeDisabled();
+    goToTab('Query 2');
+    await act(async () => answer.resolve({ id: 'q-late' }));
+    await waitFor(() => expect(tabNames()).toEqual(['Query 1']));
+    fireEvent.change(sql(), { target: { value: 'select b2' } });
+    expect(keptTabs().map((tab) => tab.sql)).toEqual(['select b2']);
+    expect(submitQueryMock).toHaveBeenCalledOnce();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('does not pull the user back when the answer comes after they left the editor', async () => {
+    const answer = deferred<{ id: string }>();
+    submitQueryMock.mockReturnValue(answer.promise);
+    keepTabs({ datasourceId: 'ds-plain', sql: 'select a' });
+    const view = await open();
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    view.unmount();
+    await act(async () => answer.resolve({ id: 'q-late' }));
+    await waitFor(() => expect(sessionStorage.getItem(TABS_KEY)).toBeNull());
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('can send a refused query again', async () => {
+    submitQueryMock.mockRejectedValueOnce(new Error('boom'));
+    keepTabs({ datasourceId: 'ds-plain', sql: 'select a' });
+    await open();
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalledOnce());
+    await waitFor(() => expect(findSubmitButton()).toBeEnabled());
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/queries/q-new'));
+  });
+
+  it('remembers over a switch that a statement came from a suggestion', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'use ds-plain' }));
+    fireEvent.click(within(screen.getByLabelText('Insight panel')).getByText('Suggestions'));
+    fireEvent.click(await screen.findByRole('button', { name: /Apply as draft/i }));
+    fireEvent.click(screen.getByTestId('editor-tab-add'));
+    fireEvent.change(sql(), { target: { value: 'select b' } });
+    goToTab('Query 1');
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    expect(submitQueryMock.mock.calls[0]![0]).toMatchObject({
+      sql: HISTORY_SUGGESTION_SQL,
+      submission_reason: 'HISTORY_SUGGESTION',
+    });
   });
 
   it('keeps the schedule of a tab to itself', async () => {

@@ -20,6 +20,8 @@ import {
   type EditorTab,
 } from './editorTabs';
 
+const ACTIVE_TAB = '[aria-selected="true"]';
+
 interface EditorTabStripProps {
   /** Prefix of the DOM ids: the tab of `x` is `${id}-tab-x`. */
   id: string;
@@ -55,14 +57,13 @@ export function EditorTabStrip({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const atCap = tabs.length >= EDITOR_TABS_MAX;
 
-  const focusActiveTab = () =>
-    rootRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  const focusTab = (selector: string) =>
+    rootRef.current?.querySelector<HTMLElement>(`[role="tab"]${selector}`)?.focus();
   // Set when the focused control goes away with the next render.
-  const focusAfterRender = useRef(false);
+  const focusAfterRender = useRef<string | null>(null);
   useEffect(() => {
-    if (!focusAfterRender.current) return;
-    focusAfterRender.current = false;
-    focusActiveTab();
+    if (focusAfterRender.current) focusTab(focusAfterRender.current);
+    focusAfterRender.current = null;
   });
 
   const titleOf = (tab: EditorTab) =>
@@ -72,7 +73,7 @@ export function EditorTabStrip({
     const tab = tabs.find((candidate) => candidate.id === tabId);
     if (!tab) return;
     if (isTabBlank(tab)) {
-      focusAfterRender.current = true;
+      focusAfterRender.current = ACTIVE_TAB;
       onClose(tabId);
       return;
     }
@@ -86,20 +87,15 @@ export function EditorTabStrip({
         onClose(tabId);
       },
       afterClose: () => {
-        if (closed) focusActiveTab();
+        if (closed) focusTab(ACTIVE_TAB);
       },
     });
   };
 
   const add = () => {
     // The button is about to be disabled, which would drop the focus.
-    if (tabs.length + 1 >= EDITOR_TABS_MAX) focusAfterRender.current = true;
+    if (tabs.length + 1 >= EDITOR_TABS_MAX) focusAfterRender.current = ACTIVE_TAB;
     onAdd();
-  };
-
-  const finishRename = (byKeyboard: boolean) => {
-    focusAfterRender.current = byKeyboard;
-    setRenamingId(null);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -121,7 +117,8 @@ export function EditorTabStrip({
           onDone={(next, byKeyboard) => {
             // The default label is a number that moves with the tab, so it is never kept as a title.
             if (next !== null && next !== title) onRename(tab.id, next);
-            finishRename(byKeyboard);
+            if (byKeyboard) focusAfterRender.current = `[id="${id}-tab-${tab.id}"]`;
+            setRenamingId(null);
           }}
         />
       );

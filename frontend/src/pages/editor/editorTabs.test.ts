@@ -116,8 +116,10 @@ describe('editorTabs transitions', () => {
 
     const full = Array.from({ length: EDITOR_TABS_MAX }, (_, i) => tab(`t${i}`));
     expect(openInTab(stateOf('t0', ...full), { sql: 'x' })).toBeNull();
-    full[0] = tab('t0', { sql: '' });
-    expect(openInTab(stateOf('t0', ...full), { sql: 'x' })?.tabs).toHaveLength(EDITOR_TABS_MAX);
+    full[3] = tab('t3', { sql: '', title: 'Later' });
+    const elsewhere = openInTab(stateOf('t0', ...full), { sql: 'x' })!;
+    expect(elsewhere.tabs).toHaveLength(EDITOR_TABS_MAX);
+    expect(elsewhere.tabs[3]).toMatchObject({ id: elsewhere.activeId, sql: 'x', title: 'Later' });
   });
 
   it('replaces the last tab with a fresh one on the same datasource', () => {

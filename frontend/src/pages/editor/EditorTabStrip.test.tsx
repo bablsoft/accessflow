@@ -154,6 +154,14 @@ describe('EditorTabStrip', () => {
     expect(active()).toHaveFocus();
   });
 
+  it('goes back to the tab that was renamed, also when another one is active', () => {
+    setup([tab('a'), tab('b')]);
+    fireEvent.keyDown(getTab('Query 2'), { key: 'F2' });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(getTab('Query 2')).toHaveFocus();
+    expect(active()).toHaveTextContent('Query 1');
+  });
+
   it('renames on a double click and keeps the name on blur', () => {
     setup([tab('a'), tab('b')]);
     fireEvent.doubleClick(screen.getByText('Query 2'));

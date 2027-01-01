@@ -18,7 +18,7 @@ interface ResubmissionBannerProps {
   onDismiss: () => void;
 }
 
-/** Above an editor opened with `?resubmit=`: what is being resubmitted, and what to change. */
+/** Above an editor that was filled in from a declined request: what is being resubmitted, and what to change. */
 export function ResubmissionBanner({
   source,
   decisions,
@@ -70,12 +70,19 @@ export function ResubmissionBanner({
 }
 
 /** Why `?resubmit=` filled nothing in: the server's reason, or that this request cannot be. */
-export function ResubmissionUnavailable({ error }: { error?: unknown }) {
+export function ResubmissionUnavailable({
+  error,
+  onClose,
+}: {
+  error?: unknown;
+  /** For a page that shows the notice again after it was unmounted. */
+  onClose?: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <Alert
       showIcon
-      closable={{ 'aria-label': t('common.close') }}
+      closable={{ onClose, 'aria-label': t('common.close') }}
       type="error"
       data-testid="resubmission-unavailable"
       title={t('resubmission.unavailable_title')}

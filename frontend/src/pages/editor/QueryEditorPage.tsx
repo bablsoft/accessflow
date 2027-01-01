@@ -55,6 +55,12 @@ const bringsQuery = ({ state, search }: Location) => {
   return !!preset?.presetSql || !!preset?.datasourceId || !!resubmitIdOf(search);
 };
 
+/**
+ * Takes the answer to a submission on the page that is on screen now. That need not be the one that
+ * sent it: the user may have left the editor and come back, or not come back.
+ */
+let takeSubmitted: ((tabId: string, queryId: string) => void) | null = null;
+
 type TabsMemory = Record<string, EditorTabMemory>;
 
 const without = (memory: TabsMemory, id: string): TabsMemory =>
@@ -96,7 +102,8 @@ export function QueryEditorPage() {
   // --- queries that arrive from elsewhere ---
   const { key: arrivalKey } = usePresetKey(bringsQuery);
   const [handledKey, setHandledKey] = useState('blank');
-  const arriving = arrivalKey !== handledKey;
+  // Not once the user has followed a plain link while the query was still being read.
+  const arriving = arrivalKey !== handledKey && location.key === arrivalKey;
   const resubmitId = arriving ? searchParams.get('resubmit') : null;
   const originalQuery = useQuery({
     queryKey: queryKeys.detail(resubmitId ?? ''),
@@ -118,8 +125,9 @@ export function QueryEditorPage() {
       return;
     }
     setTabs(next);
-    // A blank tab gave way to it, and with that the schedule it may have had.
-    if (isTabBlank(active)) setMemory((all) => without(all, active.id));
+    // A blank tab may have given way to it, and with that the schedule it may have had.
+    const gone = tabs.tabs.find((tab) => !next.tabs.some((kept) => kept.id === tab.id));
+    if (gone) setMemory((all) => without(all, gone.id));
   };
 
   if (arriving && !readingOriginal) {
@@ -198,16 +206,22 @@ export function QueryEditorPage() {
     (query, i) => query.isLoading && unlistedIds[i] === active.datasourceId,
   );
 
-  const onSubmitted = (tabId: string, queryId: string) => {
-    closeStoredTab(userId, tabId);
-    if (latestTabs.current.activeId === tabId) {
-      // Closed in storage only: the text stays on screen until the navigation away from it is done.
-      navigate(`/queries/${queryId}`);
-    } else {
-      // The user went on with another query, so they are not taken away from it.
-      close(tabId);
-    }
-  };
+  useEffect(() => {
+    const take = (tabId: string, queryId: string) => {
+      if (tabs.activeId === tabId) {
+        // Closed in storage only: the text stays on screen until the navigation away is done.
+        navigate(`/queries/${queryId}`);
+      } else {
+        // The user went on with another query, so they are not taken away from it.
+        setTabs((state) => closeTab(state, tabId));
+        setMemory((all) => without(all, tabId));
+      }
+    };
+    takeSubmitted = take;
+    return () => {
+      if (takeSubmitted === take) takeSubmitted = null;
+    };
+  }, [tabs.activeId, navigate]);
 
   if (datasourcesQuery.isLoading || readingOriginal || readingDatasource) {
     return <RouteFallback />;
@@ -284,7 +298,10 @@ export function QueryEditorPage() {
               patchMemory(active.id, patch);
             }
           }}
-          onSubmitted={(queryId) => onSubmitted(active.id, queryId)}
+          onSubmitted={(queryId) => {
+            closeStoredTab(userId, active.id);
+            takeSubmitted?.(active.id, queryId);
+          }}
           restoredCount={restoredCount}
           onRestoredSeen={() => setRestoredCount(0)}
         />

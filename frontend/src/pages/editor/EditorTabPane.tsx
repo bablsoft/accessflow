@@ -12,7 +12,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useAuthStore } from '@/store/authStore';
@@ -93,7 +93,6 @@ export function EditorTabPane({
     recurrenceUntil,
     submissionReason,
     refusal,
-    submitting,
     resubmitProblem,
   } = memory;
 
@@ -116,9 +115,11 @@ export function EditorTabPane({
     !!resubmissionOf && !original && (originalQuery.isError || !!readOriginal);
   const unavailable = resubmitProblem ?? (originalLost ? { error: originalQuery.error } : null);
   // Said out loud, because the statement now points at another database than it was meant for. The
-  // resubmission banner says it itself.
+  // resubmission banner says it itself when it is the original's datasource that is gone.
   const datasourceUnavailable =
-    tab.datasourceId !== null && tab.datasourceId !== ds.id && !original;
+    tab.datasourceId !== null &&
+    tab.datasourceId !== ds.id &&
+    tab.datasourceId !== original?.datasource.id;
 
   const authoring = useQueryAuthoring({
     ds,
@@ -141,7 +142,16 @@ export function EditorTabPane({
     void queryClient.invalidateQueries({ queryKey: dashboardKeys.summary(), refetchType: 'all' });
   };
 
+  // Read from the mutation cache, which outlives the page too. A success counts: the tab is about to
+  // close, and until then nobody sends it twice.
+  const mutationKey = ['editor', 'submit', tab.id];
+  const submitting = useMutationState({
+    filters: { mutationKey },
+    select: (mutation) => mutation.state.status,
+  }).some((status) => status === 'pending' || status === 'success');
+
   const submitMutation = useMutation({
+    mutationKey,
     mutationFn: () =>
       submitQuery({
         datasource_id: ds.id,
@@ -174,17 +184,9 @@ export function EditorTabPane({
     onError: (err, _variables, context) => {
       showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.submit_error')));
       const denial = datasourceAccessDenial(err);
-      onMemory({
-        submitting: false,
-        refusal: denial && context ? { denial, sql: context.sql } : null,
-      });
+      onMemory({ refusal: denial && context ? { denial, sql: context.sql } : null });
     },
   });
-  // Given back on an error only: after a success the tab closes, and until then nobody sends it twice.
-  const submit = () => {
-    onMemory({ submitting: true });
-    submitMutation.mutate();
-  };
   // Shown only for the statement and datasource it answers, so an edit or a switch clears it.
   const accessDenial =
     refusal && refusal.sql === sql && refusal.denial.datasource_id === ds.id
@@ -200,6 +202,7 @@ export function EditorTabPane({
   );
 
   const breakGlassMutation = useMutation({
+    mutationKey,
     mutationFn: () =>
       breakGlassSubmit({ datasource_id: ds.id, sql, justification: breakGlassJustification }),
     onSuccess: (result) => {
@@ -210,14 +213,9 @@ export function EditorTabPane({
       onSubmitted(result.id);
     },
     onError: (err) => {
-      onMemory({ submitting: false });
       showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.break_glass_error')));
     },
   });
-  const runBreakGlass = () => {
-    onMemory({ submitting: true });
-    breakGlassMutation.mutate();
-  };
 
   const sqlNonEmpty = sql.trim().length > 0;
   const submitGatedByAnalysis = authoring.aiSupported && !authoring.hasFreshAnalysis;
@@ -235,7 +233,7 @@ export function EditorTabPane({
 
   // The guards are inside the handlers, not in `enabled`: a gated chord must still be taken, or
   // CodeMirror's own Mod-Enter would add a blank line to the statement.
-  useShortcut('editor.submit', () => { if (canSubmit) submit(); });
+  useShortcut('editor.submit', () => { if (canSubmit) submitMutation.mutate(); });
   useShortcut(
     'editor.analyze',
     () => { if (authoring.aiSupported && authoring.canAnalyze) authoring.analyze(); },
@@ -312,7 +310,7 @@ export function EditorTabPane({
                   submitting ? <LoadingOutlined /> : <PlayCircleOutlined />
                 }
                 disabled={!canSubmit}
-                onClick={submit}
+                onClick={() => submitMutation.mutate()}
               >
                 {submitting
                   ? t('editor.submitting_button')
@@ -325,7 +323,15 @@ export function EditorTabPane({
       />
       {(unavailable || original) && (
         <div className="u-px-gutter u-py-3">
-          {unavailable && <ResubmissionUnavailable error={unavailable.error} />}
+          {unavailable && (
+            <ResubmissionUnavailable
+              error={unavailable.error}
+              onClose={() => {
+                onMemory({ resubmitProblem: null });
+                if (originalLost) onChange({ resubmissionOf: null });
+              }}
+            />
+          )}
           {original && (
             <ResubmissionBanner
               source={original}
@@ -474,7 +480,7 @@ export function EditorTabPane({
         }}
         confirmLoading={breakGlassMutation.isPending}
         onCancel={() => setBreakGlassOpen(false)}
-        onOk={runBreakGlass}
+        onOk={() => breakGlassMutation.mutate()}
       >
         <Alert
           type="error"
