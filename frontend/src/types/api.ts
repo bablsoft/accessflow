@@ -7156,6 +7156,32 @@ export type UpdateChangeLedgerSettingsInput = Pick<
   'enabled' | 'max_rows' | 'retention_days' | 'reject_unrecordable' | 'version'
 >;
 
+/** One table, as its name was written in the SQL, with the recorded values it still has. */
+export interface RecordedValuesTable {
+  table_name: string;
+  entries: number;
+  rows: number;
+  first_captured_at: string;
+  last_captured_at: string;
+}
+
+export interface RecordedValuesFilter {
+  from?: string;
+  to?: string;
+  query_request_id?: string;
+}
+
+/** An omitted filter does not narrow the purge: with none, it is the whole datasource. */
+export interface PurgeRecordedValuesInput extends RecordedValuesFilter {
+  tables?: string[];
+  reason: string;
+}
+
+export interface PurgeRecordedValuesResult {
+  purged_entries: number;
+  purged_rows: number;
+}
+
 export type DataChangeOperation = 'UPDATE' | 'DELETE';
 export type DataChangeAfterState = 'RECORDED' | 'NO_PRIMARY_KEY' | 'PRIMARY_KEY_CHANGED' | 'DELETED';
 export type DataChangeUnrecordedReason =
@@ -7184,6 +7210,8 @@ export interface DataChangeEntry {
   state: DataChangeEntryState;
   captured_at: string;
   expires_at: string;
+  /** When an admin deleted the values early; absent while they are kept. */
+  purged_at?: string | null;
 }
 
 export interface DataChangeLog {

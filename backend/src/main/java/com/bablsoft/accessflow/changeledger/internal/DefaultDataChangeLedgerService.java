@@ -73,7 +73,7 @@ class DefaultDataChangeLedgerService implements DataChangeLedgerService {
                 .orElseThrow(() -> new DataChangeEntryNotFoundException(entryId));
         var submitter = viewer.userId().equals(query.submittedByUserId());
 
-        long readable = entry.getUnrecordedReason() != null ? 0 : entry.getRowCount();
+        long readable = holdsValues(entry) ? entry.getRowCount() : 0;
         var budget = DataBudgetStatus.none(query.datasourceId());
         if (submitter && readable > 0) {
             budget = submitterReadAllowance.requireBudget(query, entry.getTableName());
@@ -110,6 +110,10 @@ class DefaultDataChangeLedgerService implements DataChangeLedgerService {
     /** An expired entry is gone for the reader, whenever the retention job gets to it. */
     private boolean kept(DataChangeEntryEntity entry) {
         return entry.getExpiresAt().isAfter(clock.instant());
+    }
+
+    private static boolean holdsValues(DataChangeEntryEntity entry) {
+        return entry.getUnrecordedReason() == null && entry.getPurgedAt() == null;
     }
 
     private QueryRequestSnapshot requireReadable(UUID queryRequestId, DataChangeViewer viewer) {
@@ -150,6 +154,6 @@ class DefaultDataChangeLedgerService implements DataChangeLedgerService {
         return new DataChangeEntryView(entry.getId(), entry.getStatementIndex(), entry.getTableName(),
                 entry.getOperation(), entry.getRowCount(), List.of(entry.getPrimaryKeyColumns()),
                 entry.getAfterState(), entry.getUnrecordedReason(), entry.getState(),
-                entry.getCapturedAt(), entry.getExpiresAt());
+                entry.getCapturedAt(), entry.getExpiresAt(), entry.getPurgedAt());
     }
 }

@@ -233,6 +233,21 @@ class DefaultDataChangeLedgerServiceTest {
     }
 
     @Test
+    void aPurgedStatementKeepsItsEntryAndHasNoRows() {
+        recordedRows(3).setPurgedAt(NOW.minusSeconds(5));
+        var admin = viewer(UUID.randomUUID(), Permission.QUERY_VIEW_ALL, Permission.QUERY_ADMIN);
+
+        for (var viewer : List.of(viewer(submitterId), admin)) {
+            var page = rows(viewer, 0, 20);
+            assertThat(page.entry().purgedAt()).isEqualTo(NOW.minusSeconds(5));
+            assertThat(page.entry().rowCount()).isEqualTo(3);
+            assertThat(page.rows()).isEmpty();
+            assertThat(page.readableRows()).isZero();
+        }
+        verifyNoInteractions(rowStore, allowance, auditLogService);
+    }
+
+    @Test
     void anUnrecordedStatementHasAReasonAndNoRows() {
         var entry = recorded(List.of());
         entry.setRowCount(Integer.MAX_VALUE + 1L);

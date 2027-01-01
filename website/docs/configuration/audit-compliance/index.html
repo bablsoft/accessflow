@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-01",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/audit-compliance/",
       "image": "https://accessflow.io/og-image.png",
@@ -276,7 +276,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Audit & compliance.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-01">1 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -496,6 +496,24 @@
             at read time — with tamper-evident <strong>proof-of-deletion</strong> audit records and a
             retention-adherence compliance export. Tune the executor with
             <code>ACCESSFLOW_LIFECYCLE_ERASURE_EXECUTION_INTERVAL</code> (default <code>PT1M</code>).
+          </p>
+          <p>
+            An erasure deletes from your database. If the datasource has a <strong>data change
+            ledger</strong> (an opt-in copy of the rows that <code>UPDATE</code> and
+            <code>DELETE</code> queries changed), earlier values of the same rows can still be in
+            AccessFlow. The erasure&rsquo;s audit record lists the tables for which values are still kept.
+            Check related tables too: a change made through a database view is recorded under the
+            view&rsquo;s name and is not in that list, and the record says so when the check itself failed.
+          </p>
+          <p>
+            An admin can remove those values before their retention ends: open <strong>Datasource
+            settings &rarr; Change ledger</strong> and use <strong>Delete recorded values early</strong>.
+            Narrow it by table, period and query, in any combination, and give a reason. There is no filter
+            for one person, so this deletes the recorded values of <em>everyone</em> in the chosen tables,
+            and it cannot be undone. The changes stay listed without their values, and the audit log
+            records who deleted them and why. Backups of the AccessFlow database are not touched, and
+            neither are the SQL text and the stored results of past queries, which can hold the same
+            data.
           </p>
         </section>
 

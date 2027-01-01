@@ -26,7 +26,7 @@ import java.util.UUID;
 
 /**
  * One statement that ran while the ledger was on, without its row values: those are in
- * {@link DataChangeRowChunkEntity}. Written once, then only confirmed or deleted.
+ * {@link DataChangeRowChunkEntity}. Written once, then only confirmed, purged or deleted.
  */
 @Entity
 @Table(name = "data_change_entries")
@@ -110,4 +110,11 @@ public class DataChangeEntryEntity {
 
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
+
+    // Set together when an administrator removed the values before they expired (#1680).
+    @Column(name = "purged_at")
+    private Instant purgedAt;
+
+    @Column(name = "purged_by")
+    private UUID purgedBy;
 }

@@ -67,6 +67,7 @@ function RecordedStatement({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rowsId = useId();
+  const hasRows = valuesReadable && !entry.unrecorded_reason && !entry.purged_at;
   return (
     <div className="u-flex u-col u-gap-2" data-testid="data-change-entry">
       <div className="u-flex u-gap-2 u-items-center" style={{ flexWrap: 'wrap' }}>
@@ -86,9 +87,11 @@ function RecordedStatement({
           </Tooltip>
         )}
         <span className="muted u-text-xs">
-          {t('queries.data_changes.kept_until', { date: fmtDate(entry.expires_at) })}
+          {entry.purged_at
+            ? t('queries.data_changes.values_deleted', { date: fmtDate(entry.purged_at) })
+            : t('queries.data_changes.kept_until', { date: fmtDate(entry.expires_at) })}
         </span>
-        {valuesReadable && !entry.unrecorded_reason && (
+        {hasRows && (
           <Button
             size="small"
             type="link"
@@ -113,7 +116,7 @@ function RecordedStatement({
       {entry.after_state && entry.after_state !== 'RECORDED' && (
         <div className="muted u-text-xs">{dataChangeAfterStateLabel(t, entry.after_state)}</div>
       )}
-      {open && (
+      {open && hasRows && (
         <div id={rowsId}>
           <RecordedRows queryId={queryId} entry={entry} />
         </div>
@@ -134,7 +137,7 @@ function RecordedRows({ queryId, entry }: { queryId: string; entry: DataChangeEn
     queryFn: () => getDataChangeRows(queryId, entry.id, page, PAGE_SIZE),
     placeholderData: keepPreviousData,
     retry: false,
-    // Recorded values never change, and every fetch spends the submitter's data budget.
+    // Recorded values are only ever deleted, and every fetch spends the submitter's data budget.
     staleTime: Infinity,
     gcTime: KEEP_ROWS_MS,
   });
@@ -159,6 +162,15 @@ function RecordedRows({ queryId, entry }: { queryId: string; entry: DataChangeEn
   };
   if (!data && error) return error;
   if (!data) return <Skeleton active title={false} paragraph={{ rows: 3 }} />;
+
+  // Deleted after this page listed the changes.
+  if (data.entry.purged_at) {
+    return (
+      <div role="status" className="muted u-text-sm">
+        {t('queries.data_changes.values_deleted', { date: fmtDate(data.entry.purged_at) })}
+      </div>
+    );
+  }
 
   // What happened to a row without values after is unknown, so hiding its other columns would
   // suggest that they did not change.

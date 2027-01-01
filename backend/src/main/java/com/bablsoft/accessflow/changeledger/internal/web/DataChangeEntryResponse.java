@@ -21,11 +21,13 @@ record DataChangeEntryResponse(
         DataChangeUnrecordedReason unrecordedReason,
         DataChangeEntryState state,
         Instant capturedAt,
-        Instant expiresAt) {
+        Instant expiresAt,
+        Instant purgedAt) {
 
     static DataChangeEntryResponse from(DataChangeEntryView view) {
         return new DataChangeEntryResponse(view.id(), view.statementIndex(), view.tableName(),
                 view.operation(), view.rowCount(), view.primaryKeyColumns(), view.afterState(),
-                view.unrecordedReason(), view.state(), view.capturedAt(), view.expiresAt());
+                view.unrecordedReason(), view.state(), view.capturedAt(), view.expiresAt(),
+                view.purgedAt());
     }
 }

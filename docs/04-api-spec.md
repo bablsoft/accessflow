@@ -224,6 +224,8 @@ The list is rendered by the `LanguageSwitcher` component in `mode="public"`; sel
 | `POST` | `/datasources/{id}/discovery/scan` | ADMIN | Trigger an immediate discovery scan (202) |
 | `GET` | `/datasources/{id}/change-ledger` | `RETENTION_POLICY_MANAGE` | Get the datasource's data change ledger settings (#1656) |
 | `PUT` | `/datasources/{id}/change-ledger` | `RETENTION_POLICY_MANAGE` | Replace the change ledger settings; stale `version` → `409` |
+| `GET` | `/datasources/{id}/change-ledger/recorded-values` | `RETENTION_POLICY_MANAGE` | Count what the ledger still holds, per table; never the values (#1680) |
+| `POST` | `/datasources/{id}/change-ledger/recorded-values/purge` | `RETENTION_POLICY_MANAGE` | Delete recorded values before their retention ends (#1680) |
 | `POST` | `/datasources/drivers` | ADMIN | Upload a custom JDBC driver JAR (multipart) |
 | `GET` | `/datasources/drivers` | ADMIN | List the organization's uploaded JDBC drivers |
 | `GET` | `/datasources/drivers/{id}` | ADMIN | Get details of one uploaded driver |
@@ -1510,6 +1512,65 @@ commits: if it cannot be written, nothing is saved. The audit log commits on its
 save that is then rolled back is followed by a `CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED` row carrying
 the attempted settings (a commit reported as unknown writes no row and is logged at ERROR). The limits
 are in [07-security.md → Data change ledger](07-security.md#data-change-ledger-1656).
+
+#### GET /datasources/{id}/change-ledger/recorded-values — Response 200 (#1680)
+
+Optional query parameters, combined with AND: `from` and `to` (ISO-8601 instants, both inclusive,
+compared with the time of the change) and `query_request_id`.
+
+```json
+{
+  "tables": [
+    {
+      "table_name": "public.accounts",
+      "entries": 2,
+      "rows": 40,
+      "first_captured_at": "2026-12-24T09:00:00Z",
+      "last_captured_at": "2026-12-30T16:20:00Z"
+    }
+  ]
+}
+```
+
+One element per recorded table name, as the SQL wrote it: `accounts` and `public.accounts` are two.
+Only statements that still hold values count, so unrecorded and purged ones are left out. Values
+whose retention has ended but which the retention job has not deleted yet are included.
+
+#### POST /datasources/{id}/change-ledger/recorded-values/purge — Request Body (#1680)
+
+```json
+{
+  "tables": ["public.accounts", "accounts"],
+  "from": "2026-12-01T00:00:00Z",
+  "to": "2026-12-31T23:59:59Z",
+  "query_request_id": null,
+  "reason": "Erasure request 4c1e…"
+}
+```
+
+Deletes the recorded values that match every filter given. **An omitted filter does not narrow the
+purge: with `reason` alone it covers the whole datasource.** Omitted
+and `null` are the same; a blank value is refused. `tables` (1–1000 names) are matched
+exactly as the listing above spells them; a `to` in the future is read as now. `reason` is required, at
+most 500 characters, and is kept in the audit log.
+
+Response 200; both counts are `0` when nothing matched:
+
+```json
+{ "purged_entries": 2, "purged_rows": 40 }
+```
+
+The entries stay in `GET /queries/{id}/data-changes` with `purged_at` set. This cannot be undone. It
+is audited as `DATA_CHANGE_VALUES_PURGED` before it commits: if that row cannot be written, nothing is
+deleted.
+
+Both endpoints:
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | purge: `reason` is missing or too long, `tables` is empty, has over 1000 names or one that is blank or over 1000 characters, `from` / `to` is not an ISO-8601 string (a number is refused) or `query_request_id` not a UUID, or the body has a field that is not listed above (a misspelled filter would otherwise purge more than was meant) |
+| 400 | `RECORDED_VALUES_RANGE_INVALID` | `from` is after `to` |
+| 404 | `DATASOURCE_NOT_FOUND` | unknown datasource, or one of another organization |
 
 ### Sensitive-data discovery (AF-623)
 
@@ -2836,6 +2897,8 @@ Whoever may read the query may read this list; anyone else receives `404 QUERY_R
   affected-row count, and the rows below are empty.
 - `state`: `COMMITTED`, or `PENDING` when AccessFlow could not confirm that the change was committed:
   it may or may not have been applied.
+- `purged_at`: present when an administrator purged the values early (#1680). `row_count` is unchanged,
+  the rows below are empty and `readable_rows` is `0`.
 
 ### GET /queries/{id}/data-changes/{entryId} — Response 200 (#1656)
 

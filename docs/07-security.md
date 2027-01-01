@@ -525,7 +525,7 @@ applies first.
 | Manage SQL review rulesets and custom rules + read the rule catalog (`SQL_REVIEW_MANAGE`, #861/#863/#1010) | — | — | — | ✓ | — |
 | Manage service accounts (`SERVICE_ACCOUNT_MANAGE`, #868) | — | — | — | ✓ | — |
 | Manage network zones and see the TCP peer on `/network-zone/me` (`NETWORK_ZONE_MANAGE`, #1423) | — | — | — | ✓ | — |
-| Configure a datasource's data change ledger (`RETENTION_POLICY_MANAGE`, #1656) | — | — | — | ✓ | — |
+| Configure a datasource's data change ledger (`RETENTION_POLICY_MANAGE`, #1656) and purge recorded values early (#1680) | — | — | — | ✓ | — |
 | Manage schema change sets, promotions and drift findings (`SCHEMA_CHANGE_MANAGE`, seeded by #878; gates `/schema-change-sets`, `/schema-change-promotions` and `/schema-drift` — #879–#881) | — | — | — | ✓ | — |
 | Lint SQL against a visible datasource's ruleset (`POST /sql-review/evaluate`, #863) | ✓ | ✓ | ✓ | ✓ | — |
 | Manage notification channels | — | — | — | ✓ | — |
@@ -1873,7 +1873,7 @@ asks for confirmation. How it records is in
 
 - **At rest.** Row values are encrypted (AES-256-GCM under `ENCRYPTION_KEY`) in chunks of at most 100
   rows. In the clear are the table name, the operation, the row count and the column names. Records are
-  deleted when their retention ends (1–3650 days, fixed when recorded).
+  deleted when their retention ends (1–3650 days, fixed when recorded), or earlier by a purge (below).
 - **Masking.** Values are masked before they are stored, with the masking policies and
   `restricted_columns` that applied to the submitter. A column in `denied_columns` is left out of the
   record: not even its name, a `NULL` in it or the fact that it changed is kept.
@@ -1908,12 +1908,41 @@ asks for confirmation. How it records is in
     no second row, only an ERROR log line.
   - The process dies between the two commits, or the audit connection is lost while the first row
     commits: the `UPDATED` row can stay with no second row and no such log line.
+- **Purging early (#1680).** A `RETENTION_POLICY_MANAGE` holder can delete recorded values of a
+  datasource before their retention ends, by table, time range and query. The page also needs
+  `DATASOURCE_MANAGE`, as all datasource settings do. The API does not, and it accepts an API key like
+  other admin endpoints; the audit row then names the key. A purge destroys evidence, so:
+  - The entry stays and shows that its values were purged, and when. Its table, operation, row count and
+    column names stay too.
+  - `DATA_CHANGE_VALUES_PURGED` records who, when, the filter, the counts and a required reason — never
+    the values. Without that row nothing is deleted. It is written before the commit, with the same
+    limits as a settings save: a purge that is rolled back is answered by
+    `DATA_CHANGE_VALUES_PURGE_REVERTED`.
+  - The permission is not tied to who made a change: a holder can purge the record of their own. The
+    control is the audit row, which the application can write but not change or delete.
+  - The reason is free text in an insert-only log. Do not put the person's data in it.
+  - It removes the rows from AccessFlow's database only. Backups and snapshots of it keep them for as
+    long as you keep those, and a browser that already loaded a page of values can show it until
+    it is reloaded.
+- **After a right-to-erasure run.** The run does not purge the ledger. Its audit row lists, per recorded
+  table name, how many entries still hold values (`change_ledger_entries`), and says so when they could
+  not be counted (`change_ledger_check_failed`). To finish the erasure in the ledger, purge those tables
+  (*Datasource settings → Change ledger → Delete recorded values early*).
+  - That deletes the recorded values of everyone in them: there is no filter for one person.
+  - The list can name a table of another schema, because it compares the last part of the name only. It
+    misses a change made through a view, or directly on a partition or child table, which is recorded
+    under that name.
+  - The ledger is not the only place in AccessFlow that can hold the person's data. Neither the run nor
+    the purge touches the SQL text of past queries or their stored results (`query_request_results`).
+
+  Why the run does not purge by itself is in
+  [05-backend.md → Data change ledger](05-backend.md#change-ledger-purge).
 
 **Not covered.**
 
 - Right-to-erasure and retention runs of the `lifecycle` module are never recorded. They do not remove
-  values the ledger already holds either: those stay until their own retention ends. Choose
-  `retention_days` with that in mind.
+  values the ledger already holds either: those stay until their own retention ends or they are purged
+  (above). Choose `retention_days` with that in mind.
 - Plain `INSERT`, `CALL`, DDL including `TRUNCATE`, rows changed by triggers or cascades, and changes
   made outside AccessFlow.
 - Request groups. With `reject_unrecordable` on, an `UPDATE` or `DELETE` in a group is refused.

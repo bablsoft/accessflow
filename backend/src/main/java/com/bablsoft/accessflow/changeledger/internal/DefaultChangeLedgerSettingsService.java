@@ -14,13 +14,10 @@ import com.bablsoft.accessflow.changeledger.internal.persistence.entity.ChangeLe
 import com.bablsoft.accessflow.changeledger.internal.persistence.repo.ChangeLedgerSettingsRepository;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.util.HashMap;
@@ -30,7 +27,6 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 class DefaultChangeLedgerSettingsService implements ChangeLedgerSettingsService {
 
     static final String DATASOURCE_UNIQUE_CONSTRAINT = "uq_change_ledger_settings_datasource";
@@ -87,8 +83,15 @@ class DefaultChangeLedgerSettingsService implements ChangeLedgerSettingsService 
         // Before the commit on purpose: turning the ledger off must not take effect without its
         // audit row, so a failed audit write rolls the save back. The audit log commits on its own
         // connection, so a save that then fails at commit is recorded as reverted.
-        audit(datasourceId, organizationId, actorUserId, auditContext, previous, current);
-        recordRevertOnRollback(datasourceId, organizationId, actorUserId, auditContext, current);
+        Map<String, Object> change = new HashMap<>();
+        change.put("before", snapshot(previous));
+        change.put("after", snapshot(current));
+        auditLogService.record(entry(AuditAction.CHANGE_LEDGER_SETTINGS_UPDATED, datasourceId,
+                organizationId, actorUserId, auditContext, change));
+        RollbackAudit.onRollback(auditLogService,
+                entry(AuditAction.CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED, datasourceId, organizationId,
+                        actorUserId, auditContext, Map.of("attempted", snapshot(current))),
+                "Change ledger settings save");
         return current;
     }
 
@@ -108,55 +111,12 @@ class DefaultChangeLedgerSettingsService implements ChangeLedgerSettingsService 
         }
     }
 
-    private void audit(UUID datasourceId, UUID organizationId, UUID actorUserId,
-                       RequestAuditContext auditContext, ChangeLedgerSettings previous,
-                       ChangeLedgerSettings current) {
-        Map<String, Object> metadata = new HashMap<>();
-        metadata.put("before", snapshot(previous));
-        metadata.put("after", snapshot(current));
-        auditLogService.record(new AuditEntry(AuditAction.CHANGE_LEDGER_SETTINGS_UPDATED,
-                AuditResourceType.DATASOURCE, datasourceId, organizationId, actorUserId, metadata,
-                auditContext == null ? null : auditContext.ipAddress(),
-                auditContext == null ? null : auditContext.userAgent()));
-    }
-
-    /**
-     * The audit log is append-only, so an {@code UPDATED} row for a save that rolled back is
-     * answered by a {@code REVERTED} row carrying the settings that did not take effect. A commit
-     * reported as unknown writes no row, since either answer could be false; it is logged. A
-     * connection lost during {@code COMMIT} is reported as a rollback, although the server may have
-     * committed: the stored settings decide then, not the row.
-     */
-    private void recordRevertOnRollback(UUID datasourceId, UUID organizationId, UUID actorUserId,
-                                        RequestAuditContext auditContext, ChangeLedgerSettings attempted) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                if (status == STATUS_UNKNOWN) {
-                    log.error("Change ledger settings save for datasource {} by user {} ended in an unknown "
-                            + "state after its audit row was written; check whether the change took effect",
-                            datasourceId, actorUserId);
-                    return;
-                }
-                if (status != STATUS_ROLLED_BACK) {
-                    return;
-                }
-                try {
-                    auditLogService.record(new AuditEntry(AuditAction.CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED,
-                            AuditResourceType.DATASOURCE, datasourceId, organizationId, actorUserId,
-                            Map.of("attempted", snapshot(attempted)),
-                            auditContext == null ? null : auditContext.ipAddress(),
-                            auditContext == null ? null : auditContext.userAgent()));
-                } catch (RuntimeException ex) {
-                    // Nothing can be rolled back any more; the caller already sees the failed save.
-                    log.error("Change ledger settings save for datasource {} rolled back after its audit "
-                            + "row was written, and the revert could not be audited", datasourceId, ex);
-                }
-            }
-        });
+    private static AuditEntry entry(AuditAction action, UUID datasourceId, UUID organizationId,
+                                    UUID actorUserId, RequestAuditContext auditContext,
+                                    Map<String, Object> metadata) {
+        return new AuditEntry(action, AuditResourceType.DATASOURCE, datasourceId, organizationId,
+                actorUserId, metadata, auditContext == null ? null : auditContext.ipAddress(),
+                auditContext == null ? null : auditContext.userAgent());
     }
 
     private static Map<String, Object> snapshot(ChangeLedgerSettings settings) {
