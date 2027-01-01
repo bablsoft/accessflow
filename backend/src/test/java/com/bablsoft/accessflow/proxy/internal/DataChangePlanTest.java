@@ -4,6 +4,7 @@ import com.bablsoft.accessflow.proxy.api.DataChangeOperation;
 import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
@@ -106,6 +107,26 @@ class DataChangePlanTest {
     @ValueSource(strings = {"id = 5", "id IN (1, 2)", "b BETWEEN 1 AND 2 OR c IS NULL", "id = (SELECT 1)"})
     void aWhereOnItsOwnColumnsIsStable(String where) {
         assertThat(recordable("DELETE FROM a WHERE " + where).stableWhere()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "DELETE FROM a WHERE id = 5 | true",
+            "DELETE FROM a | true",
+            "DELETE FROM a WHERE b = @grp | false",
+            "DELETE FROM a WHERE id = 5 OR b < @grp + 1 | false",
+            "DELETE IGNORE FROM a WHERE id = 5 | false"
+    })
+    void theCountProvesADeleteUnlessATriggerCanMoveItsWhereOrItSkipsRows(String sql, boolean proven) {
+        assertThat(recordable(sql).provenByCount()).isEqualTo(proven);
+    }
+
+    @Test
+    void theReadCanAskForMoreThanTheColumnsOfTheTable() {
+        var plan = recordable("DELETE FROM a x WHERE x.id = ?");
+
+        assertThat(plan.read("")).isEqualTo("SELECT * FROM a x WHERE x.id = ?");
+        assertThat(plan.read(", `f` + 0e0")).isEqualTo("SELECT *, `f` + 0e0 FROM a x WHERE x.id = ?");
     }
 
     @Test

@@ -38,6 +38,7 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
     private final Set<String> functions = new LinkedHashSet<>();
     private final boolean readsCount;
     private boolean stable = true;
+    private boolean readsVariable;
 
     private RowSelectionStability(boolean readsCount) {
         this.readsCount = readsCount;
@@ -70,6 +71,11 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
 
     boolean stable() {
         return stable;
+    }
+
+    /** A trigger can set one while the statement runs. */
+    boolean readsVariable() {
+        return readsVariable;
     }
 
     /** Unqualified, lower-cased names. */
@@ -118,7 +124,8 @@ final class RowSelectionStability extends TablesNamesFinder<Void> {
 
     @Override
     public <S> Void visit(UserVariable variable, S context) {
-        // @@timestamp is the clock; what a session variable holds only a statement changes.
+        // @@timestamp is the clock; what a session variable holds only a statement or a trigger changes.
+        readsVariable = true;
         stable &= !readsCount || !variable.isDoubleAdd();
         return super.visit(variable, context);
     }

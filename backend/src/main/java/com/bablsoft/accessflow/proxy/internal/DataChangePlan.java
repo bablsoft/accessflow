@@ -65,11 +65,19 @@ sealed interface DataChangePlan {
      *                       a variable or advances a sequence, functions aside
      * @param valueFunctions the functions those call: one with a side effect can change what the
      *                       WHERE reads for the next row, which is up to the database as well
+     * @param provenByCount  whether, as far as its text says, a DELETE that removes as many rows as
+     *                       were read removes those rows: no trigger can change what its WHERE
+     *                       reads, and it skips no row it cannot delete
      */
     record Recordable(DataChangeOperation operation, Table table, List<String> updatedColumns,
                       String read, boolean stableWhere, Set<String> whereFunctions,
-                      boolean quietValues, Set<String> valueFunctions,
+                      boolean quietValues, Set<String> valueFunctions, boolean provenByCount,
                       Statement statement) implements DataChangePlan {
+
+        /** The read, with {@code moreColumns} after those of the table. */
+        String read(String moreColumns) {
+            return "SELECT *" + moreColumns + read.substring("SELECT *".length());
+        }
 
         /** The table as written, without its alias. */
         String tableName() {
@@ -225,7 +233,10 @@ sealed interface DataChangePlan {
         var values = RowSelectionStability.ofComputed(computed);
         var read = "SELECT * FROM " + table + (where == null ? "" : " WHERE " + where);
         return new Recordable(operation, table, updatedColumns, read, stability.stable(),
-                stability.functions(), values.stable(), values.functions(), statement);
+                stability.functions(), values.stable(), values.functions(),
+                !stability.readsVariable()
+                        && !(statement instanceof Delete delete && delete.isModifierIgnore()),
+                statement);
     }
 
     private static void addReturned(List<Expression> computed, ReturningClause returning) {

@@ -101,6 +101,19 @@ final class DataChangeTableReader {
             LEFT JOIN information_schema.engines e ON e.engine = t.engine
             WHERE t.table_schema = ? AND t.table_name = ?
             """;
+    /** The tables whose changes a cascade can carry on to the rows of this one. */
+    private static final String MYSQL_CASCADES_FROM = """
+            SELECT unique_constraint_schema, referenced_table_name
+            FROM information_schema.referential_constraints
+            WHERE constraint_schema = ? AND table_name = ?
+              AND (delete_rule = 'SET NULL' OR update_rule IN ('CASCADE', 'SET NULL'))
+            """;
+    private static final String MYSQL_CHANGED_BY_A_CASCADE = """
+            SELECT 1 FROM information_schema.referential_constraints
+            WHERE constraint_schema = ? AND table_name = ?
+              AND (delete_rule IN ('CASCADE', 'SET NULL') OR update_rule IN ('CASCADE', 'SET NULL'))
+            LIMIT 1
+            """;
     /** Stable within a statement, which the read and the change are two of. */
     private static final Set<String> POSTGRES_PER_STATEMENT = Set.of("statement_timestamp");
     /** Built in, so the routines catalog does not list them. The clock is fixed per statement. */
@@ -216,21 +229,62 @@ final class DataChangeTableReader {
     }
 
     /**
+     * Whether the rows of a DELETE are looked for afterwards, to see that they are gone. On MySQL
+     * and MariaDB they are not. A plain read would take the transaction's snapshot, and MariaDB can
+     * refuse every later statement of the batch a row that someone else has changed since; a locking
+     * one would hold what is next to the rows. No trigger can put a row back there, so the count is
+     * enough, if need be with the DELETE running on its keys ({@link #needsKeysToProve}).
+     */
+    boolean looksForDeletedRows() {
+        return dbType == DbType.POSTGRESQL;
+    }
+
+    /**
+     * Whether a DELETE whose rows are not looked for afterwards could remove as many as were read,
+     * but not the same ones. A foreign key can do that: when deleting one row changes another, by
+     * way of this table alone or of others, the WHERE may no longer pick what it did.
+     */
+    boolean needsKeysToProve(Connection connection, DataChangePlan.Recordable plan,
+                             ResultSetMetaData meta) throws SQLException {
+        return !looksForDeletedRows() && plan.operation() == DataChangeOperation.DELETE
+                && (!plan.provenByCount() || changesItsOwnRows(connection, plan, meta));
+    }
+
+    private boolean changesItsOwnRows(Connection connection, DataChangePlan.Recordable plan,
+                                      ResultSetMetaData meta) throws SQLException {
+        var parents = new ArrayList<List<Object>>();
+        try (PreparedStatement select = prepare(connection, MYSQL_CASCADES_FROM,
+                List.of(meta.getCatalogName(1), mysqlName(plan)));
+             ResultSet rs = select.executeQuery()) {
+            while (rs.next()) {
+                parents.add(List.of(rs.getString(1), rs.getString(2)));
+            }
+        }
+        for (var parent : parents) {
+            try (PreparedStatement select = prepare(connection, MYSQL_CHANGED_BY_A_CASCADE, parent);
+                 ResultSet rs = select.executeQuery()) {
+                if (rs.next()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * The rows with one of {@code keys}, as the statement left them. Under REPEATABLE READ a plain
      * read on MySQL and MariaDB shows the transaction's snapshot, which an earlier read or a catalog
      * lookup may have taken before someone else's last change. A locking one does not. It has to go
-     * through the key, or the server may look at, and lock, every row of the table. A plain read does
-     * see that this transaction deleted a row, and a lock there would only hold what is next to it.
+     * through the key, or the server may look at, and lock, every row of the table.
      */
     PreparedStatement prepareReadBack(Connection connection, DataChangePlan.Recordable plan,
-                                      List<String> primaryKey, List<List<Object>> keys)
-            throws SQLException {
+                                      List<String> primaryKey, String exactKey,
+                                      List<List<Object>> keys) throws SQLException {
         var predicate = "(" + String.join(" AND ", primaryKey.stream()
                 .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
         var binds = keys.stream().flatMap(List::stream).toList();
-        boolean locking = dbType != DbType.POSTGRESQL
-                && plan.operation() == DataChangeOperation.UPDATE;
-        var select = prepareRead(connection, "SELECT * FROM " + plan.tableName()
+        boolean locking = dbType != DbType.POSTGRESQL;
+        var select = prepareRead(connection, "SELECT *" + exactKey + " FROM " + plan.tableName()
                 + (locking ? " FORCE INDEX (PRIMARY)" : "") + " WHERE "
                 + String.join(" OR ", Collections.nCopies(keys.size(), predicate))
                 + (locking ? " FOR UPDATE" : ""), binds);
@@ -256,9 +310,7 @@ final class DataChangeTableReader {
             return;
         }
         for (int i = 0; i < binds.size(); i++) {
-            if (binds.get(i) instanceof String text) {
-                statement.setObject(i + 1, text, Types.OTHER);
-            }
+            statement.setObject(i + 1, binds.get(i), Types.OTHER);
         }
     }
 
@@ -383,9 +435,10 @@ final class DataChangeTableReader {
         return List.copyOf(bySequence.values());
     }
 
-    List<String> readRow(ResultSet rs, ResultSetMetaData meta) throws SQLException {
-        var row = new ArrayList<String>(meta.getColumnCount());
-        for (int i = 1; i <= meta.getColumnCount(); i++) {
+    /** The first {@code columns} of the result, which are the table's own. */
+    List<String> readRow(ResultSet rs, ResultSetMetaData meta, int columns) throws SQLException {
+        var row = new ArrayList<String>(columns);
+        for (int i = 1; i <= columns; i++) {
             row.add(readText(rs, i, meta.getColumnType(i)));
         }
         return row;
@@ -409,17 +462,67 @@ final class DataChangeTableReader {
         };
     }
 
-    /** The values at these zero-based positions, as binds for {@link #prepareReadBack}. */
+    /**
+     * What to select beside the columns of the table so that {@link #readKey} has every key as it is
+     * stored: MySQL and MariaDB print a FLOAT with six digits, which neither equal it nor tell it
+     * from the next one. As a DOUBLE it is exact.
+     */
+    String exactKey(ResultSetMetaData meta, List<String> primaryKey, List<Integer> indexes)
+            throws SQLException {
+        var columns = new StringBuilder();
+        for (int i = 0; i < indexes.size(); i++) {
+            if (isFloat(meta, indexes.get(i) + 1)) {
+                columns.append(", ").append(IdentifierQuoter.quote(dbType, primaryKey.get(i)))
+                        .append(" + 0e0");
+            }
+        }
+        return columns.toString();
+    }
+
+    private boolean isFloat(ResultSetMetaData meta, int column) throws SQLException {
+        return dbType != DbType.POSTGRESQL && meta.getColumnType(column) == Types.REAL;
+    }
+
+    /**
+     * The values at these zero-based positions, as binds that equal what is stored. The last columns
+     * of the result are those of {@link #exactKey}.
+     */
     List<Object> readKey(ResultSet rs, ResultSetMetaData meta, List<Integer> indexes)
             throws SQLException {
+        int exact = meta.getColumnCount() + 1;
+        for (int index : indexes) {
+            exact -= isFloat(meta, index + 1) ? 1 : 0;
+        }
         var key = new ArrayList<Object>(indexes.size());
         for (int index : indexes) {
-            var value = rs.getObject(index + 1);
-            boolean number = dbType != DbType.POSTGRESQL && (value instanceof Boolean
-                    || "YEAR".equalsIgnoreCase(meta.getColumnTypeName(index + 1)));
-            key.add(number ? storedNumber(rs, index + 1) : value);
+            key.add(isFloat(meta, index + 1) ? (Object) rs.getDouble(exact++)
+                    : keyValue(rs, meta, index + 1));
         }
         return key;
+    }
+
+    /**
+     * As text where a Java type would lose something: a {@code java.sql.Time} has no microseconds and
+     * ends at 24 hours, and the calendar behind a {@code java.sql.Date} skips days in 1582. To
+     * PostgreSQL the text of a value is always that value.
+     */
+    private Object keyValue(ResultSet rs, ResultSetMetaData meta, int column) throws SQLException {
+        if (dbType == DbType.POSTGRESQL) {
+            return rs.getString(column);
+        }
+        if ("YEAR".equalsIgnoreCase(meta.getColumnTypeName(column))) {
+            return storedNumber(rs, column);
+        }
+        int type = meta.getColumnType(column);
+        return switch (type) {
+            case Types.DATE, Types.TIME, Types.TIMESTAMP -> rs.getString(column);
+            default -> switch (rs.getObject(column)) {
+                case Boolean ignored -> storedNumber(rs, column);
+                // As bytes it would be compared as text.
+                case byte[] bits when type == Types.BIT -> new BigInteger(1, bits);
+                case Object value -> value;
+            };
+        };
     }
 
     /**
