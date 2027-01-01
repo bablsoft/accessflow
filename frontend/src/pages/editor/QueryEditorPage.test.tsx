@@ -1516,6 +1516,20 @@ describe('QueryEditorPage — tabs (#1498)', () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
+  it('records the datasource that was submitted, not the one picked meanwhile (#1499)', async () => {
+    const answer = deferred<{ id: string }>();
+    submitQueryMock.mockReturnValue(answer.promise);
+    keepTabs({ datasourceId: 'ds-plain', sql: 'select a' });
+    await open();
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: `use ${baseDatasource.id}` }));
+    await waitFor(() => expect(keptTabs()[0]?.datasourceId).toBe(baseDatasource.id));
+
+    await act(async () => answer.resolve({ id: 'q-late' }));
+    await waitFor(() => expect(recordUseMock).toHaveBeenCalledExactlyOnceWith('ds-plain'));
+  });
+
   it('can send a refused query again', async () => {
     submitQueryMock.mockRejectedValueOnce(new Error('boom'));
     keepTabs({ datasourceId: 'ds-plain', sql: 'select a' });

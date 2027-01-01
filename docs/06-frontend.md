@@ -1873,7 +1873,7 @@ preference document, `onboarding.state`. The
 `hooks/useOnboardingState.ts` is the only code that knows the key. It reads and writes it through
 `usePreferenceValue` (below). Fields and ids that this version does not know are ignored when read and
 kept when written, because a newer version may have stored them. A failed read or write shows no toast.
-Of two devices writing at the same time the last one wins; at worst a tour is offered again.
+A write lost to another device offers a tour again at worst.
 
 `utils/personas.ts` says who a user is for onboarding: `resolvePersonas(user, t)` returns `requester` (the
 sidebar offers `editor` or `request-access`), `reviewer` (it offers `reviews`) and `admin`
@@ -1914,6 +1914,7 @@ recent use never overwrite each other:
   in the list the page already holds. That list is what the server lets the user see, so the id of a
   deleted or foreign datasource shows nothing. Such an id still counts towards the 50: it is not pruned,
   because the picker loads at most 100 datasources and a missing one may simply not have been loaded.
+- **With groups, favourites and the rest are sorted by name**, and recents are newest first.
 - **Without either, the picker is flat**, in the server's order. Before the preferences are read, or when
   that failed, it is flat and has no star.
 - **The picker filters with its own `filterOption`.** AntD's `optionFilterProp` also matches the label of a
