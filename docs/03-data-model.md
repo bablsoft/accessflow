@@ -2079,7 +2079,8 @@ The hash chain (added in V26) is per organization. Inserts are serialized by a P
 | `USER_LOGIN_FAILED` | Failed login attempt |
 | `USER_CREATED` | New user created |
 | `USER_GROUP_CREATED` / `USER_GROUP_UPDATED` | Admin creates / updates a user group. Resource: `user_group`; metadata `name` and `default_for_new_users` (#1490). |
-| `USER_GROUP_MEMBER_ADDED` | A user joined a group. Resource: `user_group`; metadata `user_id`. Null actor and `trigger=default_group` when a newly created person joined a default group (#1490). |
+| `USER_GROUP_MEMBER_ADDED` | A user joined a group. Resource: `user_group`; metadata `user_id`. Null actor and `trigger=default_group` when a newly created person joined a default group (#1490). Not written for groups that came with an invitation: see `USER_INVITATION_ACCEPTED`. |
+| `USER_INVITED` / `USER_INVITATION_ACCEPTED` | An invitation was sent / accepted. Metadata `group_ids` (#1491): the groups named in the invitation / the groups the new user joined through it. |
 | `USER_DEACTIVATED` | User account deactivated |
 | `API_KEY_CREATED` | A service-account API key was provisioned (e.g. by the `bootstrap` reconciler for CI/IaC — AF-452). Metadata: `email`, `api_key_name`, `role`. The raw key is never logged. |
 | `API_KEY_UPDATED` | A declared service-account API key was rotated in place. |
@@ -2341,11 +2342,12 @@ Single-use email invitations. The token is delivered via the organization's syst
 | `role_id` | UUID, nullable (AF-522, V114) — FK → `roles`; the role the invited user receives on accept (wins over `role`) |
 | `display_name` | VARCHAR(255), nullable |
 | `token_hash` | VARCHAR(64) NOT NULL UNIQUE — SHA-256 hex of the plaintext token; the plaintext token is sent in the email only and never persisted |
-| `status` | `user_invitation_status` enum: `PENDING` \| `ACCEPTED` \| `REVOKED` \| `EXPIRED` |
+| `status` | `user_invitation_status` enum: `PENDING` \| `ACCEPTED` \| `REVOKED` \| `EXPIRED`. Nothing writes `EXPIRED` (#1491): a `PENDING` row whose `expires_at` has passed is read, filtered and reported as `EXPIRED` |
 | `expires_at` | TIMESTAMPTZ NOT NULL — controlled by `accessflow.security.invitation.ttl` (default `P7D`) |
 | `accepted_at` | TIMESTAMPTZ, nullable — set on successful accept |
 | `revoked_at` | TIMESTAMPTZ, nullable — set when the admin revokes |
 | `invited_by_user_id` | FK → `users` |
+| `group_ids` | UUID[] NOT NULL DEFAULT `'{}'` (#1491, V238) — the user groups the person joins on accept, as `MANUAL` memberships. Bare ids with no FK: a group deleted before the accept is skipped |
 | `created_at` | TIMESTAMPTZ DEFAULT now() |
 
 Indexes:
@@ -2359,7 +2361,7 @@ CREATE UNIQUE INDEX uq_user_invitations_pending_email
     WHERE status = 'PENDING';
 ```
 
-The partial UNIQUE index prevents two simultaneous pending invitations for the same email within an organization. Resending an invitation rotates the token (so old emailed links stop working) and refreshes `expires_at` without creating a duplicate row.
+The partial UNIQUE index prevents two simultaneous pending invitations for the same email within an organization. Resending an invitation rotates the token (so old emailed links stop working) and refreshes `expires_at` without creating a duplicate row. Inviting an email whose `PENDING` row has expired does the same, and also replaces the row's role, groups and display name (#1491).
 
 ---
 

@@ -5,16 +5,21 @@ import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.audit.api.RequestAuditContext;
+import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.security.api.InviteUserCommand;
 import com.bablsoft.accessflow.security.api.JwtClaims;
+import com.bablsoft.accessflow.security.api.UserInvitationFilter;
 import com.bablsoft.accessflow.security.api.UserInvitationService;
+import com.bablsoft.accessflow.security.api.UserInvitationStatusType;
 import com.bablsoft.accessflow.security.internal.web.model.InviteUserRequest;
 import com.bablsoft.accessflow.security.internal.web.model.UserInvitationPageResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UserInvitationResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +33,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.HashMap;
@@ -46,20 +52,34 @@ class AdminUserInvitationController {
     private final AuditLogService auditLogService;
 
     @GetMapping
-    @Operation(summary = "List user invitations for the caller's organization")
+    @Operation(summary = "List user invitations for the caller's organization, "
+            + "optionally filtered by status and by email")
     @ApiResponse(responseCode = "200", description = "Page of invitations")
-    UserInvitationPageResponse list(Authentication authentication, Pageable pageable) {
+    @ApiResponse(responseCode = "400", description = "q is longer than 255 characters, or an unknown status")
+    UserInvitationPageResponse list(Authentication authentication,
+                                    @Parameter(description = "Keep only invitations with this status; one past "
+                                            + "its expiry is EXPIRED, not PENDING")
+                                    @RequestParam(required = false) UserInvitationStatusType status,
+                                    @Parameter(description = "Keep only invitations whose email contains this "
+                                            + "text (case-insensitive)")
+                                    @RequestParam(required = false)
+                                    @Size(max = 255, message = "{validation.invite.search.max}") String q,
+                                    Pageable pageable) {
         var caller = claims(authentication);
-        var page = invitationService.list(caller.organizationId(),
+        var page = invitationService.list(caller.organizationId(), new UserInvitationFilter(status, q),
                 SpringPageableAdapter.toPageRequest(pageable));
         return UserInvitationPageResponse.from(page);
     }
 
     @PostMapping
-    @Operation(summary = "Invite a user to join the caller's organization")
+    @Operation(summary = "Invite a user to join the caller's organization",
+            description = "Reissues the existing invitation when the one for this email has expired")
     @ApiResponse(responseCode = "201", description = "Invitation created and emailed")
     @ApiResponse(responseCode = "400", description = "Validation error")
-    @ApiResponse(responseCode = "409", description = "A pending invitation already exists for this email")
+    @ApiResponse(responseCode = "403", description = "Groups were sent without the GROUP_MANAGE permission")
+    @ApiResponse(responseCode = "404", description = "Role or user group not found")
+    @ApiResponse(responseCode = "409", description = "The email is already a member or has a pending invitation, "
+            + "or the seat quota is used up")
     @ApiResponse(responseCode = "422", description = "System SMTP is not configured")
     ResponseEntity<UserInvitationResponse> invite(@Valid @RequestBody InviteUserRequest request,
                                                   Authentication authentication,
@@ -67,12 +87,13 @@ class AdminUserInvitationController {
         var caller = claims(authentication);
         var issued = invitationService.invite(
                 new InviteUserCommand(request.email(), request.displayName(), request.role(),
-                        request.roleId()),
+                        request.roleId(), request.groupIds(), caller.has(Permission.GROUP_MANAGE)),
                 caller.organizationId(),
                 caller.userId());
         recordAudit(AuditAction.USER_INVITED, issued.invitation().id(), caller, auditContext,
                 Map.of("email", issued.invitation().email(),
-                        "role", String.valueOf(issued.invitation().roleName())));
+                        "role", String.valueOf(issued.invitation().roleName()),
+                        "group_ids", issued.invitation().groupIds().stream().map(UUID::toString).toList()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(UserInvitationResponse.from(issued.invitation()));
     }

@@ -19,7 +19,7 @@ The `SecurityConfiguration` `permitAll()` list is short and intentional. Every o
 - `/auth/setup`, `/auth/setup-status` — first-run wizard.
 - `/auth/localization-config` — read-only `{ available_languages, default_language }` consumed by the login-page language selector. Returns the **union** of allow-lists across all `localization_config` rows, never per-org identity, so a multi-tenant deployment is not forced to disclose which orgs exist. Falls back to `["en"]` / `"en"` on a fresh deployment.
 - `/auth/oauth2/providers`, `/auth/oauth2/exchange`, `/auth/saml/enabled`, `/auth/saml/exchange` — SSO discovery + one-time exchange-code redemption.
-- `/auth/invitations/*`, `/auth/invitations/*/accept`, `/auth/password/forgot`, `/auth/password/reset/*` — invitation + password-reset flows tied to single-use tokens.
+- `/auth/invitations/*`, `/auth/invitations/*/accept`, `/auth/password/forgot`, `/auth/password/reset/*` — invitation + password-reset flows tied to single-use tokens. The invitation preview does not name the user groups the invitation carries (#1491).
 - `/api-docs/**`, `/swagger-ui/**`, `/actuator/health`, `/actuator/info` — docs + probes.
 - `/ws` — WebSocket upgrade (auth happens in `JwtHandshakeInterceptor`, not here).
 - `/api/v1/integrations/slack/actions`, `/api/v1/integrations/slack/commands` — inbound Slack callbacks. JWT-exempt because Slack cannot attach an `Authorization` header to these server-to-server posts; they are authenticated instead by the `X-Slack-Signature` HMAC inside the controller (see [Slack request verification](#slack-request-verification-af-362)). The self-service linking endpoints (`/api/v1/integrations/slack/link-codes`, `/api/v1/integrations/slack/link`) stay JWT-authenticated.
@@ -491,7 +491,8 @@ applies first.
 | Lint SQL against a visible datasource's ruleset (`POST /sql-review/evaluate`, #863) | ✓ | ✓ | ✓ | ✓ | — |
 | Manage notification channels | — | — | — | ✓ | — |
 | Configure AI provider | — | — | — | ✓ | — |
-| Manage users (create/deactivate) | — | — | — | ✓ | — |
+| Manage users (invite/create/deactivate) (`USER_MANAGE`) | — | — | — | ✓ | — |
+| Invite users into user groups (`USER_MANAGE` and `GROUP_MANAGE`, #1491) | — | — | — | ✓ | — |
 | Configure SAML | — | — | — | ✓ | — |
 | Configure OAuth providers | — | — | — | ✓ | — |
 | View compliance reports (`/admin/compliance/*`, AF-459) | — | — | — | ✓ | ✓ |
@@ -508,6 +509,13 @@ reviews and request groups: the named human is a submitter identity for the ban,
 the review queue, and cannot be reached through a reviewer delegation either. Without it, "Alice
 tells her agent to submit, then Alice approves" passes the `reviewerId != submittedBy` check with
 two different UUIDs.
+
+**Invitations (#1491):** adding a person to a user group grants everything the group grants, so an
+invitation that names groups needs `GROUP_MANAGE` like any other membership change; a custom role with
+only `USER_MANAGE` gets `403 INVITATION_GROUPS_FORBIDDEN` and can still invite without groups. The
+answer `409 INVITATION_EMAIL_ALREADY_MEMBER` is given only for the caller's own organization: an email
+used in another one gets the same answer as an unknown address, so the endpoint never reveals it.
+That person cannot accept, because an email belongs to one account in the whole deployment.
 
 **Approval likelihood (AF-645):** the advisory approval-outcome prediction is served only to callers
 holding `QUERY_REVIEW` who are not the query's submitter — a reviewer reading their own request is

@@ -1,10 +1,12 @@
 package com.bablsoft.accessflow.security.internal.web.model;
 
 import com.bablsoft.accessflow.core.api.UserRoleType;
+import com.bablsoft.accessflow.security.api.UserInvitationGroupView;
 import com.bablsoft.accessflow.security.api.UserInvitationStatusType;
 import com.bablsoft.accessflow.security.api.UserInvitationView;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record UserInvitationResponse(
@@ -15,6 +17,7 @@ public record UserInvitationResponse(
         UserRoleType role,
         UUID roleId,
         String roleName,
+        List<Group> groups,
         UserInvitationStatusType status,
         Instant expiresAt,
         Instant acceptedAt,
@@ -22,6 +25,13 @@ public record UserInvitationResponse(
         UUID invitedByUserId,
         Instant createdAt
 ) {
+
+    public record Group(UUID id, String name) {
+
+        static Group from(UserInvitationGroupView view) {
+            return new Group(view.id(), view.name());
+        }
+    }
 
     public static UserInvitationResponse from(UserInvitationView view) {
         return new UserInvitationResponse(
@@ -32,6 +42,7 @@ public record UserInvitationResponse(
                 view.role(),
                 view.roleId(),
                 view.roleName(),
+                view.groups().stream().map(Group::from).toList(),
                 view.status(),
                 view.expiresAt(),
                 view.acceptedAt(),

@@ -9,6 +9,7 @@ import com.bablsoft.accessflow.core.api.BootstrapService;
 import com.bablsoft.accessflow.core.api.LocalizationConfigService;
 import com.bablsoft.accessflow.core.api.SetupCommand;
 import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.security.api.AcceptedInvitation;
 import com.bablsoft.accessflow.security.api.AuthenticationService;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.security.api.LoginCommand;
@@ -140,7 +141,7 @@ class AuthController {
                                           RequestAuditContext auditContext) {
         var accepted = userInvitationService.acceptInvitation(token, request.password(),
                 request.displayName());
-        recordInvitationAcceptedAudit(accepted.userId(), accepted.organizationId(), auditContext);
+        recordInvitationAcceptedAudit(accepted, auditContext);
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
@@ -228,22 +229,22 @@ class AuthController {
         }
     }
 
-    private void recordInvitationAcceptedAudit(UUID userId, UUID organizationId,
-                                               RequestAuditContext context) {
+    private void recordInvitationAcceptedAudit(AcceptedInvitation accepted, RequestAuditContext context) {
         try {
             var metadata = new HashMap<String, Object>();
             metadata.put("source", "invitation");
+            metadata.put("group_ids", accepted.groupIds().stream().map(UUID::toString).toList());
             auditLogService.record(new AuditEntry(
                     AuditAction.USER_INVITATION_ACCEPTED,
                     AuditResourceType.USER,
-                    userId,
-                    organizationId,
-                    userId,
+                    accepted.userId(),
+                    accepted.organizationId(),
+                    accepted.userId(),
                     metadata,
                     context.ipAddress(),
                     context.userAgent()));
         } catch (RuntimeException ex) {
-            log.error("Audit write failed for USER_INVITATION_ACCEPTED on user {}", userId, ex);
+            log.error("Audit write failed for USER_INVITATION_ACCEPTED on user {}", accepted.userId(), ex);
         }
     }
 

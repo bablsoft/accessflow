@@ -11,9 +11,14 @@ import java.util.UUID;
  */
 public interface UserInvitationService {
 
+    /**
+     * Invites a person, or reissues the invitation of this email when it is pending but expired: the
+     * same row gets a new token and expiry and the submitted role, groups and display name.
+     */
     IssuedInvitation invite(InviteUserCommand command, UUID organizationId, UUID invitedByUserId);
 
-    PageResponse<UserInvitationView> list(UUID organizationId, PageRequest pageRequest);
+    PageResponse<UserInvitationView> list(UUID organizationId, UserInvitationFilter filter,
+                                          PageRequest pageRequest);
 
     void revoke(UUID invitationId, UUID organizationId);
 

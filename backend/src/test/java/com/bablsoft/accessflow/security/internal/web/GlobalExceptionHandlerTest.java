@@ -1151,6 +1151,24 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void invitationEmailAlreadyMemberReturns409() {
+        var pd = handler.handleInvitationEmailAlreadyMember(
+                new com.bablsoft.accessflow.security.api.InvitationEmailAlreadyMemberException());
+
+        assertThat(pd.getStatus()).isEqualTo(409);
+        assertThat(pd.getProperties()).containsEntry("error", "INVITATION_EMAIL_ALREADY_MEMBER");
+    }
+
+    @Test
+    void invitationGroupsForbiddenReturns403() {
+        var pd = handler.handleInvitationGroupsForbidden(
+                new com.bablsoft.accessflow.security.api.InvitationGroupsForbiddenException());
+
+        assertThat(pd.getStatus()).isEqualTo(403);
+        assertThat(pd.getProperties()).containsEntry("error", "INVITATION_GROUPS_FORBIDDEN");
+    }
+
+    @Test
     void passwordResetNotFoundReturns404() {
         var pd = handler.handlePasswordResetNotFound(
                 new com.bablsoft.accessflow.security.api.PasswordResetTokenNotFoundException());

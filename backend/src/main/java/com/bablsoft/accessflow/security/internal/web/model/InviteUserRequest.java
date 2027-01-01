@@ -4,8 +4,10 @@ import com.bablsoft.accessflow.core.api.UserRoleType;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
 import java.util.UUID;
 
 public record InviteUserRequest(
@@ -14,7 +16,9 @@ public record InviteUserRequest(
         @Size(max = 255, message = "{validation.display_name.max}") String email,
         @Size(max = 255, message = "{validation.display_name.max}") String displayName,
         UserRoleType role,
-        UUID roleId
+        UUID roleId,
+        @Size(max = 20, message = "{validation.invite.groups.max}")
+        List<@NotNull(message = "{validation.group_id.required}") UUID> groupIds
 ) {
     @AssertTrue(message = "{validation.invite.role.required}")
     public boolean isRoleProvided() {

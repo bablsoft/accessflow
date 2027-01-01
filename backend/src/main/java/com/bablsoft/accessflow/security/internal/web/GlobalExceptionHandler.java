@@ -92,7 +92,9 @@ import com.bablsoft.accessflow.core.api.IllegalDatasourceReviewerException;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.security.api.DuplicatePendingInvitationException;
 import com.bablsoft.accessflow.security.api.InvitationAlreadyAcceptedException;
+import com.bablsoft.accessflow.security.api.InvitationEmailAlreadyMemberException;
 import com.bablsoft.accessflow.security.api.InvitationExpiredException;
+import com.bablsoft.accessflow.security.api.InvitationGroupsForbiddenException;
 import com.bablsoft.accessflow.security.api.InvitationNotFoundException;
 import com.bablsoft.accessflow.security.api.InvitationRevokedException;
 import com.bablsoft.accessflow.security.api.PasswordResetTokenAlreadyUsedException;
@@ -1195,6 +1197,24 @@ class GlobalExceptionHandler {
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 msg("error.invitation.duplicate_pending"));
         pd.setProperty("error", "DUPLICATE_PENDING_INVITATION");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(InvitationEmailAlreadyMemberException.class)
+    ProblemDetail handleInvitationEmailAlreadyMember(InvitationEmailAlreadyMemberException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                msg("error.invitation.email_already_member"));
+        pd.setProperty("error", "INVITATION_EMAIL_ALREADY_MEMBER");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(InvitationGroupsForbiddenException.class)
+    ProblemDetail handleInvitationGroupsForbidden(InvitationGroupsForbiddenException ex) {
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN,
+                msg("error.invitation.groups_forbidden"));
+        pd.setProperty("error", "INVITATION_GROUPS_FORBIDDEN");
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

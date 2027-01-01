@@ -12,7 +12,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcType;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -65,6 +67,11 @@ public class UserInvitationEntity {
 
     @Column(name = "invited_by_user_id", nullable = false)
     private UUID invitedByUserId;
+
+    /** Joined at acceptance; bare ids, so a group may be gone by then (#1491). */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "group_ids", nullable = false, columnDefinition = "uuid[]")
+    private UUID[] groupIds = new UUID[0];
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
