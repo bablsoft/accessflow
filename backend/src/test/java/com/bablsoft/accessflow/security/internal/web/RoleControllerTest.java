@@ -8,12 +8,14 @@ import com.bablsoft.accessflow.audit.api.RequestAuditContext;
 import com.bablsoft.accessflow.core.api.CreateRoleCommand;
 import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.RoleAdminService;
+import com.bablsoft.accessflow.core.api.RoleOptionView;
 import com.bablsoft.accessflow.core.api.RoleView;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
 import com.bablsoft.accessflow.core.api.UpdateRoleCommand;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.security.internal.web.model.CreateRoleRequest;
+import com.bablsoft.accessflow.security.internal.web.model.RoleOptionResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UpdateRoleRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,6 +82,15 @@ class RoleControllerTest {
         assertThat(response.roles()).hasSize(2);
         assertThat(response.roles().get(0).system()).isTrue();
         assertThat(response.roles().get(1).permissions()).containsExactly("QUERY_REVIEW");
+    }
+
+    @Test
+    void optionsReturnsTheNamesOfTheCallersOrganization() {
+        when(roleAdminService.listOptions(orgId))
+                .thenReturn(List.of(new RoleOptionView(roleId, "Data Steward", false)));
+
+        assertThat(controller.options(auth()).roles())
+                .containsExactly(new RoleOptionResponse(roleId, "Data Steward", false));
     }
 
     @Test

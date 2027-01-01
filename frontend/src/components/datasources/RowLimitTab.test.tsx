@@ -46,7 +46,14 @@ vi.mock('@/api/groups', async (importOriginal) => {
 
 vi.mock('@/api/roles', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/roles')>();
-  return { ...original, listRoles: () => Promise.resolve([]) };
+  return {
+    ...original,
+    listRoleOptions: () =>
+      Promise.resolve([
+        { id: 'r-1', name: 'AUDITOR', system: true },
+        { id: 'r-2', name: 'Release Manager', system: false },
+      ]),
+  };
 });
 
 const { RowLimitTab } = await import('./RowLimitTab');
@@ -155,6 +162,20 @@ describe('RowLimitTab', () => {
     expect(await within(modal).findByText('Table is required')).toBeInTheDocument();
     expect(within(modal).getByText('Max rows is required')).toBeInTheDocument();
     expect(createRowLimitPolicy).not.toHaveBeenCalled();
+  });
+
+  it('offers the system and custom roles by name', async () => {
+    listRowLimitPolicies.mockResolvedValue([]);
+    renderTab();
+    fireEvent.click(await screen.findByText('Add policy'));
+    await waitFor(() => expect(dialog()).toBeTruthy());
+
+    fireEvent.mouseDown(within(dialog()).getByLabelText('Applies to roles'));
+
+    expect(await screen.findByText('Auditor', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Release Manager', { selector: '.ant-select-item-option-content' }),
+    ).toBeInTheDocument();
   });
 
   it('edits an existing policy through update', async () => {

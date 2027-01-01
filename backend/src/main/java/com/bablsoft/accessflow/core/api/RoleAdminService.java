@@ -13,6 +13,9 @@ public interface RoleAdminService {
 
     List<RoleView> list(UUID organizationId);
 
+    /** The roles of {@link #list}, in the same order, for callers that only need to name one. */
+    List<RoleOptionView> listOptions(UUID organizationId);
+
     RoleView get(UUID id, UUID organizationId);
 
     RoleView create(CreateRoleCommand command);

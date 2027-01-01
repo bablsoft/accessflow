@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.RoleAdminService;
 import com.bablsoft.accessflow.core.api.RoleInUseException;
 import com.bablsoft.accessflow.core.api.RoleNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.RoleNotFoundException;
+import com.bablsoft.accessflow.core.api.RoleOptionView;
 import com.bablsoft.accessflow.core.api.RoleView;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
@@ -40,6 +41,14 @@ class DefaultRoleAdminService implements RoleAdminService {
     public List<RoleView> list(UUID organizationId) {
         return roleRepository.findAllInScope(organizationId).stream()
                 .map(role -> toView(role, organizationId))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RoleOptionView> listOptions(UUID organizationId) {
+        return roleRepository.findAllInScope(organizationId).stream()
+                .map(role -> new RoleOptionView(role.getId(), role.getName(), role.isSystem()))
                 .toList();
     }
 

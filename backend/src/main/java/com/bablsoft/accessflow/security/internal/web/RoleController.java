@@ -12,6 +12,8 @@ import com.bablsoft.accessflow.core.api.UpdateRoleCommand;
 import com.bablsoft.accessflow.security.api.JwtClaims;
 import com.bablsoft.accessflow.security.internal.web.model.CreateRoleRequest;
 import com.bablsoft.accessflow.security.internal.web.model.RoleListResponse;
+import com.bablsoft.accessflow.security.internal.web.model.RoleOptionListResponse;
+import com.bablsoft.accessflow.security.internal.web.model.RoleOptionResponse;
 import com.bablsoft.accessflow.security.internal.web.model.RoleResponse;
 import com.bablsoft.accessflow.security.internal.web.model.UpdateRoleRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,18 +54,34 @@ class RoleController {
     private final RoleAdminService roleAdminService;
     private final AuditLogService auditLogService;
 
-    // Also open to USER_MANAGE: its holders may assign any of these roles, and the user forms need them.
+    // Also open to USER_MANAGE and SERVICE_ACCOUNT_MANAGE: their holders may assign any of these roles,
+    // and the user and service-account forms need them. A screen that only names a role uses /options.
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('PERM_ROLE_MANAGE','PERM_USER_MANAGE')")
+    @PreAuthorize("hasAnyAuthority('PERM_ROLE_MANAGE','PERM_USER_MANAGE','PERM_SERVICE_ACCOUNT_MANAGE')")
     @Operation(summary = "List the system and custom roles visible to the caller's organization")
     @ApiResponse(responseCode = "200", description = "Roles for the org")
-    @ApiResponse(responseCode = "403", description = "Caller holds neither ROLE_MANAGE nor USER_MANAGE")
+    @ApiResponse(responseCode = "403", description = "Caller holds none of ROLE_MANAGE, USER_MANAGE, SERVICE_ACCOUNT_MANAGE")
     RoleListResponse list(Authentication authentication) {
         var caller = currentClaims(authentication);
         var roles = roleAdminService.list(caller.organizationId()).stream()
                 .map(RoleResponse::from)
                 .toList();
         return new RoleListResponse(roles);
+    }
+
+    @GetMapping("/options")
+    @PreAuthorize("hasAnyAuthority('PERM_REVIEW_PLAN_MANAGE','PERM_ROUTING_POLICY_MANAGE',"
+            + "'PERM_MASKING_POLICY_MANAGE','PERM_ROW_SECURITY_MANAGE','PERM_ROW_LIMIT_POLICY_MANAGE',"
+            + "'PERM_EXPORT_POLICY_MANAGE','PERM_DATA_BUDGET_MANAGE','PERM_API_CONNECTOR_MANAGE')")
+    @Operation(summary = "List role names for the settings screens that refer to a role by name")
+    @ApiResponse(responseCode = "200", description = "Id, name and system flag of each role for the org")
+    @ApiResponse(responseCode = "403", description = "Caller manages nothing that refers to a role by name")
+    RoleOptionListResponse options(Authentication authentication) {
+        var caller = currentClaims(authentication);
+        var roles = roleAdminService.listOptions(caller.organizationId()).stream()
+                .map(RoleOptionResponse::from)
+                .toList();
+        return new RoleOptionListResponse(roles);
     }
 
     @GetMapping("/{id}")

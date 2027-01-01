@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.core.api.Permission;
 import com.bablsoft.accessflow.core.api.RoleInUseException;
 import com.bablsoft.accessflow.core.api.RoleNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.RoleNotFoundException;
+import com.bablsoft.accessflow.core.api.RoleOptionView;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.core.api.UpdateRoleCommand;
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,6 +88,17 @@ class DefaultRoleAdminServiceTest {
         assertThat(result.get(1).name()).isEqualTo("Data Steward");
         assertThat(result.get(1).permissions()).containsExactly(Permission.QUERY_REVIEW);
         assertThat(result.get(1).assignedUserCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void listOptionsReturnsScopedNamesWithoutReadingPermissionsOrUsers() {
+        when(roleRepository.findAllInScope(orgId))
+                .thenReturn(List.of(systemRole("ADMIN"), customRole("Data Steward")));
+
+        assertThat(service.listOptions(orgId)).containsExactly(
+                new RoleOptionView(roleId, "ADMIN", true),
+                new RoleOptionView(roleId, "Data Steward", false));
+        verifyNoInteractions(rolePermissionRepository, userRepository);
     }
 
     @Test

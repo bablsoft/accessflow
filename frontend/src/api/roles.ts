@@ -3,6 +3,7 @@ import type {
   CreateRoleInput,
   PermissionCatalog,
   RoleDetail,
+  RoleOptionSummary,
   RoleSummary,
   UpdateRoleInput,
 } from '@/types/api';
@@ -13,6 +14,7 @@ const PERMISSIONS_BASE = '/api/v1/admin/permissions';
 export const roleKeys = {
   all: ['roles'] as const,
   lists: () => ['roles', 'list'] as const,
+  options: () => ['roles', 'options'] as const,
   details: () => ['roles', 'detail'] as const,
   detail: (id: string) => ['roles', 'detail', id] as const,
 };
@@ -22,8 +24,17 @@ export const permissionCatalogKeys = {
   catalog: () => ['permissionCatalog', 'catalog'] as const,
 };
 
+/**
+ * For screens that assign or manage roles. A screen that only refers to a role by name uses
+ * `listRoleOptions`: the API refuses this list to most of the permissions that open such a screen.
+ */
 export async function listRoles(): Promise<RoleSummary[]> {
   const { data } = await apiClient.get<{ roles: RoleSummary[] }>(ROLES_BASE);
+  return data.roles;
+}
+
+export async function listRoleOptions(): Promise<RoleOptionSummary[]> {
+  const { data } = await apiClient.get<{ roles: RoleOptionSummary[] }>(`${ROLES_BASE}/options`);
   return data.roles;
 }
 

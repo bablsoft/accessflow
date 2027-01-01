@@ -372,12 +372,23 @@ permissions (`core.api.Permission`, 46 values grouped for display — see
   Deleting a role still assigned to users is rejected (`409 ROLE_IN_USE`); editing/deleting a
   system role is rejected (`409 ROLE_SYSTEM_IMMUTABLE`).
 
-**Reading the role list.** `GET /admin/roles` accepts `ROLE_MANAGE` **or** `USER_MANAGE`; everything
-else on `/admin/roles`, a single role included, and `/admin/permissions` need `ROLE_MANAGE`. The list
-gives a `USER_MANAGE` holder nothing new to assign: it holds the system roles and the organization's own
-custom roles, which are exactly the roles that permission may already give to a user. It does show that
-holder each role's description and permissions, so they can see what they are about to assign. System
-roles are shared by all organizations, so `assigned_user_count` covers the caller's organization only.
+**Reading the role list.** `GET /admin/roles` accepts `ROLE_MANAGE`, `USER_MANAGE` **or**
+`SERVICE_ACCOUNT_MANAGE`. The list gives a `USER_MANAGE` or `SERVICE_ACCOUNT_MANAGE` holder nothing new to
+assign: it holds the system roles and the organization's own custom roles, which are exactly the roles
+those permissions may already give to a user or a service account. It does show that holder each role's
+description and permissions, so they can see what they are about to assign; the service-account form
+warns from them when a role can approve requests. System roles are shared by all organizations, so
+`assigned_user_count` covers the caller's organization only.
+
+Screens that only name a role (an approver rule, a routing condition, the scope of a data policy) read
+`GET /admin/roles/options` instead. It returns id, name and the system flag, never a description,
+permissions or a user count, and accepts the permission that guards each of those screens:
+`REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE`, `MASKING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`,
+`ROW_LIMIT_POLICY_MANAGE`, `EXPORT_POLICY_MANAGE`, `DATA_BUDGET_MANAGE` and `API_CONNECTOR_MANAGE`. A new
+screen of that kind adds its permission there, not to `GET /admin/roles`.
+
+Everything else on `/admin/roles`, a single role and every write included, and `/admin/permissions` need
+`ROLE_MANAGE`.
 
 **Enforcement.** Each permission maps to the Spring Security authority `PERM_<name>`; endpoints are
 gated `@PreAuthorize("hasAuthority('PERM_…')")` and service-layer checks test the caller's resolved
@@ -499,7 +510,8 @@ applies first.
 | Manage notification channels | — | — | — | ✓ | — |
 | Configure AI provider | — | — | — | ✓ | — |
 | Manage users (invite/create/deactivate) (`USER_MANAGE`) | — | — | — | ✓ | — |
-| List roles to assign (`ROLE_MANAGE` or `USER_MANAGE`) | — | — | — | ✓ | — |
+| List roles to assign (`ROLE_MANAGE`, `USER_MANAGE` or `SERVICE_ACCOUNT_MANAGE`) | — | — | — | ✓ | — |
+| List role names for a settings screen (`GET /admin/roles/options`; the permission of that screen) | — | — | — | ✓ | — |
 | Invite users into user groups (`USER_MANAGE` and `GROUP_MANAGE`, #1491) | — | — | — | ✓ | — |
 | Configure SAML | — | — | — | ✓ | — |
 | Configure OAuth providers | — | — | — | ✓ | — |
