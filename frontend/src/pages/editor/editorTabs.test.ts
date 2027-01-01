@@ -5,12 +5,14 @@ import {
   activateTab,
   activeTab,
   addTab,
-  clearEditorTabs,
+  closeStoredTab,
   closeTab,
   emptyTabsState,
   isTabBlank,
   loadEditorTabs,
+  openInTab,
   renameTab,
+  replaceTab,
   saveEditorTabs,
   updateTab,
   type EditorTab,
@@ -26,6 +28,7 @@ const tab = (id: string, over: Partial<EditorTab> = {}): EditorTab => ({
   datasourceId: 'ds',
   sql: `select '${id}'`,
   justification: '',
+  resubmissionOf: null,
   ...over,
 });
 const stateOf = (activeId: string, ...tabs: EditorTab[]): EditorTabsState => ({ activeId, tabs });
@@ -42,7 +45,14 @@ describe('editorTabs transitions', () => {
   it('starts with one blank, active tab', () => {
     const state = emptyTabsState();
     expect(state.tabs).toEqual([
-      { id: state.activeId, title: null, datasourceId: null, sql: '', justification: '' },
+      {
+        id: state.activeId,
+        title: null,
+        datasourceId: null,
+        sql: '',
+        justification: '',
+        resubmissionOf: null,
+      },
     ]);
     expect(isTabBlank(activeTab(state))).toBe(true);
   });
@@ -82,11 +92,41 @@ describe('editorTabs transitions', () => {
     expect(after.tabs).toHaveLength(2);
   });
 
-  it('replaces the last tab with a fresh one', () => {
+  it('puts a fresh tab in the place of another one and activates it', () => {
+    const after = replaceTab(abc('a'), 'b', { sql: 'select new' });
+    expect(after.tabs.map((t) => t.sql)).toEqual(["select 'a'", 'select new', "select 'c'"]);
+    expect(activeTab(after)).toMatchObject({ sql: 'select new', title: null, datasourceId: null });
+    expect(after.activeId).not.toBe('b');
+    const state = abc('a');
+    expect(replaceTab(state, 'x', { sql: 'no' })).toBe(state);
+  });
+
+  it('opens a query in a blank active tab, else in a new one, and never at the cap', () => {
+    const blank = stateOf('b', tab('a'), tab('b', { sql: ' ', datasourceId: 'ds-b' }));
+    const inBlank = openInTab(blank, { sql: 'select new' })!;
+    expect(inBlank.tabs).toHaveLength(2);
+    // Without one of its own it stays on the datasource the user was working on.
+    expect(activeTab(inBlank)).toMatchObject({ sql: 'select new', datasourceId: 'ds-b' });
+    // A new id, so that the page mounts it anew.
+    expect(inBlank.activeId).not.toBe('b');
+
+    const beside = openInTab(abc('b'), { datasourceId: 'ds-new' })!;
+    expect(beside.tabs.slice(0, 3)).toEqual(abc('b').tabs);
+    expect(activeTab(beside)).toMatchObject({ sql: '', datasourceId: 'ds-new' });
+
+    const full = Array.from({ length: EDITOR_TABS_MAX }, (_, i) => tab(`t${i}`));
+    expect(openInTab(stateOf('t0', ...full), { sql: 'x' })).toBeNull();
+    full[3] = tab('t3', { sql: '', title: 'Later' });
+    const elsewhere = openInTab(stateOf('t0', ...full), { sql: 'x' })!;
+    expect(elsewhere.tabs).toHaveLength(EDITOR_TABS_MAX);
+    expect(elsewhere.tabs[3]).toMatchObject({ id: elsewhere.activeId, sql: 'x', title: 'Later' });
+  });
+
+  it('replaces the last tab with a fresh one on the same datasource', () => {
     const after = closeTab(stateOf('a', tab('a')), 'a');
     expect(after.tabs).toHaveLength(1);
     expect(after.activeId).not.toBe('a');
-    expect(activeTab(after)).toMatchObject({ sql: '', datasourceId: null });
+    expect(activeTab(after)).toMatchObject({ sql: '', datasourceId: 'ds' });
   });
 
   it('ignores an unknown tab', () => {
@@ -130,15 +170,27 @@ describe('editorTabs storage', () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
-  it('clears on demand', () => {
-    saveEditorTabs('u1', stateOf('a', tab('a')));
-    clearEditorTabs('u1');
-    expect(loadEditorTabs('u1')).toBeNull();
+  it('closes a tab from what is stored now', () => {
+    saveEditorTabs('u1', abc('b'));
+    closeStoredTab('u1', 'b');
+    expect(loadEditorTabs('u1')).toEqual(stateOf('c', tab('a'), tab('c')));
+    closeStoredTab('u1', 'a');
+    closeStoredTab('u1', 'c');
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    closeStoredTab('u1', 'c');
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('keeps which query a tab is sent in place of, and reads tabs stored without it', () => {
+    // JSON leaves `undefined` out, as the build before this field did.
+    const older = { ...tab('b'), resubmissionOf: undefined };
+    store({ version: 1, activeId: 'a', tabs: [tab('a', { resubmissionOf: 'q-1' }), older] });
+    expect(loadEditorTabs('u1')?.tabs.map((t) => t.resubmissionOf)).toEqual(['q-1', null]);
   });
 
   it('does nothing without a signed-in user', () => {
     saveEditorTabs(undefined, stateOf('a', tab('a')));
-    clearEditorTabs(undefined);
+    closeStoredTab(undefined, 'a');
     expect(sessionStorage.length).toBe(0);
     expect(loadEditorTabs(undefined)).toBeNull();
   });
@@ -196,7 +248,7 @@ describe('editorTabs storage', () => {
     expect(loadEditorTabs('u1')).toBeNull();
     expect(() => saveEditorTabs('u1', stateOf('a', tab('a')))).not.toThrow();
     expect(() => saveEditorTabs('u1', emptyTabsState())).not.toThrow();
-    expect(() => clearEditorTabs('u1')).not.toThrow();
+    expect(() => closeStoredTab('u1', 'a')).not.toThrow();
   });
 });
 
@@ -240,12 +292,9 @@ describe('editorTabs legacy draft', () => {
     expect(sessionStorage.getItem(LEGACY_KEY)).not.toBeNull();
   });
 
-  it.each([
-    ['cleared', () => clearEditorTabs('u1')],
-    ['saved blank', () => saveEditorTabs('u1', emptyTabsState())],
-  ])('does not bring the draft back once the tabs are %s', (_case, removeTabs) => {
+  it('does not bring the draft back once the tabs are saved blank', () => {
     storeLegacy(draft);
-    removeTabs();
+    saveEditorTabs('u1', emptyTabsState());
     expect(loadEditorTabs('u1')).toBeNull();
   });
 });

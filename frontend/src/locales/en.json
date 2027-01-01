@@ -694,9 +694,25 @@
     "access_denied_ask_admin": "An access request cannot fix this. Ask an administrator to change your permission.",
     "access_denied_ask_admin_for_access": "Ask an administrator for access.",
     "schema_request_access": "Missing a table? Request access",
-    "draft_restored": "Draft restored from your last visit.",
     "preset_datasource_unavailable": "The datasource chosen for this query is not available to you, so {{name}} is selected instead. Check it before you submit.",
-    "draft_discard": "Discard draft"
+    "tabs": {
+      "default_title": "Query {{n}}",
+      "has_query": "has a query",
+      "add": "New tab",
+      "limit_reached": "You can have up to {{max}} tabs open. Close one to open another.",
+      "more": "More tabs",
+      "close": "Close {{title}}",
+      "close_listed": "Close this tab",
+      "close_confirm_title": "Close “{{title}}”?",
+      "close_confirm_body": "Its query and justification will be discarded.",
+      "close_confirm_ok": "Close tab",
+      "rename": "Tab name",
+      "preset_replace_title": "Replace the query in this tab?",
+      "preset_replace_body": "All tabs are in use, so the new query can only open in place of the one on screen. That query and its justification will be discarded.",
+      "preset_replace_ok": "Replace",
+      "restored_one": "{{count}} query restored from your last visit.",
+      "restored_other": "{{count}} queries restored from your last visit."
+    }
   },
   "dry_run_panel": {
     "title": "Execution plan",

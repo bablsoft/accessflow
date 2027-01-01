@@ -694,9 +694,25 @@
     "access_denied_ask_admin": "액세스 요청으로는 해결할 수 없습니다. 관리자에게 권한 변경을 요청하세요.",
     "access_denied_ask_admin_for_access": "관리자에게 액세스를 요청하세요.",
     "schema_request_access": "테이블이 보이지 않나요? 액세스 요청",
-    "draft_restored": "지난 방문 때의 초안을 복원했습니다.",
     "preset_datasource_unavailable": "이 쿼리에 지정된 데이터 소스를 사용할 수 없어 {{name}}이(가) 대신 선택되었습니다. 제출하기 전에 확인하세요.",
-    "draft_discard": "초안 버리기"
+    "tabs": {
+      "default_title": "쿼리 {{n}}",
+      "has_query": "쿼리 있음",
+      "add": "새 탭",
+      "limit_reached": "탭은 최대 {{max}}개까지 열 수 있습니다. 다른 탭을 열려면 하나를 닫으세요.",
+      "more": "탭 더 보기",
+      "close": "{{title}} 닫기",
+      "close_listed": "이 탭 닫기",
+      "close_confirm_title": "‘{{title}}’ 탭을 닫을까요?",
+      "close_confirm_body": "이 탭의 쿼리와 사유가 삭제됩니다.",
+      "close_confirm_ok": "탭 닫기",
+      "rename": "탭 이름",
+      "preset_replace_title": "이 탭의 쿼리를 바꿀까요?",
+      "preset_replace_body": "모든 탭이 사용 중이므로 새 쿼리는 화면에 있는 쿼리 자리에만 열 수 있습니다. 현재 쿼리와 사유는 삭제됩니다.",
+      "preset_replace_ok": "바꾸기",
+      "restored_one": "지난 방문 때의 쿼리 {{count}}개를 복원했습니다.",
+      "restored_other": "지난 방문 때의 쿼리 {{count}}개를 복원했습니다."
+    }
   },
   "dry_run_panel": {
     "title": "실행 계획",

@@ -19,6 +19,14 @@ export function isResubmittable(request: {
   return RESUBMITTABLE.has(request.status) && !request.recurring_parent_id;
 }
 
+/** The same for a query read from the server, which reviewers and administrators can read too. */
+export function isOwnResubmittable(
+  query: Parameters<typeof isResubmittable>[0] & { submitted_by: { id: string } },
+  userId: string | undefined,
+): boolean {
+  return query.submitted_by.id === userId && isResubmittable(query);
+}
+
 /** The newest decision that says what to change. Decisions arrive oldest first. */
 export function latestFeedback<T extends { decision: ReviewDecisionType }>(
   decisions: readonly T[] | null | undefined,

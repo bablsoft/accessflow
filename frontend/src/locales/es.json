@@ -694,9 +694,25 @@
     "access_denied_ask_admin": "Una solicitud de acceso no puede resolver esto. Pide a un administrador que cambie tu permiso.",
     "access_denied_ask_admin_for_access": "Pide acceso a un administrador.",
     "schema_request_access": "¿Falta una tabla? Solicitar acceso",
-    "draft_restored": "Borrador restaurado de tu última visita.",
     "preset_datasource_unavailable": "La fuente de datos elegida para esta consulta no está disponible para ti, así que se ha seleccionado {{name}}. Compruébalo antes de enviarla.",
-    "draft_discard": "Descartar borrador"
+    "tabs": {
+      "default_title": "Consulta {{n}}",
+      "has_query": "contiene una consulta",
+      "add": "Nueva pestaña",
+      "limit_reached": "Puedes tener hasta {{max}} pestañas abiertas. Cierra una para abrir otra.",
+      "more": "Más pestañas",
+      "close": "Cerrar {{title}}",
+      "close_listed": "Cerrar esta pestaña",
+      "close_confirm_title": "¿Cerrar «{{title}}»?",
+      "close_confirm_body": "Se descartarán la consulta y su justificación.",
+      "close_confirm_ok": "Cerrar pestaña",
+      "rename": "Nombre de la pestaña",
+      "preset_replace_title": "¿Reemplazar la consulta de esta pestaña?",
+      "preset_replace_body": "Todas las pestañas están en uso, así que la nueva consulta solo puede abrirse en lugar de la que está en pantalla. Esa consulta y su justificación se descartarán.",
+      "preset_replace_ok": "Reemplazar",
+      "restored_one": "{{count}} consulta restaurada de tu última visita.",
+      "restored_other": "{{count}} consultas restauradas de tu última visita."
+    }
   },
   "dry_run_panel": {
     "title": "Plan de ejecución",

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { App } from 'antd';
@@ -71,6 +71,19 @@ describe('TextToSqlBar', () => {
     fireEvent.click(screen.getByRole('button', { name: /Generate query/i }));
 
     await waitFor(() => expect(generateSqlMock).toHaveBeenCalled());
+    expect(onGenerated).not.toHaveBeenCalled();
+  });
+
+  it('drops an answer that comes after it is gone', async () => {
+    let answer = (_: unknown) => {};
+    generateSqlMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const onGenerated = vi.fn();
+    const view = render(wrap(<TextToSqlBar datasourceId="ds-1" onGenerated={onGenerated} />));
+    fireEvent.change(screen.getByLabelText('Describe your query'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: /Generate query/i }));
+    await waitFor(() => expect(generateSqlMock).toHaveBeenCalled());
+    view.unmount();
+    await act(async () => answer({ sql: 'select 1' }));
     expect(onGenerated).not.toHaveBeenCalled();
   });
 

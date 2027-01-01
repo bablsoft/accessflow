@@ -694,9 +694,25 @@
     "access_denied_ask_admin": "Une demande d'accès ne peut pas résoudre ce refus. Demande à un administrateur de modifier ton autorisation.",
     "access_denied_ask_admin_for_access": "Demande l'accès à un administrateur.",
     "schema_request_access": "Il manque une table ? Demander l'accès",
-    "draft_restored": "Brouillon restauré depuis votre dernière visite.",
     "preset_datasource_unavailable": "La source de données choisie pour cette requête ne vous est pas accessible ; {{name}} est sélectionnée à la place. Vérifiez-la avant de soumettre.",
-    "draft_discard": "Supprimer le brouillon"
+    "tabs": {
+      "default_title": "Requête {{n}}",
+      "has_query": "contient une requête",
+      "add": "Nouvel onglet",
+      "limit_reached": "Vous pouvez ouvrir jusqu’à {{max}} onglets. Fermez-en un pour en ouvrir un autre.",
+      "more": "Plus d’onglets",
+      "close": "Fermer {{title}}",
+      "close_listed": "Fermer cet onglet",
+      "close_confirm_title": "Fermer « {{title}} » ?",
+      "close_confirm_body": "Sa requête et sa justification seront supprimées.",
+      "close_confirm_ok": "Fermer l’onglet",
+      "rename": "Nom de l’onglet",
+      "preset_replace_title": "Remplacer la requête de cet onglet ?",
+      "preset_replace_body": "Tous les onglets sont utilisés : la nouvelle requête ne peut s’ouvrir qu’à la place de celle affichée. Cette requête et sa justification seront supprimées.",
+      "preset_replace_ok": "Remplacer",
+      "restored_one": "{{count}} requête restaurée depuis votre dernière visite.",
+      "restored_other": "{{count}} requêtes restaurées depuis votre dernière visite."
+    }
   },
   "dry_run_panel": {
     "title": "Plan d'exécution",

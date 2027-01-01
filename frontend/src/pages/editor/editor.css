@@ -1,3 +1,54 @@
+.af-editor-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  padding: var(--sp-2) var(--gutter) 0;
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--border);
+}
+.af-editor-tabs > .ant-tabs {
+  min-width: 0;
+}
+.af-editor-tabs .ant-tabs-nav {
+  margin: 0;
+}
+.af-editor-tabs .ant-tabs-nav::before {
+  border: 0;
+}
+/* AntD renders an empty panel per tab; the page shows the active query in a panel of its own. */
+.af-editor-tabs .ant-tabs-body-holder {
+  display: none;
+}
+.af-editor-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.af-editor-tab-title {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-editor-tab-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* Taller than the label it replaces; the strip must not grow with it. */
+.af-editor-tab-rename {
+  width: 160px;
+  margin-block: -4px;
+}
+.af-editor-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 /* Side-panel widths are user-resizable (preferencesStore.editorPanelWidths). The percentage caps
    keep the editor column usable however wide a panel was dragged on a larger screen. */
 .af-editor-grid {
