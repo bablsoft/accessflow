@@ -222,6 +222,20 @@ describe('InvitationsTab — list', () => {
     expect(screen.queryByText('No invitations yet')).toBeNull();
   });
 
+  it('clears every filter when they match nothing, and keeps the tab', async () => {
+    listInvitations.mockImplementation((filters: { q?: string; status?: string }) =>
+      Promise.resolve(pageOf(filters.q || filters.status ? [] : [invitation('ann')])),
+    );
+    open('?tab=invitations&status=REVOKED&q=zoe');
+    await screen.findByText('No matches');
+    expect(screen.getByLabelText('Search email…')).toHaveValue('zoe');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('ann@example.com')).toBeInTheDocument();
+    expect(listInvitations.mock.lastCall![0]).toEqual({ page: 0, size: 20 });
+    expect(screen.getByLabelText('Search email…')).toHaveValue('');
+    expect(screen.getByTestId('url').textContent).toBe('?tab=invitations');
+  });
+
   it('shows a failed read with its reason, never an empty list', async () => {
     listInvitations.mockRejectedValueOnce(refusal(500, { detail: 'Database is down.' }));
     open();
