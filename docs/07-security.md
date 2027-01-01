@@ -375,8 +375,9 @@ permissions (`core.api.Permission`, 46 values grouped for display — see
 **Reading the role list.** `GET /admin/roles` accepts `ROLE_MANAGE` **or** `USER_MANAGE`; everything
 else on `/admin/roles`, a single role included, and `/admin/permissions` need `ROLE_MANAGE`. The list
 gives a `USER_MANAGE` holder nothing new to assign: it holds the system roles and the organization's own
-custom roles, which are exactly the roles that permission may already give to a user. System roles are
-shared by all organizations, so `assigned_user_count` covers the caller's organization only.
+custom roles, which are exactly the roles that permission may already give to a user. It does show that
+holder each role's description and permissions, so they can see what they are about to assign. System
+roles are shared by all organizations, so `assigned_user_count` covers the caller's organization only.
 
 **Enforcement.** Each permission maps to the Spring Security authority `PERM_<name>`; endpoints are
 gated `@PreAuthorize("hasAuthority('PERM_…')")` and service-layer checks test the caller's resolved
