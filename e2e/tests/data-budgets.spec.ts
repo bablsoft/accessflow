@@ -178,7 +178,7 @@ test.describe.serial('per-user data-volume budgets (#942)', () => {
     // The settings page renders tab content beside <Tabs>, not inside its tabpanel.
     await expect(page.getByText('Three rows, then review')).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Add budget' }).click();
+    await page.getByRole('button', { name: 'Add budget' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('Weekly analyst cap');
     await dialog.getByLabel('Row limit').fill('50000');

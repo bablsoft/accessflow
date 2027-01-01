@@ -3,6 +3,8 @@ import { CheckCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
+import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { dataClassificationKeys, getDerivationPreview } from '@/api/dataClassifications';
 import {
   dataClassificationLabel,
@@ -27,9 +29,23 @@ export function ClassificationDerivationPanel({ dsId }: { dsId: string }) {
     queryFn: () => getDerivationPreview(dsId),
   });
 
+  const failure = useLoadFailure(derivationQuery);
   const derivation = derivationQuery.data;
   const drivenBy = derivation?.suggested_review_posture.driven_by ?? [];
-  if (!derivationQuery.isLoading && drivenBy.length === 0) {
+  if (failure && drivenBy.length === 0) {
+    return (
+      <div className="u-mt-6">
+        <LoadError
+          title={t('datasources.settings.classification.derivation_load_error')}
+          error={failure.error}
+          onRetry={failure.retry}
+          retrying={failure.retrying}
+          testId="derivation-load-error"
+        />
+      </div>
+    );
+  }
+  if (!derivationQuery.isPending && drivenBy.length === 0) {
     return null;
   }
 
@@ -77,7 +93,9 @@ export function ClassificationDerivationPanel({ dsId }: { dsId: string }) {
       <DataTable<ClassificationMaskingSuggestion>
         rowKey={(r) => `${r.column_ref}:${r.classification}`}
         size="small"
-        loading={derivationQuery.isLoading}
+        skeleton={derivationQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.classification.derivation_load_error')}
         dataSource={derivation?.masking_suggestions ?? []}
         pagination={false}
         emptyTitle={t('datasources.settings.classification.no_masking_suggestions')}

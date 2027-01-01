@@ -174,7 +174,7 @@ test.describe.serial('per-table row-limit policies (#934)', () => {
 
     await expect(page.getByText('public.role_permissions')).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Add policy' }).click();
+    await page.getByRole('button', { name: 'Add policy' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Table').fill('audit_log');
     await dialog.getByLabel('Max rows').fill('25');

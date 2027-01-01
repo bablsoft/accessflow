@@ -40,7 +40,7 @@ test('admin configures connector masking policy and classification tag', async (
 
   // Masking tab → add a JSON-path masking policy.
   await clickTab(page, 'Masking');
-  await page.getByRole('button', { name: 'Add policy' }).click();
+  await page.getByRole('button', { name: 'Add policy' }).first().click();
   await page.getByLabel('Field reference', { exact: true }).fill('user.ssn');
   const maskingCreate = page.waitForResponse(
     (r) =>
@@ -52,7 +52,7 @@ test('admin configures connector masking policy and classification tag', async (
 
   // Classification tab → tag a field as PII.
   await clickTab(page, 'Classification');
-  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('button', { name: 'Add tag' }).first().click();
   await page.getByLabel('Field reference', { exact: true }).fill('user.card');
   await page.getByLabel('Classifications').click();
   await page.getByTitle('PII', { exact: true }).click();

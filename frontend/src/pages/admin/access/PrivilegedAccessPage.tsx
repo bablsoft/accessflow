@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Button, Input, Select, Skeleton, Space, Tooltip } from 'antd';
+import { Button, Input, Select, Space, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import { Avatar } from '@/components/common/Avatar';
 import {
@@ -14,7 +15,6 @@ import {
   privilegedAccessKeys,
   type PrivilegedAccessFilters,
 } from '@/api/privilegedAccess';
-import { adminErrorMessage } from '@/utils/apiErrors';
 import { fmtDate, fmtNum, timeAgo } from '@/utils/dateFormat';
 import {
   STANDING_BYPASS_KINDS,
@@ -60,6 +60,16 @@ export default function PrivilegedAccessPage() {
     queryKey: privilegedAccessKeys.report(filters),
     queryFn: () => listPrivilegedAccess(filters),
   });
+  const failure = useLoadFailure(report);
+  const pastEnd = useLastPageFallback(page, report.data?.total_pages, setPage);
+
+  // Text that is not a user id is not sent, so it hides nothing.
+  const isFiltered = kind !== 'all' || !!filters.user_id;
+  const clearFilters = () => {
+    setKind('all');
+    setUserId('');
+    setPage(0);
+  };
 
   const rows = report.data?.content ?? [];
 
@@ -212,34 +222,27 @@ export default function PrivilegedAccessPage() {
       </FilterBar>
 
       <PageBody flush>
-        {report.isLoading ? (
-          <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />
-        ) : report.isError ? (
-          <EmptyState
-            title={t('privileged_access.load_error')}
-            description={adminErrorMessage(report.error)}
-          />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            title={t('privileged_access.empty_title')}
-            description={t('privileged_access.empty_description')}
-          />
-        ) : (
-          <DataTable<PrivilegedAccessRow>
-            rowKey="user_id"
-            size="middle"
-            dataSource={rows}
-            columns={columns}
-            scroll={{ x: 'max-content' }}
-            data-testid="privileged-access-table"
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: report.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<PrivilegedAccessRow>
+          rowKey="user_id"
+          skeleton={report.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('privileged_access.load_error')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('privileged_access.empty_title')}
+          emptyDescription={t('privileged_access.empty_description')}
+          size="middle"
+          dataSource={rows}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          data-testid="privileged-access-table"
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: report.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </PageBody>
     </Page>
   );

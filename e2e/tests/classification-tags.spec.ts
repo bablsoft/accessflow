@@ -37,7 +37,7 @@ test.describe.serial('data classification tagging (AF-447)', () => {
     await page.goto(`/datasources/${datasource.id}/settings`);
 
     await clickTab(page, /Classification/);
-    await page.getByRole('button', { name: 'Add tag' }).click();
+    await page.getByRole('button', { name: 'Add tag' }).first().click();
 
     const dialog = page.getByRole('dialog');
     const noteField = dialog.getByLabel('Note');

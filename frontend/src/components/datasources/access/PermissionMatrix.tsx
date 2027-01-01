@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { DataTable, StatusTag } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Avatar } from '@/components/common/Avatar';
 import { GrantAccessModal } from '@/components/datasources/access/GrantAccessModal';
 import { useDatasourceGrants } from '@/components/datasources/access/useDatasourceGrants';
@@ -97,6 +98,8 @@ export function PermissionMatrix({
   const [grantOpen, setGrantOpen] = useState(false);
 
   const { users: permissionsQuery, groups: groupPermissionsQuery } = useDatasourceGrants(dsId);
+  const failure = useLoadFailure(permissionsQuery);
+  const groupFailure = useLoadFailure(groupPermissionsQuery);
   const permissions = permissionsQuery.data ?? [];
   const groupPermissions = groupPermissionsQuery.data ?? [];
 
@@ -144,6 +147,12 @@ export function PermissionMatrix({
     });
   };
 
+  const grantButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setGrantOpen(true)}>
+      {t('datasources.settings.grant_access')}
+    </Button>
+  );
+
   return (
     <div>
       <div
@@ -155,13 +164,7 @@ export function PermissionMatrix({
             {t('datasources.settings.permissions_subtitle')}
           </div>
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => setGrantOpen(true)}
-        >
-          {t('datasources.settings.grant_access')}
-        </Button>
+        {grantButton}
       </div>
       <GrantAccessModal
         open={grantOpen}
@@ -175,7 +178,12 @@ export function PermissionMatrix({
       <DataTable<DatasourcePermission>
         rowKey="id"
         size="middle"
-        loading={permissionsQuery.isLoading}
+        skeleton={permissionsQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.permissions_load_error')}
+        emptyTitle={t('datasources.settings.permissions_empty_title')}
+        emptyDescription={t('datasources.settings.permissions_empty_description')}
+        emptyAction={grantButton}
         dataSource={permissions}
         pagination={false}
         scroll={{ x: 'max-content' }}
@@ -303,7 +311,7 @@ export function PermissionMatrix({
           },
         ]}
       />
-      {(groupPermissions.length > 0 || groupPermissionsQuery.isLoading) && (
+      {(groupPermissions.length > 0 || groupPermissionsQuery.isPending || groupFailure) && (
         <>
           <div className="u-fw-600" style={{ margin: '28px 0 12px' }}>
             {t('datasources.settings.group_permissions_title')}
@@ -311,7 +319,9 @@ export function PermissionMatrix({
           <DataTable<DatasourceGroupPermission>
             rowKey="id"
             size="middle"
-            loading={groupPermissionsQuery.isLoading}
+            skeleton={groupPermissionsQuery.isPending}
+            failure={groupFailure}
+            errorTitle={t('datasources.settings.group_permissions_load_error')}
             dataSource={groupPermissions}
             pagination={false}
             scroll={{ x: 'max-content' }}

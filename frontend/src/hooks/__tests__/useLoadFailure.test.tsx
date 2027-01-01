@@ -7,7 +7,7 @@ import {
   useQuery,
 } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { useLoadFailure } from '../useLoadFailure';
+import { combineLoadFailures, useLoadFailure, type LoadFailure } from '../useLoadFailure';
 
 const KEY = ['things'];
 
@@ -107,5 +107,36 @@ describe('useLoadFailure', () => {
     invalidate();
     await waitFor(() => expect(result.current.failure?.retrying).toBe(true));
     expect(result.current.failure?.error?.message).toBe('down');
+  });
+});
+
+const failure = (over: Partial<LoadFailure> = {}): LoadFailure => ({
+  error: new Error('down'),
+  retrying: false,
+  retry: vi.fn(),
+  loaded: false,
+  ...over,
+});
+
+describe('combineLoadFailures', () => {
+  it('reports nothing while every read works', () => {
+    expect(combineLoadFailures([null, null])).toBeNull();
+  });
+
+  it('shows the first error and retries every failed read', () => {
+    const first = failure({ error: new Error('first'), loaded: true });
+    const second = failure({ error: new Error('second'), loaded: true, retrying: true });
+    const combined = combineLoadFailures([null, first, second])!;
+
+    expect(combined.error).toBe(first.error);
+    expect(combined.retrying).toBe(true);
+    expect(combined.loaded).toBe(true);
+    combined.retry();
+    expect(first.retry).toHaveBeenCalledOnce();
+    expect(second.retry).toHaveBeenCalledOnce();
+  });
+
+  it('keeps no rows when one of the failed reads never worked', () => {
+    expect(combineLoadFailures([failure({ loaded: true }), failure()])?.loaded).toBe(false);
   });
 });

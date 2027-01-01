@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Form, Input, InputNumber, Modal, Select, Skeleton } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Select } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,8 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLastPageFallback } from '@/hooks/useLastPageFallback';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { ManagedByTag } from '@/components/common/ManagedByTag';
 import { Pill } from '@/components/common/Pill';
 import { RolePill } from '@/components/common/RolePill';
@@ -54,6 +55,8 @@ export function ServiceAccountsPage() {
     queryKey: serviceAccountKeys.list(filters),
     queryFn: () => listServiceAccounts(filters),
   });
+  const failure = useLoadFailure(listQuery);
+  const pastEnd = useLastPageFallback(page, listQuery.data?.total_pages, setPage);
   const catalogQuery = useQuery({
     queryKey: serviceAccountKeys.mcpTools(),
     queryFn: listMcpTools,
@@ -200,17 +203,19 @@ export function ServiceAccountsPage() {
 
   const content = listQuery.data?.content ?? [];
 
+  const createButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+      {t('admin.service_accounts.create')}
+    </Button>
+  );
+
   return (
     <Page>
       <PageHeader
         title={t('admin.service_accounts.title')}
         subtitle={t('admin.service_accounts.subtitle')}
         docsAnchor="cfg-service-accounts"
-        actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            {t('admin.service_accounts.create')}
-          </Button>
-        }
+        actions={createButton}
       />
       <div className="u-flex-1 u-p-3 u-overflow-auto">
         <div className="u-flex u-gap-2 u-mb-3">
@@ -228,43 +233,32 @@ export function ServiceAccountsPage() {
             ]}
           />
         </div>
-        {listQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : listQuery.isError ? (
-          <EmptyState
-            title={t('admin.service_accounts.load_error')}
-            action={<Button onClick={() => listQuery.refetch()}>{t('common.retry')}</Button>}
-          />
-        ) : content.length === 0 && !managedBy ? (
-          <EmptyState
-            title={t('admin.service_accounts.empty_title')}
-            description={t('admin.service_accounts.empty_description')}
-            action={
-              <Button type="primary" onClick={() => setCreateOpen(true)}>
-                {t('admin.service_accounts.create')}
-              </Button>
-            }
-          />
-        ) : (
-          <DataTable<ServiceAccount>
-            rowKey="id"
-            dataSource={content}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('admin.service_accounts.empty_title')}
-            onRowActivate={(row) => navigate(`/admin/service-accounts/${row.id}`)}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: listQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<ServiceAccount>
+          rowKey="id"
+          skeleton={listQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('admin.service_accounts.load_error')}
+          filtered={!!managedBy}
+          onClearFilters={() => {
+            setManagedBy(undefined);
+            setPage(0);
+          }}
+          emptyDescription={t('admin.service_accounts.empty_description')}
+          emptyAction={createButton}
+          dataSource={content}
+          columns={columns}
+          size="middle"
+          scroll={{ x: 'max-content' }}
+          emptyTitle={t('admin.service_accounts.empty_title')}
+          onRowActivate={(row) => navigate(`/admin/service-accounts/${row.id}`)}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: listQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </div>
       <Modal
         open={createOpen}

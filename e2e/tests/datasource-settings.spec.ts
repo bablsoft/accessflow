@@ -277,7 +277,7 @@ test.describe.serial('datasource settings — config + permissions', () => {
     // button is always rendered, so we use its visibility as the signal that
     // the tab content is mounted and click straight through.
     await page.getByRole('tab', { name: /^Permissions · 0$/ }).click();
-    await expect(page.getByRole('button', { name: 'Grant access' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Grant access' }).first()).toBeVisible();
 
     // Open the grant modal. The page-level button and the modal OK button
     // share the same English label ("Grant access"), so scope the second
@@ -505,7 +505,7 @@ test.describe.serial('datasource settings — config + permissions', () => {
     await waitForSettingsReady(page, dsId);
 
     await page.getByRole('tab', { name: /^Permissions · 0$/ }).click();
-    await expect(page.getByRole('button', { name: 'Grant access' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Grant access' }).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Grant access' }).first().click();
     const grantDialog = page.getByRole('dialog').filter({ hasText: 'Grant datasource access' });

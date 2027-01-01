@@ -6,7 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { combineLoadFailures, useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   acknowledgeSchemaDriftFinding,
   listSchemaChangePipelines,
@@ -83,10 +84,12 @@ export default function SchemaDriftPage() {
     queryKey: schemaChangeKeys.pipelines(),
     queryFn: listSchemaChangePipelines,
   });
+  const pipelinesFailure = useLoadFailure(pipelinesQuery);
   const findingsQuery = useQuery({
     queryKey: schemaChangeKeys.driftFindings(findingFilters),
     queryFn: () => listSchemaDriftFindings(findingFilters),
   });
+  const findingsFailure = useLoadFailure(findingsQuery);
   const scansQuery = useQuery({
     queryKey: schemaChangeKeys.driftScans(scanFilters),
     queryFn: async () => {
@@ -106,6 +109,7 @@ export default function SchemaDriftPage() {
     // A scan requested with "Scan now" runs off the request thread; follow it until it finishes.
     refetchInterval: (query) => (query.state.data?.content.some(isRunning) ? SCAN_POLL_MS : false),
   });
+  const scansFailure = useLoadFailure(scansQuery);
 
   const invalidateDrift = () =>
     void queryClient.invalidateQueries({ queryKey: schemaChangeKeys.drift() });
@@ -236,58 +240,7 @@ export default function SchemaDriftPage() {
     (findingsQuery.data?.total_elements ?? 0) > (findingsQuery.data?.content.length ?? 0) ||
     (scansQuery.data?.total_elements ?? 0) > (scansQuery.data?.content.length ?? 0);
 
-  const loading = pipelinesQuery.isLoading || findingsQuery.isLoading || scansQuery.isLoading;
-  const error = pipelinesQuery.error ?? findingsQuery.error ?? scansQuery.error;
-
-  let body;
-  if (loading) {
-    body = (
-      <div className="u-p-4" data-testid="schema-drift-loading">
-        <Skeleton active paragraph={{ rows: 8 }} />
-      </div>
-    );
-  } else if (error) {
-    body = (
-      <Card size="small">
-        <EmptyState
-          title={t('schemaChange.drift.loadError')}
-          description={apiErrorMessage(error, () => t('schemaChange.drift.loadError'))}
-          action={
-            <Button
-              onClick={() => {
-                invalidateDrift();
-                void queryClient.invalidateQueries({ queryKey: schemaChangeKeys.pipelines() });
-              }}
-            >
-              {t('common.retry')}
-            </Button>
-          }
-        />
-      </Card>
-    );
-  } else if (sections.length === 0) {
-    body = (
-      <Card size="small">
-        <EmptyState
-          title={t('schemaChange.drift.noEnvironmentsTitle')}
-          description={t('schemaChange.drift.noEnvironmentsDescription')}
-        />
-      </Card>
-    );
-  } else {
-    body = sections.map((section) => (
-      <EnvironmentCard
-        key={section.environmentId}
-        section={section}
-        scan={latestScans.get(section.environmentId)}
-        findings={groups.get(section.environmentId) ?? []}
-        columns={columns}
-        statusFiltered={status === 'ACKNOWLEDGED' || status === 'RESOLVED'}
-        scanning={scanNow.isPending && scanNow.variables === section.environmentId}
-        onScan={() => scanNow.mutate(section.environmentId)}
-      />
-    ));
-  }
+  const failure = combineLoadFailures([pipelinesFailure, findingsFailure, scansFailure]);
 
   return (
     <Page>
@@ -338,7 +291,39 @@ export default function SchemaDriftPage() {
             title={t('schemaChange.drift.truncated', { shown: FINDINGS_PAGE })}
           />
         )}
-        {body}
+        <ListState
+          loading={pipelinesQuery.isPending || findingsQuery.isPending || scansQuery.isPending}
+          skeleton={
+            <div data-testid="schema-drift-loading">
+              <Skeleton active paragraph={{ rows: 8 }} />
+            </div>
+          }
+          failure={failure}
+          errorTitle={t('schemaChange.drift.loadError')}
+          empty={sections.length === 0}
+          // The status only narrows the findings of an environment, and its card says so.
+          filtered={pipeline !== 'all' || environment !== 'all'}
+          onClearFilters={() => {
+            setPipeline('all');
+            setEnvironment('all');
+            setStatus('OPEN');
+          }}
+          emptyTitle={t('schemaChange.drift.noEnvironmentsTitle')}
+          emptyDescription={t('schemaChange.drift.noEnvironmentsDescription')}
+        >
+          {sections.map((section) => (
+            <EnvironmentCard
+              key={section.environmentId}
+              section={section}
+              scan={latestScans.get(section.environmentId)}
+              findings={groups.get(section.environmentId) ?? []}
+              columns={columns}
+              statusFiltered={status === 'ACKNOWLEDGED' || status === 'RESOLVED'}
+              scanning={scanNow.isPending && scanNow.variables === section.environmentId}
+              onScan={() => scanNow.mutate(section.environmentId)}
+            />
+          ))}
+        </ListState>
       </div>
     </Page>
   );

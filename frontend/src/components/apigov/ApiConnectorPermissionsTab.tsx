@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   apiConnectorKeys,
   grantApiConnectorGroupPermission,
@@ -203,10 +204,12 @@ export function ApiConnectorPermissionsTab({ connectorId }: { connectorId: strin
     queryKey: apiConnectorKeys.permissions(connectorId),
     queryFn: () => listApiConnectorPermissions(connectorId),
   });
+  const failure = useLoadFailure(permsQuery);
   const groupPermsQuery = useQuery({
     queryKey: apiConnectorKeys.groupPermissions(connectorId),
     queryFn: () => listApiConnectorGroupPermissions(connectorId),
   });
+  const groupFailure = useLoadFailure(groupPermsQuery);
   const operationsQuery = useQuery({
     queryKey: apiConnectorKeys.operations(connectorId),
     queryFn: () => listApiOperations(connectorId),
@@ -360,9 +363,12 @@ export function ApiConnectorPermissionsTab({ connectorId }: { connectorId: strin
         rowKey="id"
         size="small"
         pagination={false}
-        loading={permsQuery.isLoading}
+        skeleton={permsQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.settings.permissionsLoadError')}
         dataSource={permsQuery.data ?? []}
         emptyTitle={t('apiGov.settings.noPermissions')}
+        emptyDescription={t('apiGov.settings.noPermissionsDescription')}
         columns={[
           { title: t('apiGov.settings.user'), dataIndex: 'user_email', render: (e: string | null, r: ApiConnectorPermission) => e ?? r.user_id },
           { title: t('apiGov.settings.canRead'), dataIndex: 'can_read', render: (v: boolean) => (v ? '✓' : '—') },
@@ -384,12 +390,14 @@ export function ApiConnectorPermissionsTab({ connectorId }: { connectorId: strin
           ) },
         ]}
       />
-      {(groupPerms.length > 0 || groupPermsQuery.isLoading) && (
+      {(groupPerms.length > 0 || groupPermsQuery.isPending || groupFailure) && (
         <DataTable<ApiConnectorGroupPermission>
           rowKey="id"
           size="small"
           pagination={false}
-          loading={groupPermsQuery.isLoading}
+          skeleton={groupPermsQuery.isPending}
+          failure={groupFailure}
+          errorTitle={t('apiGov.settings.groupPermissionsLoadError')}
           dataSource={groupPerms}
           title={() => t('apiGov.settings.groupPermissionsTitle')}
           columns={[

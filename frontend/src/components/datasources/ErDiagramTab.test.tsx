@@ -33,7 +33,7 @@ describe('ErDiagramTab', () => {
   });
 
   it('renders a sized skeleton while the schema is loading', () => {
-    useSchemaIntrospectMock.mockReturnValue({ isLoading: true, isError: false, data: undefined });
+    useSchemaIntrospectMock.mockReturnValue({ isPending: true, isError: false, data: undefined });
     renderTab();
     expect(screen.getByTestId('er-diagram-skeleton')).toBeInTheDocument();
   });

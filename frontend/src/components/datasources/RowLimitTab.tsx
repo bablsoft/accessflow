@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createRowLimitPolicy,
   deleteRowLimitPolicy,
@@ -42,6 +42,7 @@ export function RowLimitTab({ dsId }: { dsId: string }) {
     queryKey: rowLimitPolicyKeys.list(dsId),
     queryFn: () => listRowLimitPolicies(dsId),
   });
+  const failure = useLoadFailure(policiesQuery);
   const policies = policiesQuery.data ?? [];
 
   const deleteMutation = useMutation({
@@ -78,6 +79,12 @@ export function RowLimitTab({ dsId }: { dsId: string }) {
     });
   };
 
+  const addButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+      {t('datasources.settings.row_limits.add')}
+    </Button>
+  );
+
   return (
     <div className="u-p-gutter">
       <div
@@ -89,93 +96,89 @@ export function RowLimitTab({ dsId }: { dsId: string }) {
             {t('datasources.settings.row_limits.description')}
           </div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          {t('datasources.settings.row_limits.add')}
-        </Button>
+        {addButton}
       </div>
 
-      {!policiesQuery.isLoading && policies.length === 0 ? (
-        <EmptyState
-          title={t('datasources.settings.row_limits.empty_title')}
-          description={t('datasources.settings.row_limits.empty_description')}
-        />
-      ) : (
-        <DataTable<RowLimitPolicy>
-          rowKey="id"
-          size="middle"
-          loading={policiesQuery.isLoading}
-          dataSource={policies}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          columns={[
-            {
-              title: t('datasources.settings.row_limits.col_table'),
-              render: (_v, p) => (
-                <span className="mono u-text-xs">
-                  {p.schema_name ? `${p.schema_name}.${p.table_name}` : p.table_name}
-                </span>
-              ),
+      <DataTable<RowLimitPolicy>
+        rowKey="id"
+        size="middle"
+        skeleton={policiesQuery.isPending}
+        failure={failure}
+        errorTitle={t('datasources.settings.row_limits.load_error')}
+        emptyTitle={t('datasources.settings.row_limits.empty_title')}
+        emptyDescription={t('datasources.settings.row_limits.empty_description')}
+        emptyAction={addButton}
+        dataSource={policies}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          {
+            title: t('datasources.settings.row_limits.col_table'),
+            render: (_v, p) => (
+              <span className="mono u-text-xs">
+                {p.schema_name ? `${p.schema_name}.${p.table_name}` : p.table_name}
+              </span>
+            ),
+          },
+          {
+            title: t('datasources.settings.row_limits.col_max_rows'),
+            dataIndex: 'max_rows',
+            width: 140,
+            render: (v: number) => v.toLocaleString(),
+          },
+          {
+            title: t('datasources.settings.row_limits.col_applies_to'),
+            render: (_v, p) => <AppliesToSummary policy={p} />,
+          },
+          {
+            title: t('datasources.settings.row_limits.col_enabled'),
+            width: 90,
+            align: 'center',
+            render: (_v, p) => {
+              const label = p.enabled
+                ? t('datasources.settings.row_limits.label_enabled')
+                : t('datasources.settings.row_limits.state_disabled');
+              return (
+                <Tooltip title={label}>
+                  {p.enabled ? (
+                    <CheckCircleOutlined
+                      aria-label={label}
+                      className="u-fg-success"
+                    />
+                  ) : (
+                    <MinusCircleOutlined aria-label={label} className="muted" />
+                  )}
+                </Tooltip>
+              );
             },
-            {
-              title: t('datasources.settings.row_limits.col_max_rows'),
-              dataIndex: 'max_rows',
-              width: 140,
-              render: (v: number) => v.toLocaleString(),
-            },
-            {
-              title: t('datasources.settings.row_limits.col_applies_to'),
-              render: (_v, p) => <AppliesToSummary policy={p} />,
-            },
-            {
-              title: t('datasources.settings.row_limits.col_enabled'),
-              width: 90,
-              align: 'center',
-              render: (_v, p) => {
-                const label = p.enabled
-                  ? t('datasources.settings.row_limits.label_enabled')
-                  : t('datasources.settings.row_limits.state_disabled');
-                return (
-                  <Tooltip title={label}>
-                    {p.enabled ? (
-                      <CheckCircleOutlined
-                        aria-label={label}
-                        className="u-fg-success"
-                      />
-                    ) : (
-                      <MinusCircleOutlined aria-label={label} className="muted" />
-                    )}
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: t('datasources.settings.row_limits.col_actions'),
-              width: 120,
-              align: 'right',
-              render: (_v, p) => (
-                <>
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<EditOutlined />}
-                    aria-label={t('datasources.settings.row_limits.edit')}
-                    onClick={() => onEdit(p)}
-                  />
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t('datasources.settings.row_limits.delete')}
-                    onClick={() => onDelete(p)}
-                    disabled={deleteMutation.isPending}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
-      )}
+          },
+          {
+            title: t('datasources.settings.row_limits.col_actions'),
+            width: 120,
+            align: 'right',
+            render: (_v, p) => (
+              <>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<EditOutlined />}
+                  aria-label={t('datasources.settings.row_limits.edit')}
+                  onClick={() => onEdit(p)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t('datasources.settings.row_limits.delete')}
+                  onClick={() => onDelete(p)}
+                  disabled={deleteMutation.isPending}
+                />
+              </>
+            ),
+          },
+        ]}
+      />
 
       <RowLimitPolicyModal
         open={modalOpen}

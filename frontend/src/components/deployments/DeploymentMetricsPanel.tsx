@@ -1,13 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Card, DatePicker, Select, Skeleton } from 'antd';
+import { Card, DatePicker, Select } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { BarChartOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
 import type { Dayjs } from 'dayjs';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLoadFailure, type LoadFailure } from '@/hooks/useLoadFailure';
 import {
   Area,
   AreaChart,
@@ -39,7 +40,6 @@ import {
   presetRange,
   type MetricsPeriodPreset,
 } from '@/pages/deployments/deploymentMetricsFilters';
-import { apiErrorMessage } from '@/utils/apiErrors';
 import { leadTimeSourceLabel } from '@/utils/enumLabels';
 import { usePermission } from '@/utils/permissions';
 import { deploymentOutcomeColor, statusColor } from '@/utils/statusColors';
@@ -106,6 +106,7 @@ export function DeploymentMetricsPanel({ pipelineId }: DeploymentMetricsPanelPro
     queryFn: () => getDeploymentEnvironmentMetrics(scope),
     enabled: orgWide,
   });
+  const breakdownFailure = useLoadFailure(breakdownQuery);
 
   // GET /deployment-pipelines is admin-only; everyone else filters by environment name.
   const pipelinesQuery = useQuery({
@@ -193,18 +194,28 @@ export function DeploymentMetricsPanel({ pipelineId }: DeploymentMetricsPanelPro
     </div>
   );
 
+  const filtered = environment !== ALL || pipeline !== ALL;
+  const clearFilters = () => {
+    setEnvironment(ALL);
+    setPipeline(ALL);
+  };
+
   return (
     <div className="u-flex u-col u-gap-4">
       {filters}
       <MetricsBody
         query={metricsQuery}
+        filtered={filtered}
+        onClearFilters={clearFilters}
         locale={locale}
         breakdown={
           orgWide ? (
             <BreakdownTable
               rows={breakdownRows}
-              loading={breakdownQuery.isLoading}
-              error={breakdownQuery.isError ? breakdownQuery.error : null}
+              loading={breakdownQuery.isPending}
+              failure={breakdownFailure}
+              filtered={filtered}
+              onClearFilters={clearFilters}
               locale={locale}
             />
           ) : null
@@ -215,47 +226,44 @@ export function DeploymentMetricsPanel({ pipelineId }: DeploymentMetricsPanelPro
 }
 
 interface MetricsBodyProps {
-  query: { data?: DeploymentMetrics; isLoading: boolean; isError: boolean; error: unknown };
+  query: UseQueryResult<DeploymentMetrics, Error>;
+  filtered: boolean;
+  onClearFilters: () => void;
   locale: string;
   breakdown: ReactNode;
 }
 
-function MetricsBody({ query, locale, breakdown }: MetricsBodyProps) {
+function MetricsBody({ query, filtered, onClearFilters, locale, breakdown }: MetricsBodyProps) {
   const { t } = useTranslation();
-  if (query.isLoading) {
-    return <Skeleton active paragraph={{ rows: 8 }} />;
-  }
-  if (query.isError || !query.data) {
-    return (
-      <EmptyState
-        title={t('deploygov.error')}
-        description={apiErrorMessage(query.error, () => t('deploygov.error'))}
-      />
-    );
-  }
+  const failure = useLoadFailure(query);
   const data = query.data;
-  if (data.deployment_frequency.total === 0) {
-    return (
-      <EmptyState
-        icon={<BarChartOutlined />}
-        title={t('deploygov.metrics.empty')}
-        description={t('deploygov.metrics.emptyDescription')}
-      />
-    );
-  }
   return (
-    <>
-      <MetricTiles data={data} locale={locale} />
-      <div className="u-flex u-gap-4 u-wrap">
-        <Card size="small" title={t('deploygov.metrics.dailyTitle')} style={{ flex: '2 1 420px' }}>
-          <DailyChart data={data} />
-        </Card>
-        <Card size="small" title={t('deploygov.metrics.ringTitle')} style={{ flex: '1 1 280px' }}>
-          <FailureRing data={data} locale={locale} />
-        </Card>
-      </div>
-      {breakdown}
-    </>
+    <ListState
+      loading={query.isPending}
+      failure={failure}
+      errorTitle={t('deploygov.metrics.loadError')}
+      empty={!data?.deployment_frequency.total}
+      filtered={filtered}
+      onClearFilters={onClearFilters}
+      emptyIcon={<BarChartOutlined />}
+      emptyTitle={t('deploygov.metrics.empty')}
+      emptyDescription={t('deploygov.metrics.emptyDescription')}
+    >
+      {data && (
+        <>
+          <MetricTiles data={data} locale={locale} />
+          <div className="u-flex u-gap-4 u-wrap">
+            <Card size="small" title={t('deploygov.metrics.dailyTitle')} style={{ flex: '2 1 420px' }}>
+              <DailyChart data={data} />
+            </Card>
+            <Card size="small" title={t('deploygov.metrics.ringTitle')} style={{ flex: '1 1 280px' }}>
+              <FailureRing data={data} locale={locale} />
+            </Card>
+          </div>
+          {breakdown}
+        </>
+      )}
+    </ListState>
   );
 }
 
@@ -452,11 +460,20 @@ function Legend({ items }: { items: Array<{ label: string; color: string }> }) {
 interface BreakdownTableProps {
   rows: DeploymentEnvironmentMetrics[];
   loading: boolean;
-  error: unknown;
+  failure: LoadFailure | null;
+  filtered: boolean;
+  onClearFilters: () => void;
   locale: string;
 }
 
-function BreakdownTable({ rows, loading, error, locale }: BreakdownTableProps) {
+function BreakdownTable({
+  rows,
+  loading,
+  failure,
+  filtered,
+  onClearFilters,
+  locale,
+}: BreakdownTableProps) {
   const { t } = useTranslation();
   const columns: TableColumnsType<DeploymentEnvironmentMetrics> = [
     {
@@ -504,24 +521,20 @@ function BreakdownTable({ rows, loading, error, locale }: BreakdownTableProps) {
   ];
   return (
     <Card size="small" title={t('deploygov.metrics.breakdownTitle')} data-testid="metrics-breakdown">
-      {error ? (
-        <EmptyState
-          size="sm"
-          title={t('deploygov.error')}
-          description={apiErrorMessage(error, () => t('deploygov.error'))}
-        />
-      ) : (
-        <DataTable<DeploymentEnvironmentMetrics>
-          rowKey="environment_id"
-          dataSource={rows}
-          columns={columns}
-          loading={loading}
-          size="small"
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          emptyTitle={t('deploygov.metrics.breakdownEmpty')}
-        />
-      )}
+      <DataTable<DeploymentEnvironmentMetrics>
+        rowKey="environment_id"
+        skeleton={loading}
+        failure={failure}
+        errorTitle={t('deploygov.metrics.breakdownLoadError')}
+        filtered={filtered}
+        onClearFilters={onClearFilters}
+        emptyTitle={t('deploygov.metrics.empty')}
+        dataSource={rows}
+        columns={columns}
+        size="small"
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+      />
     </Card>
   );
 }

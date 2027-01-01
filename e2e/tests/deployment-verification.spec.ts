@@ -53,7 +53,7 @@ test.describe.serial('post-deployment verification (#1027)', () => {
 
     await clickTab(page, 'Environments');
     const envPanel = activeTabPanel(page);
-    await envPanel.getByRole('button', { name: 'Add environment' }).click();
+    await envPanel.getByRole('button', { name: 'Add environment' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add environment' });
     await expect(dialog).toBeVisible();
     const nameInput = dialog.getByLabel('Name', { exact: true });
@@ -105,7 +105,7 @@ test.describe.serial('post-deployment verification (#1027)', () => {
 
     await clickTab(page, 'Environments');
     const envPanel = activeTabPanel(page);
-    await envPanel.getByRole('button', { name: 'Add environment' }).click();
+    await envPanel.getByRole('button', { name: 'Add environment' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add environment' });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Name', { exact: true }).fill('authenticated');

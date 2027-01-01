@@ -3,7 +3,8 @@ import { Alert, App, Button, Card, Popconfirm, Select, Space, Tag, Typography } 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import type { TFunction } from 'i18next';
 import {
   acceptApiSchemaRevision,
@@ -35,12 +36,6 @@ import type {
 } from '@/types/api';
 
 const HASH_PREFIX = 12;
-
-/** A failed read must never render as the reassuring empty state ("no drift"). */
-function LoadError({ error }: { error: unknown }) {
-  const { t } = useTranslation();
-  return <Alert type="error" showIcon title={apiErrorMessage(error, () => t('apiGov.error'))} />;
-}
 
 function operationText(t: TFunction, op: ApiOperation): string {
   const access = op.write ? t('apiGov.settings.write') : t('apiGov.settings.read');
@@ -81,10 +76,12 @@ export function ApiConnectorDriftTab({
     queryKey: apiConnectorKeys.findings(connectorId, status),
     queryFn: () => listApiDriftFindings(connectorId, status),
   });
+  const failure = useLoadFailure(findingsQuery);
   const schemasQuery = useQuery({
     queryKey: apiConnectorKeys.schemas(connectorId),
     queryFn: () => listApiSchemas(connectorId),
   });
+  const schemasFailure = useLoadFailure(schemasQuery);
   const dismissMutation = useMutation({
     mutationFn: (findingId: string) => dismissApiDriftFinding(connectorId, findingId),
     onSuccess: () => {
@@ -111,77 +108,78 @@ export function ApiConnectorDriftTab({
             aria-label={t('apiGov.drift.statusFilter')}
           />
         </Space>
-        {findingsQuery.isError ? (
-          <LoadError error={findingsQuery.error} />
-        ) : (
-          <DataTable<ApiDriftFinding>
-            rowKey="id"
-            size="small"
-            pagination={false}
-            loading={findingsQuery.isLoading}
-            dataSource={findingsQuery.data ?? []}
-            emptyTitle={t('apiGov.drift.noFindings')}
-            columns={[
-              {
-                title: t('apiGov.drift.kind'),
-                dataIndex: 'kind',
-                render: (kind: ApiDriftFindingKind) => {
-                  const c = apiDriftFindingKindColor(kind);
-                  return (
-                    <Pill fg={c.fg} bg={c.bg} border={c.border} size="sm">
-                      {apiDriftFindingKindLabel(t, kind)}
-                    </Pill>
-                  );
-                },
+        <DataTable<ApiDriftFinding>
+          rowKey="id"
+          skeleton={findingsQuery.isPending}
+          failure={failure}
+          errorTitle={t('apiGov.drift.findingsLoadError')}
+          filtered={status !== 'OPEN'}
+          onClearFilters={() => setStatus('OPEN')}
+          size="small"
+          pagination={false}
+          dataSource={findingsQuery.data ?? []}
+          emptyTitle={t('apiGov.drift.noFindings')}
+          emptyDescription={t('apiGov.drift.noFindingsDescription')}
+          columns={[
+            {
+              title: t('apiGov.drift.kind'),
+              dataIndex: 'kind',
+              render: (kind: ApiDriftFindingKind) => {
+                const c = apiDriftFindingKindColor(kind);
+                return (
+                  <Pill fg={c.fg} bg={c.bg} border={c.border} size="sm">
+                    {apiDriftFindingKindLabel(t, kind)}
+                  </Pill>
+                );
               },
-              { title: t('apiGov.settings.operationId'), dataIndex: 'operation_id' },
-              {
-                title: t('apiGov.drift.change'),
-                key: 'change',
-                render: (_: unknown, row: ApiDriftFinding) => <ChangeSummary finding={row} />,
-              },
-              {
-                title: t('apiGov.drift.affectedGrants'),
-                dataIndex: 'affected_grant_count',
-                render: (count: number) =>
-                  count > 0 ? (
-                    <Button type="link" size="small" className="u-p-0" onClick={onOpenPermissions}>
-                      {t('apiGov.drift.affectedGrantsLink', { count })}
-                    </Button>
-                  ) : (
-                    '—'
-                  ),
-              },
-              {
-                title: t('apiGov.drift.detectedAt'),
-                dataIndex: 'created_at',
-                render: (v: string) => fmtDate(v),
-              },
-              {
-                title: '',
-                key: 'actions',
-                render: (_: unknown, row: ApiDriftFinding) =>
-                  row.status === 'OPEN' ? (
-                    <Popconfirm
-                      title={t('apiGov.drift.dismissConfirm')}
-                      okText={t('apiGov.drift.dismiss')}
-                      cancelText={t('common.cancel')}
-                      onConfirm={() => dismissMutation.mutate(row.id)}
+            },
+            { title: t('apiGov.settings.operationId'), dataIndex: 'operation_id' },
+            {
+              title: t('apiGov.drift.change'),
+              key: 'change',
+              render: (_: unknown, row: ApiDriftFinding) => <ChangeSummary finding={row} />,
+            },
+            {
+              title: t('apiGov.drift.affectedGrants'),
+              dataIndex: 'affected_grant_count',
+              render: (count: number) =>
+                count > 0 ? (
+                  <Button type="link" size="small" className="u-p-0" onClick={onOpenPermissions}>
+                    {t('apiGov.drift.affectedGrantsLink', { count })}
+                  </Button>
+                ) : (
+                  '—'
+                ),
+            },
+            {
+              title: t('apiGov.drift.detectedAt'),
+              dataIndex: 'created_at',
+              render: (v: string) => fmtDate(v),
+            },
+            {
+              title: '',
+              key: 'actions',
+              render: (_: unknown, row: ApiDriftFinding) =>
+                row.status === 'OPEN' ? (
+                  <Popconfirm
+                    title={t('apiGov.drift.dismissConfirm')}
+                    okText={t('apiGov.drift.dismiss')}
+                    cancelText={t('common.cancel')}
+                    onConfirm={() => dismissMutation.mutate(row.id)}
+                  >
+                    <Button
+                      size="small"
+                      loading={dismissMutation.isPending && dismissMutation.variables === row.id}
                     >
-                      <Button
-                        size="small"
-                        loading={dismissMutation.isPending && dismissMutation.variables === row.id}
-                      >
-                        {t('apiGov.drift.dismiss')}
-                      </Button>
-                    </Popconfirm>
-                  ) : (
-                    <Tag>{apiDriftFindingStatusLabel(t, row.status)}</Tag>
-                  ),
-              },
-            ]}
-          />
-        )}
+                      {t('apiGov.drift.dismiss')}
+                    </Button>
+                  </Popconfirm>
+                ) : (
+                  <Tag>{apiDriftFindingStatusLabel(t, row.status)}</Tag>
+                ),
+            },
+          ]}
+        />
         <Typography.Text type="secondary" className="u-block u-mt-2">
           {t('apiGov.drift.grantImpactHint')}
         </Typography.Text>
@@ -190,15 +188,18 @@ export function ApiConnectorDriftTab({
         <Typography.Title level={5} className="u-m-0">
           {t('apiGov.drift.revisionsTitle')}
         </Typography.Title>
-        {schemasQuery.isError ? (
-          <LoadError error={schemasQuery.error} />
-        ) : !schemasQuery.isLoading && refreshable.length === 0 ? (
-          <EmptyState size="sm" title={t('apiGov.drift.noRefreshableSchema')} />
-        ) : (
-          refreshable.map((schema) => (
+        <ListState
+          size="sm"
+          loading={schemasQuery.isPending}
+          failure={schemasFailure}
+          errorTitle={t('apiGov.drift.schemasLoadError')}
+          empty={refreshable.length === 0}
+          emptyTitle={t('apiGov.drift.noRefreshableSchema')}
+        >
+          {refreshable.map((schema) => (
             <SchemaRevisionsCard key={schema.id} connectorId={connectorId} schema={schema} />
-          ))
-        )}
+          ))}
+        </ListState>
       </section>
     </div>
   );
@@ -212,6 +213,7 @@ function SchemaRevisionsCard({ connectorId, schema }: { connectorId: string; sch
     queryKey: apiConnectorKeys.revisions(connectorId, schema.id),
     queryFn: () => listApiSchemaRevisions(connectorId, schema.id),
   });
+  const failure = useLoadFailure(revisionsQuery);
   const openFindingsQuery = useQuery({
     queryKey: apiConnectorKeys.findings(connectorId, 'OPEN'),
     queryFn: () => listApiDriftFindings(connectorId, 'OPEN'),
@@ -307,40 +309,39 @@ function SchemaRevisionsCard({ connectorId, schema }: { connectorId: string; sch
       {schema.last_refresh_error && (
         <Alert type="error" showIcon className="u-mb-2" title={schema.last_refresh_error} />
       )}
-      {revisionsQuery.isError ? (
-        <LoadError error={revisionsQuery.error} />
-      ) : (
-        <DataTable<ApiSchemaRevision>
-          rowKey="id"
-          size="small"
-          pagination={false}
-          loading={revisionsQuery.isLoading}
-          dataSource={revisions}
-          emptyTitle={t('apiGov.drift.noRevisions')}
-          columns={[
-            {
-              title: t('apiGov.drift.fetchedAt'),
-              dataIndex: 'fetched_at',
-              render: (v: string) => fmtDate(v),
-            },
-            {
-              title: t('apiGov.drift.lastSeenAt'),
-              dataIndex: 'last_seen_at',
-              render: (v: string) => fmtDate(v),
-            },
-            { title: t('apiGov.settings.operations'), dataIndex: 'operation_count' },
-            {
-              title: t('apiGov.drift.contentHash'),
-              dataIndex: 'content_hash',
-              render: (v: string) => <Typography.Text code>{v.slice(0, HASH_PREFIX)}</Typography.Text>,
-            },
-            {
-              title: t('apiGov.drift.revisionState'),
-              key: 'state',
-              render: (_: unknown, row: ApiSchemaRevision) => (
-                <Space size={4}>
-                  {row.id === schema.current_revision_id && (
-                    <StatusTag tone="info">{t('apiGov.drift.current')}</StatusTag>
+      <DataTable<ApiSchemaRevision>
+        rowKey="id"
+        skeleton={revisionsQuery.isPending}
+        failure={failure}
+        errorTitle={t('apiGov.drift.revisionsLoadError')}
+        size="small"
+        pagination={false}
+        dataSource={revisions}
+        emptyTitle={t('apiGov.drift.noRevisions')}
+        columns={[
+          {
+            title: t('apiGov.drift.fetchedAt'),
+            dataIndex: 'fetched_at',
+            render: (v: string) => fmtDate(v),
+          },
+          {
+            title: t('apiGov.drift.lastSeenAt'),
+            dataIndex: 'last_seen_at',
+            render: (v: string) => fmtDate(v),
+          },
+          { title: t('apiGov.settings.operations'), dataIndex: 'operation_count' },
+          {
+            title: t('apiGov.drift.contentHash'),
+            dataIndex: 'content_hash',
+            render: (v: string) => <Typography.Text code>{v.slice(0, HASH_PREFIX)}</Typography.Text>,
+          },
+          {
+            title: t('apiGov.drift.revisionState'),
+            key: 'state',
+            render: (_: unknown, row: ApiSchemaRevision) => (
+              <Space size={4}>
+                {row.id === schema.current_revision_id && (
+                  <StatusTag tone="info">{t('apiGov.drift.current')}</StatusTag>
                 )}
                 {row.auto_accepted && <StatusTag tone="info">{t('apiGov.drift.autoAccepted')}</StatusTag>}
                 {row.accepted_at != null ? (
@@ -370,7 +371,6 @@ function SchemaRevisionsCard({ connectorId, schema }: { connectorId: string; sch
           },
         ]}
       />
-      )}
     </Card>
   );
 }

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Popconfirm, Skeleton, Typography, Tag } from 'antd';
+import { App, Button, Popconfirm, Typography, Tag } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   customDriverKeys,
   deleteCustomDriver,
@@ -28,6 +28,7 @@ export default function CustomDriversPage() {
     queryKey: customDriverKeys.lists(),
     queryFn: listCustomDrivers,
   });
+  const failure = useLoadFailure(listQuery);
 
   const deleteMutation = useMutation({
     mutationFn: deleteCustomDriver,
@@ -118,54 +119,35 @@ export default function CustomDriversPage() {
     },
   ];
 
+  const uploadButton = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setUploadOpen(true)}>
+      {t('drivers.list.upload_button')}
+    </Button>
+  );
+
   return (
     <Page>
       <PageHeader
         docsAnchor="cfg-drivers"
         title={t('drivers.list.title')}
         subtitle={t('drivers.list.subtitle')}
-        actions={
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setUploadOpen(true)}
-          >
-            {t('drivers.list.upload_button')}
-          </Button>
-        }
+        actions={uploadButton}
       />
       <PageBody>
-      {listQuery.isLoading ? (
-        <Skeleton active paragraph={{ rows: 5 }} />
-      ) : listQuery.isError ? (
-        <EmptyState
-          title={t('drivers.list.load_error')}
-          description={t('errors.custom_driver_generic')}
-        />
-      ) : (listQuery.data ?? []).length === 0 ? (
-        <EmptyState
-          title={t('drivers.list.empty_title')}
-          description={t('drivers.list.empty_description')}
-          action={
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setUploadOpen(true)}
-            >
-              {t('drivers.list.upload_button')}
-            </Button>
-          }
-        />
-      ) : (
         <DataTable<CustomDriver>
           rowKey="id"
+          skeleton={listQuery.isPending}
+          failure={failure}
+          errorTitle={t('drivers.list.load_error')}
+          emptyTitle={t('drivers.list.empty_title')}
+          emptyDescription={t('drivers.list.empty_description')}
+          emptyAction={uploadButton}
           dataSource={listQuery.data ?? []}
           columns={columns}
           pagination={false}
           size="middle"
           scroll={{ x: 'max-content' }}
         />
-      )}
       </PageBody>
       <CustomDriverUploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} />
     </Page>

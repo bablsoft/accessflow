@@ -195,7 +195,7 @@ export function PendingDeploymentsTab() {
         ? [{ label: t('deploygov.detail.commit'), value: <span className="mono">{active.commit_sha.slice(0, 12)}</span> }]
         : []),
       ...(active.scheduled_for
-        ? [{ label: t('deploygov.deployments.scheduled'), value: fmtDate(active.scheduled_for) }]
+        ? [{ label: t('deploygov.reviews.scheduled'), value: fmtDate(active.scheduled_for) }]
         : []),
       { label: t('reviews.col_created'), value: timeAgo(active.created_at) },
     ],
