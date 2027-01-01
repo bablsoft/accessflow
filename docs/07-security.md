@@ -1831,13 +1831,19 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
 - **Fail closed.** A stored settings row that no longer compiles is treated as enabled with nothing
   reachable. Settings are cached per organization for 30 seconds; another replica picks a change
   up within that window.
-- **Audit.** Every save writes `NETWORK_ZONE_SETTINGS_UPDATED` before it commits, so a save whose
-  audit row cannot be written is not saved. The audit log commits on its own connection, so a save
-  that is then rolled back is answered by a `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying
-  the settings that did not take effect (#1541). A commit whose outcome is unknown (the connection
-  lost at `COMMIT`) writes no row, since either answer could be false, and is logged at ERROR for
-  an operator to reconcile. `GET /network-zone/me` shows a user how their
-  request was classified.
+- **Audit.** `NETWORK_ZONE_SETTINGS_UPDATED` carries the whole configuration before and after.
+  `GET /network-zone/me` shows a user how their request was classified.
+- **When a settings save fails.** `NETWORK_ZONE_SETTINGS_UPDATED` is written before the save commits,
+  so a save whose audit row cannot be written is not saved. The audit log commits on its own
+  connection, so a save that is then rolled back is answered by a
+  `NETWORK_ZONE_SETTINGS_UPDATE_REVERTED` row carrying the attempted settings (#1541). The two commits
+  are not atomic, so after a failure at that moment trust the stored settings, not the trail:
+  - The connection is lost during `COMMIT`: AccessFlow treats the save as rolled back and writes the
+    `REVERTED` row, although the database may have committed it. The row looks like any other.
+  - The transaction manager cannot tell the outcome, or the `REVERTED` row cannot be written: there is
+    no second row, only an ERROR log line.
+  - The process dies between the two commits, or the audit connection is lost while the first row
+    commits: the `UPDATED` row can stay with no second row and no such log line.
 - **Connections.** `NetworkZoneConnectionService.callAs` runs work as a client captured at a
   WebSocket handshake. It *replaces* any zone of an HTTP request on the same thread rather than
   narrowing it, so it is only called where no request is in flight (`realtime` frame handling).
