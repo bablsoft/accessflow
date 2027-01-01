@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp } from 'antd';
@@ -32,16 +32,20 @@ vi.mock('@/api/resultExport', async (importOriginal) => {
 vi.mock('@/utils/downloadBlob', () => ({ downloadBlob: downloadBlobMock }));
 
 function renderTable() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const ui = (queryId: string) => (
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <AntApp>
-          <QueryResultsTable queryId="q-1" />
+          <QueryResultsTable queryId={queryId} />
         </AntApp>
       </I18nextProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(ui('q-1'));
+  return { ...view, showQuery: (queryId: string) => view.rerender(ui(queryId)) };
 }
 
 function page(overrides: Partial<QueryResultsPage>): QueryResultsPage {
@@ -200,5 +204,119 @@ describe('QueryResultsTable', () => {
     // apiErrorMessage surfaces the error's own message for non-axios errors.
     expect(await screen.findByText(/boom/)).toBeInTheDocument();
     expect(downloadBlobMock).not.toHaveBeenCalled();
+  });
+
+  describe('bulk copy', () => {
+    const copyRow = () => screen.queryAllByRole('button', { name: 'Copy row' });
+
+    it('is offered when the policy allows an unstamped export', async () => {
+      getQueryResultsMock.mockResolvedValue(page({}));
+      fetchExportDecisionMock.mockResolvedValue(decision({}));
+      renderTable();
+      await waitFor(() => expect(copyRow()).toHaveLength(1));
+    });
+
+    it.each([
+      ['denied', decision({ allowed: false, effective_mode: 'DENY_CLASSIFIED' })],
+      ['watermarked', decision({ effective_mode: 'WATERMARK', watermark: true })],
+      ['row-capped', decision({ effective_mode: 'ROW_CAP', row_cap: 10, watermark: true })],
+      ['row-capped without a stamp', decision({ effective_mode: 'ROW_CAP', row_cap: 10 })],
+    ])('is not offered when the export is %s', async (_, value) => {
+      getQueryResultsMock.mockResolvedValue(page({}));
+      fetchExportDecisionMock.mockResolvedValue(value);
+      renderTable();
+      await screen.findByText('Export');
+      await screen.findByRole('cell', { name: '1' });
+      expect(copyRow()).toHaveLength(0);
+    });
+
+    it('is not offered while the decision loads or after it failed', async () => {
+      getQueryResultsMock.mockResolvedValue(page({}));
+      let fail = (_: Error) => {};
+      fetchExportDecisionMock.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      );
+      renderTable();
+      await screen.findByRole('cell', { name: '1' });
+      expect(copyRow()).toHaveLength(0);
+      await act(async () => fail(new Error('nope')));
+      expect(copyRow()).toHaveLength(0);
+    });
+  });
+
+  describe('grid state', () => {
+    const rows = () => document.querySelectorAll('tr.ant-table-row');
+
+    beforeEach(() => {
+      getQueryResultsMock.mockImplementation((_id: string, index: number, size: number) =>
+        Promise.resolve(
+          page({
+            rows: index === 0 ? [['a1'], ['b1']] : [['a2'], ['a3'], ['b2']],
+            row_count: 53,
+            page: index,
+            size,
+          }),
+        ),
+      );
+    });
+
+    async function filterById(value: string) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Filter id' }));
+      fireEvent.change(await screen.findByRole('textbox', { name: 'Filter id' }), {
+        target: { value },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    }
+
+    it('survives paging and the JSON view, and asks for each page once', async () => {
+      renderTable();
+      await filterById('a');
+      expect(rows()).toHaveLength(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+      expect(await screen.findByRole('cell', { name: 'a2' })).toBeInTheDocument();
+      expect(rows()).toHaveLength(2);
+      expect(screen.getByRole('status')).toHaveTextContent('2 of 3 rows');
+
+      // A filter applied on a later page stays on it.
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      await filterById('a3');
+      expect(rows()).toHaveLength(1);
+      fireEvent.click(screen.getByRole('columnheader', { name: 'id' }));
+
+      fireEvent.click(screen.getByText('JSON'));
+      expect(document.querySelector('pre')).toHaveTextContent('b2');
+      fireEvent.click(screen.getByText('Table'));
+      expect(rows()).toHaveLength(1);
+      expect(getQueryResultsMock.mock.calls).toEqual([
+        ['q-1', 0, 50],
+        ['q-1', 1, 50],
+      ]);
+    });
+
+    it('does not render the cells again while a column is resized', async () => {
+      fetchExportDecisionMock.mockResolvedValue(decision({}));
+      const rendered = vi.fn(() => 'value');
+      getQueryResultsMock.mockResolvedValue(page({ rows: [[{ toJSON: rendered }]] }));
+      renderTable();
+      const handle = await screen.findByRole('separator', { name: 'Resize column id' });
+      await screen.findByText('Export');
+      const before = rendered.mock.calls.length;
+      fireEvent.keyDown(handle, { key: 'End' });
+      expect(handle).toHaveAttribute('aria-valuenow', '800');
+      expect(rendered).toHaveBeenCalledTimes(before);
+    });
+
+    it('starts again for another query', async () => {
+      const { showQuery } = renderTable();
+      await filterById('a');
+      expect(rows()).toHaveLength(1);
+      showQuery('q-2');
+      expect(await screen.findByRole('cell', { name: 'b1' })).toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      expect(getQueryResultsMock).toHaveBeenLastCalledWith('q-2', 0, 50);
+    });
   });
 });

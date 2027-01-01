@@ -1,0 +1,68 @@
+/* Results grid of an executed SELECT (#1500). */
+
+.af-result-grid-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.af-result-grid-notice:not(:empty) {
+  margin-bottom: var(--sp-2);
+}
+
+/* A cell clips its content, and would clip an outline drawn outside it as well. */
+.af-result-grid td[data-grid-cell]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.af-result-grid-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.af-result-grid-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-result-grid-controls {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
+.af-result-grid-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: var(--w-ctl-md);
+}
+
+/*
+ * The box the handle measures from. The handle is 9px wide and sits inside the cell, so its centre is
+ * 4.5px short of the edge; the box starts that much earlier, which makes the distance the cell's width.
+ */
+.af-result-grid-resize {
+  position: absolute;
+  inset: 0 0 0 -4.5px;
+  pointer-events: none;
+}
+.af-result-grid-resize > .af-resize-handle {
+  right: 0;
+  pointer-events: auto;
+}
+
+/* Ant Design repeats the titles in this row; they must not keep a column from getting narrower. */
+.af-result-grid .ant-table-measure-row > td > div {
+  max-width: 0;
+}
+
+/* Not 0px: Ant Design takes an empty box for a hidden one and never positions the menu. */
+.af-result-grid-anchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+}
