@@ -5,9 +5,10 @@ import { ThunderboltOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { EmptyState } from '@/components/common/EmptyState';
 import { DataTable, Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { DetailCard } from '@/components/common/DetailCard';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
@@ -115,6 +116,7 @@ export default function DeploymentDetailPage() {
       (query.state.data?.verification_status === 'RUNNING' ? VERIFICATION_POLL_MS : false),
   });
   const request = requestQuery.data;
+  const loadFailure = useLoadFailure(requestQuery);
   const verificationStatus = request?.verification_status ?? 'PENDING';
   const verificationRunning = verificationStatus === 'RUNNING';
 
@@ -348,11 +350,14 @@ export default function DeploymentDetailPage() {
         }
         actions={<Button onClick={() => navigate('/deployments')}>{t('common.back')}</Button>}
       />
+      {request && loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div className="u-flex-1 u-p-6 u-flex u-col u-gap-4 u-overflow-auto">
-        {requestQuery.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
-        {!requestQuery.isLoading && !request && (
-          <EmptyState size="sm" title={t('deploygov.deployments.notFound')} />
-        )}
+        {!request && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
+        {!request && loadFailure && <DetailLoadError failure={loadFailure} backTo="/deployments" />}
         {request && (
           <>
             {request.status === 'APPROVED' && gate && (

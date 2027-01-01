@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Skeleton, Space } from 'antd';
+import { App, Button, Pagination, Skeleton, Space } from 'antd';
 import {
   ArrowLeftOutlined,
   CloseCircleOutlined,
@@ -12,6 +12,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { LoadError } from '@/components/common/LoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Pill } from '@/components/common/Pill';
 import { Avatar } from '@/components/common/Avatar';
@@ -60,6 +63,8 @@ export default function CampaignDetailPage() {
     enabled: !!id,
   });
 
+  const loadFailure = useLoadFailure(campaignQuery);
+
   const itemFilters: CampaignItemsFilters = useMemo(
     () => ({ page, size: PAGE_SIZE }),
     [page],
@@ -69,6 +74,7 @@ export default function CampaignDetailPage() {
     queryFn: () => listCampaignItems(id, itemFilters),
     enabled: !!id,
   });
+  const itemsFailure = useLoadFailure(itemsQuery);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: attestationKeys.campaigns() });
@@ -107,21 +113,18 @@ export default function CampaignDetailPage() {
   const campaign = campaignQuery.data;
   const items = itemsQuery.data?.content ?? [];
 
-  if (campaignQuery.isLoading) {
-    return <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />;
-  }
-  if (campaignQuery.isError || !campaign) {
+  if (!campaign && loadFailure) {
     return (
-      <EmptyState
-        title={t('attestation.detail.load_error')}
-        description={adminErrorMessage(campaignQuery.error)}
-        action={
-          <Button onClick={() => navigate('/admin/attestation')}>
-            {t('attestation.detail.back')}
-          </Button>
-        }
+      <DetailLoadErrorPage
+        docsAnchor="cfg-attestation"
+        title={t('attestation.list.title')}
+        failure={loadFailure}
+        backTo="/admin/attestation"
       />
     );
+  }
+  if (!campaign) {
+    return <Skeleton active paragraph={{ rows: 8 }} className="u-p-6" />;
   }
 
   const statusColor = attestationCampaignStatusColor(campaign.status);
@@ -189,6 +192,11 @@ export default function CampaignDetailPage() {
           </Space>
         }
       />
+      {loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="u-flex u-wrap u-items-center u-border-b u-bg-elev" style={{ padding: '16px var(--gutter)', gap: 28 }}
       >
@@ -210,8 +218,30 @@ export default function CampaignDetailPage() {
         <div className="u-fw-600 u-text-sm" style={{ padding: '14px 16px 6px' }}>
           {t('attestation.detail.items_title')}
         </div>
-        {itemsQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
+        {itemsFailure && (
+          <div className="u-p-4">
+            <LoadError
+              title={t('attestation.detail.items_load_error')}
+              error={itemsFailure.error}
+              retrying={itemsFailure.retrying}
+              onRetry={itemsFailure.retry}
+            />
+          </div>
+        )}
+        {/* A later page that fails has no table, so its pager is the only way back. */}
+        {!itemsQuery.data && itemsFailure && page > 0 && (
+          <Pagination
+            className="u-px-4"
+            align="end"
+            pageSize={PAGE_SIZE}
+            showSizeChanger={false}
+            current={page + 1}
+            total={campaign.total_items}
+            onChange={(p) => setPage(p - 1)}
+          />
+        )}
+        {!itemsQuery.data ? (
+          !itemsFailure && <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
         ) : items.length === 0 ? (
           <EmptyState
             title={t('attestation.detail.items_title')}
@@ -226,7 +256,7 @@ export default function CampaignDetailPage() {
             pagination={{
               pageSize: PAGE_SIZE,
               current: page + 1,
-              total: itemsQuery.data?.total_elements ?? 0,
+              total: itemsQuery.data.total_elements,
               onChange: (p) => setPage(p - 1),
             }}
             columns={[

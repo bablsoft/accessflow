@@ -10,7 +10,7 @@
 //      as matched and decisive, and the resulting status is the policy's action (Rejected).
 //   2. The trace is read-only — no query_requests row appears on the datasource.
 //   3. The reverse index lists the analyst as able to write to the table.
-//   4. An analyst is redirected away — the route is gated on the admin/auditor permissions.
+//   4. An analyst sees the no-access screen — the route is gated on the admin/auditor permissions.
 //
 // Runs in the `parallel` project: the datasource, the analyst, the table name and the policy
 // (scoped to the datasource via datasource_id) are all run-unique, so no concurrent spec's query
@@ -157,7 +157,10 @@ test.describe.serial('access simulation (#1066)', () => {
     const page = await context.newPage();
     await login(page, analystEmail, ANALYST_PASSWORD);
     await page.goto(ROUTE);
-    await expect(page).not.toHaveURL(ROUTE);
+    await expect(
+      page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(ROUTE);
     await context.close();
   });
 });

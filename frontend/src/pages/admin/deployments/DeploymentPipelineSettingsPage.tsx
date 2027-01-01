@@ -3,9 +3,10 @@ import { App, Button, Form, Input, Select, Skeleton, Switch, Tabs } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { EmptyState } from '@/components/common/EmptyState';
 import { Page, PageBody, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   deploymentPipelineKeys,
   getDeploymentPipeline,
@@ -199,6 +200,7 @@ export function DeploymentPipelineSettingsPage() {
     enabled: !!id,
   });
   const pipeline = pipelineQuery.data;
+  const loadFailure = useLoadFailure(pipelineQuery);
 
   return (
     <Page>
@@ -221,10 +223,15 @@ export function DeploymentPipelineSettingsPage() {
           </Button>
         }
       />
+      {pipeline && loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <PageBody>
-        {pipelineQuery.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
-        {!pipelineQuery.isLoading && !pipeline && (
-          <EmptyState size="sm" title={t('deploygov.pipelines.notFound')} />
+        {!pipeline && !loadFailure && <Skeleton active paragraph={{ rows: 8 }} />}
+        {!pipeline && loadFailure && (
+          <DetailLoadError failure={loadFailure} backTo="/admin/deployment-pipelines" />
         )}
         {pipeline && (
           <Tabs

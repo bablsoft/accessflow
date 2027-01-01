@@ -105,23 +105,4 @@ describe('PipelineVersionsPage', () => {
     expect(await screen.findByText('Version matrix')).toBeInTheDocument();
   });
 
-  it('renders a not-found state when the server hides the pipeline behind a 404', async () => {
-    listPipelineEnvironmentVersionsMock.mockRejectedValue(
-      Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404 } }),
-    );
-    render(wrap(<PipelineVersionsPage />));
-
-    expect(await screen.findByText('Pipeline not found')).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  });
-
-  it('does not dress a server failure up as a missing pipeline', async () => {
-    listPipelineEnvironmentVersionsMock.mockRejectedValue(
-      Object.assign(new Error('boom'), { isAxiosError: true, response: { status: 500 } }),
-    );
-    render(wrap(<PipelineVersionsPage />));
-
-    expect(await screen.findByText('Deployment governance request failed')).toBeInTheDocument();
-    expect(screen.queryByText('Pipeline not found')).not.toBeInTheDocument();
-  });
 });

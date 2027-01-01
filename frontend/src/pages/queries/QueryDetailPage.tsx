@@ -26,6 +26,8 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DataTable, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
@@ -124,7 +126,7 @@ export function QueryDetailPage() {
   // and status triggers only while watching it.
   useQueryWatch(id);
 
-  const { data: query, isLoading } = useQuery({
+  const detailQuery = useQuery({
     queryKey: queryKeys.detail(id ?? ''),
     queryFn: () => getQuery(id!),
     enabled: !!id,
@@ -134,6 +136,8 @@ export function QueryDetailPage() {
       pendingAiPoll(q.state.data?.status) ||
       (q.state.data?.recurrence_next_run_at != null ? 15_000 : false),
   });
+  const query = detailQuery.data;
+  const loadFailure = useLoadFailure(detailQuery);
 
   const cancelMutation = useMutation({
     mutationFn: () => cancelQuery(id!),
@@ -243,20 +247,19 @@ export function QueryDetailPage() {
     return buildTimelineStages(query, aiSkipped, t);
   }, [query, aiSkipped, t]);
 
-  if (isLoading) {
+  if (!query && loadFailure) {
     return (
-      <div className="u-p-gutter">
-        <Skeleton active paragraph={{ rows: 8 }} />
-      </div>
+      <DetailLoadErrorPage
+        title={t('queries.list.title')}
+        failure={loadFailure}
+        backTo="/queries"
+      />
     );
   }
   if (!query || !user) {
     return (
-      <div className="u-p-10 u-text-center">
-        <div className="muted">{t('queries.detail.not_found_message')}</div>
-        <Button onClick={() => navigate('/queries')} className="u-mt-3">
-          {t('queries.detail.back_to_history')}
-        </Button>
+      <div className="u-p-gutter">
+        <Skeleton active paragraph={{ rows: 8 }} />
       </div>
     );
   }
@@ -660,6 +663,11 @@ export function QueryDetailPage() {
           </>
         }
       />
+      {loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <Modal
         title={t('queries.detail.replay_modal_title')}
         open={replayOpen}

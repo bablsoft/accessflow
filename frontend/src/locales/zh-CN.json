@@ -56,6 +56,26 @@
     "unsaved_close_body": "你在此处输入的内容尚未保存。现在关闭将会丢失。",
     "unsaved_hint": "有未保存的更改"
   },
+  "route_status": {
+    "not_found": {
+      "title": "未找到页面",
+      "description": "此地址在 AccessFlow 中没有对应的页面。请检查是否有输入错误，或搜索您需要的内容。"
+    },
+    "forbidden": {
+      "title": "您无权访问此页面",
+      "description": "您的角色不包含此区域。如有需要，请联系管理员。"
+    },
+    "resource": {
+      "title": "未找到",
+      "description": "此项目不存在，或您无权访问。",
+      "back": "返回列表"
+    },
+    "load_error": "无法加载此页面",
+    "refresh_error": "无法刷新此页面",
+    "go_home": "前往首页",
+    "go_back": "返回上一页",
+    "open_search": "打开搜索"
+  },
   "nav": {
     "editor": "SQL 编辑器",
     "queries": "查询历史",
@@ -861,8 +881,6 @@
       "metadata_title": "元数据",
       "linked_tickets_title": "关联工单",
       "linked_tickets_status": "状态：{{status}}",
-      "not_found_message": "未找到查询。",
-      "back_to_history": "返回历史",
       "cancel_query": "取消查询",
       "cancel_confirm_title": "取消该查询？",
       "cancel_confirm_body": "查询将被标记为已取消并从审核队列中移除。此操作无法撤销。",
@@ -1143,8 +1161,7 @@
       "approved": "查询已批准",
       "rejected": "查询已拒绝",
       "own_query": "您不能审核自己的查询。",
-      "not_pending": "此查询已不再等待审核。",
-      "not_found": "未找到查询。"
+      "not_pending": "此查询已不再等待审核。"
     },
     "col_delegated": "受托",
     "delegated": "受托",
@@ -1574,8 +1591,6 @@
       "activity_col_when": "时间",
       "activity_empty": "尚未对此数据源提交任何查询。",
       "activity_load_error": "加载最近查询失败",
-      "not_found_message": "未找到数据源。",
-      "back_to_list": "返回列表",
       "tab_masking": "脱敏 · {{count}}",
       "masking": {
         "title": "脱敏策略",
@@ -2192,6 +2207,7 @@
       "offers_help": "它们决定是否向本组织显示“申请访问”和“申请删除”，而不是它可以使用什么。组织管理员可在 /admin/governance-domains 修改。",
       "quota_help": "留空或填 0 表示无限制。",
       "usage_title": "用量",
+      "usage_load_error": "无法加载用量",
       "usage_datasources": "数据源",
       "usage_users": "活跃用户",
       "usage_queries": "查询数（最近 24 小时）",
@@ -3100,6 +3116,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "无法加载组成员",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -3571,8 +3588,6 @@
       "review_role_warning": "此角色可以审批请求。持有该角色的服务账号会成为合格的审批者——一个代理可能会批准另一个代理提交的内容。",
       "settings": {
         "back": "返回服务账号",
-        "load_error": "无法加载服务账号",
-        "not_found": "未找到服务账号",
         "bootstrap_banner_title": "由 bootstrap 配置管理",
         "bootstrap_banner_body": "此账号由 ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_<n>_{EMAIL, DISPLAY_NAME, ROLE, API_KEY_NAME, API_KEY} 声明。其邮箱、显示名称、角色和声明的密钥在此为只读，只能在该配置中修改；其余内容仍可编辑。",
         "tab_overview": "概览",
@@ -5878,8 +5893,6 @@
     },
     "detail": {
       "subtitle": "活动详情",
-      "back": "返回活动列表",
-      "load_error": "无法加载活动",
       "open_now": "立即开放",
       "open_success": "活动已开放",
       "cancel": "取消活动",
@@ -5897,6 +5910,7 @@
       "section_revoked": "已撤销",
       "items_title": "条目",
       "items_empty": "此活动暂无条目。",
+      "items_load_error": "无法加载活动条目",
       "col_subject": "对象",
       "col_resource": "资源",
       "col_capabilities": "权限",
@@ -6530,7 +6544,6 @@
       "scheduled": "已计划",
       "truncated": "已截断",
       "previewTruncated": "仅显示响应的有限预览。请使用“下载完整响应”获取完整内容。",
-      "notFound": "未找到请求",
       "submitter": "提交者",
       "filterAllSubmitters": "所有提交者",
       "traceId": "追踪 ID",
@@ -7076,7 +7089,6 @@
     },
     "detail": {
       "title": "Request group",
-      "notFound": "Request group not found.",
       "status": "Status",
       "risk": "Aggregate risk",
       "members": "Steps",
@@ -7165,7 +7177,6 @@
     },
     "detail": {
       "subtitle": "流水线 {{pipeline}}",
-      "notFound": "未找到变更集",
       "editDetails": "编辑详情",
       "updated": "变更集已更新",
       "updateError": "无法更新变更集",
@@ -7325,7 +7336,6 @@
       "versionFilterPlaceholder": "精确版本",
       "countLabel": "{{total}} 个部署",
       "empty": "暂无部署请求",
-      "notFound": "未找到部署请求",
       "verificationTag": "验证{{status}}"
     },
     "detail": {
@@ -7471,9 +7481,8 @@
       "empty": "暂无部署",
       "emptyDescription": "部署一经执行，它在各环境上留下的版本便会显示在此处。",
       "emptyFiltered": "没有环境匹配这些筛选条件",
+      "loadError": "无法加载已部署的版本",
       "tabEmpty": "暂无环境——请在“环境”标签页中添加",
-      "notFound": "未找到流水线",
-      "notFoundDescription": "此流水线不存在，或您没有访问权限。",
       "upToDate": "已是最新",
       "driftBehind": "落后于最新版本",
       "driftNeverDeployed": "从未部署",
@@ -7586,7 +7595,6 @@
       "deleteConfirmTitle": "删除此流水线？",
       "deleteConfirmBody": "其环境、授权和相关冻结窗口将被移除，CI 运行也无法再解析它。",
       "empty": "暂无部署流水线",
-      "notFound": "未找到流水线",
       "openSettings": "设置"
     },
     "settings": {

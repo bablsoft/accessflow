@@ -56,6 +56,26 @@
     "unsaved_close_body": "What you typed here has not been saved. If you close now it is lost.",
     "unsaved_hint": "Unsaved changes"
   },
+  "route_status": {
+    "not_found": {
+      "title": "Page not found",
+      "description": "This address does not match any page in AccessFlow. Check it for typing mistakes, or search for what you need."
+    },
+    "forbidden": {
+      "title": "You don't have access to this page",
+      "description": "Your role does not include this area. Ask an administrator if you need it."
+    },
+    "resource": {
+      "title": "Not found",
+      "description": "This item does not exist, or you do not have access to it.",
+      "back": "Back to list"
+    },
+    "load_error": "Could not load this page",
+    "refresh_error": "Could not refresh this page",
+    "go_home": "Go to home",
+    "go_back": "Go back",
+    "open_search": "Open search"
+  },
   "nav": {
     "editor": "Query editor",
     "queries": "Query history",
@@ -861,8 +881,6 @@
       "metadata_title": "Metadata",
       "linked_tickets_title": "Linked tickets",
       "linked_tickets_status": "Status: {{status}}",
-      "not_found_message": "Query not found.",
-      "back_to_history": "Back to history",
       "cancel_query": "Cancel query",
       "cancel_confirm_title": "Cancel this query?",
       "cancel_confirm_body": "The query will be marked CANCELLED and removed from the review queue. This cannot be undone.",
@@ -1143,8 +1161,7 @@
       "approved": "Query approved",
       "rejected": "Query rejected",
       "own_query": "You can't review your own query.",
-      "not_pending": "This query is no longer awaiting review.",
-      "not_found": "Query not found."
+      "not_pending": "This query is no longer awaiting review."
     },
     "col_delegated": "Delegated",
     "delegated": "Delegated",
@@ -1616,8 +1633,6 @@
       "activity_col_when": "When",
       "activity_empty": "No queries have been submitted against this datasource yet.",
       "activity_load_error": "Failed to load recent queries",
-      "not_found_message": "Datasource not found.",
-      "back_to_list": "Back to list",
       "tab_row_security": "Row security · {{count}}",
       "tab_export_policy": "Exports · {{count}}",
       "tab_row_limits": "Row limits · {{count}}",
@@ -2192,6 +2207,7 @@
       "offers_help": "They decide whether this organization is shown the Request access and Request erasure surfaces — never what it may use. An org admin can change them at /admin/governance-domains.",
       "quota_help": "Leave blank or 0 for unlimited.",
       "usage_title": "Usage",
+      "usage_load_error": "Could not load the usage",
       "usage_datasources": "Datasources",
       "usage_users": "Active users",
       "usage_queries": "Queries (last 24h)",
@@ -2269,6 +2285,7 @@
         "title": "No groups yet",
         "description": "Create groups to bundle reviewers and assign them to datasources."
       },
+      "members_load_error": "Could not load the group members",
       "members_empty": {
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
@@ -3571,8 +3588,6 @@
       "review_role_warning": "This role can approve requests. A service account holding it becomes an eligible approver — an agent could approve what another agent submitted.",
       "settings": {
         "back": "Back to service accounts",
-        "load_error": "Could not load the service account",
-        "not_found": "Service account not found",
         "bootstrap_banner_title": "Managed by the bootstrap configuration",
         "bootstrap_banner_body": "This account is declared by ACCESSFLOW_BOOTSTRAP_SERVICE_ACCOUNTS_<n>_{EMAIL, DISPLAY_NAME, ROLE, API_KEY_NAME, API_KEY}. Its email, display name, role and declared key are read-only here and change only in that configuration; everything else stays editable.",
         "tab_overview": "Overview",
@@ -5878,8 +5893,6 @@
     },
     "detail": {
       "subtitle": "Campaign detail",
-      "back": "Back to campaigns",
-      "load_error": "Could not load campaign",
       "open_now": "Open now",
       "open_success": "Campaign opened",
       "cancel": "Cancel campaign",
@@ -5897,6 +5910,7 @@
       "section_revoked": "Revoked",
       "items_title": "Items",
       "items_empty": "This campaign has no items yet.",
+      "items_load_error": "Could not load the campaign items",
       "col_subject": "Subject",
       "col_resource": "Resource",
       "col_capabilities": "Capabilities",
@@ -6530,7 +6544,6 @@
       "scheduled": "Scheduled",
       "truncated": "Truncated",
       "previewTruncated": "Showing a bounded preview of the response. Use “Download full response” to get the complete body.",
-      "notFound": "Request not found",
       "submitter": "Submitter",
       "filterAllSubmitters": "All submitters",
       "traceId": "Trace ID",
@@ -7076,7 +7089,6 @@
     },
     "detail": {
       "title": "Request group",
-      "notFound": "Request group not found.",
       "status": "Status",
       "risk": "Aggregate risk",
       "members": "Steps",
@@ -7165,7 +7177,6 @@
     },
     "detail": {
       "subtitle": "Pipeline {{pipeline}}",
-      "notFound": "Change set not found",
       "editDetails": "Edit details",
       "updated": "Change set updated",
       "updateError": "Could not update the change set",
@@ -7325,7 +7336,6 @@
       "versionFilterPlaceholder": "Exact version",
       "countLabel": "{{total}} deployments",
       "empty": "No deployment requests yet",
-      "notFound": "Deployment request not found",
       "verificationTag": "verification {{status}}"
     },
     "detail": {
@@ -7471,9 +7481,8 @@
       "empty": "Nothing deployed yet",
       "emptyDescription": "As soon as a deployment executes, the version it put on each environment shows up here.",
       "emptyFiltered": "No environments match these filters",
+      "loadError": "Could not load the deployed versions",
       "tabEmpty": "No environments yet — add one on the Environments tab",
-      "notFound": "Pipeline not found",
-      "notFoundDescription": "This pipeline does not exist, or you do not have access to it.",
       "upToDate": "Up to date",
       "driftBehind": "Behind latest",
       "driftNeverDeployed": "Never deployed",
@@ -7586,7 +7595,6 @@
       "deleteConfirmTitle": "Delete this pipeline?",
       "deleteConfirmBody": "Its environments, grants and scoped freeze windows are removed, and CI runs can no longer resolve it.",
       "empty": "No deployment pipelines yet",
-      "notFound": "Pipeline not found",
       "openSettings": "Settings"
     },
     "settings": {

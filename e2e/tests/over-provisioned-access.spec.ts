@@ -9,7 +9,7 @@
 //   2. The filter controls drive the request (resource kind + recommendation reach the query).
 //   3. The CSV export returns text/csv with a Content-Disposition filename and the
 //      X-AccessFlow-Export-Truncated header, and carries the documented header row.
-//   4. An analyst is redirected away — the route is gated on ACCESS_USAGE_REPORT_VIEW.
+//   4. An analyst sees the no-access screen — the route is gated on ACCESS_USAGE_REPORT_VIEW.
 //
 // Deliberately NOT covered here: the aggregation job actually producing rows.
 // GrantUsageAggregationJob holds its ShedLock for `lockAtLeastFor = PT2M`, so its
@@ -137,15 +137,17 @@ test.describe.serial('over-provisioned access report (#625)', () => {
     );
   });
 
-  test('an analyst is redirected away from the report', async ({ browser }) => {
+  test('an analyst sees the no-access screen instead of the report', async ({ browser }) => {
     const ctx = await browser.newContext();
     try {
       const page = await ctx.newPage();
       await login(page, analystEmail, ANALYST_PASSWORD);
       await page.goto(ROUTE);
 
-      // AuthGuard sends an unauthorized user to their home path rather than showing a 403.
-      await expect(page).not.toHaveURL(new RegExp(`${ROUTE}$`), { timeout: 15_000 });
+      await expect(
+        page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(page).toHaveURL(new RegExp(`${ROUTE}$`));
     } finally {
       await ctx.close();
     }

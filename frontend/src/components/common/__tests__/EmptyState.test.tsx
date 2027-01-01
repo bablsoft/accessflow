@@ -27,4 +27,11 @@ describe('EmptyState', () => {
     const root = container.firstElementChild as HTMLElement;
     expect(root).not.toHaveClass('af-empty--sm');
   });
+
+  it('renders the title as a heading only when asked to', () => {
+    const { rerender } = render(<EmptyState title="Empty" />);
+    expect(screen.queryByRole('heading')).toBeNull();
+    rerender(<EmptyState title="Empty" titleAs="h2" />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Empty' })).toBeInTheDocument();
+  });
 });

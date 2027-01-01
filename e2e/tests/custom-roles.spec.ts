@@ -142,9 +142,12 @@ test.describe.serial('custom roles & permissions (AF-522)', () => {
       timeout: 15_000,
     });
 
-    // …while USER_MANAGE-gated /admin/users bounces back to the permission-aware home.
+    // …while USER_MANAGE-gated /admin/users answers with the no-access screen at that URL.
     await page.goto('/admin/users');
-    await page.waitForURL('**/dashboard', { timeout: 15_000 });
+    await expect(
+      page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/admin\/users$/);
 
     // Resolve the provisioned user id for afterAll cleanup.
     const usersRes = await request.get(`${apiBase()}/api/v1/admin/users?size=200`, {

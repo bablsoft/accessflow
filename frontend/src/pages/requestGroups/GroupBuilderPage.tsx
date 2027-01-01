@@ -33,6 +33,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { RiskPill } from '@/components/common/RiskPill';
 import { EmptyState } from '@/components/common/EmptyState';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
@@ -95,6 +97,8 @@ export default function GroupBuilderPage() {
     queryFn: () => getRequestGroup(editId as string),
     enabled: !!editId,
   });
+
+  const loadFailure = useLoadFailure(editGroupQuery);
 
   // Hydrate the form exactly once per opened draft; live edits must not be clobbered by refetches.
   const hydratedGroupId = useRef<string | null>(null);
@@ -199,16 +203,13 @@ export default function GroupBuilderPage() {
     });
   };
 
-  if (editId && editGroupQuery.isError) {
+  if (editId && !editGroupQuery.data && loadFailure) {
     return (
-      <Card size="small" style={{ margin: 24 }}>
-        <EmptyState
-          title={t('requestGroups.detail.notFound')}
-          action={
-            <Button onClick={() => navigate('/request-groups')}>{t('common.back')}</Button>
-          }
-        />
-      </Card>
+      <DetailLoadErrorPage
+        title={t('requestGroups.list.title')}
+        failure={loadFailure}
+        backTo="/request-groups"
+      />
     );
   }
 
@@ -231,6 +232,11 @@ export default function GroupBuilderPage() {
           <Button onClick={() => navigate('/request-groups')}>{t('common.back')}</Button>
         }
       />
+      {loadFailure && (
+        <div className="u-px-gutter u-pt-4">
+          <DetailRefreshError failure={loadFailure} />
+        </div>
+      )}
       <div
         className="af-main-aside u-flex-1 u-p-6 u-gap-5 u-overflow-auto"
       >
