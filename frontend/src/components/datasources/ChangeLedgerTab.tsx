@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FormActions, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ChangeLedgerPurgeSection } from './ChangeLedgerPurgeSection';
 import {
   changeLedgerKeys,
   getChangeLedgerSettings,
@@ -54,6 +55,7 @@ export function ChangeLedgerTab({ dsId }: { dsId: string }) {
         // Keyed by version, so a saved or reloaded copy starts a fresh, clean form.
         <SettingsForm key={settings.version ?? 'new'} dsId={dsId} settings={settings} />
       )}
+      {(settings?.supported || settings?.enabled) && <ChangeLedgerPurgeSection dsId={dsId} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RecordedChangeValuesLookupService;
 import com.bablsoft.accessflow.core.api.UpdateExecutionResult;
 import com.bablsoft.accessflow.lifecycle.api.ErasureStatus;
 import com.bablsoft.accessflow.lifecycle.api.LifecycleDirectiveResolutionService;
@@ -66,6 +67,8 @@ class ErasureExecutionServiceTest {
     @Mock
     private LifecycleDatasourceGuard datasourceGuard;
     @Mock
+    private RecordedChangeValuesLookupService recordedChangeValuesLookupService;
+    @Mock
     private AuditLogService auditLogService;
 
     private ErasureExecutionService service;
@@ -77,7 +80,7 @@ class ErasureExecutionServiceTest {
         service = new ErasureExecutionService(requestRepository, runRepository,
                 directiveResolutionService, new ErasurePredicateCompiler(sqlParserService),
                 new ErasureConditionCodec(objectMapper), queryExecutor, datasourceGuard,
-                auditLogService,
+                recordedChangeValuesLookupService, auditLogService,
                 objectMapper, clock);
     }
 
@@ -216,6 +219,38 @@ class ErasureExecutionServiceTest {
                 "tables", List.of("users", "orders"), "method", "ERASURE",
                 "subject_identifier", "user@example.com"));
         assertThat(recordedRun().getStatus()).isEqualTo(LifecycleRunStatus.COMPLETED);
+    }
+
+    /** The run deletes from the customer database only, so its audit row says what is left to purge. */
+    @Test
+    void execute_namesWhatTheChangeLedgerStillHolds() {
+        approved("users", "orders");
+        executorErases(3, "orders");
+        when(recordedChangeValuesLookupService.countByRecordedTable(ORG, DS, List.of("users", "orders")))
+                .thenReturn(Map.of("public.users", 4L));
+
+        service.execute(REQ);
+
+        assertThat(recordedAudit().metadata())
+                .containsEntry("change_ledger_entries", Map.of("public.users", 4L))
+                .doesNotContainKey("change_ledger_check_failed");
+    }
+
+    @Test
+    void execute_completesWhenTheChangeLedgerCannotBeCounted() {
+        var entity = approved("users");
+        executorErases(3);
+        when(recordedChangeValuesLookupService.countByRecordedTable(any(), any(), any()))
+                .thenThrow(new IllegalStateException("ledger down"));
+
+        service.execute(REQ);
+
+        assertThat(entity.getStatus()).isEqualTo(ErasureStatus.EXECUTED);
+        assertThat(recordedAudit()).satisfies(audit -> {
+            assertThat(audit.action()).isEqualTo(AuditAction.DATA_ERASURE_COMPLETED);
+            assertThat(audit.metadata()).containsEntry("change_ledger_check_failed", true)
+                    .doesNotContainKey("change_ledger_entries");
+        });
     }
 
     /** The audit row is the evidence of an erasure: a run with a failed delete did not complete. */

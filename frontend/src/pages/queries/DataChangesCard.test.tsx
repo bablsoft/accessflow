@@ -246,6 +246,33 @@ describe('DataChangesCard', () => {
     expect(screen.getByText(/the table has no primary key/)).toBeInTheDocument();
   });
 
+  it('keeps a change whose values were deleted early, and offers no rows', async () => {
+    listChanges.mockResolvedValue({
+      values_readable: true,
+      entries: [{ ...update, purged_at: '2027-01-01T00:00:00Z' }],
+    });
+    renderCard();
+
+    expect(await screen.findByText(/Values deleted on/)).toBeInTheDocument();
+    expect(screen.getByText('Rows: 2')).toBeInTheDocument();
+    expect(screen.queryByText(/Kept until/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show rows/ })).not.toBeInTheDocument();
+  });
+
+  it('says so when the values were deleted after the list was loaded', async () => {
+    getRows.mockResolvedValue({
+      ...rows,
+      entry: { ...update, purged_at: '2027-01-01T00:00:00Z' },
+      rows: [],
+      readable_rows: 0,
+    });
+    renderCard();
+    await showRows();
+
+    expect(await screen.findByText(/Values deleted on/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your row limit/)).not.toBeInTheDocument();
+  });
+
   it('offers no values to someone who may not read them', async () => {
     listChanges.mockResolvedValue({ values_readable: false, entries: [update] });
     renderCard();

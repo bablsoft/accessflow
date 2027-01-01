@@ -3902,7 +3902,9 @@ audited as a completed erasure.
 <a id="erasure-run-audit-row"></a>**The audit row of an erasure run.** The row's action is the outcome of the run.
 `DATA_ERASURE_COMPLETED` — the row presented as the proof of deletion — is written only when at
 least one table was in scope and no delete failed; `tables` names the tables whose delete ran, and
-the rest of its metadata is `affected_rows`, `method` and `subject_identifier`. Every other run is
+the rest of its metadata is `affected_rows`, `method`, `subject_identifier` and, when the
+[data change ledger](#change-ledger-purge) still holds values for a table in scope,
+`change_ledger_entries` (or `change_ledger_check_failed`). Every other run is
 written as `DATA_ERASURE_FAILED`, and its `reason` says which kind it was:
 
 - `delete_failed` — a delete failed. `tables` lists only the tables whose delete ran (none when
@@ -4291,7 +4293,8 @@ page decrypts little more than it shows.
 
 **Not covered**, whatever the settings: plain `INSERT`; `CALL`, `TRUNCATE` and other DDL; rows changed
 by triggers or foreign-key cascades; changes made outside AccessFlow. A right-to-erasure run deletes
-from the customer database only: values the ledger already holds stay until they expire.
+from the customer database only: values the ledger already holds stay until they expire or are purged
+(below).
 
 **Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, and up to
 `max_rows` rows of text in memory. The database user needs `SELECT` on the tables it changes, and on
@@ -4315,6 +4318,34 @@ written. `rows` holds no transaction, so decrypting never keeps a connection.
 
 **Retention.** `expires_at` is fixed when the change is recorded. `DataChangeRetentionJob` deletes
 expired rows, also for a datasource whose ledger has been turned off since.
+
+<a id="change-ledger-purge"></a>**Purging early (#1680).** `DefaultDataChangePurgeService` removes values
+before `expires_at`, for a datasource and any combination of recorded table names, a time range and one
+query. It sets `purged_at` / `purged_by` on the matching entries, then deletes the chunks of every
+purged entry of the datasource, so no list of ids is held in memory. The entry stays: the query page
+still says that rows changed, and since when their values are gone. Counts are taken from the entries
+that were marked, not from a query before it, because another change can be recorded in between. The
+listing and the purge share one filter in `DataChangeEntryRepository`, so both mean the same entries;
+a change recorded between the two is purged without having been listed, and one that is just being
+stored while the purge runs can survive it, so list again afterwards. A missing filter means
+everything, which is why the request refuses unknown fields, an empty `tables` list, blank filter
+values and numeric timestamps. The audit row and the row that answers a rollback (`RollbackAudit`)
+work as for the settings.
+
+**With right-to-erasure.** An erasure run does not purge. The ledger cannot find one person's rows:
+values are encrypted, often masked, and the subject may be named by a column that was never recorded.
+Purging the whole table instead would destroy everyone else's record. So the run reports what is left,
+and an administrator decides:
+
+- Its audit row (`DATA_ERASURE_COMPLETED` / `_FAILED`) gets `change_ledger_entries`: for each recorded
+  name of a table in scope, how many entries still hold values. Names are compared by their last part,
+  ignoring case and quotes, so a run on `users` also lists `public."Users"` — and `archive.users`, a
+  table it did not touch. A change made through a view, or directly on a partition or child table, is
+  recorded under that name and is not listed.
+- `lifecycle` cannot call `changeledger` (`changeledger → workflow → lifecycle` exists), so it asks
+  `core.api.RecordedChangeValuesLookupService`, which `changeledger` implements. The lookup runs in a
+  transaction of its own: a failure inside the run's transaction would roll the run back even when
+  caught. When it fails, the run goes on and the row says `change_ledger_check_failed: true`.
 
 ---
 
