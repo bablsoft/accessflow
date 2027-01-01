@@ -227,7 +227,7 @@ accessflow-ui/
 │   │   │
 │   │   └── admin/
 │   │       ├── UsersPage.tsx         # Header, tabs and create / invite modals; the lists are in users/
-│   │       ├── users/                # UsersTab, InvitationsTab, InviteByEmailModal, useInvitationBulkAction (#1493)
+│   │       ├── users/                # UsersTab, InvitationsTab, InviteByEmailModal, useInvitationBulkAction (#1493); BulkInviteDrawer + Preview / Result, bulkInviteParse (#1494)
 │   │       ├── AuditLogPage.tsx
 │   │       ├── AuditSinksPage.tsx    # External SIEM/WORM audit sinks (#628)
 │   │       ├── AnomaliesPage.tsx     # Behavioural anomaly detection (UBA — AF-383)
@@ -2469,13 +2469,32 @@ the page already loaded.
 
 ### User invitations on `/admin/users`
 
-The primary action button is a `Dropdown.Button` — the default click sends an email invitation (`POST /admin/users/invitations`), while the dropdown menu still exposes the "Create with password" path (`POST /admin/users`).
+The primary action button is a `Dropdown.Button` — the default click sends an email invitation (`POST /admin/users/invitations`), while the dropdown menu holds *Invite several people* (`BulkInviteDrawer`, #1494) and the "Create with password" path (`POST /admin/users`).
 
 The page has two tabs (#1493), deep-linkable as `?tab=users` (the default) and `?tab=invitations`: `pages/admin/users/UsersTab.tsx` and `InvitationsTab.tsx`. Both lists keep `q` and `page` in the URL under the same names, so only the open tab is mounted (`destroyOnHidden`) and switching tabs keeps nothing but `tab`.
 
 **Invitations tab.** A server-paginated list of every invitation, newest first, with its status (*Pending*, *Expired*, *Accepted*, *Revoked*), role and groups. `status`, `q` (email) and `page` are server-side. No `sort` is sent, because the endpoint's default carries the tie-breaker. Each row can be resent (`POST …/invitations/{id}/resend`) or revoked (`DELETE …/invitations/{id}`) while it is pending or expired. Only such rows can be selected, and **Resend selected** / **Revoke selected** cover the selected rows on the current page (`POST …/invitations/bulk-action`). If some of them fail, a toast gives the numbers and an alert above the table names each with its reason; the reasons are not put in the rows, because such a row may be gone after the refetch. The bulk call and its result are held by `UsersPage` (`useInvitationBulkAction`), so they survive a tab switch. The list is refetched after a failed call too: a proxy can time out while the server still finishes the batch. After such a resend the selection is cleared and the admin is asked to check the expiry dates first, because a second resend breaks the links of the first.
 
-**Invite modal** (`InviteByEmailModal.tsx`). **Groups** (at most 20, matching the backend) is shown only with `GROUP_MANAGE`, which the server requires for a non-empty `group_ids` and for the group list itself. Below the field are the names of the [default groups](05-backend.md#default-groups-for-new-users-1490) that the person also joins. A default group that an identity provider claimed over SCIM later is named too, although it is skipped: the API does not return the external id. The two 409s about the address (`INVITATION_EMAIL_ALREADY_MEMBER`, `DUPLICATE_PENDING_INVITATION`) show on the email field and the modal stays open.
+**Invite modal** (`InviteByEmailModal.tsx`). **Groups** (at most 20, matching the backend) is shown only with `GROUP_MANAGE`, which the server requires for a non-empty `group_ids` and for the group list itself. Below the field are the names of the [default groups](05-backend.md#default-groups-for-new-users-1490) that the person also joins. A default group that an identity provider claimed over SCIM later is named too, although it is skipped: the API does not return the external id. The two 409s about the address (`INVITATION_EMAIL_ALREADY_MEMBER`, `DUPLICATE_PENDING_INVITATION`) show on the email field and the modal stays open. The groups field is `InviteGroupsField.tsx`, shared with the drawer below.
+
+**Invite several people** (`BulkInviteDrawer.tsx`, #1494) invites up to 100 people with `POST /admin/users/invitations/bulk`, in three steps. It opens from the dropdown menu and from the empty state of the Invitations tab. Reopening it always starts with an empty form.
+
+1. **People.** Paste addresses (separated by a new line, comma, semicolon or white space; `Name <address>` sets the display name) or choose a `.csv` file of at most 1 MB. The file is read in the browser and never uploaded. A role is required for the batch; groups need `GROUP_MANAGE`. *Continue* waits until the roles and groups have loaded, because names are resolved against them. If the groups fail to load, only a file that names groups is stopped here. So is a file that is empty, is not UTF-8, has no `email` column or a repeated column, or has a quoted value that never ends.
+2. **Check.** `bulkInviteParse.ts` (pure, no React) resolves every row to *Ready* or *Problem* with a translated reason. Rows with a problem are not sent, and any row can be removed. A removed row stays removed when the admin goes back to change the role or groups; changing the list itself reads it again. A list with more than 100 ready rows is not cut: *Send invitations* stays disabled and the counters say how many are over. These checks are a preview only.
+3. **Results.** One row per invitation, in the order sent, with the server's own status and `error`. Answers are matched by position. The list can be filtered by status, and *Copy emails that failed* copies the `INVALID` and `FAILED` ones.
+
+The CSV needs a header row. Column names are case-insensitive, values may be quoted (RFC 4180), the delimiter is `,` or `;` (taken from the header line), and the file must be UTF-8.
+
+| Column | Value |
+|---|---|
+| `email` | Required. |
+| `display_name` | Optional, at most 255 characters. |
+| `role` | Role **name**, case-insensitive (`ANALYST`, or a custom role). Empty keeps the role of the batch. |
+| `groups` | Group names, case-insensitive, separated by `\|`, at most 20. They replace the groups of the batch; empty keeps them, so a row cannot ask for no groups. Needs `GROUP_MANAGE`. |
+
+Any other column is named in a warning on the second step. A value with no column name above it is a row problem, because it usually means an unquoted delimiter. Zero-width and direction marks are removed from addresses. A row sends `role_id` or `group_ids` only where they differ from the batch. A display name or group list that is too long is a row problem here, because the server would refuse the whole request for it. An address counts as repeated only after an earlier row that is ready, so a row with a problem does not hide a good one.
+
+A request that fails as a whole keeps the second step open with the server's `detail`; `SYSTEM_SMTP_NOT_CONFIGURED_FOR_INVITE` also links to `/admin/notifications` (in a new tab, so the list is kept) for an admin with `NOTIFICATION_CHANNEL_MANAGE` and `SMTP_CONFIGURE`. The message takes the focus, because the list may be scrolled past it. After a `5xx` or no answer, the drawer says that some invitations may have been sent and that sending again is safe: people already invited are answered `ALREADY_INVITED` and get no second email. The invitation list is refetched in every case.
 
 The **Edit user** modal includes an **Attributes** key/value editor (AF-380, a `Form.List`) bound to `users.attributes`. Current values are loaded via `GET /admin/users/{id}/attributes` (`getUserAttributes`) and saved through the existing `PUT /admin/users/{id}` with the `attributes` field. These attributes resolve in row-security predicates as `:user.<key>` (up to 50 entries; key ≤ 128, value ≤ 512 chars — validation parity with the backend).
 

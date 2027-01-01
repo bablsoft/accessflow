@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "f2fdf5ddf434",
-  "generatedAt": "2027-01-01T11:49:20.874Z",
-  "sourceCommit": "a2141aad5cad8d7555d9f0e85a4b6902def54782",
+  "corpusVersion": "de6465212ab2",
+  "generatedAt": "2027-01-01T13:04:22.560Z",
+  "sourceCommit": "56f6dcfe4e1eca5d8e7690a231f27771dc2ae5ff",
   "chunkCount": 737,
-  "sha256": "f2fdf5ddf434877ebd098912b07701d4cad3a8f35f167d83af4045dcc3769898",
+  "sha256": "de6465212ab276881f765acf4c180f0940abc64feb717b9af9d7f8873382c928",
   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
   "sources": [
     {
@@ -229,7 +229,7 @@
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "section": "Reference",
       "chunks": 22,
-      "sha256": "65715ba1173d8115bfa9ae120feb19ad56dc95c50abf187b45b3bdc4213ba612"
+      "sha256": "2646d9011b88c1a4669a504e73c2de8c1c2037309857ce92d49b3eb9f4ba2fd4"
     },
     {
       "path": "website/docs/guides/ai-agents/index.html",
@@ -453,7 +453,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 12,
-      "sha256": "2187950f61ed98126473dbbd81903ec601e59674902ba9f4d70a3ff9cc9db007"
+      "sha256": "fec130f3482d0f580770721e6cf8a51c661c4d1f181974102a72451be273def3"
     }
   ]
 }

@@ -31,6 +31,8 @@ import {
   dataClassificationLabel,
   dbTypeLabel,
   enumOptions,
+  BULK_INVITE_STATUSES,
+  bulkInviteStatusLabel,
   invitationStatusLabel,
   maskingStrategyLabel,
   MASKING_STRATEGIES,
@@ -189,6 +191,11 @@ describe('enumLabels (English text round-trip)', () => {
   it('returns a non-empty resolved string for every OAuth2Provider', () => {
     for (const v of oauth2) expect(oauth2ProviderLabel(t, v)).not.toBe(`enums.oauth2_provider.${v}`);
   });
+  it('returns a translated label for every bulk invite status', () => {
+    for (const v of BULK_INVITE_STATUSES)
+      expect(bulkInviteStatusLabel(t, v)).not.toBe(`enums.bulk_invite_status.${v}`);
+  });
+
   it('returns a non-empty resolved string for every InvitationStatus', () => {
     for (const v of invites) expect(invitationStatusLabel(t, v)).not.toBe(`enums.invitation_status.${v}`);
   });

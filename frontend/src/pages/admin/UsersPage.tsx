@@ -12,6 +12,7 @@ import { adminErrorMessage } from '@/utils/apiErrors';
 import { defaultRoleId, roleSelectOptions, type RoleOption } from '@/utils/roleOptions';
 import { showApiError } from '@/utils/showApiError';
 import type { CreateUserInput } from '@/types/api';
+import { BulkInviteDrawer } from './users/BulkInviteDrawer';
 import { InvitationsTab } from './users/InvitationsTab';
 import { InviteByEmailModal } from './users/InviteByEmailModal';
 import { UsersTab } from './users/UsersTab';
@@ -37,6 +38,7 @@ export function UsersPage() {
   const activeTab: TabKey = TAB_KEYS.find((key) => key === requestedTab) ?? 'users';
   const [inviting, setInviting] = useState(false);
   const [invitingByEmail, setInvitingByEmail] = useState(false);
+  const [invitingMany, setInvitingMany] = useState(false);
   const bulk = useInvitationBulkAction();
 
   const rolesQuery = useQuery({
@@ -77,6 +79,11 @@ export function UsersPage() {
               menu={{
                 items: [
                   {
+                    key: 'bulk',
+                    label: t('admin.users.bulk_invite.title'),
+                    onClick: () => setInvitingMany(true),
+                  },
+                  {
                     key: 'password',
                     label: t('admin.users.create_with_password'),
                     onClick: () => setInviting(true),
@@ -105,7 +112,13 @@ export function UsersPage() {
             {
               key: 'invitations',
               label: t('admin.users.invitations.tab'),
-              children: <InvitationsTab onInvite={() => setInvitingByEmail(true)} bulk={bulk} />,
+              children: (
+                <InvitationsTab
+                  onInvite={() => setInvitingByEmail(true)}
+                  onInviteMany={() => setInvitingMany(true)}
+                  bulk={bulk}
+                />
+              ),
             },
           ]}
         />
@@ -122,6 +135,7 @@ export function UsersPage() {
       />
 
       <InviteByEmailModal open={invitingByEmail} onClose={() => setInvitingByEmail(false)} />
+      <BulkInviteDrawer open={invitingMany} onClose={() => setInvitingMany(false)} />
     </Page>
   );
 }

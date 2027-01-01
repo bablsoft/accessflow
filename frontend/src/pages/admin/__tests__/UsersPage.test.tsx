@@ -320,4 +320,12 @@ describe('UsersPage — tabs (#1493)', () => {
     await waitFor(() => expect(listInvitations).toHaveBeenCalledTimes(2));
     expect(listUsers).not.toHaveBeenCalled();
   });
+
+  it('opens the bulk invite from the menu next to the invite button', async () => {
+    open('/admin/users');
+    await screen.findByText('Alice');
+    fireEvent.mouseEnter(document.querySelector('.ant-dropdown-trigger.ant-btn-primary')!);
+    fireEvent.click(await screen.findByText('Invite several people'));
+    expect(await screen.findByText('Who do you want to invite?')).toBeInTheDocument();
+  });
 });

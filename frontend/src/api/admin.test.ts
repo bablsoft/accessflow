@@ -719,6 +719,14 @@ describe('api/admin', () => {
     });
   });
 
+  it('bulkInvite POSTs the batch and returns one result per row', async () => {
+    const results = [{ email: 'a@x.io', status: 'INVITED', invitation_id: 'inv-1' }];
+    post.mockResolvedValueOnce({ data: { results } });
+    const input = { role_id: 'r-analyst', invitations: [{ email: 'a@x.io' }] };
+    await expect(adminApi.bulkInvite(input)).resolves.toEqual(results);
+    expect(post).toHaveBeenCalledWith('/api/v1/admin/users/invitations/bulk', input);
+  });
+
   it('createInvitation POSTs the payload', async () => {
     post.mockResolvedValueOnce({ data: invitationFixture });
     await adminApi.createInvitation({

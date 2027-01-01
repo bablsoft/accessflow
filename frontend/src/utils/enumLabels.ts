@@ -76,6 +76,7 @@ import type {
   DataClassification,
   DatasourceEnvironment,
   DbType,
+  BulkInviteRowStatus,
   InvitationStatus,
   ExportPolicyMode,
   MaskingDatePrecision,
@@ -319,6 +320,17 @@ export const oauth2ProviderLabel = (t: TFunction, v: OAuth2Provider): string =>
 
 export const invitationStatusLabel = (t: TFunction, v: InvitationStatus): string =>
   t(`enums.invitation_status.${v}` as const);
+
+export const BULK_INVITE_STATUSES: readonly BulkInviteRowStatus[] = [
+  'INVITED',
+  'ALREADY_MEMBER',
+  'ALREADY_INVITED',
+  'INVALID',
+  'FAILED',
+];
+
+export const bulkInviteStatusLabel = (t: TFunction, v: BulkInviteRowStatus): string =>
+  t(`enums.bulk_invite_status.${v}` as const);
 
 export const MASKING_STRATEGIES: readonly MaskingStrategy[] = [
   'FULL',

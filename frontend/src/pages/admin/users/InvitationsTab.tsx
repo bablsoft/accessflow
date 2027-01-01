@@ -45,11 +45,12 @@ const isOpen = (invitation: UserInvitation) =>
 
 interface InvitationsTabProps {
   onInvite: () => void;
+  onInviteMany: () => void;
   bulk: InvitationBulkAction;
 }
 
 /** The `?tab=invitations` panel of `/admin/users` (#1493). */
-export function InvitationsTab({ onInvite, bulk }: InvitationsTabProps) {
+export function InvitationsTab({ onInvite, onInviteMany, bulk }: InvitationsTabProps) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const confirm = useConfirm();
@@ -310,9 +311,12 @@ export function InvitationsTab({ onInvite, bulk }: InvitationsTabProps) {
           title={t('admin.users.invitations.empty_title')}
           description={t('admin.users.invitations.empty_description')}
           action={
-            <Button type="primary" icon={<PlusOutlined />} onClick={onInvite}>
-              {t('admin.users.invite_via_email')}
-            </Button>
+            <div className="u-flex u-wrap u-justify-center u-gap-2">
+              <Button type="primary" icon={<PlusOutlined />} onClick={onInvite}>
+                {t('admin.users.invite_via_email')}
+              </Button>
+              <Button onClick={onInviteMany}>{t('admin.users.bulk_invite.title')}</Button>
+            </div>
           }
         />
       ) : (
