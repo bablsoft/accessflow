@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.RoleAdminService;
 import com.bablsoft.accessflow.core.api.RoleInUseException;
 import com.bablsoft.accessflow.core.api.RoleNameAlreadyExistsException;
 import com.bablsoft.accessflow.core.api.RoleNotFoundException;
+import com.bablsoft.accessflow.core.api.RoleOptionView;
 import com.bablsoft.accessflow.core.api.RoleView;
 import com.bablsoft.accessflow.core.api.SystemRoleImmutableException;
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
@@ -39,14 +40,22 @@ class DefaultRoleAdminService implements RoleAdminService {
     @Transactional(readOnly = true)
     public List<RoleView> list(UUID organizationId) {
         return roleRepository.findAllInScope(organizationId).stream()
-                .map(this::toView)
+                .map(role -> toView(role, organizationId))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RoleOptionView> listOptions(UUID organizationId) {
+        return roleRepository.findAllInScope(organizationId).stream()
+                .map(role -> new RoleOptionView(role.getId(), role.getName(), role.isSystem()))
                 .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public RoleView get(UUID id, UUID organizationId) {
-        return toView(loadInScope(id, organizationId));
+        return toView(loadInScope(id, organizationId), organizationId);
     }
 
     @Override
@@ -64,7 +73,7 @@ class DefaultRoleAdminService implements RoleAdminService {
         entity.setSystem(false);
         var saved = roleRepository.save(entity);
         replacePermissions(saved, command.permissions());
-        return toView(saved);
+        return toView(saved, command.organizationId());
     }
 
     @Override
@@ -87,7 +96,7 @@ class DefaultRoleAdminService implements RoleAdminService {
         if (command.permissions() != null) {
             replacePermissions(entity, command.permissions());
         }
-        return toView(entity);
+        return toView(entity, organizationId);
     }
 
     @Override
@@ -124,7 +133,7 @@ class DefaultRoleAdminService implements RoleAdminService {
         return name == null ? null : name.trim();
     }
 
-    private RoleView toView(RoleEntity entity) {
+    private RoleView toView(RoleEntity entity, UUID organizationId) {
         Set<Permission> permissions;
         if (entity.isSystem()) {
             permissions = SystemRolePermissions.of(UserRoleType.valueOf(entity.getName()));
@@ -141,7 +150,7 @@ class DefaultRoleAdminService implements RoleAdminService {
                 entity.getDescription(),
                 entity.isSystem(),
                 permissions,
-                userRepository.countByRoleRef_Id(entity.getId()),
+                userRepository.countByOrganization_IdAndRoleRef_Id(organizationId, entity.getId()),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt());
     }

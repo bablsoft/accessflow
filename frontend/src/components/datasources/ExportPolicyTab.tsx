@@ -18,9 +18,10 @@ import {
   listExportPolicies,
   updateExportPolicy,
 } from '@/api/exportPolicies';
+import { resultExportKeys } from '@/api/resultExport';
 import { listUsers, userKeys } from '@/api/admin';
 import { groupKeys, listAllGroups } from '@/api/groups';
-import { listRoles, roleKeys } from '@/api/roles';
+import { listRoleOptions, roleKeys } from '@/api/roles';
 import {
   DATA_CLASSIFICATIONS,
   dataClassificationLabel,
@@ -60,6 +61,7 @@ export function ExportPolicyTab({ dsId }: { dsId: string }) {
     mutationFn: (policyId: string) => deleteExportPolicy(dsId, policyId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: exportPolicyKeys.list(dsId) });
+      void queryClient.invalidateQueries({ queryKey: resultExportKeys.all });
       message.success(t('datasources.settings.export_policies.delete_success'));
     },
     onError: (err) => {
@@ -300,8 +302,8 @@ function ExportPolicyModal({ open, dsId, policy, onClose }: ExportPolicyModalPro
     enabled: open,
   });
   const rolesQuery = useQuery({
-    queryKey: roleKeys.lists(),
-    queryFn: listRoles,
+    queryKey: roleKeys.options(),
+    queryFn: listRoleOptions,
     enabled: open,
   });
   const roleOptions = useMemo(
@@ -348,6 +350,7 @@ function ExportPolicyModal({ open, dsId, policy, onClose }: ExportPolicyModalPro
         : createExportPolicy(dsId, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: exportPolicyKeys.list(dsId) });
+      void queryClient.invalidateQueries({ queryKey: resultExportKeys.all });
       message.success(t('datasources.settings.export_policies.save_success'));
       onClose();
     },

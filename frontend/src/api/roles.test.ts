@@ -40,6 +40,13 @@ describe('api/roles', () => {
     expect(result).toEqual([roleFixture]);
   });
 
+  it('listRoleOptions GETs /admin/roles/options and unwraps the roles array', async () => {
+    const option = { id: 'r-1', name: 'Release Manager', system: false };
+    get.mockResolvedValueOnce({ data: { roles: [option] } });
+    expect(await rolesApi.listRoleOptions()).toEqual([option]);
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/roles/options');
+  });
+
   it('getRole GETs /admin/roles/{id}', async () => {
     get.mockResolvedValueOnce({ data: roleFixture });
     const result = await rolesApi.getRole('r-1');
@@ -82,6 +89,7 @@ describe('api/roles', () => {
   it('exposes hierarchical query key factories', () => {
     expect(rolesApi.roleKeys.all).toEqual(['roles']);
     expect(rolesApi.roleKeys.lists()).toEqual(['roles', 'list']);
+    expect(rolesApi.roleKeys.options()).toEqual(['roles', 'options']);
     expect(rolesApi.roleKeys.detail('r-1')).toEqual(['roles', 'detail', 'r-1']);
     expect(rolesApi.permissionCatalogKeys.catalog()).toEqual(['permissionCatalog', 'catalog']);
   });

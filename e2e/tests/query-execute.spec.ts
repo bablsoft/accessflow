@@ -224,9 +224,10 @@ test.describe.serial('query execute (happy path + failures, AF-267)', () => {
       // AntD Table renders one row for SELECT 1, 2, 3. PostgreSQL labels each
       // unnamed projection as `?column?`, so we assert structural shape (>= 3
       // column headers, exactly 1 body row) instead of pinning to specific
-      // header text.
+      // header text. Only data columns are sortable: an administrator also gets
+      // a leading column of copy buttons (#1500).
       const headerCells = submitterPage.locator(
-        '.ant-table-thead th.ant-table-cell',
+        '.af-result-grid th.ant-table-column-has-sorters',
       );
       await expect(headerCells).toHaveCount(3, { timeout: 10_000 });
       const bodyRows = submitterPage.locator(
@@ -247,7 +248,7 @@ test.describe.serial('query execute (happy path + failures, AF-267)', () => {
       // Verify the rendered cells are 1, 2, 3 (in that order).
       const cellTexts = await bodyRows
         .first()
-        .locator('td.ant-table-cell')
+        .locator('td[data-grid-cell]')
         .allInnerTexts();
       expect(cellTexts).toEqual(['1', '2', '3']);
     } finally {

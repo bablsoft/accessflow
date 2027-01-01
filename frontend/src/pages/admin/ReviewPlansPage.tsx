@@ -26,7 +26,7 @@ import {
   updateReviewPlan,
 } from '@/api/reviewPlans';
 import { setupProgressKeys } from '@/api/admin';
-import { listRoles, roleKeys } from '@/api/roles';
+import { listRoleOptions, roleKeys } from '@/api/roles';
 import { reviewPlanErrorMessage } from '@/utils/apiErrors';
 import { roleSelectOptions } from '@/utils/roleOptions';
 import { useCanManageGovernancePresets } from '@/utils/permissions';
@@ -67,8 +67,8 @@ export function ReviewPlansPage() {
   });
 
   const rolesQuery = useQuery({
-    queryKey: roleKeys.lists(),
-    queryFn: listRoles,
+    queryKey: roleKeys.options(),
+    queryFn: listRoleOptions,
     staleTime: 60_000,
   });
   const approverRoleOptions = useMemo(

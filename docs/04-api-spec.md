@@ -2776,7 +2776,8 @@ persisted result snapshot (mirrors `GET /queries/{id}/results`).
 
 The caller's effective export decision for this query's results, server-computed from the datasource's
 export policies and the classifications present in the persisted result. Backs the export button state
-on the query detail page (disabled + tooltip when denied). Same authorization and 404/422 semantics as
+on the query detail page (disabled + tooltip when denied) and whether the results grid offers to copy whole
+rows and columns. Same authorization and 404/422 semantics as
 the export endpoint.
 
 ```json
@@ -4777,6 +4778,12 @@ Which humans this service account may name in `X-AccessFlow-On-Behalf-Of`. A gra
 
 ### Roles & the permission catalog (`/admin/roles`, `/admin/permissions`) *(ROLE_MANAGE — system ADMIN)* (AF-522)
 
+Every endpoint here needs `ROLE_MANAGE`, with two exceptions, both reads:
+
+- `GET /admin/roles` also accepts `USER_MANAGE` and `SERVICE_ACCOUNT_MANAGE`, because the forms that
+  invite, create and edit users and service accounts choose the role to assign from that list.
+- `GET /admin/roles/options` serves the settings screens that only name a role.
+
 #### GET /admin/permissions
 
 Read-only view of the fixed, code-defined functional-permission catalog, grouped for the
@@ -4794,7 +4801,9 @@ permission-matrix UI. Admins compose roles from the catalog but can never add or
 
 #### GET /admin/roles
 
-Lists the 5 immutable global system roles plus the caller organization's custom roles.
+Lists the 5 immutable global system roles plus the caller organization's custom roles. Requires
+`ROLE_MANAGE`, `USER_MANAGE` **or** `SERVICE_ACCOUNT_MANAGE`. `assigned_user_count` counts only the
+caller organization's users, also for a system role.
 
 **Response 200:**
 ```json
@@ -4814,6 +4823,27 @@ Lists the 5 immutable global system roles plus the caller organization's custom 
   ]
 }
 ```
+
+#### GET /admin/roles/options
+
+The same roles in the same order, with only what a role select needs. For the screens that store a role
+by name: review-plan approvers, the role condition of a routing policy, and the roles a masking,
+row-security, row-limit, export or data-budget policy applies to or reveals data to. Requires **any one**
+of `REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE`, `MASKING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`,
+`ROW_LIMIT_POLICY_MANAGE`, `EXPORT_POLICY_MANAGE`, `DATA_BUDGET_MANAGE` or `API_CONNECTOR_MANAGE`.
+It never returns a role's description, permissions or user count.
+
+**Response 200:**
+```json
+{
+  "roles": [
+    { "id": "uuid", "name": "ADMIN", "system": true },
+    { "id": "uuid", "name": "Data Steward", "system": false }
+  ]
+}
+```
+
+**Response 403:** the caller holds none of these permissions.
 
 #### POST /admin/roles — Request Body
 

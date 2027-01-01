@@ -1,10 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Alert, App, Button, Dropdown, Segmented, Skeleton, Tooltip } from 'antd';
-import type { TableColumnsType } from 'antd';
-import { DownloadOutlined, LockOutlined } from '@ant-design/icons';
+import { DownloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '@/components/layout';
 import { getQueryResults, queryKeys } from '@/api/queries';
 import {
   downloadResultExport,
@@ -12,10 +10,12 @@ import {
   resultExportKeys,
 } from '@/api/resultExport';
 import type { ResultExportFormat, TruncatedReason } from '@/types/api';
+import { EMPTY_GRID_VIEW } from '@/utils/resultGrid';
 import { documentsToJson } from '@/utils/resultDocuments';
 import { downloadBlob } from '@/utils/downloadBlob';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { ResultGrid } from './ResultGrid';
 
 type ResultView = 'table' | 'json';
 
@@ -27,18 +27,26 @@ interface Props {
 
 const DEFAULT_SIZE = 50;
 
-export function QueryResultsTable({ queryId, defaultView = 'table' }: Props) {
+/** Keyed by the query, so that paging, sorting and filters never carry over to another result. */
+export function QueryResultsTable(props: Props) {
+  return <QueryResults key={props.queryId} {...props} />;
+}
+
+function QueryResults({ queryId, defaultView = 'table' }: Props) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [view, setView] = useState<ResultView>(defaultView);
+  // Kept here: the grid unmounts while a page loads and in the JSON view.
+  const [gridView, setGridView] = useState(EMPTY_GRID_VIEW);
   const { data, isLoading, isError, error } = useQuery({
     queryKey: queryKeys.results(queryId, page, size),
     queryFn: () => getQueryResults(queryId, page, size),
   });
   // Server-computed export decision (AF-626): drives the export button state. Not fatal when it
-  // fails — the button simply hides, and the backend enforces the policy regardless.
+  // fails — the button simply hides, and the backend enforces the policy regardless. It also decides
+  // whether rows and columns may be copied, which only the browser can enforce.
   const decisionQuery = useQuery({
     queryKey: resultExportKeys.decision(queryId),
     queryFn: () => fetchExportDecision(queryId),
@@ -58,6 +66,33 @@ export function QueryResultsTable({ queryId, defaultView = 'table' }: Props) {
       );
     },
   });
+  // Stable, because the grid renders its table again whenever one of these changes.
+  const rowCount = data?.row_count;
+  const truncated = data?.truncated;
+  const truncatedReason = data?.truncated_reason;
+  const pagination = useMemo(
+    () => ({
+      current: page + 1,
+      pageSize: size,
+      total: rowCount,
+      showSizeChanger: true,
+      pageSizeOptions: [25, 50, 100, 250],
+      onChange: (nextPage: number, nextSize: number) => {
+        setPage(nextPage - 1);
+        setSize(nextSize);
+      },
+    }),
+    [page, size, rowCount],
+  );
+  const footer = useCallback(
+    () =>
+      truncated ? (
+        <span className="muted u-text-2xs">
+          {t(truncatedMessageKey(truncatedReason), { count: rowCount })}
+        </span>
+      ) : null,
+    [truncated, truncatedReason, rowCount, t],
+  );
 
   if (isLoading) {
     return <Skeleton active paragraph={{ rows: 6 }} />;
@@ -74,40 +109,15 @@ export function QueryResultsTable({ queryId, defaultView = 'table' }: Props) {
   }
   if (!data) return null;
 
-  const columns: TableColumnsType<Record<string, unknown>> = data.columns.map((col, idx) => ({
-    title: (
-      <span className="u-mono u-text-2xs">
-        {col.name} <span className="muted">{col.type}</span>
-        {col.restricted ? (
-          <Tooltip title={t('queries.detail.column_masked_tooltip')}>
-            <LockOutlined
-              aria-label={t('queries.detail.column_masked_tooltip')}
-              className="u-fg-warning u-ml-2"
-            />
-          </Tooltip>
-        ) : null}
-      </span>
-    ),
-    dataIndex: String(idx),
-    key: String(idx),
-    ellipsis: true,
-    render: (value: unknown) => {
-      if (col.restricted) {
-        return <span className="muted mono">{formatCell(value)}</span>;
-      }
-      return formatCell(value);
-    },
-  }));
-
-  const dataSource = data.rows.map((row, rowIdx) => {
-    const record: Record<string, unknown> = { __key: rowIdx };
-    row.forEach((cell, cellIdx) => {
-      record[String(cellIdx)] = cell;
-    });
-    return record;
-  });
-
   const decision = decisionQuery.data;
+  // An unstamped copy of a whole row or column must not sidestep a denied, stamped or capped export.
+  // A decision that is being fetched again may be out of date.
+  const canBulkCopy =
+    decisionQuery.isSuccess &&
+    !decisionQuery.isFetching &&
+    decisionQuery.data.allowed === true &&
+    decisionQuery.data.watermark === false &&
+    decisionQuery.data.effective_mode === 'ALLOW';
   const exportDenied = decision != null && !decision.allowed;
   const deniedTooltip = exportDenied
     ? decision.classifications_present.length > 0
@@ -190,30 +200,14 @@ export function QueryResultsTable({ queryId, defaultView = 'table' }: Props) {
   return (
     <div>
       {toggle}
-      <DataTable
-        rowKey="__key"
-        columns={columns}
-        dataSource={dataSource}
-        size="small"
-        scroll={{ x: 'max-content' }}
-        pagination={{
-          current: page + 1,
-          pageSize: size,
-          total: data.row_count,
-          showSizeChanger: true,
-          pageSizeOptions: [25, 50, 100, 250],
-          onChange: (nextPage, nextSize) => {
-            setPage(nextPage - 1);
-            setSize(nextSize);
-          },
-        }}
-        footer={() =>
-          data.truncated ? (
-            <span className="muted u-text-2xs">
-              {t(truncatedMessageKey(data.truncated_reason), { count: data.row_count })}
-            </span>
-          ) : null
-        }
+      <ResultGrid
+        columns={data.columns}
+        rows={data.rows}
+        canBulkCopy={canBulkCopy}
+        view={gridView}
+        onViewChange={setGridView}
+        pagination={pagination}
+        footer={footer}
       />
     </div>
   );
@@ -223,10 +217,4 @@ function truncatedMessageKey(reason: TruncatedReason | null | undefined) {
   if (reason === 'BYTE_LIMIT') return 'queries.detail.results_truncated_bytes' as const;
   if (reason === 'DATA_BUDGET') return 'queries.detail.results_truncated_budget' as const;
   return 'queries.detail.results_truncated' as const;
-}
-
-function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return 'NULL';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
 }

@@ -323,7 +323,7 @@ test.describe.serial('complex SQL execution against Postgres (AF-595)', () => {
       page.getByText('Results', { exact: true }).first(),
     ).toBeVisible({ timeout: 10_000 });
     await expect(
-      page.locator('.ant-table-thead th.ant-table-cell'),
+      page.locator('.af-result-grid th.ant-table-column-has-sorters'),
     ).toHaveCount(3, { timeout: 10_000 });
     await expect(
       page.locator('.ant-table-tbody tr.ant-table-row'),
@@ -331,7 +331,7 @@ test.describe.serial('complex SQL execution against Postgres (AF-595)', () => {
     const firstRow = await page
       .locator('.ant-table-tbody tr.ant-table-row')
       .first()
-      .locator('td.ant-table-cell')
+      .locator('td[data-grid-cell]')
       .allInnerTexts();
     expect(firstRow).toEqual(['300', 'p', '7']);
   });

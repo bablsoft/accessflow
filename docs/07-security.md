@@ -372,6 +372,24 @@ permissions (`core.api.Permission`, 46 values grouped for display — see
   Deleting a role still assigned to users is rejected (`409 ROLE_IN_USE`); editing/deleting a
   system role is rejected (`409 ROLE_SYSTEM_IMMUTABLE`).
 
+**Reading the role list.** `GET /admin/roles` accepts `ROLE_MANAGE`, `USER_MANAGE` **or**
+`SERVICE_ACCOUNT_MANAGE`. The list gives a `USER_MANAGE` or `SERVICE_ACCOUNT_MANAGE` holder nothing new to
+assign: it holds the system roles and the organization's own custom roles, which are exactly the roles
+those permissions may already give to a user or a service account. It does show that holder each role's
+description and permissions, so they can see what they are about to assign; the service-account form
+warns from them when a role can approve requests. System roles are shared by all organizations, so
+`assigned_user_count` covers the caller's organization only.
+
+Screens that only name a role (an approver rule, a routing condition, the scope of a data policy) read
+`GET /admin/roles/options` instead. It returns id, name and the system flag, never a description,
+permissions or a user count, and accepts the permission that guards each of those screens:
+`REVIEW_PLAN_MANAGE`, `ROUTING_POLICY_MANAGE`, `MASKING_POLICY_MANAGE`, `ROW_SECURITY_MANAGE`,
+`ROW_LIMIT_POLICY_MANAGE`, `EXPORT_POLICY_MANAGE`, `DATA_BUDGET_MANAGE` and `API_CONNECTOR_MANAGE`. A new
+screen of that kind adds its permission there, not to `GET /admin/roles`.
+
+Everything else on `/admin/roles`, a single role and every write included, and `/admin/permissions` need
+`ROLE_MANAGE`.
+
 **Enforcement.** Each permission maps to the Spring Security authority `PERM_<name>`; endpoints are
 gated `@PreAuthorize("hasAuthority('PERM_…')")` and service-layer checks test the caller's resolved
 permission set. The **access token** carries the role's resolved `permissions` claim (plus
@@ -492,6 +510,8 @@ applies first.
 | Manage notification channels | — | — | — | ✓ | — |
 | Configure AI provider | — | — | — | ✓ | — |
 | Manage users (invite/create/deactivate) (`USER_MANAGE`) | — | — | — | ✓ | — |
+| List roles to assign (`ROLE_MANAGE`, `USER_MANAGE` or `SERVICE_ACCOUNT_MANAGE`) | — | — | — | ✓ | — |
+| List role names for a settings screen (`GET /admin/roles/options`; the permission of that screen) | — | — | — | ✓ | — |
 | Invite users into user groups (`USER_MANAGE` and `GROUP_MANAGE`, #1491) | — | — | — | ✓ | — |
 | Configure SAML | — | — | — | ✓ | — |
 | Configure OAuth providers | — | — | — | ✓ | — |
@@ -596,6 +616,13 @@ watermark is baked into the signed bytes, so removing it invalidates the RS256 s
 export is not always an exact copy of the stored cells: text a spreadsheet could read as a formula
 is delivered with a single quote in front — see
 [CSV exports opened in a spreadsheet](#csv-exports-opened-in-a-spreadsheet).
+
+The results grid can copy to the clipboard (#1500). Copying a whole row or column is offered only when
+the export decision allows an export without a watermark or a row cap, and only for the rows of the page on
+screen; a single cell can always be copied. Unlike a CSV export, copied text is not guarded against being
+read as a formula by a spreadsheet: it is exactly what the table shows. This keeps the grid consistent with the export policy, but it is
+**not a DLP control and not an audited egress**: the values are already in the browser, text can still be
+selected by hand, and no audit row is written.
 
 **SIEM & WORM audit streaming (#628):** `AUDIT_SINK_MANAGE` gates the external-audit-sink CRUD and
 test endpoints (`/api/v1/admin/audit-sinks`,

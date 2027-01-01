@@ -37,7 +37,7 @@ vi.mock('@/api/groups', async (importOriginal) => {
 
 vi.mock('@/api/roles', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/roles')>();
-  return { ...original, listRoles: () => Promise.resolve([]) };
+  return { ...original, listRoleOptions: () => Promise.resolve([]) };
 });
 
 const { DataBudgetTab } = await import('./DataBudgetTab');

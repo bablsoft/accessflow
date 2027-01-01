@@ -16,10 +16,10 @@ const {
   updateReviewPlanMock,
   deleteReviewPlanMock,
   listApproverRoleServiceAccountsMock,
-  listRolesMock,
+  listRoleOptionsMock,
 } = vi.hoisted(() => ({
   listApproverRoleServiceAccountsMock: vi.fn(),
-  listRolesMock: vi.fn(),
+  listRoleOptionsMock: vi.fn(),
   listReviewPlansMock: vi.fn(),
   listReviewPlanTemplatesMock: vi.fn(),
   createReviewPlanMock: vi.fn(),
@@ -44,7 +44,7 @@ vi.mock('@/api/reviewPlans', async () => {
 
 vi.mock('@/api/roles', async () => {
   const actual = await vi.importActual<typeof import('@/api/roles')>('@/api/roles');
-  return { ...actual, listRoles: listRolesMock };
+  return { ...actual, listRoleOptions: listRoleOptionsMock };
 });
 
 const { ReviewPlansPage } = await import('./ReviewPlansPage');
@@ -108,8 +108,8 @@ describe('ReviewPlansPage — templates', () => {
     listReviewPlansMock.mockResolvedValue(noPlans());
     listApproverRoleServiceAccountsMock.mockReset();
     listApproverRoleServiceAccountsMock.mockResolvedValue([]);
-    listRolesMock.mockReset();
-    listRolesMock.mockResolvedValue([]);
+    listRoleOptionsMock.mockReset();
+    listRoleOptionsMock.mockResolvedValue([]);
   });
 
   it('points an empty page at the governance presets, only with all three permissions (#1436)', async () => {
@@ -195,10 +195,10 @@ describe('ReviewPlansPage — service accounts on approver roles', () => {
     listReviewPlansMock.mockReset();
     listReviewPlanTemplatesMock.mockReset();
     listApproverRoleServiceAccountsMock.mockReset();
-    listRolesMock.mockReset();
+    listRoleOptionsMock.mockReset();
     listReviewPlansMock.mockResolvedValue(noPlans());
     listReviewPlanTemplatesMock.mockResolvedValue(templateFixtures());
-    listRolesMock.mockResolvedValue([]);
+    listRoleOptionsMock.mockResolvedValue([]);
   });
 
   async function openCreateModal() {

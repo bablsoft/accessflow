@@ -459,7 +459,8 @@
             filters except risk and the search box. Click a row to open
             <code>/queries/&lt;id&gt;</code> for the full timeline, AI analysis, decisions, and
             (when executed) the result preview. Once a query has run, what it produced appears
-            directly under the SQL: the returned rows for a read, the number of rows changed for a
+            directly under the SQL: the returned rows for a read (see
+            <a href="#flow-results">working with query results</a>), the number of rows changed for a
             write, or the database error if it failed. The justification, AI analysis, cost
             estimate and SQL review findings fold away below that &mdash; click a heading to open
             it again. Until a query has run, they all stay open.
@@ -525,6 +526,26 @@
             the <em>Rejected</em> step itself rather than on a line of its own. Deployment and
             grouped-request pages show decisions the same way, and so does an API request while it
             is in review.
+          </p>
+
+          <h3 id="flow-results">Working with query results</h3>
+          <p>
+            The rows a query returned appear on its own page, in a table you can sort, filter and copy
+            from. For some databases, such as MongoDB, the result opens as JSON; switch to
+            <em>Table</em> above it first. <strong>Sorting and filters cover only the page of rows on
+            screen, not the whole result.</strong> They stay on when you go to another page.
+          </p>
+          <ul>
+            <li><strong>Sort.</strong> Click a column heading. Click it again for the reverse order, and a third time to turn sorting off.</li>
+            <li><strong>Filter.</strong> Click the filter button in the heading and type part of the value.</li>
+            <li><strong>Pin a column.</strong> Open the three-dot menu in the heading and choose <em>Pin to the left</em>. The column stays in view while you scroll sideways.</li>
+            <li><strong>Change the width.</strong> Drag the edge of the heading. Double-click the edge to go back to the automatic width.</li>
+            <li><strong>Copy a cell.</strong> Right-click it and choose <em>Copy cell</em>, or click it and press <kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">C</kbd> (<kbd class="kbd">&#8984;</kbd>+<kbd class="kbd">C</kbd> on a Mac).</li>
+            <li><strong>Copy a row or a column.</strong> Use the copy button at the start of the row, or <em>Copy column</em> in the three-dot menu. Both are missing when your organisation&rsquo;s export policy blocks, limits or watermarks exports of that result.</li>
+          </ul>
+          <p>
+            To take more than the page on screen with you, use <em>Export</em>, as far as the export
+            policy and the size limits allow.
           </p>
 
           <h3 id="flow-schedule">Scheduling a query</h3>

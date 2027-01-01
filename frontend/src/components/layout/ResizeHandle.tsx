@@ -11,6 +11,8 @@ interface ResizeHandleProps {
   /** `start`: the panel is left of the handle, so dragging right grows it. `end`: the reverse. */
   side: 'start' | 'end';
   onChange: (width: number) => void;
+  /** Called on a double-click instead of restoring `initial`, for a panel that can size itself. */
+  onReset?: () => void;
   /** Accessible name — pass a translated string. */
   label: string;
   className?: string;
@@ -33,6 +35,7 @@ export function ResizeHandle({
   initial,
   side,
   onChange,
+  onReset,
   label,
   className,
 }: ResizeHandleProps) {
@@ -91,7 +94,7 @@ export function ResizeHandle({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      onDoubleClick={() => onChange(initial)}
+      onDoubleClick={() => (onReset ? onReset() : onChange(initial))}
       onKeyDown={onKeyDown}
     />
   );

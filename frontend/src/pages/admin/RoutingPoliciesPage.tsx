@@ -40,7 +40,7 @@ import {
 } from '@/api/routingPolicies';
 import { listDatasources } from '@/api/datasources';
 import { listAllGroups } from '@/api/groups';
-import { listRoles, roleKeys } from '@/api/roles';
+import { listRoleOptions, roleKeys } from '@/api/roles';
 import { routingPolicyErrorMessage } from '@/utils/apiErrors';
 import {
   ROUTING_ACTIONS,
@@ -107,8 +107,8 @@ export function RoutingPoliciesPage() {
   });
 
   const rolesQuery = useQuery({
-    queryKey: roleKeys.lists(),
-    queryFn: listRoles,
+    queryKey: roleKeys.options(),
+    queryFn: listRoleOptions,
     staleTime: 60_000,
   });
   const roleOptions = useMemo(

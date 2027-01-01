@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { RoleSummary } from '@/types/api';
+import type { RoleOptionSummary, RoleSummary } from '@/types/api';
 import { roleLabel } from './enumLabels';
 
 export interface RoleOption {
@@ -16,11 +16,11 @@ export function roleDisplayName(
 }
 
 /**
- * Options for a role `<Select>` fed from `listRoles()` (AF-522). `by` picks the wire value:
- * the role id (user assignment endpoints) or the role NAME (policy/plan scoping fields).
+ * Options for a role `<Select>` fed from `listRoles()` or `listRoleOptions()` (AF-522). `by` picks
+ * the wire value: the role id (user assignment endpoints) or the role NAME (policy/plan scoping fields).
  */
 export function roleSelectOptions(
-  roles: readonly RoleSummary[],
+  roles: readonly RoleOptionSummary[],
   t: TFunction,
   by: 'id' | 'name',
 ): RoleOption[] {
