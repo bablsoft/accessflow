@@ -113,8 +113,8 @@ test.describe('invitation acceptance flow', () => {
       await loginAsAdmin(adminPage);
       await sendInvitation(adminPage, invitee);
 
-      // Pending-invitations table refreshes via TanStack Query invalidation; the
-      // new row should land within a short timeout.
+      // The invitations have their own tab (#1493); the newest one comes first.
+      await adminPage.goto('/admin/users?tab=invitations');
       const inviteeRow = adminPage.getByRole('row').filter({ hasText: invitee });
       await expect(inviteeRow).toBeVisible({ timeout: 10_000 });
       await expect(inviteeRow.getByText('Pending')).toBeVisible();

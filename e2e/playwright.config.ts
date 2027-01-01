@@ -50,6 +50,9 @@ const SERIAL_SPECS = [
   '**/profile-totp.spec.ts',
   // Leans on purge-the-whole-mailbox semantics for its resend lifecycle.
   '**/admin-users-invitations.spec.ts',
+  // Marks a group as default for new users (#1493); every user a concurrent spec creates would
+  // join it.
+  '**/admin-default-groups.spec.ts',
   // Binds the org-singleton STAGING SQL review ruleset (one per environment per org, #865);
   // a concurrent spec creating the same binding would 409.
   '**/sql-review.spec.ts',

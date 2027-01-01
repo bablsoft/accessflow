@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   apiResponseDiffKindColor,
   apiConnectorHealthColor,
+  invitationStatusColor,
   apiDriftFindingKindColor,
   accessGrantStatusColor,
   anomalyStatusColor,
@@ -241,3 +242,12 @@ describe('apiDriftFindingKindColor', () => {
   });
 });
 
+
+describe('invitationStatusColor', () => {
+  it('warns about an expired invitation and keeps a revoked one neutral', () => {
+    expect(invitationStatusColor('PENDING').fg).toBe('var(--status-info)');
+    expect(invitationStatusColor('ACCEPTED').fg).toBe('var(--risk-low)');
+    expect(invitationStatusColor('EXPIRED').fg).toBe('var(--status-warn)');
+    expect(invitationStatusColor('REVOKED').fg).toBe('var(--fg-muted)');
+  });
+});

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-01",
       "url": "https://accessflow.io/docs/configuration/users-roles/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/users-roles/",
       "image": "https://accessflow.io/og-image.png",
@@ -281,7 +281,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Users, roles & organizations.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-01">1 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -557,11 +557,11 @@
             <figcaption><code>/admin/users</code> → <em>Invite via email</em>. Enter the recipient's email, pick a role, and AccessFlow emails a one-time signup link.</figcaption>
           </figure>
           <ol>
-            <li><strong>Invite via email (default).</strong> From <code>/admin/users</code>, click <em>Invite via email</em>, fill in the recipient's email, optional display name, and role, then submit. AccessFlow generates a signup token and emails it; the link expires after <code>ACCESSFLOW_SECURITY_INVITATION_TTL</code> (default 7 days).</li>
+            <li><strong>Invite via email (default).</strong> From <code>/admin/users</code>, click <em>Invite via email</em>, fill in the recipient's email, optional display name, and role, then submit. If you can also manage groups, pick the groups they should join. AccessFlow generates a signup token and emails it; the link expires after <code>ACCESSFLOW_SECURITY_INVITATION_TTL</code> (default 7 days).</li>
             <li><strong>Create with a password.</strong> Use the dropdown next to the invite button → <em>Create with password</em> to provision a user directly. Useful when SMTP isn't configured yet, or when you want to seed an account synchronously.</li>
             <li><strong>Edit or deactivate.</strong> Click any row to change the role or flip the active toggle. Deactivated users can't sign in but their audit trail is preserved.</li>
             <li><strong>Data usage.</strong> A user's row menu has <em>Data usage</em>: how much of each <a href="/docs/configuration/datasources/#cfg-data-budgets">data budget</a> that applies to them they have read, per datasource. Visible to admins who can manage users.</li>
-            <li><strong>Pending invitations</strong> are listed below the user table; resend or revoke them from there.</li>
+            <li><strong>Follow up on invitations.</strong> The <em>Invitations</em> tab lists every invitation with its status: pending, expired, accepted or revoked. Filter by status, search by email, and resend or revoke one invitation or several at once.</li>
           </ol>
           <p>
             <strong>Tune it.</strong> <code>ACCESSFLOW_SECURITY_INVITATION_TTL</code> (invite-link
@@ -834,6 +834,10 @@
           <ol>
             <li><strong>Create a group.</strong> Go to <code>/admin/groups</code> → <em>Create
               group</em>. Pick a name (e.g. <em>Billing Reviewers</em>) and an optional description.</li>
+            <li><strong>Optional: make it a default group.</strong> Turn on <em>Default for new
+              users</em> and everyone whose account is created from then on joins the group.
+              Existing users are not changed. Don't use a group that your identity provider also
+              assigns.</li>
             <li><strong>Add members.</strong> Open the group, click <em>Add member</em>, and pick
               users from the dropdown. Manually-added members are tagged
               <em>Manual</em> and stay put regardless of the IdP sync.</li>

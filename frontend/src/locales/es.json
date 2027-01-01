@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "El correo es obligatorio.",
-      "role_required": "El rol es obligatorio."
+      "role_required": "El rol es obligatorio.",
+      "groups_max": "Elige como máximo {{max}} grupos."
     },
     "slack": {
       "app_id_required": "El ID de la app es obligatorio",
@@ -2224,7 +2225,6 @@
       "invite_email_modal_title": "Invitar a un compañero",
       "invite_email_submit": "Enviar invitación",
       "invite_email_success": "Correo de invitación enviado",
-      "invitations_title": "Invitaciones pendientes",
       "invite_status": "Estado",
       "invite_expires_at": "Expira",
       "invite_resend": "Reenviar",
@@ -2242,7 +2242,37 @@
       "filter_all_principals": "Personas y cuentas de servicio",
       "filter_principal_humans": "Solo personas",
       "filter_principal_service_accounts": "Solo cuentas de servicio",
-      "service_account_hint": "Gestione esta identidad desde Cuentas de servicio."
+      "service_account_hint": "Gestione esta identidad desde Cuentas de servicio.",
+      "tab_users": "Usuarios",
+      "invitations": {
+        "tab": "Invitaciones",
+        "search_placeholder": "Buscar correo…",
+        "filter_status": "Filtrar por estado",
+        "filter_all_statuses": "Todos los estados",
+        "count": "Invitaciones: {{count}}",
+        "col_invited_on": "Fecha de invitación",
+        "row_actions": "Acciones para {{email}}",
+        "select_row": "Seleccionar {{email}}",
+        "selected": "Seleccionadas: {{count}}",
+        "resend_selected": "Reenviar seleccionadas",
+        "revoke_selected": "Revocar seleccionadas",
+        "clear_selection": "Borrar selección",
+        "bulk_resent": "Invitaciones reenviadas: {{count}}",
+        "bulk_revoked": "Invitaciones revocadas: {{count}}",
+        "bulk_resend_summary": "Reenviadas: {{done}} · Fallidas: {{failed}}",
+        "bulk_revoke_summary": "Revocadas: {{done}} · Fallidas: {{failed}}",
+        "bulk_revoke_confirm_title": "¿Revocar las invitaciones seleccionadas?",
+        "bulk_revoke_confirm_body": "Seleccionadas: {{count}}. Sus enlaces de invitación dejarán de funcionar.",
+        "load_error": "No se pudieron cargar las invitaciones",
+        "empty_title": "Aún no hay invitaciones",
+        "empty_description": "Invita a personas por correo. Sus invitaciones aparecen aquí, también después de aceptarlas.",
+        "empty_filtered": "Ninguna invitación coincide con tu búsqueda o filtro.",
+        "label_groups": "Grupos",
+        "groups_placeholder": "Opcional",
+        "groups_default_hint": "También se une a los grupos predeterminados: {{groups}}",
+        "groups_load_error": "No se pudieron cargar los grupos, así que solo se puede enviar una invitación sin grupos. {{reason}}",
+        "bulk_resend_uncertain": "El servidor no respondió. Es posible que los correos se hayan enviado. Comprueba las nuevas fechas de caducidad antes de reenviar."
+      }
     },
     "audit": {
       "title": "Registro de auditoría",
@@ -2976,7 +3006,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "Cuenta de servicio"
+      "member_service_account_hint": "Cuenta de servicio",
+      "default_label": "Predeterminado para usuarios nuevos",
+      "default_hint": "Los usuarios nuevos se unen a este grupo al crearse. Los usuarios existentes no cambian. Evita los grupos que también asigna un proveedor de identidad."
     },
     "datasource_health": {
       "title": "Estado de fuentes de datos",

@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-01",
       "url": "https://accessflow.io/docs/guides/team/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/team/",
       "image": "https://accessflow.io/og-image.png",
@@ -284,7 +284,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Invite your team and assign roles.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-01">1 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -316,7 +316,8 @@
           <ul>
             <li><strong>Invite via email</strong> — the main half of the button. Opens
               <em>Invite a teammate</em>: <strong>Email</strong>, an optional <strong>Display
-              name</strong>, and a <strong>Role</strong>. <strong>Send invitation</strong> emails
+              name</strong>, a <strong>Role</strong> and, if you can manage groups,
+              <strong>Groups</strong>. <strong>Send invitation</strong> emails
               them a link they use to set their own password. This is the path you want on a real
               deployment.</li>
             <li><strong>Create with password</strong> — behind the small arrow. Opens <em>Invite
@@ -331,8 +332,9 @@
             guide</a>, or use the password path meanwhile.
           </div>
           <p>
-            Sent invitations appear in a <strong>Pending invitations</strong> table below the user
-            list, where you can resend or revoke one. Links expire after seven days by default
+            Sent invitations appear on the <strong>Invitations</strong> tab of the same page, where
+            you can see which ones are still pending or have expired, and resend or revoke them one
+            by one or several at once. Links expire after seven days by default
             (<code>ACCESSFLOW_SECURITY_INVITATION_TTL</code>), and they are built from
             <code>ACCESSFLOW_PUBLIC_BASE_URL</code> — if that is wrong, your invitees get a link
             pointing somewhere they cannot reach.
@@ -347,10 +349,9 @@
             <figcaption>Sidebar → <em>Identity &amp; access</em> → <strong>Users</strong>, with the create-with-password form open.</figcaption>
           </figure>
           <div class="docs-callout info">
-            <strong>Searching does not span pages.</strong> The search box and the role and provider
-            filters narrow the page you are looking at, twenty users at a time — they are not a
-            server-side search. On a large directory, page to the user rather than expecting the box
-            to find them.
+            <strong>Not every filter spans pages.</strong> The search box looks through every user.
+            The role and provider filters narrow only the page you are looking at, twenty users at a
+            time, so on a large directory search by name or email instead.
           </div>
         </section>
 
@@ -500,6 +501,12 @@
             Sidebar → <strong>User groups</strong>. A group is a named set of people that can hold
             datasource and API-connector grants of its own, so joining the group is what confers
             access and leaving it is what removes it.
+          </p>
+          <p>
+            If you can manage groups, you can choose some when you invite a person, so they have access from their first
+            sign-in. For a group that everyone should be in, turn on <strong>Default for new
+            users</strong> on the group: everyone you add from then on joins it, and existing users
+            stay as they are.
           </p>
           <p>
             Membership can be manual, or synced from your identity provider — the members table

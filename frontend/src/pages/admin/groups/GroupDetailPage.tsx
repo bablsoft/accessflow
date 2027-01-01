@@ -19,6 +19,7 @@ import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate } from '@/utils/dateFormat';
 import type { GroupMembershipSource, UserGroupMember } from '@/types/api';
+import { DefaultGroupTag } from './DefaultGroupTag';
 import { userSelectOptions } from '@/utils/userOptions';
 import { renderUserOption } from '@/components/common/renderUserOption';
 import { PrincipalTypeTag } from '@/components/common/PrincipalTypeTag';
@@ -150,7 +151,16 @@ export function GroupDetailPage() {
     <>
       <PageHeader
         docsAnchor="cfg-groups"
-        title={groupQuery.data?.name ?? t('admin.groups.title')}
+        title={
+          groupQuery.data?.default_for_new_users ? (
+            <span className="u-inline-flex u-items-center u-gap-3">
+              {groupQuery.data.name}
+              <DefaultGroupTag />
+            </span>
+          ) : (
+            (groupQuery.data?.name ?? t('admin.groups.title'))
+          )
+        }
         subtitle={groupQuery.data?.description ?? undefined}
         breadcrumbs={[t('admin.groups.title'), groupQuery.data?.name ?? '']}
         actions={

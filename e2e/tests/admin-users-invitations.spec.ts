@@ -27,24 +27,25 @@ function apiBase(): string {
   return process.env.E2E_API_BASE ?? DEFAULT_API_BASE;
 }
 
-// Wait for the GET /api/v1/admin/users that UsersPage issues on mount so the
-// Table renders real rows (not the loading skeleton) before we drive the UI.
-// Same gate pattern as admin-users-crud.spec.ts.
-async function waitForUsersListReady(page: Page): Promise<void> {
-  await page.waitForResponse(
+const INVITATIONS_URL = '/admin/users?tab=invitations';
+
+// Open the Invitations tab and wait for its list, so the table renders real rows (not the
+// loading skeleton) before we drive the UI.
+async function openInvitations(page: Page, query = ''): Promise<void> {
+  const listed = page.waitForResponse(
     (r) =>
       r.request().method() === 'GET' &&
-      /\/api\/v1\/admin\/users(\?|$)/.test(r.url()) &&
+      /\/api\/v1\/admin\/users\/invitations(\?|$)/.test(r.url()) &&
       r.ok(),
     { timeout: 15_000 },
   );
+  await page.goto(INVITATIONS_URL + query);
+  await listed;
 }
 
-// Open the pending-invitations row "⋯" actions menu. The button has
-// aria-label="Edit" (admin.users i18n key `common.edit`, identical to the
-// /admin/users user-row pattern documented in admin-users-crud.spec.ts).
+// Open an invitation row's "⋯" menu; the button is named "Actions for <email>".
 async function openRowActionsMenu(row: ReturnType<Page['getByRole']>): Promise<void> {
-  await row.getByRole('button', { name: 'Edit' }).click();
+  await row.getByRole('button', { name: /^Actions for/ }).click();
 }
 
 async function deleteUserViaApi(
@@ -84,7 +85,7 @@ async function lookupUserIdByEmail(
   return match?.id ?? null;
 }
 
-// AF-276 covers the /admin/users invitation lifecycle:
+// AF-276 covers the invitation lifecycle on the Invitations tab of /admin/users:
 //   1. Invite via email → row appears with status PENDING.
 //   2. Resend → toast "Invitation resent", row stays PENDING.
 //   3. Revoke → row flips to status REVOKED, action menu items disabled
@@ -92,6 +93,7 @@ async function lookupUserIdByEmail(
 //   4. Malformed email → inline validation, modal stays open, no POST issued.
 //   5. Accepted invitation → Resend / Revoke menu items disabled in the UI AND
 //      backend DELETE responds 422 INVITATION_ALREADY_ACCEPTED.
+//   6. Select two invitations → Revoke selected → both rows flip to REVOKED (#1493).
 //
 // `describe.serial` so tests 1→3 walk the same invitation through its lifecycle:
 // the row created in test 1 is the row resent in test 2 is the row revoked in
@@ -127,8 +129,7 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
 
   test('1) invite via email → row appears with status PENDING', async ({ page }) => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto('/admin/users');
-    await waitForUsersListReady(page);
+    await openInvitations(page);
     await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
 
     await page
@@ -161,7 +162,7 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     expect(body.role).toBe('ANALYST');
     expect(body.status).toBe('PENDING');
 
-    // Success toast + modal closes + row renders in pending-invitations section
+    // Success toast + modal closes + row renders on the Invitations tab
     // with status "Pending".
     await expect(page.getByText('Invitation email sent', { exact: true })).toBeVisible({
       timeout: 10_000,
@@ -179,8 +180,7 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     test.skip(!invitationId, 'Test 1 must succeed to seed the invitation row');
 
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto('/admin/users');
-    await waitForUsersListReady(page);
+    await openInvitations(page);
 
     const inviteeRow = page
       .getByRole('row')
@@ -215,8 +215,7 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     test.skip(!invitationId, 'Test 1 must succeed to seed the invitation row');
 
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto('/admin/users');
-    await waitForUsersListReady(page);
+    await openInvitations(page);
 
     const inviteeRow = page
       .getByRole('row')
@@ -255,7 +254,7 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
       timeout: 10_000,
     });
     // DefaultUserInvitationService.revoke flips status to REVOKED but keeps the
-    // row; the frontend list() returns every invitation regardless of status,
+    // row; the unfiltered tab lists every invitation regardless of status,
     // so the row stays visible with the new status and disabled row actions.
     await expect(inviteeRow.getByText('Revoked', { exact: true })).toBeVisible({
       timeout: 10_000,
@@ -273,8 +272,7 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     page,
   }) => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto('/admin/users');
-    await waitForUsersListReady(page);
+    await openInvitations(page);
 
     await page
       .getByRole('button', { name: 'Invite via email', exact: true })
@@ -337,16 +335,9 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
 
     // UI assertion: open the row's "⋯" menu and confirm both actions are disabled.
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto('/admin/users');
-    await waitForUsersListReady(page);
+    await openInvitations(page);
 
-    // Accepting the invitation also provisions a row in the users table that
-    // shares the email — scope row lookups to the invitations section by
-    // walking up from its heading to the wrapping div (UsersPage.tsx:668).
-    const invitationsSection = page
-      .getByText('Pending invitations', { exact: true })
-      .locator('..');
-    const acceptedRow = invitationsSection
+    const acceptedRow = page
       .getByRole('row')
       .filter({ hasText: ACCEPTED_INVITEE_EMAIL });
     await expect(acceptedRow).toBeVisible({ timeout: 10_000 });
@@ -373,5 +364,38 @@ test.describe.serial('/admin/users — invitation lifecycle', () => {
     expect(revokeResponse.status()).toBe(422);
     const body = (await revokeResponse.json()) as { error?: string };
     expect(body.error).toBe('INVITATION_ALREADY_ACCEPTED');
+  });
+
+  test('6) revoke selected → both invitations flip to REVOKED', async ({ page, request }) => {
+    const emails = ['one', 'two'].map((n) => `e2e-bulk-${n}-${UNIQUE_SUFFIX}@e2e.local`);
+    for (const email of emails) {
+      await inviteUserViaApi(request, adminAccessToken, email, 'Bulk', 'ANALYST');
+    }
+
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    // The search runs on the server; the newest invitations come first.
+    await openInvitations(page, '&q=e2e-bulk-');
+    for (const email of emails) {
+      await page.getByRole('checkbox', { name: `Select ${email}` }).check();
+    }
+    await expect(page.getByText('Selected: 2', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Revoke selected' }).click();
+    const confirmDialog = page
+      .getByRole('dialog')
+      .filter({ hasText: 'Revoke the selected invitations?' });
+    await expect(confirmDialog).toContainText('Selected: 2. Their invitation links', {
+      timeout: 10_000,
+    });
+    await confirmDialog.getByRole('button', { name: 'Revoke' }).click();
+
+    await expect(page.getByText('Invitations revoked: 2', { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    for (const email of emails) {
+      const row = page.getByRole('row').filter({ hasText: email });
+      await expect(row.getByText('Revoked', { exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('checkbox', { name: `Select ${email}` })).toBeDisabled();
+    }
   });
 });

@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "E-Mail ist erforderlich.",
-      "role_required": "Rolle ist erforderlich."
+      "role_required": "Rolle ist erforderlich.",
+      "groups_max": "Wählen Sie höchstens {{max}} Gruppen aus."
     },
     "slack": {
       "app_id_required": "App-ID ist erforderlich",
@@ -2224,7 +2225,6 @@
       "invite_email_modal_title": "Teammitglied einladen",
       "invite_email_submit": "Einladung senden",
       "invite_email_success": "Einladungs-E-Mail gesendet",
-      "invitations_title": "Offene Einladungen",
       "invite_status": "Status",
       "invite_expires_at": "Läuft ab",
       "invite_resend": "Erneut senden",
@@ -2242,7 +2242,37 @@
       "filter_all_principals": "Personen und Service-Accounts",
       "filter_principal_humans": "Nur Personen",
       "filter_principal_service_accounts": "Nur Service-Accounts",
-      "service_account_hint": "Diese Identität unter Service-Accounts verwalten."
+      "service_account_hint": "Diese Identität unter Service-Accounts verwalten.",
+      "tab_users": "Benutzer",
+      "invitations": {
+        "tab": "Einladungen",
+        "search_placeholder": "E-Mail suchen…",
+        "filter_status": "Nach Status filtern",
+        "filter_all_statuses": "Alle Status",
+        "count": "Einladungen: {{count}}",
+        "col_invited_on": "Eingeladen am",
+        "row_actions": "Aktionen für {{email}}",
+        "select_row": "{{email}} auswählen",
+        "selected": "Ausgewählt: {{count}}",
+        "resend_selected": "Ausgewählte erneut senden",
+        "revoke_selected": "Ausgewählte widerrufen",
+        "clear_selection": "Auswahl aufheben",
+        "bulk_resent": "Einladungen erneut gesendet: {{count}}",
+        "bulk_revoked": "Einladungen widerrufen: {{count}}",
+        "bulk_resend_summary": "Erneut gesendet: {{done}} · Fehlgeschlagen: {{failed}}",
+        "bulk_revoke_summary": "Widerrufen: {{done}} · Fehlgeschlagen: {{failed}}",
+        "bulk_revoke_confirm_title": "Ausgewählte Einladungen widerrufen?",
+        "bulk_revoke_confirm_body": "Ausgewählt: {{count}}. Die Einladungslinks funktionieren anschließend nicht mehr.",
+        "load_error": "Einladungen konnten nicht geladen werden",
+        "empty_title": "Noch keine Einladungen",
+        "empty_description": "Laden Sie Personen per E-Mail ein. Ihre Einladungen erscheinen hier, auch nachdem sie angenommen wurden.",
+        "empty_filtered": "Keine Einladung entspricht Ihrer Suche oder Ihrem Filter.",
+        "label_groups": "Gruppen",
+        "groups_placeholder": "Optional",
+        "groups_default_hint": "Tritt außerdem den Standardgruppen bei: {{groups}}",
+        "groups_load_error": "Die Gruppen konnten nicht geladen werden. Es kann nur eine Einladung ohne Gruppen gesendet werden. {{reason}}",
+        "bulk_resend_uncertain": "Keine Antwort vom Server. Die E-Mails wurden möglicherweise trotzdem gesendet. Prüfen Sie die neuen Ablaufdaten, bevor Sie erneut senden."
+      }
     },
     "audit": {
       "title": "Audit-Log",
@@ -2976,7 +3006,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "Service-Account"
+      "member_service_account_hint": "Service-Account",
+      "default_label": "Standard für neue Benutzer",
+      "default_hint": "Neue Benutzer treten dieser Gruppe bei, wenn sie angelegt werden. Bestehende Benutzer bleiben unverändert. Vermeiden Sie Gruppen, die auch ein Identity Provider zuweist."
     },
     "datasource_health": {
       "title": "Datenquellen-Zustand",

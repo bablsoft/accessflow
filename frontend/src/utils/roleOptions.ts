@@ -37,3 +37,8 @@ export function roleSelectOptions(
 export function isReviewCapableRole(role: Pick<RoleSummary, 'permissions'> | undefined): boolean {
   return !!role && role.permissions.some((permission) => permission.endsWith('_REVIEW'));
 }
+
+/** The role preselected in the invite forms — the system ANALYST role, once the roles are loaded. */
+export function defaultRoleId(roles: RoleSummary[]): string | undefined {
+  return roles.find((r) => r.system && r.name === 'ANALYST')?.id;
+}

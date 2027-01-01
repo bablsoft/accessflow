@@ -213,12 +213,8 @@ test.describe.serial('per-user data-volume budgets (#942)', () => {
     });
     await page.goto('/admin/users');
 
-    // The users table has no server-side search; page through it (parallel specs add users).
-    // The pending-invitations table lists the same email as an ACCEPTED invitation; skip it.
-    const row = page
-      .getByRole('row')
-      .filter({ hasText: reviewAnalyst.email })
-      .filter({ hasNotText: 'ACCEPTED' });
+    // Parallel specs add users, so page through the table to find this one.
+    const row = page.getByRole('row').filter({ hasText: reviewAnalyst.email });
     await findRowAcrossPages(page, row);
     // The users table is wider than the viewport, so its action column can sit off-screen where a
     // physical click cannot land; dispatch the events instead (the clickTab trick).

@@ -331,7 +331,8 @@
     },
     "invite": {
       "email_required": "Email is required.",
-      "role_required": "Role is required."
+      "role_required": "Role is required.",
+      "groups_max": "Choose at most {{max}} groups."
     },
     "slack": {
       "app_id_required": "App ID is required",
@@ -2241,7 +2242,9 @@
         "title": "No members yet",
         "description": "Add users to this group to delegate reviewer access."
       },
-      "member_service_account_hint": "Service account"
+      "member_service_account_hint": "Service account",
+      "default_label": "Default for new users",
+      "default_hint": "New users join this group when they are created. Existing users are not changed. Avoid groups that an identity provider also assigns."
     },
     "users": {
       "title": "Users",
@@ -2283,7 +2286,6 @@
       "invite_email_modal_title": "Invite a teammate",
       "invite_email_submit": "Send invitation",
       "invite_email_success": "Invitation email sent",
-      "invitations_title": "Pending invitations",
       "invite_status": "Status",
       "invite_expires_at": "Expires",
       "invite_resend": "Resend",
@@ -2301,7 +2303,37 @@
       "filter_all_principals": "People and service accounts",
       "filter_principal_humans": "People only",
       "filter_principal_service_accounts": "Service accounts only",
-      "service_account_hint": "Manage this identity from Service accounts."
+      "service_account_hint": "Manage this identity from Service accounts.",
+      "tab_users": "Users",
+      "invitations": {
+        "tab": "Invitations",
+        "search_placeholder": "Search email…",
+        "filter_status": "Filter by status",
+        "filter_all_statuses": "All statuses",
+        "count": "Invitations: {{count}}",
+        "col_invited_on": "Invited on",
+        "row_actions": "Actions for {{email}}",
+        "select_row": "Select {{email}}",
+        "selected": "Selected: {{count}}",
+        "resend_selected": "Resend selected",
+        "revoke_selected": "Revoke selected",
+        "clear_selection": "Clear selection",
+        "bulk_resent": "Invitations resent: {{count}}",
+        "bulk_revoked": "Invitations revoked: {{count}}",
+        "bulk_resend_summary": "Resent: {{done}} · Failed: {{failed}}",
+        "bulk_revoke_summary": "Revoked: {{done}} · Failed: {{failed}}",
+        "bulk_revoke_confirm_title": "Revoke the selected invitations?",
+        "bulk_revoke_confirm_body": "Selected: {{count}}. Their invitation links will stop working.",
+        "load_error": "Failed to load invitations",
+        "empty_title": "No invitations yet",
+        "empty_description": "Invite people by email. Their invitations stay listed here, also after they accept.",
+        "empty_filtered": "No invitations match your search or filter.",
+        "label_groups": "Groups",
+        "groups_placeholder": "Optional",
+        "groups_default_hint": "Also joins the default groups: {{groups}}",
+        "groups_load_error": "The groups could not be loaded, so only an invitation without groups can be sent. {{reason}}",
+        "bulk_resend_uncertain": "No answer from the server. The emails may still have been sent. Check the new expiry dates before you resend."
+      }
     },
     "audit": {
       "title": "Audit log",
