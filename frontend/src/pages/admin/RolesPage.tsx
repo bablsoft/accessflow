@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import type { TFunction } from 'i18next';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createRole,
   deleteRole,
@@ -57,6 +57,7 @@ export function RolesPage() {
     queryKey: roleKeys.lists(),
     queryFn: listRoles,
   });
+  const failure = useLoadFailure(rolesQuery);
 
   const createMutation = useMutation({
     mutationFn: (input: CreateRoleInput) => createRole(input),
@@ -122,107 +123,105 @@ export function RolesPage() {
         }
       />
       <PageBody flush>
-        {rolesQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : rolesQuery.isError ? (
-          <EmptyState
-            title={t('admin.roles.load_error')}
-            description={rolesErrorMessage(rolesQuery.error)}
-          />
-        ) : roles.length === 0 ? (
-          <EmptyState title={t('admin.roles.title')} description={t('admin.roles.empty')} />
-        ) : (
-          <DataTable<RoleSummary>
-            rowKey="id"
-            size="middle"
-            dataSource={roles}
-            scroll={{ x: 'max-content' }}
-            pagination={false}
-            columns={[
-              {
-                title: t('admin.roles.col_name'),
-                key: 'name',
-                render: (_v, role) => (
-                  <Space size={8}>
-                    <span className="u-text-sm">{roleDisplayName(t, role)}</span>
-                    {role.system && <Tag>{t('admin.roles.system_tag')}</Tag>}
-                  </Space>
+        <DataTable<RoleSummary>
+          rowKey="id"
+          skeleton={rolesQuery.isLoading}
+          failure={failure}
+          errorTitle={t('admin.roles.load_error')}
+          emptyTitle={t('admin.roles.title')}
+          emptyDescription={t('admin.roles.empty')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setDrawer({ mode: 'create' })}>
+              {t('admin.roles.create_button')}
+            </Button>
+          }
+          dataSource={roles}
+          scroll={{ x: 'max-content' }}
+          pagination={false}
+          columns={[
+            {
+              title: t('admin.roles.col_name'),
+              key: 'name',
+              render: (_v, role) => (
+                <Space size={8}>
+                  <span className="u-text-sm">{roleDisplayName(t, role)}</span>
+                  {role.system && <Tag>{t('admin.roles.system_tag')}</Tag>}
+                </Space>
+              ),
+            },
+            {
+              title: t('admin.roles.col_description'),
+              dataIndex: 'description',
+              render: (v: string | null) =>
+                v ? (
+                  <span className="muted u-text-xs">{v}</span>
+                ) : (
+                  <span className="muted">—</span>
                 ),
-              },
-              {
-                title: t('admin.roles.col_description'),
-                dataIndex: 'description',
-                render: (v: string | null) =>
-                  v ? (
-                    <span className="muted u-text-xs">{v}</span>
-                  ) : (
-                    <span className="muted">—</span>
-                  ),
-              },
-              {
-                title: t('admin.roles.col_permissions'),
-                key: 'permissions',
-                width: 140,
-                render: (_v, role) => (
-                  <span className="mono u-text-xs">
-                    {t('admin.roles.permissions_count', { count: role.permissions.length })}
-                  </span>
-                ),
-              },
-              {
-                title: t('admin.roles.col_users'),
-                dataIndex: 'assigned_user_count',
-                width: 140,
-                render: (v: number) => (
-                  <span className="mono u-text-xs">
-                    {t('admin.roles.users_count', { count: v })}
-                  </span>
-                ),
-              },
-              {
-                title: t('admin.roles.col_actions'),
-                key: 'actions',
-                width: 130,
-                render: (_v, role) => (
-                  <Space size={4}>
+            },
+            {
+              title: t('admin.roles.col_permissions'),
+              key: 'permissions',
+              width: 140,
+              render: (_v, role) => (
+                <span className="mono u-text-xs">
+                  {t('admin.roles.permissions_count', { count: role.permissions.length })}
+                </span>
+              ),
+            },
+            {
+              title: t('admin.roles.col_users'),
+              dataIndex: 'assigned_user_count',
+              width: 140,
+              render: (v: number) => (
+                <span className="mono u-text-xs">
+                  {t('admin.roles.users_count', { count: v })}
+                </span>
+              ),
+            },
+            {
+              title: t('admin.roles.col_actions'),
+              key: 'actions',
+              width: 130,
+              render: (_v, role) => (
+                <Space size={4}>
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<EyeOutlined />}
+                    aria-label={t('admin.roles.view_action')}
+                    onClick={() => setDrawer({ mode: 'view', role })}
+                  />
+                  <Tooltip
+                    title={role.system ? t('admin.roles.system_immutable_tooltip') : ''}
+                  >
                     <Button
                       size="small"
                       type="text"
-                      icon={<EyeOutlined />}
-                      aria-label={t('admin.roles.view_action')}
-                      onClick={() => setDrawer({ mode: 'view', role })}
+                      icon={<EditOutlined />}
+                      aria-label={t('common.edit')}
+                      disabled={role.system}
+                      onClick={() => setDrawer({ mode: 'edit', role })}
                     />
-                    <Tooltip
-                      title={role.system ? t('admin.roles.system_immutable_tooltip') : ''}
-                    >
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<EditOutlined />}
-                        aria-label={t('common.edit')}
-                        disabled={role.system}
-                        onClick={() => setDrawer({ mode: 'edit', role })}
-                      />
-                    </Tooltip>
-                    <Tooltip
-                      title={role.system ? t('admin.roles.system_immutable_tooltip') : ''}
-                    >
-                      <Button
-                        size="small"
-                        type="text"
-                        danger
-                        icon={<DeleteOutlined />}
-                        aria-label={t('admin.roles.delete_action')}
-                        disabled={role.system}
-                        onClick={() => onConfirmDelete(role)}
-                      />
-                    </Tooltip>
-                  </Space>
-                ),
-              },
-            ]}
-          />
-        )}
+                  </Tooltip>
+                  <Tooltip
+                    title={role.system ? t('admin.roles.system_immutable_tooltip') : ''}
+                  >
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label={t('admin.roles.delete_action')}
+                      disabled={role.system}
+                      onClick={() => onConfirmDelete(role)}
+                    />
+                  </Tooltip>
+                </Space>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <RoleDrawer

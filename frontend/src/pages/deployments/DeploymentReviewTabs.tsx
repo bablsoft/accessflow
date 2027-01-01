@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Input, Modal, Select, Skeleton, Tag, Tooltip } from 'antd';
+import { App, Button, Input, Modal, Select, Tag, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import {
   useTriageKeys,
 } from '@/components/review/triage';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import '@/components/review/triage/triage.css';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { useTourOpen } from '@/components/tour/useTour';
@@ -81,6 +82,13 @@ export function PendingDeploymentsTab() {
   const [pipeline, setPipeline] = useState<string | 'all'>('all');
   const [risk, setRisk] = useState<RiskLevel | 'all'>('all');
   const [page, setPage] = useState(0);
+  const isFiltered = !!q || pipeline !== 'all' || risk !== 'all';
+  const clearFilters = () => {
+    setQ('');
+    setPipeline('all');
+    setRisk('all');
+    setPage(0);
+  };
 
   const filters = useMemo(
     () => ({
@@ -95,6 +103,7 @@ export function PendingDeploymentsTab() {
     queryKey: deploymentReviewKeys.list(filters),
     queryFn: () => listDeploymentReviews(filters),
   });
+  const failure = useLoadFailure(queueQuery);
 
   const rows = useMemo(() => queueQuery.data?.content ?? [], [queueQuery.data]);
 
@@ -349,34 +358,33 @@ export function PendingDeploymentsTab() {
       </FilterBar>
       <div className={`af-triage${filtered.length > 0 ? ' af-triage--split' : ''}`}>
       <PageBody flush {...tourAnchor('reviews-list')}>
-        {queueQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<DeploymentReviewItem>
-            rowKey="deployment_request_id"
-            rowClassName={(row) => (row.deployment_request_id === active?.deployment_request_id ? 'af-triage-row-active' : '')}
-            dataSource={filtered}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('deploygov.reviews.empty')}
-            onRow={(row) => ({
-              onClick: () =>
-                split ? setActiveId(row.deployment_request_id) : navigate(`/deployments/${row.deployment_request_id}`),
-              onDoubleClick: () => navigate(`/deployments/${row.deployment_request_id}`),
-              style: { cursor: 'pointer' },
-            })}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: queueQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<DeploymentReviewItem>
+          rowKey="deployment_request_id"
+          skeleton={queueQuery.isLoading}
+          failure={failure}
+          errorTitle={t('reviews.load_error')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('deploygov.reviews.empty')}
+          emptyDescription={t('deploygov.reviews.emptyDescription')}
+          rowClassName={(row) => (row.deployment_request_id === active?.deployment_request_id ? 'af-triage-row-active' : '')}
+          dataSource={filtered}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          onRow={(row) => ({
+            onClick: () =>
+              split ? setActiveId(row.deployment_request_id) : navigate(`/deployments/${row.deployment_request_id}`),
+            onDoubleClick: () => navigate(`/deployments/${row.deployment_request_id}`),
+            style: { cursor: 'pointer' },
+          })}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: queueQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </PageBody>
       {split && filtered.length > 0 && (
         <aside {...tourAnchor('reviews-preview')} className="af-triage-preview">
@@ -440,6 +448,12 @@ export function RollbackReviewsTab() {
   const user = useAuthStore((s) => s.user);
   const [status, setStatus] = useState<DeploymentRollbackReviewStatus | 'all'>('PENDING_REVIEW');
   const [page, setPage] = useState(0);
+  // The list opens on what is waiting. "All" without rows is not a missed match: there are none.
+  const isFiltered = status !== 'PENDING_REVIEW' && status !== 'all';
+  const clearFilters = () => {
+    setStatus('PENDING_REVIEW');
+    setPage(0);
+  };
   const [ackFor, setAckFor] = useState<string | null>(null);
   const [comment, setComment] = useState('');
 
@@ -456,6 +470,7 @@ export function RollbackReviewsTab() {
     queryKey: deploymentRollbackReviewKeys.list(filters),
     queryFn: () => listDeploymentRollbackReviews(filters),
   });
+  const failure = useLoadFailure(listQuery);
 
   const ackMutation = useMutation({
     mutationFn: (id: string) => acknowledgeDeploymentRollback(id, comment.trim() || undefined),
@@ -572,27 +587,26 @@ export function RollbackReviewsTab() {
         />
       </FilterBar>
       <PageBody flush {...tourAnchor('reviews-list')}>
-        {listQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<DeploymentRollbackReview>
-            rowKey="id"
-            dataSource={listQuery.data?.content ?? []}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('deploygov.reviews.rollbackEmpty')}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: listQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<DeploymentRollbackReview>
+          rowKey="id"
+          skeleton={listQuery.isLoading}
+          failure={failure}
+          errorTitle={t('deploygov.reviews.rollbackLoadError')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('deploygov.reviews.rollbackEmpty')}
+          emptyDescription={t('deploygov.reviews.rollbackEmptyDescription')}
+          dataSource={listQuery.data?.content ?? []}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: listQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </PageBody>
       <Modal
         open={ackFor !== null}

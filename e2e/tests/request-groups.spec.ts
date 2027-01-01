@@ -333,7 +333,7 @@ test.describe('request groups (AF-501)', () => {
   test('the request groups list shows the new group action and table', async ({ page }) => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await page.goto('/request-groups');
-    await expect(page.getByRole('button', { name: /New group/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /New group/i }).first()).toBeVisible();
     await expect(page.getByPlaceholder('Search groups…')).toBeVisible();
   });
 });

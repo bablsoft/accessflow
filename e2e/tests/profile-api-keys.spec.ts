@@ -81,7 +81,7 @@ test.describe.serial('AF-286 — /profile API keys CRUD', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     // Open create modal.
-    await page.getByRole('button', { name: 'Create API key', exact: true }).click();
+    await page.getByRole('button', { name: 'Create API key', exact: true }).first().click();
 
     const createDialog = page.getByRole('dialog', { name: 'Create a new API key' });
     await expect(createDialog).toBeVisible({ timeout: 5_000 });
@@ -174,7 +174,7 @@ test.describe.serial('AF-286 — /profile API keys CRUD', () => {
   }) => {
     const keyName = `${KEY_NAME_PREFIX}app-${SUFFIX}`;
     const appName = `reporting-${SUFFIX}`;
-    await page.getByRole('button', { name: 'Create API key', exact: true }).click();
+    await page.getByRole('button', { name: 'Create API key', exact: true }).first().click();
     const createDialog = page.getByRole('dialog', { name: 'Create a new API key' });
     await expect(createDialog).toBeVisible({ timeout: 5_000 });
     await createDialog.getByLabel('Key name', { exact: true }).fill(keyName);
@@ -208,7 +208,7 @@ test.describe.serial('AF-286 — /profile API keys CRUD', () => {
   });
 
   test('blocks create when name is empty', async ({ page }) => {
-    await page.getByRole('button', { name: 'Create API key', exact: true }).click();
+    await page.getByRole('button', { name: 'Create API key', exact: true }).first().click();
     const createDialog = page.getByRole('dialog', { name: 'Create a new API key' });
     await expect(createDialog).toBeVisible({ timeout: 5_000 });
 
@@ -249,7 +249,7 @@ test.describe.serial('AF-286 — /profile API keys CRUD', () => {
   test('shows an error alert when creating a duplicate name', async ({ page }) => {
     // Seed a key with the duplicate name via the UI; the create succeeds and
     // the issued-key dialog opens, which we close immediately.
-    await page.getByRole('button', { name: 'Create API key', exact: true }).click();
+    await page.getByRole('button', { name: 'Create API key', exact: true }).first().click();
     let createDialog = page.getByRole('dialog', { name: 'Create a new API key' });
     await expect(createDialog).toBeVisible({ timeout: 5_000 });
     await createDialog.getByLabel('Key name', { exact: true }).fill(KEY_NAME_DUP);
@@ -273,7 +273,7 @@ test.describe.serial('AF-286 — /profile API keys CRUD', () => {
     await expect(issuedDialog).toBeHidden({ timeout: 5_000 });
 
     // Now attempt a duplicate — backend rejects with 409 API_KEY_DUPLICATE_NAME.
-    await page.getByRole('button', { name: 'Create API key', exact: true }).click();
+    await page.getByRole('button', { name: 'Create API key', exact: true }).first().click();
     createDialog = page.getByRole('dialog', { name: 'Create a new API key' });
     await expect(createDialog).toBeVisible({ timeout: 5_000 });
     await createDialog.getByLabel('Key name', { exact: true }).fill(KEY_NAME_DUP);
@@ -317,7 +317,7 @@ test.describe.serial('AF-286 — /profile API keys CRUD', () => {
   test('creates a key with an expiry and shows it in the Expires column (#824)', async ({
     page,
   }) => {
-    await page.getByRole('button', { name: 'Create API key', exact: true }).click();
+    await page.getByRole('button', { name: 'Create API key', exact: true }).first().click();
     const createDialog = page.getByRole('dialog', { name: 'Create a new API key' });
     await expect(createDialog).toBeVisible({ timeout: 5_000 });
     await createDialog.getByLabel('Key name', { exact: true }).fill(KEY_NAME_EXP);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Space, Switch } from 'antd';
+import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Space, Switch } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   DeleteOutlined,
@@ -13,7 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { GovernancePresetHint } from '@/components/admin/GovernancePresetHint';
 import { Pill } from '@/components/common/Pill';
 import {
@@ -59,6 +59,7 @@ export function ReviewPlansPage() {
     queryKey: reviewPlanKeys.lists(),
     queryFn: listReviewPlans,
   });
+  const failure = useLoadFailure(plansQuery);
 
   const templatesQuery = useQuery({
     queryKey: reviewPlanKeys.templates(),
@@ -77,6 +78,11 @@ export function ReviewPlansPage() {
   );
 
   const isOpen = creating || editing !== null;
+  const openCreate = () => {
+    setEditing(null);
+    setPendingTemplate(null);
+    setCreating(true);
+  };
 
   // Advisory only (#1131): a failed fetch shows no warning and never blocks the form.
   const serviceAccountCountsQuery = useQuery({
@@ -245,11 +251,7 @@ export function ReviewPlansPage() {
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                onClick={() => {
-                  setEditing(null);
-                  setPendingTemplate(null);
-                  setCreating(true);
-                }}
+                onClick={openCreate}
               >
                 {t('admin.review_plans.add_button')}
               </Button>
@@ -265,100 +267,97 @@ export function ReviewPlansPage() {
         }
       />
       <PageBody flush>
-        {plansQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : plansQuery.isError ? (
-          <EmptyState
-            title={t('admin.review_plans.load_error')}
-            description={reviewPlanErrorMessage(plansQuery.error)}
-          />
-        ) : plans.length === 0 ? (
-          <EmptyState
-            title={t('admin.review_plans.title')}
-            description={t('admin.review_plans.empty')}
-            action={offerPresets ? <GovernancePresetHint /> : undefined}
-          />
-        ) : (
-          <DataTable<ReviewPlan>
-            rowKey="id"
-            size="middle"
-            dataSource={plans}
-            scroll={{ x: 'max-content' }}
-            pagination={{ pageSize: 12 }}
-            columns={[
-              {
-                title: t('admin.review_plans.col_name'),
-                dataIndex: 'name',
-                render: (v) => <span className="u-fw-500">{v}</span>,
-              },
-              {
-                title: t('admin.review_plans.col_description'),
-                dataIndex: 'description',
-                render: (v: string | null) =>
-                  v ? <span className="muted">{v}</span> : <span className="muted">—</span>,
-              },
-              {
-                title: t('admin.review_plans.col_ai'),
-                dataIndex: 'requires_ai_review',
-                width: 80,
-                render: (v: boolean) => <BoolPill on={v} />,
-              },
-              {
-                title: t('admin.review_plans.col_human'),
-                dataIndex: 'requires_human_approval',
-                width: 90,
-                render: (v: boolean) => <BoolPill on={v} />,
-              },
-              {
-                title: t('admin.review_plans.col_min_approvals'),
-                dataIndex: 'min_approvals_required',
-                width: 110,
-                render: (v) => <span className="mono">{v}</span>,
-              },
-              {
-                title: t('admin.review_plans.col_timeout_h'),
-                dataIndex: 'approval_timeout_hours',
-                width: 110,
-                render: (v) => <span className="mono">{v}</span>,
-              },
-              {
-                title: t('admin.review_plans.col_approvers'),
-                dataIndex: 'approvers',
-                width: 120,
-                render: (v: ReviewPlan['approvers']) => (
-                  <span className="mono">
-                    {t('admin.review_plans.approvers_count', { count: v.length })}
-                  </span>
-                ),
-              },
-              {
-                title: t('admin.review_plans.col_actions'),
-                width: 110,
-                render: (_v, plan) => (
-                  <div className="u-flex u-gap-1">
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<EditOutlined />}
-                      aria-label={t('common.edit')}
-                      onClick={() => {
-                        setCreating(false);
-                        setEditing(plan);
-                      }}
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      aria-label={t('common.delete')}
-                      onClick={() => onDelete(plan)}
-                    />
-                  </div>
-                ),
-              },
-            ]}
-          />
-        )}
+        <DataTable<ReviewPlan>
+          rowKey="id"
+          skeleton={plansQuery.isLoading}
+          failure={failure}
+          errorTitle={t('admin.review_plans.load_error')}
+          emptyTitle={t('admin.review_plans.title')}
+          emptyDescription={t('admin.review_plans.empty')}
+          emptyAction={
+            <div className="u-flex u-col u-items-center u-gap-3">
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                {t('admin.review_plans.add_button')}
+              </Button>
+              {offerPresets && <GovernancePresetHint />}
+            </div>
+          }
+          dataSource={plans}
+          scroll={{ x: 'max-content' }}
+          pagination={{ pageSize: 12 }}
+          columns={[
+            {
+              title: t('admin.review_plans.col_name'),
+              dataIndex: 'name',
+              render: (v) => <span className="u-fw-500">{v}</span>,
+            },
+            {
+              title: t('admin.review_plans.col_description'),
+              dataIndex: 'description',
+              render: (v: string | null) =>
+                v ? <span className="muted">{v}</span> : <span className="muted">—</span>,
+            },
+            {
+              title: t('admin.review_plans.col_ai'),
+              dataIndex: 'requires_ai_review',
+              width: 80,
+              render: (v: boolean) => <BoolPill on={v} />,
+            },
+            {
+              title: t('admin.review_plans.col_human'),
+              dataIndex: 'requires_human_approval',
+              width: 90,
+              render: (v: boolean) => <BoolPill on={v} />,
+            },
+            {
+              title: t('admin.review_plans.col_min_approvals'),
+              dataIndex: 'min_approvals_required',
+              width: 110,
+              render: (v) => <span className="mono">{v}</span>,
+            },
+            {
+              title: t('admin.review_plans.col_timeout_h'),
+              dataIndex: 'approval_timeout_hours',
+              width: 110,
+              render: (v) => <span className="mono">{v}</span>,
+            },
+            {
+              title: t('admin.review_plans.col_approvers'),
+              dataIndex: 'approvers',
+              width: 120,
+              render: (v: ReviewPlan['approvers']) => (
+                <span className="mono">
+                  {t('admin.review_plans.approvers_count', { count: v.length })}
+                </span>
+              ),
+            },
+            {
+              title: t('admin.review_plans.col_actions'),
+              width: 110,
+              render: (_v, plan) => (
+                <div className="u-flex u-gap-1">
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<EditOutlined />}
+                    aria-label={t('common.edit')}
+                    onClick={() => {
+                      setCreating(false);
+                      setEditing(plan);
+                    }}
+                  />
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<DeleteOutlined />}
+                    aria-label={t('common.delete')}
+                    onClick={() => onDelete(plan)}
+                  />
+                </div>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <Modal

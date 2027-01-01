@@ -187,7 +187,7 @@ describe('InvitationsTab — list', () => {
       expect(listInvitations.mock.lastCall![0]).toEqual({ page: 1, size: 20 }),
     );
     expect(screen.queryByText('Selected: 1')).toBeNull();
-    expect(screen.queryByText('No invitations match your search or filter.')).toBeNull();
+    expect(screen.queryByText('No matches')).toBeNull();
     await act(async () => answer({ ...pageOf([invitation('zoe')], 45), page: 1 }));
     expect(await screen.findByText('zoe@example.com')).toBeInTheDocument();
     expect(screen.queryByText('ann@example.com')).toBeNull();
@@ -217,7 +217,7 @@ describe('InvitationsTab — list', () => {
     listInvitations.mockResolvedValue(pageOf([]));
     open('?status=REVOKED');
     expect(
-      await screen.findByText('No invitations match your search or filter.'),
+      await screen.findByText('No matches'),
     ).toBeInTheDocument();
     expect(screen.queryByText('No invitations yet')).toBeNull();
   });

@@ -19,7 +19,7 @@ async function openCreateModal(page: Page, name: string, method: string) {
   await page.waitForResponse(
     (r) => r.request().method() === 'GET' && r.url().includes('/api/v1/api-connectors') && r.ok(),
   );
-  await page.getByRole('button', { name: /New connector/i }).click();
+  await page.getByRole('button', { name: /New connector/i }).first().click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel('Base URL').fill(BASE_URL);
   // AI analysis defaults to on, which requires an AI config — not what this spec is about.

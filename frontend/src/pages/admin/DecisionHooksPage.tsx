@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Skeleton, Switch } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Switch } from 'antd';
 import {
   DeleteOutlined,
   EditOutlined,
@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import {
   createDecisionHook,
@@ -55,7 +55,11 @@ export function DecisionHooksPage() {
   const [form] = Form.useForm<DecisionHookFormValues>();
   const includeSql = Form.useWatch('include_sql', form);
 
-  const hooksQuery = useQuery({ queryKey: decisionHookKeys.lists(), queryFn: listDecisionHooks });
+  const hooksQuery = useQuery({
+    queryKey: decisionHookKeys.lists(),
+    queryFn: listDecisionHooks,
+  });
+  const failure = useLoadFailure(hooksQuery);
   const datasourcesQuery = useQuery({
     queryKey: datasourceKeys.list({ page: 0, size: 200 }),
     queryFn: () => listDatasources({ page: 0, size: 200 }),
@@ -68,6 +72,10 @@ export function DecisionHooksPage() {
   );
 
   const isOpen = creating || editing !== null;
+  const openCreate = () => {
+    setEditing(null);
+    setCreating(true);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -175,10 +183,7 @@ export function DecisionHooksPage() {
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              onClick={() => {
-                setEditing(null);
-                setCreating(true);
-              }}
+              onClick={openCreate}
             >
               {t('admin.decision_hooks.add_button')}
             </Button>
@@ -193,119 +198,114 @@ export function DecisionHooksPage() {
           title={t('admin.decision_hooks.trust_title')}
           description={t('admin.decision_hooks.trust_body')}
         />
-        {hooksQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 4 }} className="u-p-6" />
-        ) : hooksQuery.isError ? (
-          <EmptyState
-            title={t('admin.decision_hooks.load_error')}
-            description={decisionHookErrorMessage(hooksQuery.error)}
-          />
-        ) : hooks.length === 0 ? (
-          <EmptyState
-            title={t('admin.decision_hooks.title')}
-            description={t('admin.decision_hooks.empty')}
-          />
-        ) : (
-          <DataTable<DecisionHook>
-            rowKey="id"
-            size="middle"
-            dataSource={hooks}
-            scroll={{ x: 'max-content' }}
-            pagination={false}
-            columns={[
-              {
-                title: t('admin.decision_hooks.col_name'),
-                dataIndex: 'name',
-                render: (v: string, hook) => (
-                  <div>
-                    <div className="u-fw-500">{v}</div>
-                    <div className="muted mono u-text-xs">
-                      {hook.endpoint_url}
-                    </div>
+        <DataTable<DecisionHook>
+          rowKey="id"
+          skeleton={hooksQuery.isLoading}
+          failure={failure}
+          errorTitle={t('admin.decision_hooks.load_error')}
+          emptyTitle={t('admin.decision_hooks.title')}
+          emptyDescription={t('admin.decision_hooks.empty')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              {t('admin.decision_hooks.add_button')}
+            </Button>
+          }
+          dataSource={hooks}
+          scroll={{ x: 'max-content' }}
+          pagination={false}
+          columns={[
+            {
+              title: t('admin.decision_hooks.col_name'),
+              dataIndex: 'name',
+              render: (v: string, hook) => (
+                <div>
+                  <div className="u-fw-500">{v}</div>
+                  <div className="muted mono u-text-xs">
+                    {hook.endpoint_url}
                   </div>
-                ),
-              },
-              {
-                title: t('admin.decision_hooks.col_scope'),
-                width: 200,
-                render: (_v, hook) => (
-                  <Pill
-                    fg="var(--fg)"
-                    bg="var(--status-neutral-bg)"
-                    border="var(--status-neutral-border)"
-                    size="sm"
-                  >
-                    {scopeLabel(hook)}
-                  </Pill>
-                ),
-              },
-              {
-                title: t('admin.decision_hooks.col_timeout'),
-                dataIndex: 'timeout_ms',
-                width: 110,
-                render: (v: number) => t('admin.decision_hooks.timeout_value', { ms: v }),
-              },
-              {
-                title: t('admin.decision_hooks.col_include_sql'),
-                dataIndex: 'include_sql',
-                width: 110,
-                render: (v: boolean) => (v ? t('common.yes') : t('common.no')),
-              },
-              {
-                title: t('admin.decision_hooks.col_enabled'),
-                dataIndex: 'enabled',
-                width: 90,
-                render: (v: boolean, hook) => (
-                  <Switch
+                </div>
+              ),
+            },
+            {
+              title: t('admin.decision_hooks.col_scope'),
+              width: 200,
+              render: (_v, hook) => (
+                <Pill
+                  fg="var(--fg)"
+                  bg="var(--status-neutral-bg)"
+                  border="var(--status-neutral-border)"
+                  size="sm"
+                >
+                  {scopeLabel(hook)}
+                </Pill>
+              ),
+            },
+            {
+              title: t('admin.decision_hooks.col_timeout'),
+              dataIndex: 'timeout_ms',
+              width: 110,
+              render: (v: number) => t('admin.decision_hooks.timeout_value', { ms: v }),
+            },
+            {
+              title: t('admin.decision_hooks.col_include_sql'),
+              dataIndex: 'include_sql',
+              width: 110,
+              render: (v: boolean) => (v ? t('common.yes') : t('common.no')),
+            },
+            {
+              title: t('admin.decision_hooks.col_enabled'),
+              dataIndex: 'enabled',
+              width: 90,
+              render: (v: boolean, hook) => (
+                <Switch
+                  size="small"
+                  checked={v}
+                  aria-label={t('admin.decision_hooks.col_enabled')}
+                  disabled={updateMutation.isPending}
+                  onChange={(checked) =>
+                    updateMutation.mutate({
+                      id: hook.id,
+                      payload: toggleEnabledRequest(hook, checked),
+                    })
+                  }
+                />
+              ),
+            },
+            {
+              title: t('admin.decision_hooks.col_actions'),
+              width: 140,
+              render: (_v, hook) => (
+                <div className="u-flex u-gap-1">
+                  <Button
                     size="small"
-                    checked={v}
-                    aria-label={t('admin.decision_hooks.col_enabled')}
-                    disabled={updateMutation.isPending}
-                    onChange={(checked) =>
-                      updateMutation.mutate({
-                        id: hook.id,
-                        payload: toggleEnabledRequest(hook, checked),
-                      })
-                    }
+                    type="text"
+                    icon={<SendOutlined />}
+                    aria-label={t('admin.decision_hooks.test_button')}
+                    loading={testMutation.isPending && testMutation.variables === hook.id}
+                    onClick={() => testMutation.mutate(hook.id)}
                   />
-                ),
-              },
-              {
-                title: t('admin.decision_hooks.col_actions'),
-                width: 140,
-                render: (_v, hook) => (
-                  <div className="u-flex u-gap-1">
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<SendOutlined />}
-                      aria-label={t('admin.decision_hooks.test_button')}
-                      loading={testMutation.isPending && testMutation.variables === hook.id}
-                      onClick={() => testMutation.mutate(hook.id)}
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<EditOutlined />}
-                      aria-label={t('common.edit')}
-                      onClick={() => {
-                        setCreating(false);
-                        setEditing(hook);
-                      }}
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      aria-label={t('common.delete')}
-                      onClick={() => onDelete(hook)}
-                    />
-                  </div>
-                ),
-              },
-            ]}
-          />
-        )}
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<EditOutlined />}
+                    aria-label={t('common.edit')}
+                    onClick={() => {
+                      setCreating(false);
+                      setEditing(hook);
+                    }}
+                  />
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<DeleteOutlined />}
+                    aria-label={t('common.delete')}
+                    onClick={() => onDelete(hook)}
+                  />
+                </div>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <Modal

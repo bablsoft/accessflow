@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Form, Input, Select, Skeleton } from 'antd';
+import { App, Button, Form, Input, Select } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   cancelErasure,
   lifecycleKeys,
@@ -58,6 +58,7 @@ export default function ErasureSubmitPage() {
     queryKey: lifecycleKeys.erasureMine(filters),
     queryFn: () => listMyErasures(filters),
   });
+  const failure = useLoadFailure(mineQuery);
 
   const submitMutation = useMutation({
     mutationFn: (body: SubmitErasureRequest) => submitErasure(body),
@@ -171,74 +172,69 @@ export default function ErasureSubmitPage() {
         </Form>
 
         <h3 className="u-text-md u-mb-3">{t('lifecycle.erasure.mine_title')}</h3>
-        {mineQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 4 }} />
-        ) : requests.length === 0 ? (
-          <EmptyState
-            title={t('lifecycle.erasure.mine_empty_title')}
-            description={t('lifecycle.erasure.mine_empty_description')}
-          />
-        ) : (
-          <DataTable<ErasureRequest>
-            rowKey="id"
-            size="middle"
-            dataSource={requests}
-            scroll={{ x: 'max-content' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: mineQuery.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-            columns={[
-              {
-                title: t('lifecycle.erasure.col_subject'),
-                dataIndex: 'subject_identifier',
-                render: (v: string | null, r) => (
-                  <div>
-                    <div className="u-text-sm">{v ?? r.target_table ?? '—'}</div>
-                    {r.datasource_name && (
-                      <div className="mono muted u-text-2xs">
-                        {r.datasource_name}
-                      </div>
-                    )}
-                  </div>
-                ),
-              },
-              {
-                title: t('lifecycle.erasure.col_status'),
-                dataIndex: 'status',
-                width: 150,
-                render: (status: ErasureRequest['status']) => (
-                  <StatusTag tone={erasureStatusTagColor(status)}>{erasureStatusLabel(t, status)}</StatusTag>
-                ),
-              },
-              {
-                title: t('lifecycle.erasure.col_created'),
-                dataIndex: 'created_at',
-                width: 170,
-                render: (v: string) => <span className="muted">{fmtDate(v)}</span>,
-              },
-              {
-                title: t('lifecycle.policies.col_actions'),
-                key: 'actions',
-                width: 110,
-                align: 'right' as const,
-                render: (_v, r) =>
-                  r.status === 'PENDING_SCOPE_AI' || r.status === 'PENDING_REVIEW' ? (
-                    <Button
-                      size="small"
-                      danger
-                      loading={cancelMutation.isPending && cancelMutation.variables === r.id}
-                      onClick={() => cancelMutation.mutate(r.id)}
-                    >
-                      {t('lifecycle.erasure.cancel')}
-                    </Button>
-                  ) : null,
-              },
-            ]}
-          />
-        )}
+        <DataTable<ErasureRequest>
+          rowKey="id"
+          skeleton={mineQuery.isLoading}
+          failure={failure}
+          errorTitle={t('lifecycle.erasure.mine_load_error')}
+          emptyTitle={t('lifecycle.erasure.mine_empty_title')}
+          emptyDescription={t('lifecycle.erasure.mine_empty_description')}
+          dataSource={requests}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: mineQuery.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+          columns={[
+            {
+              title: t('lifecycle.erasure.col_subject'),
+              dataIndex: 'subject_identifier',
+              render: (v: string | null, r) => (
+                <div>
+                  <div className="u-text-sm">{v ?? r.target_table ?? '—'}</div>
+                  {r.datasource_name && (
+                    <div className="mono muted u-text-2xs">
+                      {r.datasource_name}
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              title: t('lifecycle.erasure.col_status'),
+              dataIndex: 'status',
+              width: 150,
+              render: (status: ErasureRequest['status']) => (
+                <StatusTag tone={erasureStatusTagColor(status)}>{erasureStatusLabel(t, status)}</StatusTag>
+              ),
+            },
+            {
+              title: t('lifecycle.erasure.col_created'),
+              dataIndex: 'created_at',
+              width: 170,
+              render: (v: string) => <span className="muted">{fmtDate(v)}</span>,
+            },
+            {
+              title: t('lifecycle.policies.col_actions'),
+              key: 'actions',
+              width: 110,
+              align: 'right' as const,
+              render: (_v, r) =>
+                r.status === 'PENDING_SCOPE_AI' || r.status === 'PENDING_REVIEW' ? (
+                  <Button
+                    size="small"
+                    danger
+                    loading={cancelMutation.isPending && cancelMutation.variables === r.id}
+                    onClick={() => cancelMutation.mutate(r.id)}
+                  >
+                    {t('lifecycle.erasure.cancel')}
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
       </div>
     </Page>
   );

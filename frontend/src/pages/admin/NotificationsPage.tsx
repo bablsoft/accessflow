@@ -9,7 +9,6 @@ import {
   Modal,
   Popconfirm,
   Select,
-  Skeleton,
   Switch,
 } from 'antd';
 import {
@@ -33,7 +32,8 @@ import { useTranslation } from 'react-i18next';
 import { Page, PageBody, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SystemSmtpCard } from '@/components/admin/SystemSmtpCard';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import {
   createChannel,
@@ -119,6 +119,7 @@ export function NotificationsPage() {
     queryKey: notificationChannelKeys.lists(),
     queryFn: listChannels,
   });
+  const failure = useLoadFailure(channelsQuery);
 
   const createMutation = useMutation({
     mutationFn: (input: CreateNotificationChannelInput) => createChannel(input),
@@ -181,19 +182,19 @@ export function NotificationsPage() {
       />
       <PageBody>
         <SystemSmtpCard />
-        {channelsQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : channelsQuery.isError ? (
-          <EmptyState
-            title={t('admin.notifications.load_error')}
-            description={adminErrorMessage(channelsQuery.error)}
-          />
-        ) : channels.length === 0 ? (
-          <EmptyState
-            title={t('admin.notifications.title')}
-            description={t('admin.notifications.empty')}
-          />
-        ) : (
+        <ListState
+          loading={channelsQuery.isLoading}
+          failure={failure}
+          errorTitle={t('admin.notifications.load_error')}
+          empty={channels.length === 0}
+          emptyTitle={t('admin.notifications.title')}
+          emptyDescription={t('admin.notifications.empty')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+              {t('admin.notifications.add_button')}
+            </Button>
+          }
+        >
           <div
             className="u-grid u-gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', alignContent: 'start' }}
           >
@@ -216,7 +217,7 @@ export function NotificationsPage() {
               />
             ))}
           </div>
-        )}
+        </ListState>
       </PageBody>
 
       <ChannelFormModal

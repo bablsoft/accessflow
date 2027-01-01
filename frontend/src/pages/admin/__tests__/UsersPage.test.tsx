@@ -254,7 +254,7 @@ describe('UsersPage — text search (#1479)', () => {
     fireEvent.mouseDown(screen.getByText('All providers'));
     fireEvent.click(await screen.findByTitle('SAML'));
     await waitFor(() => expect(screen.queryByText('Alice')).toBeNull());
-    expect(screen.getByText('No users match your search or filters.')).toBeInTheDocument();
+    expect(screen.getByText('No matches')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('find alice'));
     expect(await screen.findByText('Alice')).toBeInTheDocument();

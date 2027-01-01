@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Form, Input, Modal, Select, Skeleton, Switch } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Switch } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   createPolicy,
   deletePolicy,
@@ -68,6 +68,7 @@ export default function LifecyclePoliciesListPage() {
     queryKey: lifecycleKeys.policyList(filters),
     queryFn: () => listPolicies(filters),
   });
+  const failure = useLoadFailure(policiesQuery);
 
   const createMutation = useMutation({
     mutationFn: (body: CreateRetentionPolicyRequest) => createPolicy(body),
@@ -127,108 +128,103 @@ export default function LifecyclePoliciesListPage() {
         }
       />
       <PageBody flush>
-        {policiesQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : policiesQuery.isError ? (
-          <EmptyState
-            title={t('lifecycle.policies.load_error')}
-            description={adminErrorMessage(policiesQuery.error)}
-          />
-        ) : policies.length === 0 ? (
-          <EmptyState
-            title={t('lifecycle.policies.empty_title')}
-            description={t('lifecycle.policies.empty_description')}
-          />
-        ) : (
-          <DataTable<RetentionPolicy>
-            rowKey="id"
-            size="middle"
-            dataSource={policies}
-            scroll={{ x: 'max-content' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: policiesQuery.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-            columns={[
-              {
-                title: t('lifecycle.policies.col_name'),
-                dataIndex: 'name',
-                render: (name: string, p) => (
-                  <div>
-                    <div className="u-text-sm u-fw-500">{name}</div>
-                    {p.datasource_name && (
-                      <div className="mono muted u-text-2xs">
-                        {p.datasource_name}
-                      </div>
-                    )}
-                  </div>
-                ),
-              },
-              {
-                title: t('lifecycle.policies.col_target'),
-                key: 'target',
-                render: (_v, p) => (
-                  <span className="mono u-text-xs">
-                    {p.target_table ?? p.classification_tag ?? '—'}
-                  </span>
-                ),
-              },
-              {
-                title: t('lifecycle.policies.col_action'),
-                dataIndex: 'action',
-                width: 150,
-                render: (action: LifecycleAction, p) => (
-                  <span className="u-text-xs">
-                    {lifecycleActionLabel(t, action)}
-                    {p.transform_type && (
-                      <span className="muted"> · {lifecycleTransformLabel(t, p.transform_type)}</span>
-                    )}
-                  </span>
-                ),
-              },
-              {
-                title: t('lifecycle.policies.col_window'),
-                dataIndex: 'retention_window',
-                width: 110,
-                render: (v: string) => <span className="mono">{v}</span>,
-              },
-              {
-                title: t('lifecycle.policies.col_enabled'),
-                dataIndex: 'enabled',
-                width: 100,
-                render: (enabled: boolean) => (
-                  <StatusTag tone={enabled ? 'success' : 'neutral'}>
-                    {enabled
-                      ? t('lifecycle.policies.enabled')
-                      : t('lifecycle.policies.disabled')}
-                  </StatusTag>
-                ),
-              },
-              {
-                title: t('lifecycle.policies.col_actions'),
-                key: 'actions',
-                width: 170,
-                align: 'right' as const,
-                render: (_v, p) => (
-                  <div className="u-flex u-gap-2 u-justify-end">
-                    <Button
-                      size="small"
-                      loading={previewMutation.isPending && previewMutation.variables === p.id}
-                      onClick={() => previewMutation.mutate(p.id)}
-                    >
-                      {t('lifecycle.policies.preview')}
-                    </Button>
-                    <Button size="small" danger onClick={() => confirmDelete(p)}>
-                      {t('common.delete')}
-                    </Button>
-                  </div>
-                ),
-              },
-            ]}
-          />
-        )}
+        <DataTable<RetentionPolicy>
+          rowKey="id"
+          skeleton={policiesQuery.isLoading}
+          failure={failure}
+          errorTitle={t('lifecycle.policies.load_error')}
+          emptyTitle={t('lifecycle.policies.empty_title')}
+          emptyDescription={t('lifecycle.policies.empty_description')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+              {t('lifecycle.policies.create')}
+            </Button>
+          }
+          dataSource={policies}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: policiesQuery.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+          columns={[
+            {
+              title: t('lifecycle.policies.col_name'),
+              dataIndex: 'name',
+              render: (name: string, p) => (
+                <div>
+                  <div className="u-text-sm u-fw-500">{name}</div>
+                  {p.datasource_name && (
+                    <div className="mono muted u-text-2xs">
+                      {p.datasource_name}
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              title: t('lifecycle.policies.col_target'),
+              key: 'target',
+              render: (_v, p) => (
+                <span className="mono u-text-xs">
+                  {p.target_table ?? p.classification_tag ?? '—'}
+                </span>
+              ),
+            },
+            {
+              title: t('lifecycle.policies.col_action'),
+              dataIndex: 'action',
+              width: 150,
+              render: (action: LifecycleAction, p) => (
+                <span className="u-text-xs">
+                  {lifecycleActionLabel(t, action)}
+                  {p.transform_type && (
+                    <span className="muted"> · {lifecycleTransformLabel(t, p.transform_type)}</span>
+                  )}
+                </span>
+              ),
+            },
+            {
+              title: t('lifecycle.policies.col_window'),
+              dataIndex: 'retention_window',
+              width: 110,
+              render: (v: string) => <span className="mono">{v}</span>,
+            },
+            {
+              title: t('lifecycle.policies.col_enabled'),
+              dataIndex: 'enabled',
+              width: 100,
+              render: (enabled: boolean) => (
+                <StatusTag tone={enabled ? 'success' : 'neutral'}>
+                  {enabled
+                    ? t('lifecycle.policies.enabled')
+                    : t('lifecycle.policies.disabled')}
+                </StatusTag>
+              ),
+            },
+            {
+              title: t('lifecycle.policies.col_actions'),
+              key: 'actions',
+              width: 170,
+              align: 'right' as const,
+              render: (_v, p) => (
+                <div className="u-flex u-gap-2 u-justify-end">
+                  <Button
+                    size="small"
+                    loading={previewMutation.isPending && previewMutation.variables === p.id}
+                    onClick={() => previewMutation.mutate(p.id)}
+                  >
+                    {t('lifecycle.policies.preview')}
+                  </Button>
+                  <Button size="small" danger onClick={() => confirmDelete(p)}>
+                    {t('common.delete')}
+                  </Button>
+                </div>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <CreatePolicyModal

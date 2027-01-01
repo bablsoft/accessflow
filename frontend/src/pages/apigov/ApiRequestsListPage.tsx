@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, DatePicker, Input, Select, Skeleton, Tooltip } from 'antd';
+import { App, Button, DatePicker, Input, Select, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { ClockCircleOutlined, HourglassOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import {
@@ -21,6 +22,7 @@ import { apiLimitKindLabel, enumOptions, queryStatusLabel, riskLevelLabel } from
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { apiErrorMessage, apiQuotaWarning } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { usePermission } from '@/utils/permissions';
 import { canExecuteManually, recurrenceRuleLabel } from '@/utils/recurrence';
 import type { ApiRequest, QueryStatus, RiskLevel } from '@/types/api';
 
@@ -47,6 +49,21 @@ export default function ApiRequestsListPage() {
   const [spanId, setSpanId] = useState('');
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [page, setPage] = useState(0);
+  const canSubmit = usePermission('QUERY_SUBMIT_DML');
+  const isFiltered =
+    !!(q || traceId || spanId || range) ||
+    [status, connector, verb, risk].some((value) => value !== 'all');
+  const clearFilters = () => {
+    setQ('');
+    setStatus('all');
+    setConnector('all');
+    setVerb('all');
+    setRisk('all');
+    setTraceId('');
+    setSpanId('');
+    setRange(null);
+    setPage(0);
+  };
 
   const filters = useMemo(
     () => ({
@@ -67,6 +84,7 @@ export default function ApiRequestsListPage() {
     queryKey: apiRequestKeys.list(filters),
     queryFn: () => listApiRequests(filters),
   });
+  const failure = useLoadFailure(requestsQuery);
 
   const connectorsQuery = useQuery({
     queryKey: apiConnectorKeys.list({ size: 100 }),
@@ -316,28 +334,34 @@ export default function ApiRequestsListPage() {
         </span>
       </FilterBar>
       <PageBody flush>
-        {requestsQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<ApiRequest>
-            rowKey="id"
-            dataSource={filtered}
-            columns={cols}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('apiGov.requests.empty')}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: requestsQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-            onRowActivate={(record) => navigate(`/api-requests/${record.id}`)}
-          />
-        )}
+        <DataTable<ApiRequest>
+          rowKey="id"
+          skeleton={requestsQuery.isLoading}
+          failure={failure}
+          errorTitle={t('apiGov.requests.loadError')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('apiGov.requests.empty')}
+          emptyDescription={t('apiGov.requests.emptyDescription')}
+          emptyAction={
+            canSubmit && (
+              <Button type="primary" onClick={() => navigate('/api-editor')}>
+                {t('apiGov.requests.emptyAction')}
+              </Button>
+            )
+          }
+          dataSource={filtered}
+          columns={cols}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: requestsQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+          onRowActivate={(record) => navigate(`/api-requests/${record.id}`)}
+        />
       </PageBody>
     </Page>
   );

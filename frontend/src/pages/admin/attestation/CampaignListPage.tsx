@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, DatePicker, Form, Input, Modal, Select, Skeleton } from 'antd';
+import { App, Button, DatePicker, Form, Input, Modal, Select } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import {
   attestationKeys,
@@ -91,6 +91,7 @@ export default function CampaignListPage() {
     queryKey: attestationKeys.campaignList(filters),
     queryFn: () => listCampaigns(filters),
   });
+  const failure = useLoadFailure(campaignsQuery);
 
   const createMutation = useMutation({
     mutationFn: (body: CreateAttestationCampaignRequest) => createCampaign(body),
@@ -138,100 +139,100 @@ export default function CampaignListPage() {
         />
       </FilterBar>
       <PageBody flush>
-        {campaignsQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} className="u-p-6" />
-        ) : campaignsQuery.isError ? (
-          <EmptyState
-            title={t('attestation.list.load_error')}
-            description={adminErrorMessage(campaignsQuery.error)}
-          />
-        ) : campaigns.length === 0 ? (
-          <EmptyState
-            title={t('attestation.list.empty_title')}
-            description={t('attestation.list.empty_description')}
-          />
-        ) : (
-          <DataTable<AttestationCampaign>
-            rowKey="id"
-            size="middle"
-            dataSource={campaigns}
-            scroll={{ x: 'max-content' }}
-            onRowActivate={(record) => navigate(`/admin/attestation/${record.id}`)}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              current: page + 1,
-              total: campaignsQuery.data?.total_elements ?? 0,
-              onChange: (p) => setPage(p - 1),
-            }}
-            columns={[
-              {
-                title: t('attestation.list.col_name'),
-                dataIndex: 'name',
-                render: (name: string, c) => (
-                  <div>
-                    <div className="u-text-sm u-fw-500">{name}</div>
-                    {(c.datasource_name ?? c.connector_name) && (
-                      <div className="mono muted u-text-2xs">
-                        {c.datasource_name ?? c.connector_name}
-                      </div>
-                    )}
-                  </div>
-                ),
+        <DataTable<AttestationCampaign>
+          rowKey="id"
+          skeleton={campaignsQuery.isLoading}
+          failure={failure}
+          errorTitle={t('attestation.list.load_error')}
+          filtered={statusFilter !== 'all'}
+          onClearFilters={() => {
+            setStatusFilter('all');
+            setPage(0);
+          }}
+          emptyTitle={t('attestation.list.empty_title')}
+          emptyDescription={t('attestation.list.empty_description')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+              {t('attestation.list.create')}
+            </Button>
+          }
+          dataSource={campaigns}
+          scroll={{ x: 'max-content' }}
+          onRowActivate={(record) => navigate(`/admin/attestation/${record.id}`)}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            current: page + 1,
+            total: campaignsQuery.data?.total_elements ?? 0,
+            onChange: (p) => setPage(p - 1),
+          }}
+          columns={[
+            {
+              title: t('attestation.list.col_name'),
+              dataIndex: 'name',
+              render: (name: string, c) => (
+                <div>
+                  <div className="u-text-sm u-fw-500">{name}</div>
+                  {(c.datasource_name ?? c.connector_name) && (
+                    <div className="mono muted u-text-2xs">
+                      {c.datasource_name ?? c.connector_name}
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              title: t('attestation.list.col_scope'),
+              dataIndex: 'scope',
+              width: 130,
+              render: (scope: AttestationCampaignScope) => (
+                <span className="u-text-xs">{attestationCampaignScopeLabel(t, scope)}</span>
+              ),
+            },
+            {
+              title: t('attestation.list.col_status'),
+              dataIndex: 'status',
+              width: 130,
+              render: (status: AttestationCampaignStatus) => {
+                const c = attestationCampaignStatusColor(status);
+                return (
+                  <Pill fg={c.fg} bg={c.bg} border={c.border} withDot size="sm">
+                    {attestationCampaignStatusLabel(t, status)}
+                  </Pill>
+                );
               },
-              {
-                title: t('attestation.list.col_scope'),
-                dataIndex: 'scope',
-                width: 130,
-                render: (scope: AttestationCampaignScope) => (
-                  <span className="u-text-xs">{attestationCampaignScopeLabel(t, scope)}</span>
-                ),
-              },
-              {
-                title: t('attestation.list.col_status'),
-                dataIndex: 'status',
-                width: 130,
-                render: (status: AttestationCampaignStatus) => {
-                  const c = attestationCampaignStatusColor(status);
-                  return (
-                    <Pill fg={c.fg} bg={c.bg} border={c.border} withDot size="sm">
-                      {attestationCampaignStatusLabel(t, status)}
-                    </Pill>
-                  );
-                },
-              },
-              {
-                title: t('attestation.list.col_due'),
-                dataIndex: 'due_at',
-                width: 170,
-                render: (v: string) => <span className="muted">{fmtDate(v)}</span>,
-              },
-              {
-                title: t('attestation.list.col_items'),
-                dataIndex: 'total_items',
-                width: 90,
-                align: 'right' as const,
-                render: (v: number) => <span className="mono">{v}</span>,
-              },
-              {
-                title: t('attestation.list.col_actions'),
-                key: 'actions',
-                width: 90,
-                align: 'right' as const,
-                render: (_v, c) => (
-                  <Button
-                    size="small"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(`/admin/attestation/${c.id}`);
-                    }}
-                  >
-                    {t('attestation.list.view')}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-        )}
+            },
+            {
+              title: t('attestation.list.col_due'),
+              dataIndex: 'due_at',
+              width: 170,
+              render: (v: string) => <span className="muted">{fmtDate(v)}</span>,
+            },
+            {
+              title: t('attestation.list.col_items'),
+              dataIndex: 'total_items',
+              width: 90,
+              align: 'right' as const,
+              render: (v: number) => <span className="mono">{v}</span>,
+            },
+            {
+              title: t('attestation.list.col_actions'),
+              key: 'actions',
+              width: 90,
+              align: 'right' as const,
+              render: (_v, c) => (
+                <Button
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/admin/attestation/${c.id}`);
+                  }}
+                >
+                  {t('attestation.list.view')}
+                </Button>
+              ),
+            },
+          ]}
+        />
       </PageBody>
 
       <CreateCampaignModal

@@ -40,7 +40,7 @@ test.describe.serial('deployment pipeline administration (#696)', () => {
     await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await page.goto('/admin/deployment-pipelines');
 
-    await page.getByRole('button', { name: 'Add pipeline' }).click();
+    await page.getByRole('button', { name: 'Add pipeline' }).first().click();
     const dialog = page.getByRole('dialog').filter({ hasText: 'Add deployment pipeline' });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Name', { exact: true }).fill(name);

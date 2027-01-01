@@ -8,7 +8,6 @@ import {
   Modal,
   Popconfirm,
   Select,
-  Skeleton,
   Switch,
   Tooltip,
 } from 'antd';
@@ -28,7 +27,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page, PageBody, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
 import {
   auditSinkKeys,
@@ -89,6 +89,7 @@ export default function AuditSinksPage() {
     // Per-sink delivery health (behind count, last error) goes stale fast.
     refetchInterval: REFRESH_MS,
   });
+  const failure = useLoadFailure(sinksQuery);
 
   const createMutation = useMutation({
     mutationFn: (input: CreateAuditSinkInput) => createAuditSink(input),
@@ -148,21 +149,20 @@ export default function AuditSinksPage() {
         }
       />
       <PageBody>
-        {sinksQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : sinksQuery.isError ? (
-          <EmptyState
-            icon={<CloudUploadOutlined className="u-text-xl" />}
-            title={t('admin.audit_sinks.load_error')}
-            description={auditSinkErrorMessage(sinksQuery.error)}
-          />
-        ) : sinks.length === 0 ? (
-          <EmptyState
-            icon={<CloudUploadOutlined className="u-text-xl" />}
-            title={t('admin.audit_sinks.title')}
-            description={t('admin.audit_sinks.empty')}
-          />
-        ) : (
+        <ListState
+          loading={sinksQuery.isLoading}
+          failure={failure}
+          errorTitle={t('admin.audit_sinks.load_error')}
+          empty={sinks.length === 0}
+          emptyIcon={<CloudUploadOutlined className="u-text-xl" />}
+          emptyTitle={t('admin.audit_sinks.title')}
+          emptyDescription={t('admin.audit_sinks.empty')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+              {t('admin.audit_sinks.add_button')}
+            </Button>
+          }
+        >
           <div
             data-testid="audit-sinks-grid"
             className="u-grid u-gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', alignContent: 'start' }}
@@ -179,7 +179,7 @@ export default function AuditSinksPage() {
               />
             ))}
           </div>
-        )}
+        </ListState>
       </PageBody>
 
       <SinkFormModal

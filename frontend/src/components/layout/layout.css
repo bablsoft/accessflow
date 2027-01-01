@@ -109,9 +109,6 @@
   padding-inline: 0;
 }
 
-.af-data-table-loading {
-  padding: var(--sp-4);
-}
 .af-data-table .af-row-clickable {
   cursor: pointer;
 }

@@ -155,7 +155,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await page.goto('/admin/notifications');
     await waitForChannelsListReady(page);
 
-    await page.getByRole('button', { name: 'Add channel' }).click();
+    await page.getByRole('button', { name: 'Add channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -190,7 +190,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await page.goto('/admin/notifications');
     await waitForChannelsListReady(page);
 
-    await page.getByRole('button', { name: 'Add channel' }).click();
+    await page.getByRole('button', { name: 'Add channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -224,7 +224,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await page.goto('/admin/notifications');
     await waitForChannelsListReady(page);
 
-    await page.getByRole('button', { name: 'Add channel' }).click();
+    await page.getByRole('button', { name: 'Add channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -259,7 +259,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await page.goto('/admin/notifications');
     await waitForChannelsListReady(page);
 
-    await page.getByRole('button', { name: 'Add channel' }).click();
+    await page.getByRole('button', { name: 'Add channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -301,7 +301,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await page.goto('/admin/notifications');
     await waitForChannelsListReady(page);
 
-    await page.getByRole('button', { name: 'Add channel' }).click();
+    await page.getByRole('button', { name: 'Add channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -345,7 +345,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await page.goto('/admin/notifications');
     await waitForChannelsListReady(page);
 
-    await page.getByRole('button', { name: 'Add channel' }).click();
+    await page.getByRole('button', { name: 'Add channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -527,7 +527,7 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     page.on('request', guard);
 
     try {
-      await page.getByRole('button', { name: 'Add channel' }).click();
+      await page.getByRole('button', { name: 'Add channel' }).first().click();
       const dialog = page.getByRole('dialog', { name: 'Add notification channel' });
       await expect(dialog).toBeVisible({ timeout: 10_000 });
 

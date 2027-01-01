@@ -10,7 +10,6 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { LoadError } from '@/components/common/LoadError';
 import { PageHeader } from '@/components/common/PageHeader';
 import {
   ColumnChooser,
@@ -49,6 +48,7 @@ import {
 } from '@/utils/listUrlParams';
 import { userDisplay } from '@/utils/userDisplay';
 import { apiErrorMessage } from '@/utils/apiErrors';
+import { usePermission } from '@/utils/permissions';
 import { showApiError } from '@/utils/showApiError';
 import type {
   QueryListItem,
@@ -84,10 +84,11 @@ export function QueryListPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const canSubmit = usePermission('QUERY_SUBMIT_DML');
 
   const listState = useListUrlState(URL_PARAMS);
   const ready = useDefaultView('queries', listState);
-  const { values, set } = listState;
+  const { values, set, reset } = listState;
   const { status, query_type: type, risk, datasource_id: datasource, q, from, to, page } = values;
 
   const filters = useMemo(
@@ -102,6 +103,10 @@ export function QueryListPage() {
       size: PAGE_SIZE,
     }),
     [status, type, datasource, values.application_name, from, to, page],
+  );
+
+  const isFiltered = !!(
+    status || type || risk || datasource || values.application_name || q || from || to
   );
 
   const listQuery = useQuery({
@@ -355,33 +360,31 @@ export function QueryListPage() {
         <ColumnChooser listKey="queries" columns={columnOptions} />
       </FilterBar>
       <PageBody flush>
-        {failure && (
-          <div className="u-p-4">
-            <LoadError
-              title={t('queries.list.load_error')}
-              error={failure.error}
-              onRetry={failure.retry}
-              retrying={failure.retrying}
-              testId="queries-load-error"
-            />
-          </div>
-        )}
-        {/* A failed refresh keeps the rows already loaded; without any, an empty table would claim
-            that there are no queries. */}
-        {(!failure || rows.length > 0) && (
-          <DataTable
-            rowKey="id"
-            skeleton={listQuery.isPending || pastEnd}
-            scroll={{ x: 'max-content' }}
-            dataSource={filtered}
-            columns={visible}
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={data?.total_elements ?? 0}
-            onPageChange={setPage}
-            onRowActivate={(record) => navigate(`/queries/${record.id}`)}
-          />
-        )}
+        <DataTable
+          rowKey="id"
+          skeleton={listQuery.isPending || pastEnd}
+          failure={failure}
+          errorTitle={t('queries.list.load_error')}
+          filtered={isFiltered}
+          onClearFilters={reset}
+          emptyTitle={t('queries.list.empty_title')}
+          emptyDescription={t('queries.list.empty_description')}
+          emptyAction={
+            canSubmit && (
+              <Button type="primary" onClick={() => navigate('/editor')}>
+                {t('queries.list.empty_action')}
+              </Button>
+            )
+          }
+          scroll={{ x: 'max-content' }}
+          dataSource={filtered}
+          columns={visible}
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={data?.total_elements ?? 0}
+          onPageChange={setPage}
+          onRowActivate={(record) => navigate(`/queries/${record.id}`)}
+        />
       </PageBody>
     </Page>
   );

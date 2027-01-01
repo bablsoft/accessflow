@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Input, Select, Skeleton, Tag } from 'antd';
+import { Button, Input, Select, Tag, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { DeploymentUnitOutlined, FundOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -7,8 +7,10 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
+import { docsUrl } from '@/config/docs';
 import { deploymentKeys, listDeploymentRequests } from '@/api/deploymentRequests';
 import { deploymentPipelineKeys, listDeploymentPipelines } from '@/api/deploymentPipelines';
 import {
@@ -51,6 +53,14 @@ export default function DeploymentListPage() {
   const [environment, setEnvironment] = useState('');
   const [version, setVersion] = useState('');
   const [page, setPage] = useState(0);
+  const isFiltered = status !== 'all' || pipeline !== 'all' || !!environment || !!version;
+  const clearFilters = () => {
+    setStatus('all');
+    setPipeline('all');
+    setEnvironment('');
+    setVersion('');
+    setPage(0);
+  };
 
   const filters = useMemo(
     () => ({
@@ -68,6 +78,7 @@ export default function DeploymentListPage() {
     queryKey: deploymentKeys.list(filters),
     queryFn: () => listDeploymentRequests(filters),
   });
+  const failure = useLoadFailure(listQuery);
 
   // /deployment-pipelines needs DEPLOYMENT_PIPELINE_MANAGE; everyone else builds the
   // pipeline filter from the names already present in the loaded rows.
@@ -301,28 +312,36 @@ export default function DeploymentListPage() {
         </span>
       </FilterBar>
       <PageBody flush>
-        {listQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<DeploymentRequest>
-            rowKey="id"
-            dataSource={rows}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('deploygov.deployments.empty')}
-            onRowActivate={(row) => navigate(`/deployments/${row.id}`)}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: listQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<DeploymentRequest>
+          rowKey="id"
+          skeleton={listQuery.isLoading}
+          failure={failure}
+          errorTitle={t('deploygov.deployments.loadError')}
+          filtered={isFiltered}
+          onClearFilters={clearFilters}
+          emptyTitle={t('deploygov.deployments.empty')}
+          emptyDescription={t('deploygov.deployments.emptyDescription')}
+          emptyAction={
+            <Typography.Link
+              href={docsUrl('guide-deployment-approval')}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t('deploygov.deployments.emptyDocs')}
+            </Typography.Link>
+          }
+          dataSource={rows}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          onRowActivate={(row) => navigate(`/deployments/${row.id}`)}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: listQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </PageBody>
     </Page>
   );

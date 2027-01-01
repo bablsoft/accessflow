@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { TriageShortcuts, useTriageKeys } from '@/components/review/triage';
 import '@/components/review/triage/triage.css';
 import { useTourOpen } from '@/components/tour/useTour';
@@ -111,6 +112,7 @@ export default function RequestGroupReviewQueuePage() {
     queryKey: requestGroupKeys.reviews(filters),
     queryFn: () => listPendingGroupReviews(filters),
   });
+  const failure = useLoadFailure(queueQuery);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ['request-groups', 'reviews'] });
@@ -220,35 +222,32 @@ export default function RequestGroupReviewQueuePage() {
         actions={<TriageShortcuts />}
       />
       <PageBody flush>
-        {queueQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<PendingGroupReview>
-            rowKey="request_group_id"
-            rowClassName={(row) =>
-              row.request_group_id === active?.request_group_id ? 'af-triage-row-active' : ''
-            }
-            dataSource={rows}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('requestGroups.reviews.empty')}
-            expandable={{
-              expandedRowRender: (record) => (
-                <ExpandedMembers groupId={record.request_group_id} />
-              ),
-            }}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: queueQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-          />
-        )}
+        <DataTable<PendingGroupReview>
+          rowKey="request_group_id"
+          skeleton={queueQuery.isLoading}
+          failure={failure}
+          errorTitle={t('reviews.load_error')}
+          emptyTitle={t('requestGroups.reviews.empty')}
+          emptyDescription={t('requestGroups.reviews.emptyDescription')}
+          rowClassName={(row) =>
+            row.request_group_id === active?.request_group_id ? 'af-triage-row-active' : ''
+          }
+          dataSource={rows}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          expandable={{
+            expandedRowRender: (record) => (
+              <ExpandedMembers groupId={record.request_group_id} />
+            ),
+          }}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: queueQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+        />
       </PageBody>
       <Modal
         open={decisionFor !== null}

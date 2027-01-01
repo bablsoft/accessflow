@@ -26,7 +26,7 @@ test('admin creates an OAuth2 client-credentials connector and test-connection f
   );
 
   // Open the create modal and pick the OAuth2 client-credentials auth method.
-  await page.getByRole('button', { name: /New connector/i }).click();
+  await page.getByRole('button', { name: /New connector/i }).first().click();
   await page.getByLabel('Name', { exact: true }).fill(CONNECTOR_NAME);
   await page.getByLabel('Base URL').fill(MOCK_BASE);
   await page.getByLabel('Auth method').click();

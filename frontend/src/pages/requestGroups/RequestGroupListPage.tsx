@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Input, Select, Skeleton } from 'antd';
+import { App, Button, Input, Select } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { RequestGroupStatusPill } from '@/components/common/RequestGroupStatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import {
@@ -36,6 +37,11 @@ export default function RequestGroupListPage() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<RequestGroupStatus | 'all'>('all');
   const [page, setPage] = useState(0);
+  const clearFilters = () => {
+    setQ('');
+    setStatus('all');
+    setPage(0);
+  };
 
   const filters = useMemo(
     () => ({
@@ -50,6 +56,7 @@ export default function RequestGroupListPage() {
     queryKey: requestGroupKeys.list(filters),
     queryFn: () => listRequestGroups(filters),
   });
+  const failure = useLoadFailure(groupsQuery);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: requestGroupKeys.lists() });
@@ -205,28 +212,32 @@ export default function RequestGroupListPage() {
         />
       </FilterBar>
       <PageBody flush>
-        {groupsQuery.isLoading ? (
-          <div className="u-p-4">
-            <Skeleton active paragraph={{ rows: 8 }} />
-          </div>
-        ) : (
-          <DataTable<RequestGroup>
-            rowKey="id"
-            dataSource={filtered}
-            columns={columns}
-            size="middle"
-            scroll={{ x: 'max-content' }}
-            emptyTitle={t('requestGroups.list.empty')}
-            pagination={{
-              current: page + 1,
-              pageSize: PAGE_SIZE,
-              total: groupsQuery.data?.total_elements ?? 0,
-              showSizeChanger: false,
-              onChange: (p) => setPage(p - 1),
-            }}
-            onRowActivate={(record) => navigate(`/request-groups/${record.id}`)}
-          />
-        )}
+        <DataTable<RequestGroup>
+          rowKey="id"
+          skeleton={groupsQuery.isLoading}
+          failure={failure}
+          errorTitle={t('requestGroups.list.loadError')}
+          filtered={!!q || status !== 'all'}
+          onClearFilters={clearFilters}
+          emptyTitle={t('requestGroups.list.empty')}
+          emptyDescription={t('requestGroups.list.emptyDescription')}
+          emptyAction={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/request-groups/new')}>
+              {t('requestGroups.list.newGroup')}
+            </Button>
+          }
+          dataSource={filtered}
+          columns={columns}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            current: page + 1,
+            pageSize: PAGE_SIZE,
+            total: groupsQuery.data?.total_elements ?? 0,
+            showSizeChanger: false,
+            onChange: (p) => setPage(p - 1),
+          }}
+          onRowActivate={(record) => navigate(`/request-groups/${record.id}`)}
+        />
       </PageBody>
     </Page>
   );

@@ -49,6 +49,13 @@
   margin-top: 10px;
 }
 
+.af-list-loading {
+  padding: var(--sp-4);
+}
+.af-list-error {
+  padding: var(--sp-4) 0;
+}
+
 .af-avatar {
   display: inline-flex;
   align-items: center;

@@ -1,12 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Skeleton } from 'antd';
-import { PlusOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
+import { PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Pill } from '@/components/common/Pill';
-import { EmptyState } from '@/components/common/EmptyState';
+import { ListState } from '@/components/common/ListState';
 import { FilterBar, Page, PageBody, StatusTag } from '@/components/layout';
 import './datasource-list.css';
 import { DatasourceFavoriteButton } from '@/components/datasources/DatasourceFavoriteButton';
@@ -14,6 +14,7 @@ import { DatasourceIcon } from '@/components/datasources/DatasourceIcon';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { listReviewPlans, reviewPlanKeys } from '@/api/reviewPlans';
 import { useDatasourceShortcuts } from '@/hooks/useDatasourceShortcuts';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { groupDatasources } from '@/utils/datasourceOrder';
 import { dbTypeLabel, sslModeLabel } from '@/utils/enumLabels';
 import type { Datasource, ReviewPlan } from '@/types/api';
@@ -27,6 +28,7 @@ export function DatasourceListPage() {
     queryKey: datasourceKeys.list({ size: 100 }),
     queryFn: () => listDatasources({ size: 100 }),
   });
+  const failure = useLoadFailure(datasourcesQuery);
   const reviewPlansQuery = useQuery({
     queryKey: reviewPlanKeys.lists(),
     queryFn: listReviewPlans,
@@ -77,28 +79,33 @@ export function DatasourceListPage() {
         </FilterBar.Count>
       </FilterBar>
       <PageBody>
-        {datasourcesQuery.isLoading && (
-          <div className="af-ds-grid" aria-busy="true">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="af-ds-card">
-                <Skeleton active avatar={{ shape: 'square' }} paragraph={{ rows: 3 }} />
-              </div>
-            ))}
-          </div>
-        )}
-        {datasourcesQuery.isError && (
-          <EmptyState
-            icon={<WarningOutlined />}
-            title={t('datasources.list.error')}
-            action={
-              <Button onClick={() => void datasourcesQuery.refetch()}>{t('common.retry')}</Button>
-            }
-          />
-        )}
-        {datasourcesQuery.isSuccess && filtered.length === 0 && (
-          <EmptyState title={t('datasources.list.empty')} />
-        )}
-        {filtered.length > 0 && (
+        <ListState
+          loading={datasourcesQuery.isLoading}
+          skeleton={
+            <div className="af-ds-grid">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="af-ds-card">
+                  <Skeleton active avatar={{ shape: 'square' }} paragraph={{ rows: 3 }} />
+                </div>
+              ))}
+            </div>
+          }
+          failure={failure}
+          errorTitle={t('datasources.list.error')}
+          empty={filtered.length === 0}
+          filtered={!!q}
+          onClearFilters={() => setQ('')}
+          emptyTitle={t('datasources.list.empty')}
+          emptyAction={
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => navigate('/datasources/new')}
+            >
+              {t('datasources.list.add_button')}
+            </Button>
+          }
+        >
           <div className="af-ds-grid">
             {filtered.map((ds) => (
               <DsCard
@@ -118,7 +125,7 @@ export function DatasourceListPage() {
               />
             ))}
           </div>
-        )}
+        </ListState>
       </PageBody>
     </Page>
   );

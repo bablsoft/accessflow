@@ -186,7 +186,7 @@ describe('QueryListPage (#1506)', () => {
   });
 
   describe('when the list cannot be loaded (#1511)', () => {
-    const loadError = () => screen.findByTestId('queries-load-error');
+    const loadError = () => screen.findByTestId('list-load-error');
 
     it('says so with the server detail instead of showing an empty list, and retries', async () => {
       listQueriesMock.mockRejectedValueOnce(serverError('The replica is down'));
@@ -200,7 +200,7 @@ describe('QueryListPage (#1506)', () => {
 
       fireEvent.click(within(block).getByText('Retry'));
       expect(await screen.findByText('aaaaaaaa')).toBeInTheDocument();
-      expect(screen.queryByTestId('queries-load-error')).toBeNull();
+      expect(screen.queryByTestId('list-load-error')).toBeNull();
     });
 
     it('keeps the error, not a skeleton, while an event reads the list again', async () => {

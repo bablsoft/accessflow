@@ -104,7 +104,7 @@ describe('DatasourceListPage', () => {
     expect(await screen.findByText('abcdef12')).toBeInTheDocument();
   });
 
-  it('filters by name and shows the empty state when nothing matches', async () => {
+  it('filters by name and offers to clear a search that matches nothing', async () => {
     listDatasourcesMock.mockResolvedValue(page([ds({}), ds({ id: 'ds-2', name: 'legacy' })]));
     renderPage();
     await screen.findByText('orders-prod');
@@ -113,7 +113,10 @@ describe('DatasourceListPage', () => {
     expect(screen.queryByText('orders-prod')).toBeNull();
     expect(screen.getByText('legacy')).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'zzz' } });
-    expect(screen.getByText('No datasources yet — add one to get started.')).toBeInTheDocument();
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+    expect(screen.queryByText('No datasources yet — add one to get started.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('orders-prod')).toBeInTheDocument();
   });
 
   describe('favourites (#1499)', () => {
