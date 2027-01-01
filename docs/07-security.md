@@ -597,6 +597,13 @@ export is not always an exact copy of the stored cells: text a spreadsheet could
 is delivered with a single quote in front — see
 [CSV exports opened in a spreadsheet](#csv-exports-opened-in-a-spreadsheet).
 
+The results grid can copy to the clipboard (#1500). Copying a whole row or column is offered only when
+the export decision allows an export without a watermark or a row cap, and only for the rows of the page on
+screen; a single cell can always be copied. Unlike a CSV export, copied text is not guarded against being
+read as a formula by a spreadsheet: it is exactly what the table shows. This keeps the grid consistent with the export policy, but it is
+**not a DLP control and not an audited egress**: the values are already in the browser, text can still be
+selected by hand, and no audit row is written.
+
 **SIEM & WORM audit streaming (#628):** `AUDIT_SINK_MANAGE` gates the external-audit-sink CRUD and
 test endpoints (`/api/v1/admin/audit-sinks`,
 `@PreAuthorize("hasAuthority('PERM_AUDIT_SINK_MANAGE')")`); it sits in the `COMPLIANCE` group and is

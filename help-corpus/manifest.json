@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "de6465212ab2",
-  "generatedAt": "2027-01-01T13:04:22.560Z",
-  "sourceCommit": "56f6dcfe4e1eca5d8e7690a231f27771dc2ae5ff",
-  "chunkCount": 737,
-  "sha256": "de6465212ab276881f765acf4c180f0940abc64feb717b9af9d7f8873382c928",
+  "corpusVersion": "577612a16804",
+  "generatedAt": "2027-01-01T14:29:21.916Z",
+  "sourceCommit": "de95d2cc4834423106488de07ce866ba46757902",
+  "chunkCount": 738,
+  "sha256": "577612a16804e90fec2195b2e9816be5b7c7b86319cb109ef7561c208525bb32",
   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
   "sources": [
     {
@@ -380,8 +380,8 @@
       "title": "End-user workflows",
       "url": "https://accessflow.io/docs/workflows/",
       "section": "Reference",
-      "chunks": 15,
-      "sha256": "8342dd0537008557ae893d7943808c1ea0f0db0017a3bf739bbc7de114d206db"
+      "chunks": 16,
+      "sha256": "b474ff1850680a911b13f143958116e5c4daa70c509894b927b97946f34f8a50"
     },
     {
       "path": "website/features/api-access-governance/index.html",
@@ -453,7 +453,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 12,
-      "sha256": "fec130f3482d0f580770721e6cf8a51c661c4d1f181974102a72451be273def3"
+      "sha256": "d0f3aba5f3021a399e8f05233100d736b53690d96bb04fca61715b76198055f5"
     }
   ]
 }

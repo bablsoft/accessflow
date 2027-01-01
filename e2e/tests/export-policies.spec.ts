@@ -187,6 +187,16 @@ test.describe.serial('result-export governance (#626)', () => {
     const button = page.getByRole('button', { name: /PII/ });
     await expect(button).toBeVisible({ timeout: 15_000 });
     await expect(button).toBeDisabled();
+
+    // Copying a whole row or column follows the same decision; a single cell can still be copied.
+    await page.locator('.af-result-grid td[data-grid-cell]').first().click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Copy cell' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Copy (row|column)/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Copy row' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Options for column email' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Pin to the left' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Copy column' })).toHaveCount(0);
   });
 
   // ── 4. Admin configures an export policy through the Export policy tab ────

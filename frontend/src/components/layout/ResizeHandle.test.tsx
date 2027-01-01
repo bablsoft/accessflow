@@ -102,4 +102,12 @@ describe('ResizeHandle', () => {
     fireEvent.doubleClick(handle);
     expect(onChange).toHaveBeenLastCalledWith(240);
   });
+
+  it('lets the owner decide what a double-click restores', () => {
+    const onReset = vi.fn();
+    const { handle, onChange } = setup({ onReset });
+    fireEvent.doubleClick(handle);
+    expect(onReset).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
