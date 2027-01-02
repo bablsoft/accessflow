@@ -287,7 +287,8 @@
             logins, query submissions and decisions, datasource changes, channel edits. It's your
             answer to "who did what, when" for security reviews and compliance. Records are
             append-only and cryptographically chained, so a deleted or altered entry is detectable
-            after the fact. It never holds the data a query returned or changed.
+            after the fact. It does not contain query results or the row values kept by the
+            <a href="#cfg-change-ledger">data change ledger</a>.
           </p>
           <h3>What makes the AccessFlow audit log tamper-evident?</h3>
           <p>
@@ -477,8 +478,8 @@
           <p>
             It works on <strong>PostgreSQL, MySQL and MariaDB</strong>, for queries run through
             AccessFlow, including scheduled, recurring and emergency (break-glass) runs. It is
-            <strong>off by default</strong>, because turning it on makes AccessFlow store data from your
-            database that it otherwise does not keep.
+            <strong>off by default</strong>, because turning it on makes AccessFlow store the
+            values of changed rows, which it otherwise does not keep.
           </p>
           <p>
             <strong>Configure it.</strong> Open the datasource's settings and choose the
@@ -488,7 +489,7 @@
             only <code>ADMIN</code> has them. There are four settings:
           </p>
           <div class="docs-table-wrap">
-            <table class="docs-table">
+            <table class="docs-table compare-table">
               <thead>
                 <tr><th>Setting</th><th>Default</th><th>What it does</th></tr>
               </thead>
@@ -510,9 +511,11 @@
           <h3 id="cfg-change-ledger-limits">What cannot be recorded, and what happens then</h3>
           <p>The ledger cannot record a change when:</p>
           <ul>
-            <li><strong>It is not clear from the query which rows change.</strong> That covers a query that
-              uses more than one table (a join, <code>FROM</code> or <code>USING</code>), <code>WITH</code> or
-              <code>LIMIT</code>, and on MySQL and MariaDB a change made through a view.</li>
+            <li><strong>It is not clear from the query which rows change.</strong> That covers an
+              <code>UPDATE</code> or <code>DELETE</code> that joins tables (<code>JOIN</code>,
+              <code>UPDATE … FROM</code> or <code>DELETE … USING</code>) or uses <code>WITH</code> or
+              <code>LIMIT</code>, and on MySQL and MariaDB a change made through a view. A subquery in the
+              <code>WHERE</code> is fine when the table has a primary key.</li>
             <li><strong>It may insert or update.</strong> <code>INSERT … ON CONFLICT DO UPDATE</code>,
               <code>INSERT … ON DUPLICATE KEY UPDATE</code>, <code>REPLACE</code> and <code>MERGE</code>.</li>
             <li><strong>It is too big.</strong> More rows than the row limit, or more data than
@@ -520,22 +523,25 @@
             <li><strong>The table cannot undo a change,</strong> such as a MyISAM table on MySQL.</li>
             <li><strong>It is part of a <a href="/docs/workflows/#flow-request-groups">grouped
               request</a>,</strong> which includes promoting a schema change set.</li>
-            <li><strong>The rows cannot be read or matched.</strong> For example, a trigger changed them
-              again, or the <code>WHERE</code> can pick different rows each time and the table has no
-              primary key.</li>
+            <li><strong>The rows cannot be read or matched.</strong> For example, the database user
+              lacks a privilege, a trigger changed the primary key of an updated row or kept a row that was
+              to be deleted, or the <code>WHERE</code> can pick different rows each time and the table has
+              no primary key. A trigger that only sets another column, such as an
+              <code>updated_at</code> date, is not a problem.</li>
           </ul>
           <p>
             With <em>Refuse changes that cannot be recorded</em> <strong>on</strong>, such a change does
             not happen. If the wording of the query already shows the problem, it is refused when it is
             submitted, so nobody reviews it for nothing. Otherwise it fails when it runs, and the
-            database is left as it was. This can stop queries that work today, so try the ledger on a
-            test datasource first. With the setting <strong>off</strong>, the change runs, and the query
+            database is left as it was. Emergency (break-glass) queries are refused as well, but
+            only when they run. This can stop queries that work today, so try the ledger on a test
+            datasource first. With the setting <strong>off</strong>, the change runs, and the query
             page lists it with the reason but without values.
           </p>
           <p>
             <strong>Some changes are never recorded or listed,</strong> whatever the settings: a plain
             <code>INSERT</code>, stored procedure calls, <code>TRUNCATE</code> and other schema changes,
-            rows changed by a trigger or a foreign-key cascade, the deletions of
+            other rows changed by a trigger or a foreign-key cascade, the changes made by
             <a href="#cfg-lifecycle">retention rules and right-to-erasure requests</a>, and anything done
             to the database outside AccessFlow.
           </p>
@@ -543,16 +549,17 @@
             <strong>Values after an update need a primary key.</strong> If the table has none, or the
             query changed it, only the values from before are kept.
           </p>
-          <h3 id="cfg-change-ledger-access">Who can see the values</h3>
+          <h3 id="cfg-change-ledger-access">Who can see recorded values</h3>
           <p>
             Recorded changes appear under <em>Changed data</em> on the query's page. Everyone who can open
-            the query sees which table changed, how and in how many rows. The values themselves are for two
-            groups:
+            the query sees which table changed, how and in how many rows. A change marked <em>Not
+            confirmed</em> may or may not have been applied: AccessFlow lost contact before the database
+            confirmed it. The values themselves are for two groups:
           </p>
           <ul>
             <li><strong>The person who submitted the query,</strong> as long as they can read the
               datasource. They get no more than a query would give them: their
-              <a href="/docs/configuration/datasources/#cfg-datasources">row limit</a> applies, and what
+              <a href="/docs/configuration/datasources/#cfg-row-limits">row limit</a> applies, and what
               they open counts towards their
               <a href="/docs/configuration/datasources/#cfg-data-budgets">data budget</a>.</li>
             <li><strong>Query administrators</strong> (the <code>QUERY_ADMIN</code> permission). Every page
@@ -563,7 +570,7 @@
             <strong>Masked columns stay masked.</strong> A column that is masked for the person who
             submitted the query is masked before it is stored, so nobody can look up its real value in the
             ledger later, administrators included. A
-            <a href="/docs/configuration/datasources/#cfg-datasources">denied column</a> is left out of
+            <a href="/docs/configuration/datasources/#cfg-denied-columns">denied column</a> is left out of
             the record completely. Stored values are encrypted with your <code>ENCRYPTION_KEY</code>; the
             table name, column names and row count are not.
           </p>

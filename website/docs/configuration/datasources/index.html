@@ -390,7 +390,7 @@
             <li><strong>Works on every datasource type.</strong> Denied schemas and tables apply to relational, NoSQL and warehouse datasources alike. On datasources whose objects have no schema — MongoDB collections, DynamoDB tables, Redis keys — a denied schema refuses every query, so use denied tables there. A denial can only catch the tables AccessFlow sees in the query. A MongoDB aggregation is checked for every collection it joins with <code>$lookup</code>, <code>$unionWith</code> or <code>$graphLookup</code>. A query that can reach something it does not name — a MongoDB join whose collection is not written as a plain name, a Neo4j <code>MATCH (n)</code> with no label, a Redis <code>KEYS *</code> — is refused for a user who has any denied or allowed tables. A limit that remains: a Neo4j query is checked by the labels it names, not by other labels the same nodes carry. The allowed lists work the same way.</li>
             <li><strong>Removing a grant can widen access.</strong> A denial belongs to the grant that carries it. Revoke that grant, let it expire, or revoke it in an access review, and its denial goes with it — another grant the user still holds may then let them reach the table. Check the user's other grants first.</li>
           </ul>
-          <p>
+          <p id="cfg-denied-columns">
             <strong>Denied columns — block instead of mask.</strong> A restricted column can still be queried; only its value is hidden. For a column that must never be read at all, list it under <em>Denied columns</em> as <code>table.column</code> or <code>schema.table.column</code>. A query that uses it is refused before it runs:
           </p>
           <ul>
@@ -530,7 +530,7 @@
             those queries are listed as <em>unclassifiable</em> rather than counted as unaffected.
             Simulating is always optional; nothing blocks you from saving.
           </div>
-          <p>
+          <p id="cfg-row-limits">
             <strong>Row limits.</strong> The datasource <em>Row limits</em> tab caps how many rows a
             query may return when it reads a particular table, so two tables on the same database
             can have different limits and one team can be held tighter than another on the same
