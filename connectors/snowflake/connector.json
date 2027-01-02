@@ -13,7 +13,7 @@
   "bundled": false,
   "driver": {
     "type": "url",
-    "url": "https://bablsoft.github.io/accessflow/engines/accessflow-engine-snowflake-1.0.17-all.jar",
+    "url": "https://github.com/bablsoft/accessflow/releases/download/engine-snowflake-1.0.17/accessflow-engine-snowflake-1.0.17-all.jar",
     "fileName": "accessflow-engine-snowflake-1.0.17-all.jar",
     "sha256": "e729de354405525988f74652da8eadafc759eb5153ed332056dd180e93782069"
   }

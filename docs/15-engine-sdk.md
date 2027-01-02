@@ -164,21 +164,22 @@ Automation discovers plugins by looping `engines/*/` — zero workflow edits per
   `engines/*/`, then runs [`.github/scripts/check-engine-pins.mjs`](../.github/scripts/check-engine-pins.mjs),
   which compares each built `engines/<id>/target/*-all.jar` against
   `connectors/<id>/connector.json` → `driver.sha256` + `driver.fileName` and **fails on drift**.
-  It also fails any jar over **95 MiB**: the release pushes the jars to `gh-pages`, and GitHub
-  rejects any file over 100 MiB, so a dependency bump that crosses the line fails on its own PR
-  instead of at release time. Trim the shade (see `engines/snowflake/README.md`) rather than
-  raising the ceiling.
 - **Release** (`release.yml`): the `prepare` job rebuilds every plugin and re-verifies the pins,
-  then hands the jars to the `publish` job as an `engine-jars` artifact (so the published bytes are
-  exactly the ones the pin check approved, never a rebuild). `publish` uploads all `*-all.jar`
-  files to the `gh-pages` branch under `engines/`, where fresh installs download them.
+  then hands the jars to the `engine-releases` job as an `engine-jars` artifact (so the published
+  bytes are exactly the ones the pin check approved, never a rebuild). That job runs
+  [`publish-engine-releases.mjs`](../.github/scripts/publish-engine-releases.mjs), which publishes
+  each engine version that is not out yet as the asset of its own GitHub Release, tagged
+  `engine-<engine>-<version>`. It finishes before the images are built, so no backend image points at
+  a jar that does not exist. Releases are immutable: different bytes under a published version fail
+  the release, and the only fix is a version bump.
 
 When the engine changes — or a `core.api` type it compiles against changes bytecode — the hash
 moves. The re-pin loop, in one PR:
 
 1. Bump `<version>` in `engines/<id>/pom.xml`.
 2. `mvn clean package`, then `shasum -a 256 engines/<id>/target/*-all.jar`.
-3. Update `url`, `fileName`, `sha256` in `connectors/<id>/connector.json`.
+3. Update `url`, `fileName`, `sha256` in `connectors/<id>/connector.json`. The version appears twice
+   in the `url` — in the release tag and in the file name; `validate-connectors.mjs` checks both.
 
 ## Test bar
 

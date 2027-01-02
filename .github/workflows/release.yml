@@ -12,14 +12,15 @@ permissions:
   contents: write
   packages: write
 
-# The release is split into four jobs so the two multi-arch image builds — by far the
+# The release is split into jobs so the two multi-arch image builds — by far the
 # longest steps, and independent of each other — run on separate runners in parallel:
 #
-#   prepare ──┬── backend-image ──┬── publish
-#             └── frontend-image ─┘
+#   prepare ── engine-releases ──┬── backend-image ──┬── publish ── pages
+#                                └── frontend-image ─┘
 #
-# `prepare` pushes the vX.Y.Z tag, so both image jobs and `publish` check that tag out
-# and see the bumped pom.xml / package.json without redoing the bump.
+# `prepare` pushes the vX.Y.Z tag, so the later jobs check that tag out and see the bumped
+# pom.xml / package.json without redoing the bump. The engine jars are published before any
+# image, because the backend image bundles the manifests that point at them.
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -95,7 +96,14 @@ jobs:
           mkdir -p .engines-artifacts
           cp engines/*/target/*-all.jar .engines-artifacts/
 
-      # The jars are handed to `publish` (which uploads them to gh-pages) rather than
+      # A published engine version can never be replaced. Finding out here that a changed jar kept
+      # its old version costs nothing; after the tag push below, someone has to delete the tag.
+      - name: Check the engine jars against what is already published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/publish-engine-releases.mjs --jars .engines-artifacts --dry-run
+
+      # The jars are handed to `engine-releases` (which publishes them) rather than
       # rebuilt there — the pin check above already proved they are the pinned bytes.
       # include-hidden-files is REQUIRED: upload-artifact has defaulted it to false since
       # v4.4.0 and drops every path with a dot-prefixed segment. The staging dir is
@@ -162,8 +170,33 @@ jobs:
           echo "tag=${PREV}" >> "$GITHUB_OUTPUT"
           echo "Previous tag resolved to: ${PREV:-<none>}"
 
-  backend-image:
+  # Each engine plugin version is a GitHub Release of its own (issue #1880), which is where its
+  # connector manifest points. Versions that are already published are skipped.
+  engine-releases:
     needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+
+      - name: Download engine plugin jars
+        uses: actions/download-artifact@v8
+        with:
+          name: engine-jars
+          path: .engines-artifacts
+
+      - name: Publish engine plugin releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/publish-engine-releases.mjs \
+            --jars .engines-artifacts --target "$(git rev-parse HEAD)"
+
+  backend-image:
+    needs: [prepare, engine-releases]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -192,7 +225,7 @@ jobs:
           tags: ${{ needs.prepare.outputs.backend_tags }}
 
   frontend-image:
-    needs: prepare
+    needs: [prepare, engine-releases]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -227,12 +260,6 @@ jobs:
         with:
           ref: v${{ inputs.version }}
           fetch-depth: 0
-
-      - name: Download engine plugin jars
-        uses: actions/download-artifact@v8
-        with:
-          name: engine-jars
-          path: .engines-artifacts
 
       - name: Create GitHub Release with auto-generated notes
         uses: softprops/action-gh-release@v3
@@ -281,9 +308,8 @@ jobs:
           helm package charts/accessflow --destination .cr-release-packages
 
       # Connector catalog artifacts (issue #334). Published to gh-pages alongside
-      # the Helm chart — GitHub Release asset uploads are blocked by the repo's
-      # immutable-releases policy (see the chart publish step below), so the
-      # bundle + index ride the same mechanism that already works.
+      # the Helm chart: the index is a stable URL that moves with every GA release,
+      # which an immutable release asset cannot do.
       - name: Build connectors artifacts
         env:
           VERSION: ${{ inputs.version }}
@@ -332,9 +358,9 @@ jobs:
             > .help-corpus-artifacts/help-corpus-index.json
 
       # We publish the chart to gh-pages directly (chart-releaser-action couples
-      # this with a GitHub release asset upload, which fails under the repo's
-      # immutable-releases policy). Plain `helm repo index` + `git push` is
-      # enough for `helm repo add` consumers; release artefacts stay container-only.
+      # this with adding an asset to an already published GitHub release, which the
+      # repo's immutable-releases policy rejects). Plain `helm repo index` + `git push`
+      # is enough for `helm repo add` consumers.
       - name: Publish chart to gh-pages
         env:
           REPO_OWNER: ${{ github.repository_owner }}
@@ -363,11 +389,6 @@ jobs:
           if [ "${{ needs.prepare.outputs.prerelease }}" = "false" ]; then
             cp .help-corpus-artifacts/help-corpus-index.json /tmp/gh-pages/help-corpus/help-corpus-index.json
           fi
-          # Engine plugin jars (issues #414/#418): each engine's connector manifest points
-          # fresh installs at this URL. Idempotent — the reproducible builds re-upload
-          # byte-identical content when a plugin version didn't change.
-          mkdir -p /tmp/gh-pages/engines
-          cp .engines-artifacts/*-all.jar /tmp/gh-pages/engines/
           if [ -f /tmp/gh-pages/index.yaml ]; then
             helm repo index /tmp/gh-pages --url "https://${REPO_OWNER}.github.io/accessflow" --merge /tmp/gh-pages/index.yaml
           else
@@ -379,3 +400,12 @@ jobs:
               -c user.name='github-actions[bot]' \
               commit -m "Release accessflow-${VERSION}"
           git push origin HEAD:gh-pages
+
+  # The push above was made with GITHUB_TOKEN, which never triggers a workflow.
+  pages:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

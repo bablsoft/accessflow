@@ -67,8 +67,7 @@ Snowflake driver is itself a self-contained fat jar that already relocates its t
 dependencies under `net/snowflake/client/jdbc/internal/*`, so nothing can collide across the
 classloader boundary. The whitelist also keeps the host's provided Spring tree out of the JAR.
 
-The driver is **trimmed** to keep the JAR under GitHub's 100 MiB per-file limit (the release
-publishes it to the `gh-pages` branch): the shade drops the driver's gRPC xDS stack and the
+The driver is **trimmed** to keep the download small: the shade drops the driver's gRPC xDS stack and the
 `google-c2p` resolver (`grpc/googleapis`) built on it — only Google Cloud Storage's opt-in
 gRPC/DirectPath transport uses them; the driver's GCS stage client uses the HTTP transport — and
 the Windows/AIX Netty, Conscrypt and `minicore` natives (`minicore` is optional telemetry, so it is
@@ -77,7 +76,7 @@ replaced by trimmed copies in `src/main/resources/META-INF/services/` (the upstr
 `grpc.xds.*` and `grpc.googleapis.*` entries). The shaded-jar IT fails if a class's bytecode names
 a dropped package by its internal (slash) name, or a listed provider is missing; the two kept
 classes that name xDS reflectively (`AltsProtocolNegotiator`, `AdminInterface`) already tolerate
-its absence. `check-engine-pins.mjs` fails any engine JAR over 95 MiB.
+its absence.
 
 **Results are fetched as JSON, not Arrow.** `SnowflakeConnectionFactory` sets the session parameter
 `JDBC_QUERY_RESULT_FORMAT=JSON` on every connection. The driver's default, Arrow, cannot
@@ -105,8 +104,8 @@ fixed), so the shaded JAR's SHA-256 is stable for a given source tree and JDK li
 `connectors/snowflake/connector.json` pins it:
 
 - CI (the `engines` job) rebuilds the JAR and **fails on pin drift**.
-- The release workflow re-verifies the pin and publishes the JAR to the `gh-pages` branch under
-  `engines/`, where fresh installs download it from.
+- The release workflow re-verifies the pin and publishes the JAR as the asset of its own GitHub
+  Release, `engine-snowflake-<version>`, where fresh installs download it from.
 
 When you change the engine — or a `core.api` type it compiles against changes its bytecode — the
 shaded JAR's hash changes. The loop is:

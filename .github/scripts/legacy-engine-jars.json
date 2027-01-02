@@ -1,0 +1,114 @@
+{
+  "comment": "Engine jars still served at https://bablsoft.github.io/accessflow/engines/ for AccessFlow v2.8.0 to v2.11.0-beta.1, whose built-in connector manifests point there (issue #1880). pages.yml adds them to the site from the engines-archive release. Frozen: newer engine versions are release assets only. Never add a jar; the list can only shrink.",
+  "archiveRelease": "engines-archive",
+  "jars": [
+    {
+      "fileName": "accessflow-engine-bigquery-1.0.14-all.jar",
+      "sha256": "b2b1e279e103ac2aaebc3046ee2639e6c46ea64a2d482ebae0274a37537a23ee"
+    },
+    {
+      "fileName": "accessflow-engine-bigquery-1.0.3-all.jar",
+      "sha256": "7a42769a5bd70098c1e4856160c034d5c65ca520e9327521d079a435b39c5d72"
+    },
+    {
+      "fileName": "accessflow-engine-cassandra-1.0.10-all.jar",
+      "sha256": "7502790dd5e43720b86c77d2f737126cb9423d6b7385036f3c5303c0d521fadc"
+    },
+    {
+      "fileName": "accessflow-engine-cassandra-1.0.2-all.jar",
+      "sha256": "5ffb3c2ed81ff5609c838ed21ea049559786878385eb80ee67258102bbeeee3d"
+    },
+    {
+      "fileName": "accessflow-engine-couchbase-1.0.10-all.jar",
+      "sha256": "2a9659072df0fc99ebdddc4f7de09d837fd4cf66000b60a9be7983c1dcdf52b1"
+    },
+    {
+      "fileName": "accessflow-engine-couchbase-1.0.20-all.jar",
+      "sha256": "d6981c8932e26431d15772506c30f92f450ad43eff4326977297cdc2bd290568"
+    },
+    {
+      "fileName": "accessflow-engine-couchbase-1.0.9-all.jar",
+      "sha256": "096ba04ff49b92d912b8af10a730f055343cd6e8453d1f2624c9a30f885fecff"
+    },
+    {
+      "fileName": "accessflow-engine-databricks-1.0.15-all.jar",
+      "sha256": "44e3bba7169c1905d4945c4e61189371d3d61abd82cbf393ad099473249d6f42"
+    },
+    {
+      "fileName": "accessflow-engine-databricks-1.0.5-all.jar",
+      "sha256": "de1035b1791719e195885529d7765a2004e07d0da8ed3ed881507361aa6d335d"
+    },
+    {
+      "fileName": "accessflow-engine-dynamodb-1.0.11-all.jar",
+      "sha256": "5699420df4aef210a41a5d545c4a5018bd2f390ba5a28cb1bda5272f469dea86"
+    },
+    {
+      "fileName": "accessflow-engine-dynamodb-1.0.5-all.jar",
+      "sha256": "34fdc07016ee9ca7b9d157b69d33fe441eb6fa36b62109edca14afe3c45ffc9d"
+    },
+    {
+      "fileName": "accessflow-engine-elasticsearch-1.0.15-all.jar",
+      "sha256": "7497b315140e107694e43a98783f7f828d138d226d9089288c0417b5bed7c140"
+    },
+    {
+      "fileName": "accessflow-engine-elasticsearch-1.0.9-all.jar",
+      "sha256": "0527c40c25b9b38f3a2a4e40584ab43fb78b539a643a6adacdeaf87454e17354"
+    },
+    {
+      "fileName": "accessflow-engine-mongodb-1.0.11-all.jar",
+      "sha256": "d96c9362cc32b84945d68e654448ea6893d9957c1e917228105552f7c74abd7a"
+    },
+    {
+      "fileName": "accessflow-engine-mongodb-1.0.12-all.jar",
+      "sha256": "0b8b47bffdbb825d5d840e6e7c08df51f7c821b6a3852bf03e4cc92223279dda"
+    },
+    {
+      "fileName": "accessflow-engine-mongodb-1.0.13-all.jar",
+      "sha256": "2d97f5cf616bfa29ffac12b3b33f6a3d6879c9859cd5681efbfc4355ead05f90"
+    },
+    {
+      "fileName": "accessflow-engine-mongodb-1.0.14-all.jar",
+      "sha256": "e9e388cacd26ac7ce3f9a09fd90ba86dc75f0563f51525d747f56e332d037ce9"
+    },
+    {
+      "fileName": "accessflow-engine-mongodb-1.0.18-all.jar",
+      "sha256": "1eefcda37612b2e76bbbf257bd76f7f69a67541ad1aad764dd38ee34c4c675d5"
+    },
+    {
+      "fileName": "accessflow-engine-neo4j-1.0.12-all.jar",
+      "sha256": "690efbd7e7d2dd0b880e5c91b5460f70c29df53dc9e18ed648b8289edabf3093"
+    },
+    {
+      "fileName": "accessflow-engine-neo4j-1.0.6-all.jar",
+      "sha256": "104020f7bb67115a0a3af7fb563efae5d8b4d4f24fabd7eae9a1d41431b8f2d5"
+    },
+    {
+      "fileName": "accessflow-engine-neo4j-1.0.7-all.jar",
+      "sha256": "d51d460fdac4fea65696fecc6ace42d5d167d4a4aa5ccb1000c77b29f4d17867"
+    },
+    {
+      "fileName": "accessflow-engine-redis-1.0.3-all.jar",
+      "sha256": "de58518bf38d38ddda39ad783f4b2573258392591521a307c8406b7ef10148c7"
+    },
+    {
+      "fileName": "accessflow-engine-redis-1.0.6-all.jar",
+      "sha256": "3d7145c1f49c3a687cd399b501fc3b41fb60eb52b7d61159e2501259fb6f6946"
+    },
+    {
+      "fileName": "accessflow-engine-snowflake-1.0.17-all.jar",
+      "sha256": "e729de354405525988f74652da8eadafc759eb5153ed332056dd180e93782069"
+    },
+    {
+      "fileName": "accessflow-engine-snowflake-1.0.5-all.jar",
+      "sha256": "73fbaf14a7fdc7147d5cf09cbe484717e48714129c9e5924585f479bcc0cb941"
+    },
+    {
+      "fileName": "accessflow-engine-snowflake-1.0.6-all.jar",
+      "sha256": "42ea70d6382e18a9a072e1ff13b02b96bf1a6fac83218edea31ef8c6f887545f"
+    },
+    {
+      "fileName": "accessflow-engine-snowflake-1.0.7-all.jar",
+      "sha256": "f044e7139c4ca9310b666a757fbddce436c46103b226f1157905dfdd5db7b2eb"
+    }
+  ]
+}

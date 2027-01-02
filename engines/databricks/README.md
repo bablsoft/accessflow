@@ -107,8 +107,8 @@ fixed), so the shaded JAR's SHA-256 is stable for a given source tree and JDK li
 `connectors/databricks/connector.json` pins it:
 
 - CI (the `engines` job) rebuilds the JAR and **fails on pin drift**.
-- The release workflow re-verifies the pin and publishes the JAR to the `gh-pages` branch under
-  `engines/`, where fresh installs download it from.
+- The release workflow re-verifies the pin and publishes the JAR as the asset of its own GitHub
+  Release, `engine-databricks-<version>`, where fresh installs download it from.
 
 When you change the engine — or a `core.api` type it compiles against changes bytecode — the loop:
 

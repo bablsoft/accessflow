@@ -4,10 +4,12 @@
 //   - each connectors/<id>/connector.json parses and its `id` equals the folder name
 //   - required fields are present; dbType/sslMode are in the allowed sets
 //   - non-bundled connectors declare a maven|url driver with a 64-hex sha256
+//   - an engine plugin's url is the GitHub Release asset the release workflow publishes
 //   - the referenced logo file exists in the connector folder
 // Exits non-zero (listing every problem) when anything is off.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { engineReleaseProblem, isEngineJar } from './engine-release-url.mjs';
 
 const ROOT = path.resolve(process.cwd(), 'connectors');
 const DB_TYPES = ['POSTGRESQL', 'MYSQL', 'MARIADB', 'ORACLE', 'MSSQL', 'CUSTOM', 'MONGODB', 'COUCHBASE', 'REDIS', 'CASSANDRA', 'SCYLLADB', 'ELASTICSEARCH', 'OPENSEARCH', 'DYNAMODB', 'NEO4J', 'SNOWFLAKE', 'BIGQUERY', 'DATABRICKS'];
@@ -72,6 +74,11 @@ for (const folder of entries) {
     } else if (d.type === 'url') {
       if (!d.url || !d.fileName) fail(folder, 'url driver requires url/fileName');
       if (!SHA256.test(d.sha256 ?? '')) fail(folder, 'url driver sha256 must be 64 hex chars');
+      // Every engine-managed connector downloads an AccessFlow engine plugin.
+      if (isEngineManaged || isEngineJar(d.fileName)) {
+        const problem = engineReleaseProblem(d);
+        if (problem) fail(folder, problem);
+      }
     } else {
       fail(folder, `driver.type "${d.type}" must be "maven" or "url"`);
     }
