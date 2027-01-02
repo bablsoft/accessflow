@@ -275,6 +275,7 @@ describe('buildHelpMenuItems', () => {
     welcomeAvailable = false,
     tours: TourDef[] = [],
     pathname = '/queries',
+    characterShortcuts = true,
   ) =>
     buildHelpMenuItems({
       t,
@@ -285,6 +286,7 @@ describe('buildHelpMenuItems', () => {
       pathname,
       startTour,
       openWhatsNew,
+      characterShortcuts,
       openShortcuts: vi.fn(),
       openAssistant: vi.fn(),
     });
@@ -304,6 +306,13 @@ describe('buildHelpMenuItems', () => {
       'shortcuts',
       'assistant',
     ]);
+  });
+
+  it('shows the ? only while single-key shortcuts are on', () => {
+    const extra = (on: boolean) =>
+      build(false, false, [], '/queries', on).find((item) => item?.key === 'shortcuts');
+    expect(extra(true)).toHaveProperty('extra', expect.anything());
+    expect(extra(false)).toHaveProperty('extra', false);
   });
 
   it('lists the tours after the welcome card, the one of this page first', () => {

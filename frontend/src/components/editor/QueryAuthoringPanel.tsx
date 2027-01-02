@@ -155,6 +155,8 @@ export function QueryAuthoringPanel({
               <TextToSqlBar datasourceId={ds.id} onGenerated={authoring.applyGenerated} />
             )}
             <SqlEditor
+              ariaLabel={t('editor.sql_label')}
+              showTabHint
               value={sql}
               onChange={authoring.handleSqlChange}
               schema={schema}

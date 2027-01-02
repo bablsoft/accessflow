@@ -33,6 +33,20 @@ const statusColors = (p: Palette) => ({
   colorError: p.danger,
 });
 
+// Only what the user types into, picks from or ticks: the global `colorBorder` also draws cards,
+// dividers and tables, which need no such contrast.
+const controlBorders = (p: Palette) => {
+  const border = { colorBorder: p.borderControl };
+  return {
+    Input: border,
+    InputNumber: border,
+    Select: border,
+    DatePicker: border,
+    Checkbox: border,
+    Radio: border,
+  };
+};
+
 function buildTheme(p: Palette, dark: boolean): ThemeConfig {
   return {
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
@@ -80,6 +94,7 @@ function buildTheme(p: Palette, dark: boolean): ThemeConfig {
       colorTextPlaceholder: p.fgFaint,
     },
     components: {
+      ...controlBorders(p),
       Layout: {
         bodyBg: p.bg,
         headerBg: p.bgElev,

@@ -164,6 +164,7 @@ export function GroupDetailPage() {
     <>
       <PageHeader
         docsAnchor="cfg-groups"
+        documentTitle={groupQuery.data?.name ?? t('admin.groups.title')}
         title={
           groupQuery.data?.default_for_new_users ? (
             <span className="u-inline-flex u-items-center u-gap-3">

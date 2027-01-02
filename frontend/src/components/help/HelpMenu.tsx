@@ -25,6 +25,7 @@ export function HelpMenu() {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const { setOpen: setShortcutsOpen } = useShortcutSheet();
   const setHelpChatOpen = usePreferencesStore((s) => s.setHelpChatOpen);
+  const characterShortcuts = usePreferencesStore((s) => s.characterShortcuts);
 
   // The entry `HelpChatLauncher` reads, with the same options, so the two share one request.
   const { data: availability } = useQuery({
@@ -65,6 +66,7 @@ export function HelpMenu() {
     startTour: (id) => startTour(id, button),
     assistantEnabled: availability?.enabled === true,
     openWhatsNew,
+    characterShortcuts,
     openShortcuts: () => setShortcutsOpen(true),
     openAssistant: () => setHelpChatOpen(true),
   });
@@ -84,7 +86,7 @@ export function HelpMenu() {
 
   // The shortcuts are off inside a menu, but this one shows the `?` next to its entry.
   const onKeyDown: MenuProps['onKeyDown'] = (event) => {
-    if (normalizeKey(event.key) !== '?') return;
+    if (!characterShortcuts || normalizeKey(event.key) !== '?') return;
     event.preventDefault();
     onOpenChange(false);
     setShortcutsOpen(true);

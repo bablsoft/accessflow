@@ -158,6 +158,8 @@
 .u-bg-code { background: var(--bg-code) !important; }
 .u-bg { background: var(--bg) !important; }
 .u-border { border: 1px solid var(--border) !important; }
+/* The frame of something the user types into. */
+.u-border-control { border: 1px solid var(--border-control) !important; }
 .u-border-t { border-top: 1px solid var(--border) !important; }
 .u-border-b { border-bottom: 1px solid var(--border) !important; }
 .u-rounded-sm { border-radius: var(--radius-sm) !important; }
@@ -180,6 +182,22 @@
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+}
+
+/* A full-width button that looks like the row or heading it is. */
+.af-disclosure {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+/* Inside a box that clips: an outline around the button would be cut off. */
+.af-disclosure:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Read by screen readers only: text for what the page shows by colour, a strike-through or an arrow. */

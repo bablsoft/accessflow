@@ -49,4 +49,16 @@ describe('OptimizationCard', () => {
 
     expect(screen.queryByRole('button', { name: /Apply as draft/i })).toBeNull();
   });
+
+  it('is a button that says whether the suggestion is open, and points at it', () => {
+    render(<OptimizationCard optimization={indexSuggestion} />);
+    const header = screen.getByRole('button', { name: /Add index on users/ });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(header).not.toHaveAttribute('aria-controls');
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById(header.getAttribute('aria-controls')!)).toHaveTextContent(
+      'The WHERE clause filters on email.',
+    );
+  });
 });

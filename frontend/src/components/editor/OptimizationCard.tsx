@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from 'antd';
 import { DownOutlined, UpOutlined, BulbOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -22,39 +22,44 @@ interface OptimizationCardProps {
 export function OptimizationCard({ optimization, onApply }: OptimizationCardProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const bodyId = useId();
   const c = typeColor(optimization.type);
   return (
     <div
       className="af-box u-overflow-hidden"
     >
-      <div
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? bodyId : undefined}
         onClick={() => setOpen(!open)}
-        className="u-flex u-items-start u-pointer u-py-2 u-px-3 u-gap-2"
+        className="af-disclosure u-flex u-items-start u-pointer u-py-2 u-px-3 u-gap-2"
       >
-        <div
+        <span
           className="u-flex u-items-center u-justify-center u-rounded-sm u-shrink-0" style={{ width: 20, height: 20, background: c.bg, color: c.fg, marginTop: 1 }}
         >
-          <BulbOutlined className="u-text-2xs" />
-        </div>
-        <div className="u-flex-1 u-min-w-0">
-          <div className="u-flex u-items-center u-gap-2 u-mb-1">
+          <BulbOutlined aria-hidden className="u-text-2xs" />
+        </span>
+        <span className="u-flex-1 u-min-w-0">
+          <span className="u-flex u-items-center u-gap-2 u-mb-1">
             <span
               className="mono u-text-2xs u-fw-600 u-uppercase"
               style={{ color: c.fg }}
             >
               {optimizationTypeLabel(t, optimization.type)}
             </span>
-          </div>
-          <div className="u-text-xs u-leading-normal">{optimization.title}</div>
-        </div>
+          </span>
+          <span className="u-block u-text-xs u-leading-normal">{optimization.title}</span>
+        </span>
         {open ? (
-          <UpOutlined className="u-text-2xs u-fg-faint u-mt-1" />
+          <UpOutlined aria-hidden className="u-text-2xs u-fg-faint u-mt-1" />
         ) : (
-          <DownOutlined className="u-text-2xs u-fg-faint u-mt-1" />
+          <DownOutlined aria-hidden className="u-text-2xs u-fg-faint u-mt-1" />
         )}
-      </div>
+      </button>
       {open && (
         <div
+          id={bodyId}
           className="u-text-xs u-fg-muted u-flex u-col u-border-t u-gap-2" style={{ padding: '10px 12px 12px 42px' }}
         >
           <div>

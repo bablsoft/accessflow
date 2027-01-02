@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { matches, normalizeKey, SHORTCUT_DEFINITIONS, type ShortcutDefinition } from './definitions';
+import { usePreferencesStore } from '@/store/preferencesStore';
+import {
+  isCharacter,
+  matches,
+  normalizeKey,
+  SHORTCUT_DEFINITIONS,
+  type ShortcutDefinition,
+} from './definitions';
 import { ShortcutSheetContext, ShortcutStoreContext } from './shortcutContext';
 import { createShortcutStore, type ShortcutStore } from './shortcutStore';
 
@@ -54,6 +61,7 @@ function listen(store: ShortcutStore): () => void {
       return;
     }
     const key = normalizeKey(event.key);
+    if (isCharacter(key) && !usePreferencesStore.getState().characterShortcuts) return;
     if (startsSequence(key)) {
       setPending(key);
       return;

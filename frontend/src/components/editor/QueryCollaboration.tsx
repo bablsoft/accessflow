@@ -100,6 +100,7 @@ export function QueryCollaboration({ query, currentUser }: QueryCollaborationPro
       </div>
       <div style={{ padding: '0 14px 14px' }}>
         <CollaborativeSqlEditor
+          ariaLabel={t('editor.sql_label')}
           provider={provider}
           dbType={query.db_type}
           onSelectionLines={(start, end) => setSelection({ start, end })}

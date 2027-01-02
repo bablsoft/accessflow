@@ -17,6 +17,8 @@ export interface HelpMenuContext {
   pathname: string;
   startTour: (id: TourId) => void;
   openWhatsNew: () => void;
+  /** Whether `?` opens the list: single-character shortcuts can be switched off. */
+  characterShortcuts: boolean;
   openShortcuts: () => void;
   openAssistant: () => void;
 }
@@ -31,6 +33,7 @@ export function buildHelpMenuItems({
   pathname,
   startTour,
   openWhatsNew,
+  characterShortcuts,
   openShortcuts,
   openAssistant,
 }: HelpMenuContext): NonNullable<MenuProps['items']> {
@@ -75,7 +78,7 @@ export function buildHelpMenuItems({
       key: 'shortcuts',
       className: 'hide-mobile',
       label: t('help_menu.shortcuts'),
-      extra: (
+      extra: characterShortcuts && (
         <span className="kbd" aria-hidden>
           {shortcutHint('help.shortcuts')}
         </span>

@@ -9,6 +9,13 @@ describe('PageHeader', () => {
     expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   });
 
+  it('names the browser tab after the title, or after documentTitle', () => {
+    const { rerender } = render(<PageHeader title="Users" />);
+    expect(document.title).toBe('Users · AccessFlow');
+    rerender(<PageHeader title={<span>q-1</span>} documentTitle="Query q-1" />);
+    expect(document.title).toBe('Query q-1 · AccessFlow');
+  });
+
   it('renders the subtitle when given', () => {
     render(<PageHeader title="Users" subtitle="12 users" />);
     expect(screen.getByText('12 users')).toBeInTheDocument();

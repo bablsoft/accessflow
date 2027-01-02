@@ -3,19 +3,32 @@ import { BookOutlined, RightOutlined } from '@ant-design/icons';
 import { Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { docsUrl, type DocsAnchor } from '@/config/docs';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import './page-header.css';
 
-interface PageHeaderProps {
-  title: ReactNode;
+/** The browser tab is named after the title, so one that is not plain text needs a text version. */
+type PageTitle =
+  | { title: string; documentTitle?: string }
+  | { title: ReactNode; documentTitle: string };
+
+type PageHeaderProps = PageTitle & {
   subtitle?: ReactNode;
   breadcrumbs?: ReactNode[];
   actions?: ReactNode;
   /** Deep-links to the matching section of the public docs site. */
   docsAnchor?: DocsAnchor;
-}
+};
 
-export function PageHeader({ title, subtitle, breadcrumbs, actions, docsAnchor }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  documentTitle,
+  subtitle,
+  breadcrumbs,
+  actions,
+  docsAnchor,
+}: PageHeaderProps) {
   const { t } = useTranslation();
+  useDocumentTitle(documentTitle ?? (typeof title === 'string' ? title : ''));
   return (
     <div className="af-page-header">
       {breadcrumbs && breadcrumbs.length > 0 && (

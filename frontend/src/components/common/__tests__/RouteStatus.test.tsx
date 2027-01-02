@@ -44,6 +44,7 @@ describe('RouteStatus', () => {
     expect(screen.getByRole('status')).toContainElement(
       screen.getByRole('heading', { level: 1, name: 'Page not found' }),
     );
+    expect(document.title).toBe('Page not found · AccessFlow');
     fireEvent.click(button('Open search'));
     expect(openPalette).toHaveBeenCalledTimes(1);
     expect(at()).toBe('/here');
@@ -65,6 +66,7 @@ describe('RouteStatus', () => {
     expect(screen.getByRole('status')).toContainElement(
       screen.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
     );
+    expect(document.title).toBe("You don't have access to this page · AccessFlow");
     expect(button('Go to home')).toBeInTheDocument();
     fireEvent.click(button('Go back'));
     expect(at()).toBe('/before');

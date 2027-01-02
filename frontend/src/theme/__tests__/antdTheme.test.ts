@@ -66,4 +66,15 @@ describe('antdTheme', () => {
     expect(cfg.components?.Alert?.colorInfo).toBe(p.info);
     expect(cfg.components?.Tag?.colorWarning).toBe(p.warning);
   });
+
+  it.each([
+    ['light', lightTheme, lightPalette],
+    ['dark', darkTheme, darkPalette],
+  ] as const)('outlines the %s form controls, and nothing else, with the control border', (_n, cfg, p) => {
+    for (const name of ['Input', 'InputNumber', 'Select', 'DatePicker', 'Checkbox', 'Radio'] as const) {
+      expect(cfg.components?.[name]?.colorBorder, name).toBe(p.borderControl);
+    }
+    expect(cfg.token?.colorBorder).not.toBe(p.borderControl);
+    expect(cfg.components?.Button?.colorBorder).toBeUndefined();
+  });
 });

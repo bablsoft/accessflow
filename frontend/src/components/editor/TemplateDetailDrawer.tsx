@@ -140,7 +140,14 @@ export function TemplateDetailDrawer({
           </Descriptions.Item>
         ) : null}
       </Descriptions>
-      <SqlEditor value={template.body} onChange={() => {}} dbType={dbType} readOnly height={260} />
+      <SqlEditor
+        ariaLabel={t('editor.sql_label')}
+        value={template.body}
+        onChange={() => {}}
+        dbType={dbType}
+        readOnly
+        height={260}
+      />
     </Space>
   );
 

@@ -139,7 +139,10 @@ export function StatementListEditor({
                           ]}
                           className="u-mb-0"
                         >
-                          <SqlEditorControl readOnly={readOnly} />
+                          <SqlEditorControl
+                            ariaLabel={t('schemaChange.statements.sqlLabel', { index: index + 1 })}
+                            readOnly={readOnly}
+                          />
                         </Form.Item>
                         <StatementProblems problems={problems[index] ?? []} index={index} />
                       </Card>
@@ -215,16 +218,24 @@ function SortableStatement({
 
 /** Adapts the SQL editor to AntD's injected `value` / `onChange` control props. */
 function SqlEditorControl({
+  ariaLabel,
   value,
   onChange,
   readOnly,
 }: {
+  ariaLabel: string;
   value?: string;
   onChange?: (next: string) => void;
   readOnly: boolean;
 }) {
   return (
-    <SqlEditor value={value ?? ''} onChange={(next) => onChange?.(next)} readOnly={readOnly} height={140} />
+    <SqlEditor
+      ariaLabel={ariaLabel}
+      value={value ?? ''}
+      onChange={(next) => onChange?.(next)}
+      readOnly={readOnly}
+      height={140}
+    />
   );
 }
 
