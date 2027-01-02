@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-09-01",
-      "dateModified": "2026-12-18",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/guides/notifications/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/notifications/",
       "image": "https://accessflow.io/og-image.png",
@@ -283,7 +283,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Set up email and chat notifications.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-18">18 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -492,6 +492,12 @@
             <code>X-AccessFlow-Timestamp</code> and <code>X-AccessFlow-Signature</code>. Requests
             older than five minutes are rejected as replays; adjust with
             <code>ACCESSFLOW_NOTIFICATIONS_TICKETING_SIGNATURE_TOLERANCE</code>.
+          </p>
+          <p>
+            Jira Automation can't sign requests. For it, set <strong>Webhook verification</strong>
+            to <em>Token in a header</em> and send the secret as the
+            <code>X-AccessFlow-Webhook-Token</code> header, marked <em>Hidden</em> in the rule. The
+            secret then needs at least 32 characters, and the URL must be HTTPS.
           </p>
           <p>
             Which resolutions count is configurable per channel. Out of the box, statuses like

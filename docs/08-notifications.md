@@ -488,7 +488,7 @@ Auto-creates a ServiceNow **incident** through the [Table API](https://docs.serv
 - `assignment_group` (optional) — group name or sys_id stamped on created incidents.
 - `urgency` (optional, 1–3) — ServiceNow urgency for created incidents; omitted = instance default.
 - `triggers` (required, at least one) — which events open a ticket: `QUERY_REJECTED` (manual or routing-policy rejection), `REVIEW_TIMEOUT` (auto-reject past `approval_timeout_hours`), `QUERY_ESCALATED` (routing-policy or decision-hook escalation), `DEPLOYMENT_SUBMITTED` (a deployment change ticket, #991 — fires on the first of the `DEPLOYMENT_SUBMITTED` or `DEPLOYMENT_APPROVED` event, and only for environments with `change_ticket_required`; see [Deployment change tickets](#deployment-change-tickets-991)).
-- `bidirectional_sync` / `webhook_secret` / `approve_statuses` / `reject_statuses` — see [Ticketing inbound webhooks](#ticketing-inbound-webhooks--bi-directional-sync-af-453) below. `webhook_secret` is required when `bidirectional_sync` is enabled (AES-256-GCM encrypted at rest, masked on read).
+- `bidirectional_sync` / `webhook_secret` / `webhook_auth` / `approve_statuses` / `reject_statuses` — see [Ticketing inbound webhooks](#ticketing-inbound-webhooks--bi-directional-sync-af-453) below. `webhook_secret` is required when `bidirectional_sync` is enabled (AES-256-GCM encrypted at rest, masked on read). `webhook_auth` is `HMAC` (default) or `TOKEN` (#1878). With `TOKEN`, a stored secret must be at least 32 characters whether or not sync is on.
 
 The incident body carries a `short_description` (`[AccessFlow] Query rejected on <datasource>`), a `description` (event, submitter, AI risk, justification, reviewer comment, SQL preview, review deep link), and `correlation_id=accessflow-<queryRequestId>` (`accessflow-deployment-<deploymentRequestId>` for a deployment change ticket). **Create-once dedupe:** at most one ticket per `(channel, query, event)` (per `(channel, deployment)` for a deployment change ticket) — retries and event redeliveries never open duplicates. Delivery reuses the standard notification retry scheduler (+30s / +2m / +10m; `NotificationDeliveryExhaustedEvent` on exhaustion). A successful create writes a `TICKET_CREATED` audit row.
 
@@ -517,7 +517,7 @@ Auto-creates a Jira **issue** through the REST v2 API (`POST {base_url}/rest/api
 - `user_email` / `api_token` (required; token AES-256-GCM encrypted at rest, masked on read) — an Atlassian account email + API token.
 - `project_key` (required) — target project for created issues.
 - `issue_type` (optional, default `Task`) — issue type name.
-- `triggers` / `bidirectional_sync` / `webhook_secret` / `approve_statuses` / `reject_statuses` — same semantics as ServiceNow, including the `DEPLOYMENT_SUBMITTED` trigger.
+- `triggers` / `bidirectional_sync` / `webhook_secret` / `webhook_auth` / `approve_statuses` / `reject_statuses` — same semantics as ServiceNow, including the `DEPLOYMENT_SUBMITTED` trigger.
 
 Created issues get the `accessflow` label (plus `deployment` on a deployment change ticket), a summary/description with the same lines as the ServiceNow incident (the SQL preview in a `{noformat}` block), and a `{base_url}/browse/{key}` deep link on the ticket record.
 
@@ -609,7 +609,7 @@ The end-to-end picture — the environment flag, the gate conjunct, break-glass 
 
 ### Ticketing inbound webhooks & bi-directional sync (AF-453)
 
-Both ticketing channels can accept **signed status callbacks** so the linked ticket's state stays current in AccessFlow — and, when the channel opts in, so a ticket resolution can decide a query still in review.
+Both ticketing channels can accept **verified status callbacks** (HMAC-signed, or carrying the channel token) so the linked ticket's state stays current in AccessFlow — and, when the channel opts in, so a ticket resolution can decide a query still in review.
 
 **Endpoints** (JWT-exempt; authenticated by HMAC):
 
@@ -629,7 +629,9 @@ POST /api/v1/integrations/jira/webhook/{channelId}
 }
 ```
 
-**Signature.** Two headers are required: `X-AccessFlow-Timestamp` (Unix seconds) and `X-AccessFlow-Signature: sha256=<hex>`, where the hex value is `HMAC-SHA256(webhook_secret, "v1:{timestamp}:{rawBody}")`. Verification is constant-time; timestamps outside `accessflow.notifications.ticketing.signature-tolerance` (default `PT5M`) are rejected, and a Redis replay guard rejects a second sighting of the same signature within that window. Responses: `401` bad/stale/replayed signature, `404` unknown/inactive/type-mismatched channel, `400` unparseable payload, `200` with `{"result": "ignored" | "synced" | "decision_applied"}`.
+**Signature.** Two headers are required: `X-AccessFlow-Timestamp` (Unix seconds) and `X-AccessFlow-Signature: sha256=<hex>`, where the hex value is `HMAC-SHA256(webhook_secret, "v1:{timestamp}:{rawBody}")`. Verification is constant-time; timestamps outside `accessflow.notifications.ticketing.signature-tolerance` (default `PT5M`) are rejected, and a Redis replay guard rejects a second sighting of the same signature within that window. Responses: `401` bad/stale/replayed signature (`invalid_signature`) or wrong token (`invalid_token`), `404` unknown/inactive/type-mismatched channel, `400` unparseable payload, `200` with `{"result": "ignored" | "synced" | "decision_applied"}`.
+
+**Token instead of a signature (#1878).** Jira Automation's *Send web request* action can set headers but cannot compute an HMAC. A channel with `webhook_auth: "TOKEN"` accepts the `webhook_secret` itself in `X-AccessFlow-Webhook-Token` instead (mark the header *Hidden* in the rule), compared in constant time over SHA-256 digests. The modes are exclusive: a `TOKEN` channel refuses a signed request, and an `HMAC` channel ignores the token header. There is no timestamp or replay guard in this mode, and the token is not tied to the body: whoever sees it can send any status for any ticket on the channel, so the secret must be at least 32 characters (whether or not sync is on — a deployment ticket's verdict is stamped either way), the endpoint reached over HTTPS, and the secret rotated if it leaks.
 
 **Sync semantics.** A verified update always refreshes the linked `query_tickets` row (status + resolution) and writes a `TICKET_STATUS_SYNCED` audit row. When the channel has `bidirectional_sync=true` and the inbound `resolution`/`status` matches (case-insensitively) the channel's `reject_statuses` (checked first) or `approve_statuses`, and the query is still `PENDING_REVIEW`, the workflow's `ExternalDecisionService` force-applies the decision: `PENDING_REVIEW → APPROVED` or `→ REJECTED`, attributed to the external system (no `review_decisions` row — mirroring the review-timeout path) with the ticket key and actor recorded in the audit reason. Defaults when the lists are omitted: approve = `resolved, closed, done, approved, complete`; reject = `rejected, declined, cancelled, canceled, won't do`. Queries already in a terminal state only get the ticket-metadata update — a late ticket change never reopens or flips a decided query.
 

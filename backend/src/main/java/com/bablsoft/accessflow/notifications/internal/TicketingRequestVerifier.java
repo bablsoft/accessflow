@@ -17,6 +17,7 @@ import java.util.HexFormat;
  * (ServiceNow / Jira, AF-453): base string {@code v1:{timestamp}:{rawBody}}, HMAC-SHA256 keyed by
  * the channel's {@code webhook_secret}, hex-encoded with a {@code sha256=} prefix, compared in
  * constant time. Stale timestamps (outside the configured tolerance) are rejected to bound replay.
+ * A channel in {@code TOKEN} mode (#1878) is checked by {@link #isValidToken} instead.
  */
 @Component
 @RequiredArgsConstructor
@@ -53,6 +54,27 @@ public class TicketingRequestVerifier {
         return MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8),
                 signatureHeader.trim().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * @return {@code true} when the {@code X-AccessFlow-Webhook-Token} header equals the channel's
+     *     {@code webhook_secret}. Both sides are hashed first, so the comparison time does not
+     *     depend on where they differ or on their lengths.
+     */
+    public boolean isValidToken(String tokenHeader, String webhookSecret) {
+        if (isBlank(tokenHeader) || isBlank(webhookSecret)) {
+            return false;
+        }
+        return MessageDigest.isEqual(sha256(tokenHeader.trim()), sha256(webhookSecret.trim()));
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
     }
 
     private static String hmacHex(String data, String secret) {

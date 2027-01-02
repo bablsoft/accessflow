@@ -707,6 +707,125 @@ class ChannelConfigCodecTest {
         assertThat(codec.decodeJira(rotated).apiTokenPlain()).isEqualTo("rotated");
     }
 
+    // --- webhook_auth (#1878) ------------------------------------------------------------------
+
+    private static final String LONG_TOKEN = "0123456789abcdef0123456789abcdef";
+
+    @Test
+    void webhookAuthDefaultsToHmac() {
+        var json = codec.encodeForPersistence(NotificationChannelType.JIRA, jiraInput());
+
+        assertThat(codec.decodeJira(json).webhookAuth()).isEqualTo(TicketingWebhookAuth.HMAC);
+    }
+
+    @Test
+    void tokenModeIsStoredAndDecodedForBothTicketingChannels() {
+        var jira = jiraInput();
+        jira.put("webhook_auth", "token");
+        jira.put("webhook_secret", LONG_TOKEN);
+        var jiraJson = codec.encodeForPersistence(NotificationChannelType.JIRA, jira);
+        assertThat(codec.decodeJira(jiraJson).webhookAuth()).isEqualTo(TicketingWebhookAuth.TOKEN);
+        assertThat(codec.decodeForApi(jiraJson)).containsEntry("webhook_auth", "TOKEN");
+
+        var serviceNow = new java.util.HashMap<>(Map.<String, Object>of(
+                "instance_url", "https://dev1234.service-now.com",
+                "username", "integration",
+                "password", "pw",
+                "triggers", java.util.List.of("QUERY_REJECTED"),
+                "bidirectional_sync", true,
+                "webhook_auth", "TOKEN",
+                "webhook_secret", LONG_TOKEN));
+        var snJson = codec.encodeForPersistence(NotificationChannelType.SERVICENOW, serviceNow);
+        assertThat(codec.decodeServiceNow(snJson).webhookAuth())
+                .isEqualTo(TicketingWebhookAuth.TOKEN);
+    }
+
+    @Test
+    void rejectsAnUnknownWebhookAuth() {
+        for (Object value : new Object[]{"basic", " ", 1}) {
+            var input = jiraInput();
+            input.put("webhook_auth", value);
+            assertThatThrownBy(() -> codec.encodeForPersistence(
+                    NotificationChannelType.JIRA, input))
+                    .as("webhook_auth=" + value)
+                    .isInstanceOf(NotificationChannelConfigException.class)
+                    .hasMessageContaining("webhook_auth");
+        }
+    }
+
+    @Test
+    void tokenModeRequiresALongSecret() {
+        var input = jiraInput();
+        input.put("webhook_auth", "TOKEN");
+        input.put("webhook_secret", LONG_TOKEN.substring(1));
+
+        assertThatThrownBy(() -> codec.encodeForPersistence(NotificationChannelType.JIRA, input))
+                .isInstanceOf(NotificationChannelConfigException.class)
+                .hasMessageContaining("at least 32");
+    }
+
+    @Test
+    void tokenModeChecksTheSecretWhileSyncIsOffToo() {
+        var input = jiraInput();
+        input.put("webhook_auth", "TOKEN");
+        input.put("bidirectional_sync", false);
+
+        assertThatThrownBy(() -> codec.encodeForPersistence(NotificationChannelType.JIRA, input))
+                .isInstanceOf(NotificationChannelConfigException.class)
+                .hasMessageContaining("at least 32");
+    }
+
+    @Test
+    void tokenModeWithoutASecretIsAcceptedWhileSyncIsOff() {
+        var input = jiraInput();
+        input.put("webhook_auth", "TOKEN");
+        input.put("bidirectional_sync", false);
+        input.remove("webhook_secret");
+
+        var json = codec.encodeForPersistence(NotificationChannelType.JIRA, input);
+
+        assertThat(codec.decodeJira(json).webhookAuth()).isEqualTo(TicketingWebhookAuth.TOKEN);
+        assertThat(codec.decodeJira(json).webhookSecretPlain()).isNull();
+    }
+
+    @Test
+    void surroundingWhitespaceDoesNotCountTowardsTheMinimum() {
+        var input = jiraInput();
+        input.put("webhook_auth", "TOKEN");
+        input.put("webhook_secret", "  " + LONG_TOKEN.substring(1) + "  ");
+
+        assertThatThrownBy(() -> codec.encodeForPersistence(NotificationChannelType.JIRA, input))
+                .isInstanceOf(NotificationChannelConfigException.class)
+                .hasMessageContaining("at least 32");
+    }
+
+    @Test
+    void aBlankReplacementDoesNotHideAShortStoredSecret() {
+        var stored = codec.encodeForPersistence(NotificationChannelType.JIRA, jiraInput());
+
+        assertThatThrownBy(() -> codec.mergeForPersistence(NotificationChannelType.JIRA, stored,
+                Map.of("webhook_auth", "TOKEN", "webhook_secret", " ".repeat(40))))
+                .isInstanceOf(NotificationChannelConfigException.class)
+                .hasMessageContaining("at least 32");
+    }
+
+    @Test
+    void switchingToTokenChecksTheStoredSecretWhenNoneIsSent() {
+        var shortSecret = codec.encodeForPersistence(NotificationChannelType.JIRA, jiraInput());
+        assertThatThrownBy(() -> codec.mergeForPersistence(NotificationChannelType.JIRA,
+                shortSecret, Map.of("webhook_auth", "TOKEN", "webhook_secret", "********")))
+                .isInstanceOf(NotificationChannelConfigException.class)
+                .hasMessageContaining("at least 32");
+
+        var longInput = jiraInput();
+        longInput.put("webhook_secret", LONG_TOKEN);
+        var longSecret = codec.encodeForPersistence(NotificationChannelType.JIRA, longInput);
+        var merged = codec.mergeForPersistence(NotificationChannelType.JIRA, longSecret,
+                Map.of("webhook_auth", "TOKEN"));
+        assertThat(codec.decodeJira(merged).webhookAuth()).isEqualTo(TicketingWebhookAuth.TOKEN);
+        assertThat(codec.decodeJira(merged).webhookSecretPlain()).isEqualTo(LONG_TOKEN);
+    }
+
     // A stored secret must not follow the channel to another host (the deploygov #1333 rule).
 
     @Test

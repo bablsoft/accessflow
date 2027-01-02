@@ -20,6 +20,7 @@ import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.ServiceNowChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.bablsoft.accessflow.notifications.internal.codec.TicketingWebhookAuth;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
@@ -129,7 +130,7 @@ class ServiceNowNotificationStrategyTest {
     private void stubConfig(Set<TicketingTrigger> triggers) {
         when(codec.decodeServiceNow(anyString())).thenReturn(new ServiceNowChannelConfig(
                 instanceUrl, "integration", "s3cret", "DB Ops", 2, triggers, false, null,
-                TicketingChannelConfig.DEFAULT_APPROVE_STATUSES,
+                TicketingWebhookAuth.HMAC, TicketingChannelConfig.DEFAULT_APPROVE_STATUSES,
                 TicketingChannelConfig.DEFAULT_REJECT_STATUSES));
     }
 

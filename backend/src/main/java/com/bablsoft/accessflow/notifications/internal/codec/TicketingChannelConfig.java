@@ -22,8 +22,11 @@ public sealed interface TicketingChannelConfig permits ServiceNowChannelConfig, 
 
     boolean bidirectionalSync();
 
-    /** Decrypted shared secret for inbound webhook HMAC verification; null when sync is off. */
+    /** Decrypted shared secret for inbound webhook verification; null when none is stored. */
     String webhookSecretPlain();
+
+    /** How inbound callbacks are verified with {@link #webhookSecretPlain()} (#1878). */
+    TicketingWebhookAuth webhookAuth();
 
     List<String> approveStatuses();
 

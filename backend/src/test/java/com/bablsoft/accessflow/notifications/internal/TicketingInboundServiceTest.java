@@ -16,6 +16,7 @@ import com.bablsoft.accessflow.notifications.internal.codec.JiraChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.ServiceNowChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.bablsoft.accessflow.notifications.internal.codec.TicketingWebhookAuth;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import com.bablsoft.accessflow.workflow.api.ExternalDecisionService;
@@ -83,7 +84,7 @@ class TicketingInboundServiceTest {
         when(channelRepository.findById(channelId)).thenReturn(Optional.empty());
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{}", "1", "sha256=x");
+                "{}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(404);
         assertThat(result.result()).isEqualTo("unknown_channel");
@@ -97,7 +98,7 @@ class TicketingInboundServiceTest {
         when(channelRepository.findById(channelId)).thenReturn(Optional.of(channel));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{}", "1", "sha256=x");
+                "{}", "1", "sha256=x", null);
 
         assertThat(result).isEqualTo(new TicketingInboundService.InboundResult(404,
                 "unknown_channel"));
@@ -109,7 +110,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(Optional.of(channel(NotificationChannelType.JIRA)));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{}", "1", "sha256=x");
+                "{}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(404);
         assertThat(result.result()).isEqualTo("unknown_channel");
@@ -123,7 +124,7 @@ class TicketingInboundServiceTest {
                 .thenThrow(new NotificationChannelConfigException("broken"));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{}", "1", "sha256=x");
+                "{}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(404);
         assertThat(result.result()).isEqualTo("unknown_channel");
@@ -139,7 +140,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(false);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{}", "1", "sha256=x");
+                "{}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(401);
         assertThat(result.result()).isEqualTo("invalid_signature");
@@ -152,7 +153,7 @@ class TicketingInboundServiceTest {
         when(verifier.isValid(anyString(), anyString(), anyString(), anyString(), any()))
                 .thenReturn(false);
 
-        service.handle(NotificationChannelType.SERVICENOW, channelId, "{}", "1", "sha256=x");
+        service.handle(NotificationChannelType.SERVICENOW, channelId, "{}", "1", "sha256=x", null);
 
         verify(verifier).isValid("{}", "1", "sha256=x", "hook-secret", NOW);
     }
@@ -165,7 +166,7 @@ class TicketingInboundServiceTest {
         when(replayGuard.firstSeen("sha256=x")).thenReturn(false);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{}", "1", "sha256=x");
+                "{}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(401);
         assertThat(result.result()).isEqualTo("invalid_signature");
@@ -179,7 +180,7 @@ class TicketingInboundServiceTest {
         stubVerifiedServiceNow(serviceNowConfig(true));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{not-json", "1", "sha256=x");
+                "{not-json", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(400);
         assertThat(result.result()).isEqualTo("invalid_payload");
@@ -191,7 +192,7 @@ class TicketingInboundServiceTest {
         stubVerifiedServiceNow(serviceNowConfig(true));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(400);
         assertThat(result.result()).isEqualTo("invalid_payload");
@@ -202,7 +203,7 @@ class TicketingInboundServiceTest {
         stubVerifiedServiceNow(serviceNowConfig(true));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"  \"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"  \"}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(400);
         assertThat(result.result()).isEqualTo("invalid_payload");
@@ -217,7 +218,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(Optional.empty());
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.result()).isEqualTo("ignored");
@@ -235,7 +236,7 @@ class TicketingInboundServiceTest {
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
                 "{\"external_id\":\"abc\",\"status\":\"Resolved\",\"resolution\":\"Fixed\","
                         + "\"actor\":\"jdoe\"}",
-                "1", "sha256=x");
+                "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.result()).isEqualTo("synced");
@@ -266,7 +267,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(Optional.of(ticket()));
 
         service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"In Progress\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"In Progress\"}", "1", "sha256=x", null);
 
         var captor = ArgumentCaptor.forClass(AuditEntry.class);
         verify(auditLogService).record(captor.capture());
@@ -284,7 +285,7 @@ class TicketingInboundServiceTest {
                 .record(any(AuditEntry.class));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"New\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"New\"}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.result()).isEqualTo("synced");
@@ -297,7 +298,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(Optional.of(ticket()));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"In Progress\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"In Progress\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("synced");
         verifyNoInteractions(externalDecisionService);
@@ -312,7 +313,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(false);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.result()).isEqualTo("synced");
@@ -329,7 +330,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(true);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.result()).isEqualTo("decision_applied");
@@ -346,7 +347,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(true);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"RESOLVED\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"RESOLVED\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("decision_applied");
         verify(externalDecisionService).applyTicketDecision(any(), any(),
@@ -364,7 +365,7 @@ class TicketingInboundServiceTest {
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
                 "{\"external_id\":\"abc\",\"status\":\"Resolved\",\"resolution\":\"Rejected\"}",
-                "1", "sha256=x");
+                "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("decision_applied");
         verify(externalDecisionService).applyTicketDecision(any(), any(),
@@ -380,7 +381,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(true);
 
         service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Declined\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Declined\"}", "1", "sha256=x", null);
 
         verify(externalDecisionService).applyTicketDecision(any(), any(),
                 eq(ExternalTicketDecision.REJECT), anyString());
@@ -397,7 +398,7 @@ class TicketingInboundServiceTest {
         service.handle(NotificationChannelType.SERVICENOW, channelId,
                 "{\"external_id\":\"abc\",\"status\":\"Resolved\",\"resolution\":\"Fixed\","
                         + "\"actor\":\"jdoe\"}",
-                "1", "sha256=x");
+                "1", "sha256=x", null);
 
         var reason = ArgumentCaptor.forClass(String.class);
         verify(externalDecisionService).applyTicketDecision(eq(queryRequestId), eq(orgId),
@@ -415,7 +416,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(true);
 
         service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         var reason = ArgumentCaptor.forClass(String.class);
         verify(externalDecisionService).applyTicketDecision(any(), any(), any(), reason.capture());
@@ -439,7 +440,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(true);
 
         var result = service.handle(NotificationChannelType.JIRA, channelId,
-                "{\"external_id\":\"10001\",\"status\":\"Done\"}", "1", "sha256=x");
+                "{\"external_id\":\"10001\",\"status\":\"Done\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("decision_applied");
         verify(codec).decodeJira("{cfg}");
@@ -448,6 +449,66 @@ class TicketingInboundServiceTest {
         verify(externalDecisionService).applyTicketDecision(any(), any(),
                 eq(ExternalTicketDecision.APPROVE), reason.capture());
         assertThat(reason.getValue()).startsWith("Jira ticket AF-42 moved to 'Done'");
+    }
+
+    // --- TOKEN mode (#1878) --------------------------------------------------------------------
+
+    @Test
+    void tokenModeAcceptsTheChannelTokenWithoutSignatureOrReplayGuard() {
+        stubJiraChannel(jiraConfig(TicketingWebhookAuth.TOKEN));
+        when(verifier.isValidToken("the-token", "hook-secret")).thenReturn(true);
+        when(queryTicketService.updateStatus(channelId, "10001", "Done", null))
+                .thenReturn(Optional.of(ticket("AF-42")));
+        when(externalDecisionService.applyTicketDecision(any(), any(), any(), any()))
+                .thenReturn(true);
+
+        var result = service.handle(NotificationChannelType.JIRA, channelId,
+                "{\"external_id\":\"10001\",\"status\":\"Done\"}", null, null, "the-token");
+
+        assertThat(result).isEqualTo(new TicketingInboundService.InboundResult(200,
+                "decision_applied"));
+        verify(verifier, never()).isValid(any(), any(), any(), any(), any());
+        verifyNoInteractions(replayGuard);
+    }
+
+    @Test
+    void tokenModeRejectsAWrongTokenWith401() {
+        stubJiraChannel(jiraConfig(TicketingWebhookAuth.TOKEN));
+        when(verifier.isValidToken("wrong", "hook-secret")).thenReturn(false);
+
+        var result = service.handle(NotificationChannelType.JIRA, channelId,
+                "{\"external_id\":\"10001\",\"status\":\"Done\"}", null, null, "wrong");
+
+        assertThat(result).isEqualTo(new TicketingInboundService.InboundResult(401,
+                "invalid_token"));
+        verifyNoInteractions(queryTicketService, externalDecisionService, replayGuard);
+    }
+
+    @Test
+    void tokenModeIgnoresAValidSignature() {
+        stubJiraChannel(jiraConfig(TicketingWebhookAuth.TOKEN));
+        when(verifier.isValidToken(null, "hook-secret")).thenReturn(false);
+
+        var result = service.handle(NotificationChannelType.JIRA, channelId,
+                "{\"external_id\":\"10001\",\"status\":\"Done\"}", "1", "sha256=x", null);
+
+        assertThat(result.status()).isEqualTo(401);
+        verify(verifier, never()).isValid(any(), any(), any(), any(), any());
+        verifyNoInteractions(queryTicketService);
+    }
+
+    @Test
+    void hmacModeIgnoresAToken() {
+        stubJiraChannel(jiraConfig(TicketingWebhookAuth.HMAC));
+        when(verifier.isValid(any(), any(), any(), any(), any())).thenReturn(false);
+
+        var result = service.handle(NotificationChannelType.JIRA, channelId,
+                "{\"external_id\":\"10001\",\"status\":\"Done\"}", null, null, "hook-secret");
+
+        assertThat(result).isEqualTo(new TicketingInboundService.InboundResult(401,
+                "invalid_signature"));
+        verify(verifier, never()).isValidToken(any(), any());
+        verifyNoInteractions(queryTicketService);
     }
 
     // --- deployment change tickets (#992) -------------------------------------------------------
@@ -461,7 +522,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(Optional.empty());
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("ignored");
         verifyNoInteractions(auditLogService, externalDecisionService);
@@ -474,7 +535,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(Optional.of(ticket()));
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("synced");
         verifyNoInteractions(deploymentTicketService);
@@ -488,7 +549,7 @@ class TicketingInboundServiceTest {
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
                 "{\"external_id\":\"abc\",\"status\":\"Resolved\",\"resolution\":\"Fixed\","
                         + "\"actor\":\"jdoe\"}",
-                "1", "sha256=x");
+                "1", "sha256=x", null);
 
         assertThat(result.status()).isEqualTo(200);
         assertThat(result.result()).isEqualTo("synced");
@@ -522,7 +583,7 @@ class TicketingInboundServiceTest {
         stubDeploymentTicket("In Progress", null, null);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"In Progress\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"In Progress\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("synced");
         verify(deploymentTicketService).updateStatus(channelId, "abc", "In Progress", null, null);
@@ -542,7 +603,7 @@ class TicketingInboundServiceTest {
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
                 "{\"external_id\":\"abc\",\"status\":\"Resolved\",\"actor\":\"jdoe\"}",
-                "1", "sha256=x");
+                "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("decision_applied");
         var provenance = ArgumentCaptor.forClass(DeploymentTicketProvenance.class);
@@ -562,7 +623,7 @@ class TicketingInboundServiceTest {
                 eq(orgId), eq(ExternalTicketDecision.REJECT), any())).thenReturn(true);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Rejected\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Rejected\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("decision_applied");
         verify(deploymentTicketService).updateStatus(channelId, "abc", "Rejected", null,
@@ -577,7 +638,7 @@ class TicketingInboundServiceTest {
                 .thenReturn(false);
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("synced");
     }
@@ -589,7 +650,7 @@ class TicketingInboundServiceTest {
         doThrow(new RuntimeException("audit down")).when(auditLogService).record(any());
 
         var result = service.handle(NotificationChannelType.SERVICENOW, channelId,
-                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x");
+                "{\"external_id\":\"abc\",\"status\":\"Resolved\"}", "1", "sha256=x", null);
 
         assertThat(result.result()).isEqualTo("synced");
     }
@@ -624,6 +685,12 @@ class TicketingInboundServiceTest {
         when(codec.decodeServiceNow("{cfg}")).thenReturn((ServiceNowChannelConfig) config);
     }
 
+    private void stubJiraChannel(JiraChannelConfig config) {
+        when(channelRepository.findById(channelId))
+                .thenReturn(Optional.of(channel(NotificationChannelType.JIRA)));
+        when(codec.decodeJira("{cfg}")).thenReturn(config);
+    }
+
     private void stubVerifiedServiceNow(TicketingChannelConfig config) {
         stubServiceNowChannel(config);
         when(verifier.isValid(anyString(), anyString(), anyString(), anyString(), any()))
@@ -641,11 +708,16 @@ class TicketingInboundServiceTest {
                 EnumSet.of(TicketingTrigger.QUERY_REJECTED),
                 bidirectionalSync,
                 "hook-secret",
+                TicketingWebhookAuth.HMAC,
                 TicketingChannelConfig.DEFAULT_APPROVE_STATUSES,
                 TicketingChannelConfig.DEFAULT_REJECT_STATUSES);
     }
 
     private JiraChannelConfig jiraConfig() {
+        return jiraConfig(TicketingWebhookAuth.HMAC);
+    }
+
+    private JiraChannelConfig jiraConfig(TicketingWebhookAuth auth) {
         return new JiraChannelConfig(
                 URI.create("https://example.atlassian.net"),
                 "bot@example.com",
@@ -655,6 +727,7 @@ class TicketingInboundServiceTest {
                 EnumSet.of(TicketingTrigger.QUERY_ESCALATED),
                 true,
                 "hook-secret",
+                auth,
                 TicketingChannelConfig.DEFAULT_APPROVE_STATUSES,
                 TicketingChannelConfig.DEFAULT_REJECT_STATUSES);
     }

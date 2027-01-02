@@ -6851,8 +6851,8 @@ Required `config` keys per channel type:
 - `DISCORD`: `webhook_url` (optional: `username`, `avatar_url`).
 - `TELEGRAM`: `bot_token`, `chat_id`. The `bot_token` is AES-encrypted at rest and replaced with `********` on read; pass the literal `********` back on `PUT` to preserve the existing ciphertext.
 - `MS_TEAMS`: `webhook_url`.
-- `SERVICENOW` (AF-453): `instance_url`, `username`, `password`, `triggers` (≥ 1 of `QUERY_REJECTED` | `REVIEW_TIMEOUT` | `QUERY_ESCALATED` | `DEPLOYMENT_SUBMITTED` — the last opens a deployment change ticket on `change_ticket_required` environments, #991) (optional: `assignment_group`, `urgency` 1–3, `bidirectional_sync` default false — when true `webhook_secret` becomes required, `approve_statuses`, `reject_statuses`). `password` and `webhook_secret` are AES-encrypted at rest and masked on read.
-- `JIRA` (AF-453): `base_url`, `user_email`, `api_token`, `project_key`, `triggers` (same values) (optional: `issue_type` default `Task`, `bidirectional_sync` — when true `webhook_secret` becomes required, `approve_statuses`, `reject_statuses`). `api_token` and `webhook_secret` are AES-encrypted at rest and masked on read.
+- `SERVICENOW` (AF-453): `instance_url`, `username`, `password`, `triggers` (≥ 1 of `QUERY_REJECTED` | `REVIEW_TIMEOUT` | `QUERY_ESCALATED` | `DEPLOYMENT_SUBMITTED` — the last opens a deployment change ticket on `change_ticket_required` environments, #991) (optional: `assignment_group`, `urgency` 1–3, `bidirectional_sync` default false — when true `webhook_secret` becomes required, `webhook_auth` `HMAC` (default) or `TOKEN` (#1878), `approve_statuses`, `reject_statuses`). With `webhook_auth: TOKEN`, a stored `webhook_secret` must be at least 32 characters, with sync on or off. `password` and `webhook_secret` are AES-encrypted at rest and masked on read.
+- `JIRA` (AF-453): `base_url`, `user_email`, `api_token`, `project_key`, `triggers` (same values) (optional: `issue_type` default `Task`, `bidirectional_sync` — when true `webhook_secret` becomes required, `webhook_auth` (as for ServiceNow), `approve_statuses`, `reject_statuses`). `api_token` and `webhook_secret` are AES-encrypted at rest and masked on read.
 
 #### PUT /admin/notification-channels/{id}
 
@@ -10122,10 +10122,10 @@ Receives the `/accessflow link <code>` slash command (same signature verificatio
 
 Inbound ticket-status callbacks for the `SERVICENOW` / `JIRA` notification channels. The webhook URL embeds the channel id; the payload is the generic contract below (assembled by a ServiceNow Business Rule or Jira Automation rule — AccessFlow does not parse native webhook shapes).
 
-### POST /api/v1/integrations/servicenow/webhook/{channelId} *(JWT-exempt — HMAC-signed)*
-### POST /api/v1/integrations/jira/webhook/{channelId} *(JWT-exempt — HMAC-signed)*
+### POST /api/v1/integrations/servicenow/webhook/{channelId} *(JWT-exempt — HMAC-signed or token)*
+### POST /api/v1/integrations/jira/webhook/{channelId} *(JWT-exempt — HMAC-signed or token)*
 
-**Headers:** `X-AccessFlow-Timestamp` (Unix seconds) and `X-AccessFlow-Signature: sha256=<hex>` where hex = `HMAC-SHA256(webhook_secret, "v1:{timestamp}:{rawBody}")`. The channel's `webhook_secret` config field keys the HMAC; timestamps outside `accessflow.notifications.ticketing.signature-tolerance` (default `PT5M`) and replayed signatures are rejected.
+**Headers:** `X-AccessFlow-Timestamp` (Unix seconds) and `X-AccessFlow-Signature: sha256=<hex>` where hex = `HMAC-SHA256(webhook_secret, "v1:{timestamp}:{rawBody}")`. The channel's `webhook_secret` config field keys the HMAC; timestamps outside `accessflow.notifications.ticketing.signature-tolerance` (default `PT5M`) and replayed signatures are rejected. On a channel with `webhook_auth: "TOKEN"` (#1878) the only header checked is `X-AccessFlow-Webhook-Token: <webhook_secret>`, with no timestamp and no replay guard; the signature headers are ignored there, and the token header is ignored on an `HMAC` channel.
 
 **Body** (`application/json`):
 
@@ -10135,7 +10135,7 @@ Inbound ticket-status callbacks for the `SERVICENOW` / `JIRA` notification chann
 
 `external_id` (ServiceNow sys_id / Jira issue id) and `status` are required; `resolution` and `actor` are optional. The `external_id` is matched against query tickets first, then deployment change tickets (#992); a deployment ticket's mapped `decision` is stamped on every verified callback, and the still-`PENDING_REVIEW` deployment is decided only with `bidirectional_sync`.
 
-**Responses:** `200` `{ "result": "ignored" | "synced" | "decision_applied" }` — `ignored` when no linked ticket matches `external_id`; `synced` when the ticket row was updated (and no query or deployment decision applied); `decision_applied` when `bidirectional_sync` mapped the status/resolution onto an approve/reject of the still-`PENDING_REVIEW` query or deployment. `400` unparseable payload or missing required fields; `401` missing/stale/invalid/replayed signature; `404` unknown, inactive, or type-mismatched channel. See [docs/08-notifications.md → Ticketing inbound webhooks](08-notifications.md#ticketing-inbound-webhooks--bi-directional-sync-af-453).
+**Responses:** `200` `{ "result": "ignored" | "synced" | "decision_applied" }` — `ignored` when no linked ticket matches `external_id`; `synced` when the ticket row was updated (and no query or deployment decision applied); `decision_applied` when `bidirectional_sync` mapped the status/resolution onto an approve/reject of the still-`PENDING_REVIEW` query or deployment. `400` unparseable payload or missing required fields; `401` `{ "result": "invalid_signature" }` for a missing/stale/invalid/replayed signature, `{ "result": "invalid_token" }` for a missing or wrong token; `404` unknown, inactive, or type-mismatched channel. See [docs/08-notifications.md → Ticketing inbound webhooks](08-notifications.md#ticketing-inbound-webhooks--bi-directional-sync-af-453).
 
 ---
 

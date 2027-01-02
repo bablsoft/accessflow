@@ -129,7 +129,8 @@ async function deleteChannelViaApi(
 //   7. Add channel with invalid URL → inline validation, no POST fired.
 //   8. Delete SLACK via Popconfirm → card removed.
 //   3c. Create SERVICENOW ticketing channel via modal → card appears (AF-453).
-//   3d. Create JIRA ticketing channel with bi-directional sync via modal → card appears (AF-453).
+//   3d. Create JIRA ticketing channel with bi-directional sync and header-token verification
+//       via modal → card appears (AF-453, #1878).
 //   9. Delete WEBHOOK + DISCORD + PAGERDUTY + SERVICENOW + JIRA via Popconfirm → cards removed.
 //
 // describe.serial because the SLACK card moves through tests 1 → 4 → 5 → 8 and
@@ -358,7 +359,16 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await dialog.getByRole('checkbox', { name: 'Routing-policy escalation' }).check();
     // Enabling bi-directional sync reveals the required webhook secret field.
     await dialog.getByLabel('Bi-directional status sync').click();
-    await dialog.getByLabel('Webhook secret').fill(`whsec-${UNIQUE_SUFFIX}`);
+    // #1878: header-token verification for senders that cannot sign (Jira Automation).
+    await selectAntdOption(
+      dialog,
+      'Webhook verification',
+      'Token in a header (X-AccessFlow-Webhook-Token)',
+    );
+    await dialog.getByLabel('Webhook secret').fill('too-short');
+    await dialog.getByRole('button', { name: 'Create channel' }).click();
+    await expect(dialog.getByText('The token must be at least 32 characters')).toBeVisible();
+    await dialog.getByLabel('Webhook secret').fill(`whsec-${UNIQUE_SUFFIX}`.padEnd(40, '0'));
 
     const createResponsePromise = page.waitForResponse(
       (r) =>
@@ -369,9 +379,15 @@ test.describe.serial('/admin/notifications — channel CRUD + test', () => {
     await dialog.getByRole('button', { name: 'Create channel' }).click();
     const createResponse = await createResponsePromise;
     expect(createResponse.status()).toBe(201);
-    const body = (await createResponse.json()) as { id: string; name: string };
+    const body = (await createResponse.json()) as {
+      id: string;
+      name: string;
+      config: Record<string, unknown>;
+    };
     created.set('jira', { id: body.id, name: body.name });
     expect(body.name).toBe(JIRA_NAME);
+    expect(body.config.webhook_auth).toBe('TOKEN');
+    expect(body.config.webhook_secret).toBe('********');
 
     await expect(page.getByText('Channel created', { exact: true })).toBeVisible({
       timeout: 10_000,

@@ -483,7 +483,7 @@ adds `change_ticket_required` and `change_ticket` (`system`, `external_key`, `ur
 `resolution`, `decision` — a rejected ticket first, else an approved one, else the newest; omitted when
 none is linked), and the CI wrappers add `change_ticket=<key>` plus the ticket's decision once it has one (the
 GitHub action also prints the ticket status) or `change_ticket=none linked yet` to their waiting line. AccessFlow only learns a
-ticket's verdict from the ticketing system's signed callback (#992), so without that callback a
+ticket's verdict from the ticketing system's verified callback (#992), so without that callback a
 linked ticket never reads as approved, and a `REJECTED` ticket blocks the request while it stays
 rejected (the response then shows the rejected ticket). Unlike an approval, a rejection is not
 sticky: a later callback matching neither list clears it, and one matching the approve list turns
@@ -644,7 +644,7 @@ so whichever of the two opening events arrives second is a no-op. Two channels c
 open two tickets.
 
 **The persisted decision versus the deployment decision (#992).** A ServiceNow Business Rule or
-Jira Automation rule posts signed status callbacks to the channel's inbound webhook. The
+Jira Automation rule posts verified status callbacks (HMAC-signed, or with the channel token — #1878) to the channel's inbound webhook. The
 `external_id` is resolved against query tickets first, then deployment tickets. For a deployment
 ticket, every verified callback **stamps** `deployment_tickets.decision` — `REJECTED` when the
 status matches the channel's `reject_statuses` (checked first), `APPROVED` when it matches
@@ -696,7 +696,7 @@ the gate.
   submitter who approves their own change ticket is not stopped. The actor is recorded in the audit
   row and the decision reason. Where that matters, keep `bidirectional_sync = false` on the channel
   so a ticket can satisfy the gate but never decide the deployment.
-- **AccessFlow only learns a verdict from the signed callback.** Without the inbound rule configured,
+- **AccessFlow only learns a verdict from the verified callback.** Without the inbound rule configured,
   a linked ticket never reads as approved and the flagged environment never releases.
 
 ---

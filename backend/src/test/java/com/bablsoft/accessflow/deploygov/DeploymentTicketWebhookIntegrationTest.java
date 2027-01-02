@@ -49,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DeploymentTicketWebhookIntegrationTest {
 
     private static final String SECRET = "it-webhook-secret";
+    private static final String TOKEN = "it-webhook-token-0123456789abcdef";
 
     @LocalServerPort
     private int port;
@@ -171,7 +172,75 @@ class DeploymentTicketWebhookIntegrationTest {
                 Integer.class, organizationId, "DEPLOYMENT_APPROVED")).isZero();
     }
 
+    // #1878: a sender that cannot compute an HMAC (Jira Automation) sends the secret itself.
+    @Test
+    void tokenModeChannelAcceptsTheTokenHeaderAndRefusesAWrongOne() throws Exception {
+        var config = jiraConfig(true);
+        config.put("webhook_auth", "TOKEN");
+        config.put("webhook_secret", TOKEN);
+        var channelId = channelService.create(new CreateNotificationChannelCommand(organizationId,
+                NotificationChannelType.JIRA, "Jira " + UUID.randomUUID(), config)).id();
+        var externalId = linkTicket(channelId);
+        var body = "{\"external_id\":\"" + externalId + "\",\"status\":\"Done\"}";
+
+        var wrong = postWithToken(channelId, body, TOKEN + "x");
+        assertThat(wrong.statusCode()).isEqualTo(401);
+        assertThat(wrong.body()).contains("invalid_token");
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.PENDING_REVIEW);
+
+        var signed = post(channelId, externalId, "Done");
+        assertThat(signed.statusCode()).isEqualTo(401);
+
+        var response = postWithToken(channelId, body, TOKEN);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("decision_applied");
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.APPROVED);
+    }
+
+    // A deployment ticket's verdict is stamped with sync off too (#992), so TOKEN mode guards
+    // the change-ticket gate there as well.
+    @Test
+    void tokenModeWithSyncOffStampsTheVerdictOnlyForTheRightToken() throws Exception {
+        var config = jiraConfig(false);
+        config.put("webhook_auth", "TOKEN");
+        config.put("webhook_secret", TOKEN);
+        var channelId = channelService.create(new CreateNotificationChannelCommand(organizationId,
+                NotificationChannelType.JIRA, "Jira " + UUID.randomUUID(), config)).id();
+        var externalId = linkTicket(channelId);
+        var body = "{\"external_id\":\"" + externalId + "\",\"status\":\"Done\"}";
+
+        var wrong = postWithToken(channelId, body, "x" + TOKEN.substring(1));
+        assertThat(wrong.statusCode()).isEqualTo(401);
+        assertThat(ticketDecision(channelId)).isNull();
+
+        var response = postWithToken(channelId, body, TOKEN);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("synced");
+        assertThat(ticketDecision(channelId)).isEqualTo("APPROVED");
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getStatus())
+                .isEqualTo(QueryStatus.PENDING_REVIEW);
+    }
+
+    private HttpResponse<String> postWithToken(UUID channelId, String body, String token)
+            throws Exception {
+        var httpRequest = HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                        + "/api/v1/integrations/jira/webhook/" + channelId))
+                .header("Content-Type", "application/json")
+                .header("X-AccessFlow-Webhook-Token", token)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        return http.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+    }
+
     private UUID jiraChannel(boolean bidirectionalSync) {
+        return channelService.create(new CreateNotificationChannelCommand(organizationId,
+                NotificationChannelType.JIRA, "Jira " + UUID.randomUUID(),
+                jiraConfig(bidirectionalSync))).id();
+    }
+
+    private static HashMap<String, Object> jiraConfig(boolean bidirectionalSync) {
         var config = new HashMap<String, Object>();
         config.put("base_url", "https://example.atlassian.net");
         config.put("user_email", "bot@example.com");
@@ -180,8 +249,7 @@ class DeploymentTicketWebhookIntegrationTest {
         config.put("triggers", List.of("DEPLOYMENT_SUBMITTED"));
         config.put("bidirectional_sync", bidirectionalSync);
         config.put("webhook_secret", SECRET);
-        return channelService.create(new CreateNotificationChannelCommand(organizationId,
-                NotificationChannelType.JIRA, "Jira " + UUID.randomUUID(), config)).id();
+        return config;
     }
 
     private String linkTicket(UUID channelId) {

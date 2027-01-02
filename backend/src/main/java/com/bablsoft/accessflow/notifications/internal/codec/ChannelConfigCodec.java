@@ -83,10 +83,13 @@ public class ChannelConfigCodec {
     static final String KEY_BIDIRECTIONAL_SYNC = "bidirectional_sync";
     static final String KEY_WEBHOOK_SECRET = "webhook_secret";
     static final String KEY_WEBHOOK_SECRET_ENCRYPTED = "webhook_secret_encrypted";
+    static final String KEY_WEBHOOK_AUTH = "webhook_auth";
     static final String KEY_APPROVE_STATUSES = "approve_statuses";
     static final String KEY_REJECT_STATUSES = "reject_statuses";
 
     static final String DEFAULT_JIRA_ISSUE_TYPE = "Task";
+    /** A token sent in a header can be tried from anywhere, so it must be long (#1878). */
+    static final int MIN_WEBHOOK_TOKEN_LENGTH = 32;
     private static final String ENCRYPTED_SUFFIX = "_encrypted";
 
     private final ObjectMapper objectMapper;
@@ -259,6 +262,7 @@ public class ChannelConfigCodec {
                 ticketingTriggers(c),
                 booleanOrDefault(c.get(KEY_BIDIRECTIONAL_SYNC), false),
                 decryptOrNull(c, KEY_WEBHOOK_SECRET_ENCRYPTED),
+                TicketingWebhookAuth.fromConfig(c.get(KEY_WEBHOOK_AUTH)),
                 statusList(c.get(KEY_APPROVE_STATUSES),
                         TicketingChannelConfig.DEFAULT_APPROVE_STATUSES),
                 statusList(c.get(KEY_REJECT_STATUSES),
@@ -277,6 +281,7 @@ public class ChannelConfigCodec {
                 ticketingTriggers(c),
                 booleanOrDefault(c.get(KEY_BIDIRECTIONAL_SYNC), false),
                 decryptOrNull(c, KEY_WEBHOOK_SECRET_ENCRYPTED),
+                TicketingWebhookAuth.fromConfig(c.get(KEY_WEBHOOK_AUTH)),
                 statusList(c.get(KEY_APPROVE_STATUSES),
                         TicketingChannelConfig.DEFAULT_APPROVE_STATUSES),
                 statusList(c.get(KEY_REJECT_STATUSES),
@@ -536,6 +541,10 @@ public class ChannelConfigCodec {
                     label + " channel config requires at least one '" + KEY_TRIGGERS + "'");
         }
         triggers.forEach(TicketingTrigger::fromConfig);
+        var auth = TicketingWebhookAuth.fromConfig(config.get(KEY_WEBHOOK_AUTH));
+        if (config.get(KEY_WEBHOOK_AUTH) != null) {
+            config.put(KEY_WEBHOOK_AUTH, auth.name());
+        }
         if (booleanOrDefault(config.get(KEY_BIDIRECTIONAL_SYNC), false)) {
             var hasPlaintext = stringOrNull(config.get(KEY_WEBHOOK_SECRET)) != null;
             var hasCipher = stringOrNull(config.get(KEY_WEBHOOK_SECRET_ENCRYPTED)) != null;
@@ -545,6 +554,30 @@ public class ChannelConfigCodec {
                                 + "' when '" + KEY_BIDIRECTIONAL_SYNC + "' is enabled");
             }
         }
+        // The inbound endpoint checks a token whatever bidirectional_sync says (a deployment
+        // ticket's verdict is stamped either way), so the minimum applies to any stored secret.
+        var secretLength = webhookSecretLength(config);
+        if (auth == TicketingWebhookAuth.TOKEN && secretLength > 0
+                && secretLength < MIN_WEBHOOK_TOKEN_LENGTH) {
+            throw new NotificationChannelConfigException(
+                    label + " channel config requires a '" + KEY_WEBHOOK_SECRET
+                            + "' of at least " + MIN_WEBHOOK_TOKEN_LENGTH
+                            + " characters when '" + KEY_WEBHOOK_AUTH + "' is TOKEN");
+        }
+    }
+
+    /**
+     * Length, without surrounding whitespace (the verifier trims both sides), of the secret that
+     * will be stored: the one being saved, or the stored one when none (or a blank one, which
+     * {@link #encryptSensitive} drops) is supplied; 0 when there is none.
+     */
+    private int webhookSecretLength(Map<String, Object> config) {
+        var plaintext = stringOrNull(config.get(KEY_WEBHOOK_SECRET));
+        if (plaintext != null && !plaintext.isBlank()) {
+            return plaintext.strip().length();
+        }
+        var stored = stringOrNull(config.get(KEY_WEBHOOK_SECRET_ENCRYPTED));
+        return stored == null ? 0 : encryptionService.decrypt(stored).strip().length();
     }
 
     private Map<String, Object> readJson(String json) {

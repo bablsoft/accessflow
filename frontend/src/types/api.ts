@@ -3109,6 +3109,7 @@ export type TicketingTrigger =
   | 'REVIEW_TIMEOUT'
   | 'QUERY_ESCALATED'
   | 'DEPLOYMENT_SUBMITTED';
+export type TicketingWebhookAuth = 'HMAC' | 'TOKEN';
 export interface NotificationChannelServiceNowConfig {
   instance_url: string;
   username: string;
@@ -3118,6 +3119,7 @@ export interface NotificationChannelServiceNowConfig {
   triggers: TicketingTrigger[];
   bidirectional_sync?: boolean;
   webhook_secret?: string;
+  webhook_auth?: TicketingWebhookAuth;
   approve_statuses?: string[];
   reject_statuses?: string[];
 }
@@ -3130,6 +3132,7 @@ export interface NotificationChannelJiraConfig {
   triggers: TicketingTrigger[];
   bidirectional_sync?: boolean;
   webhook_secret?: string;
+  webhook_auth?: TicketingWebhookAuth;
   approve_statuses?: string[];
   reject_statuses?: string[];
 }

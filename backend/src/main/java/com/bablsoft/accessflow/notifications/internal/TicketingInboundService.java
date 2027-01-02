@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.notifications.api.NotificationChannelConfigExcept
 import com.bablsoft.accessflow.notifications.api.NotificationChannelType;
 import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
+import com.bablsoft.accessflow.notifications.internal.codec.TicketingWebhookAuth;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
 import com.bablsoft.accessflow.notifications.internal.persistence.repo.NotificationChannelRepository;
 import com.bablsoft.accessflow.workflow.api.ExternalDecisionService;
@@ -32,7 +33,9 @@ import java.util.UUID;
 /**
  * Handles inbound ticket-status callbacks from ServiceNow / Jira (AF-453). The webhook URL carries
  * the channel id; the request is authenticated by the {@code X-AccessFlow-Signature} HMAC keyed by
- * that channel's {@code webhook_secret} (plus a Redis replay guard). A verified update always
+ * that channel's {@code webhook_secret} (plus a Redis replay guard), or, on a channel whose
+ * {@code webhook_auth} is {@code TOKEN} (#1878), by that secret sent as-is in
+ * {@code X-AccessFlow-Webhook-Token}, with no replay guard. A verified update always
  * refreshes the linked {@code query_tickets} row; when the channel opted into
  * {@code bidirectional_sync} and the new status/resolution matches the channel's approve/reject
  * lists, the still-pending query is decided through the workflow's
@@ -68,7 +71,8 @@ public class TicketingInboundService {
     private final Clock clock;
 
     public InboundResult handle(NotificationChannelType system, UUID channelId, String rawBody,
-                                String timestampHeader, String signatureHeader) {
+                                String timestampHeader, String signatureHeader,
+                                String tokenHeader) {
         var channel = channelRepository.findById(channelId).orElse(null);
         if (channel == null || !channel.isActive() || channel.getChannelType() != system) {
             return InboundResult.of(404, "unknown_channel");
@@ -80,7 +84,11 @@ public class TicketingInboundService {
             log.warn("Ticketing webhook for channel {} has an unreadable config", channelId, ex);
             return InboundResult.of(404, "unknown_channel");
         }
-        if (!verifier.isValid(rawBody, timestampHeader, signatureHeader,
+        if (config.webhookAuth() == TicketingWebhookAuth.TOKEN) {
+            if (!verifier.isValidToken(tokenHeader, config.webhookSecretPlain())) {
+                return InboundResult.of(401, "invalid_token");
+            }
+        } else if (!verifier.isValid(rawBody, timestampHeader, signatureHeader,
                 config.webhookSecretPlain(), clock.instant())
                 || !replayGuard.firstSeen(signatureHeader)) {
             return InboundResult.of(401, "invalid_signature");

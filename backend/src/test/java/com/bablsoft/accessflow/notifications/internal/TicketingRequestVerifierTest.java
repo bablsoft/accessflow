@@ -102,6 +102,28 @@ class TicketingRequestVerifierTest {
         assertThat(verifier.isValid(BODY, ts, withoutPrefix, SECRET, now)).isFalse();
     }
 
+    @Test
+    void tokenMatchesTheSecret() {
+        assertThat(verifier.isValidToken(SECRET, SECRET)).isTrue();
+        assertThat(verifier.isValidToken(" " + SECRET + " ", SECRET)).isTrue();
+        assertThat(verifier.isValidToken(SECRET, " " + SECRET + " ")).isTrue();
+    }
+
+    @Test
+    void tokenRejectsADifferentValue() {
+        assertThat(verifier.isValidToken(SECRET + "x", SECRET)).isFalse();
+        assertThat(verifier.isValidToken(SECRET.toUpperCase(), SECRET)).isFalse();
+        assertThat(verifier.isValidToken(sign("1", BODY), SECRET)).isFalse();
+    }
+
+    @Test
+    void tokenRejectsMissingValues() {
+        assertThat(verifier.isValidToken(null, SECRET)).isFalse();
+        assertThat(verifier.isValidToken("  ", SECRET)).isFalse();
+        assertThat(verifier.isValidToken(SECRET, null)).isFalse();
+        assertThat(verifier.isValidToken(SECRET, " ")).isFalse();
+    }
+
     private static String sign(String ts, String body) {
         return signWith(ts, body, SECRET);
     }

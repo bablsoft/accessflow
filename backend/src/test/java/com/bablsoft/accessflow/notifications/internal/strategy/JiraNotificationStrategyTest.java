@@ -19,6 +19,7 @@ import com.bablsoft.accessflow.notifications.internal.codec.ChannelConfigCodec;
 import com.bablsoft.accessflow.notifications.internal.codec.JiraChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingChannelConfig;
 import com.bablsoft.accessflow.notifications.internal.codec.TicketingTrigger;
+import com.bablsoft.accessflow.notifications.internal.codec.TicketingWebhookAuth;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsConfiguration;
 import com.bablsoft.accessflow.notifications.internal.config.NotificationsProperties;
 import com.bablsoft.accessflow.notifications.internal.persistence.entity.NotificationChannelEntity;
@@ -121,7 +122,7 @@ class JiraNotificationStrategyTest {
     private void stubConfig(Set<TicketingTrigger> triggers) {
         when(codec.decodeJira(anyString())).thenReturn(new JiraChannelConfig(
                 baseUrl, "bot@example.com", "t0ken", "SEC", "Bug", triggers, true, "whsec",
-                TicketingChannelConfig.DEFAULT_APPROVE_STATUSES,
+                TicketingWebhookAuth.HMAC, TicketingChannelConfig.DEFAULT_APPROVE_STATUSES,
                 TicketingChannelConfig.DEFAULT_REJECT_STATUSES));
     }
 

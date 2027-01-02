@@ -20,6 +20,7 @@ public record ServiceNowChannelConfig(
         Set<TicketingTrigger> triggers,
         boolean bidirectionalSync,
         String webhookSecretPlain,
+        TicketingWebhookAuth webhookAuth,
         List<String> approveStatuses,
         List<String> rejectStatuses) implements TicketingChannelConfig {
 }

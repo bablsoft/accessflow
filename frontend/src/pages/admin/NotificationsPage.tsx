@@ -51,10 +51,13 @@ import type {
   ChannelType,
   CreateNotificationChannelInput,
   NotificationChannel,
+  TicketingWebhookAuth,
   UpdateNotificationChannelInput,
 } from '@/types/api';
 
 const MASK = '********';
+// Mirrors ChannelConfigCodec.MIN_WEBHOOK_TOKEN_LENGTH: a header token must be long (#1878).
+const WEBHOOK_TOKEN_MIN_LENGTH = 32;
 const CHANNEL_TYPES: readonly ChannelType[] = [
   'EMAIL',
   'SLACK',
@@ -102,6 +105,7 @@ interface ChannelFormValues {
   issue_type?: string;
   bidirectional_sync?: boolean;
   webhook_secret?: string;
+  webhook_auth?: TicketingWebhookAuth;
   approve_statuses?: string[];
   reject_statuses?: string[];
 }
@@ -544,12 +548,19 @@ function ChannelFormModal({
         issue_type: c.issue_type as string | undefined,
         bidirectional_sync: c.bidirectional_sync as boolean | undefined,
         webhook_secret: c.webhook_secret as string | undefined,
+        webhook_auth:
+          String(c.webhook_auth ?? 'HMAC').toUpperCase() === 'TOKEN' ? 'TOKEN' : 'HMAC',
         approve_statuses: c.approve_statuses as string[] | undefined,
         reject_statuses: c.reject_statuses as string[] | undefined,
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ channel_type: 'EMAIL', active: true, smtp_tls: true });
+      form.setFieldsValue({
+        channel_type: 'EMAIL',
+        active: true,
+        smtp_tls: true,
+        webhook_auth: 'HMAC',
+      });
     }
   }, [open, editing, form]);
 
@@ -599,7 +610,10 @@ function ChannelFormModal({
       }
       if (values.triggers && values.triggers.length) config['triggers'] = values.triggers;
       config['bidirectional_sync'] = !!values.bidirectional_sync;
-      if (values.bidirectional_sync) setIf('webhook_secret', values.webhook_secret);
+      if (values.bidirectional_sync) {
+        setIf('webhook_secret', values.webhook_secret);
+        config['webhook_auth'] = values.webhook_auth ?? 'HMAC';
+      }
       if (values.approve_statuses && values.approve_statuses.length)
         config['approve_statuses'] = values.approve_statuses;
       if (values.reject_statuses && values.reject_statuses.length)
@@ -992,9 +1006,45 @@ function ChannelFormModal({
             {bidirectionalSync && (
               <>
                 <Form.Item
+                  name="webhook_auth"
+                  label={t('admin.notifications.label_ticketing_webhook_auth')}
+                  extra={t('admin.notifications.help_ticketing_webhook_auth')}
+                >
+                  <Select
+                    options={[
+                      {
+                        value: 'HMAC',
+                        label: t('admin.notifications.ticketing_webhook_auth_hmac'),
+                      },
+                      {
+                        value: 'TOKEN',
+                        label: t('admin.notifications.ticketing_webhook_auth_token'),
+                      },
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item
                   name="webhook_secret"
                   label={t('admin.notifications.label_ticketing_webhook_secret')}
-                  rules={[{ required: !editing }]}
+                  dependencies={['webhook_auth']}
+                  rules={[
+                    { required: !editing },
+                    ({ getFieldValue }) => ({
+                      validator: (_, value?: string) =>
+                        getFieldValue('webhook_auth') === 'TOKEN' &&
+                        value?.trim() &&
+                        value !== MASK &&
+                        value.trim().length < WEBHOOK_TOKEN_MIN_LENGTH
+                          ? Promise.reject(
+                              new Error(
+                                t('admin.notifications.error_ticketing_webhook_token_length', {
+                                  min: WEBHOOK_TOKEN_MIN_LENGTH,
+                                }),
+                              ),
+                            )
+                          : Promise.resolve(),
+                    }),
+                  ]}
                 >
                   <Input.Password placeholder={editing ? MASK : ''} autoComplete="new-password" />
                 </Form.Item>
