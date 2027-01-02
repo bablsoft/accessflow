@@ -220,6 +220,22 @@ describe('AuditLogPage — list state in the URL and columns (#1506)', () => {
     expect(listAuditEvents).toHaveBeenCalledWith(expect.objectContaining({ action }));
   });
 
+  it('keeps a link by an action and a resource type of any module', async () => {
+    render(
+      wrap(
+        <AuditLogPage />,
+        '/admin/audit-log?action=ROUTING_POLICY_UPDATED&resource_type=routing_policy',
+      ),
+    );
+    await screen.findByText('CI bot');
+    expect(listAuditEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ROUTING_POLICY_UPDATED',
+        resource_type: 'routing_policy',
+      }),
+    );
+  });
+
   it('offers the change ledger settings action in the filter (#1689)', async () => {
     render(wrap(<AuditLogPage />));
     await screen.findByText('CI bot');
