@@ -136,6 +136,7 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 - [ ] Config only via `getApiBaseUrl()` / `getWsUrl()` from `src/config/runtimeConfig.ts:15`.
 - [ ] All requests through `src/api/client.ts` — never a bare `fetch`.
 - [ ] New user-facing flow → an `e2e/tests/` spec in the same PR ([e2e-spec.md](e2e-spec.md)).
+- [ ] New route or dialog → a row in `e2e/tests/a11y.spec.ts` ([frontend-a11y.md](frontend-a11y.md)).
 - [ ] A page under `src/pages/admin/` passes `docsAnchor` to its `PageHeader` — the *View docs*
       link (`ScimConfigPage.tsx:208`). A new anchor needs the `id` in its `website/docs/` chapter,
       `DOCS_ANCHOR_PAGES` and `LEGACY_DOCS_ANCHORS` ([website-drift.md](website-drift.md)), and the

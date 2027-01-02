@@ -206,7 +206,7 @@ export function MyRequestsPage() {
       key: 'actions',
       render: (_v, row) => (
         // The row itself opens the request, and a disabled button lets the click through to it.
-        <div onClick={(e) => e.stopPropagation()}>
+        <div role="presentation" onClick={(e) => e.stopPropagation()}>
           <RowAction row={row} review={reviews.get(myRequestRowKey(row))} />
         </div>
       ),

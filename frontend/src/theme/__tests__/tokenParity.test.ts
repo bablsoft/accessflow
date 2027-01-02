@@ -92,6 +92,8 @@ describe.each(themes)('%s tokens', (_name, palette, vars) => {
       ['--accent', '--accent-bg'],
       ['--accent', '--accent-bg-hover'],
       ['--accent-strong', '--accent-bg'],
+      ['--accent-hover', '--bg'],
+      ['--accent-hover', '--bg-elev'],
       ['--accent-fg', '--accent'],
       ['--accent-fg', '--accent-hover'],
     ];

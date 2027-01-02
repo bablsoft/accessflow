@@ -26,6 +26,11 @@ export async function clickTab(page: Page, name: RegExp | string): Promise<void>
   await page.getByRole('tab', { name }).dispatchEvent('click');
 }
 
+/** The top bar's bell. Its name carries the unread count: "Notifications, 3 unread". */
+export function notificationBell(page: Page): Locator {
+  return page.getByRole('button', { name: /^Notifications(,|$)/ });
+}
+
 /**
  * Pick the option labelled `option` in an AntD Select, with the keyboard.
  *

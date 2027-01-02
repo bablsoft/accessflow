@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   App,
   Button,
-  Checkbox,
   Form,
   Input,
   InputNumber,
@@ -29,6 +28,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { CheckboxGroup } from '@/components/common/CheckboxGroup';
 import { Page, PageBody, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SystemSmtpCard } from '@/components/admin/SystemSmtpCard';
@@ -838,7 +838,7 @@ function ChannelFormModal({
               label={t('admin.notifications.label_pagerduty_triggers')}
               rules={[{ required: true, type: 'array', min: 1 }]}
             >
-              <Checkbox.Group
+              <CheckboxGroup
                 options={[
                   {
                     value: 'CRITICAL_RISK',
@@ -960,7 +960,7 @@ function ChannelFormModal({
               label={t('admin.notifications.label_ticketing_triggers')}
               rules={[{ required: true, type: 'array', min: 1 }]}
             >
-              <Checkbox.Group
+              <CheckboxGroup
                 options={[
                   {
                     value: 'QUERY_REJECTED',

@@ -35,6 +35,7 @@
     "no_match_description": "Nichts entspricht der aktuellen Suche oder den Filtern.",
     "clear_filters": "Filter zurücksetzen",
     "language": "Sprache",
+    "language_current": "Sprache: {{language}}",
     "close": "Schließen",
     "ok": "OK",
     "create": "Create",
@@ -3868,6 +3869,7 @@
   },
   "notifications": {
     "title": "Benachrichtigungen",
+    "title_unread": "Benachrichtigungen, {{unread}} ungelesen",
     "empty": "Noch keine Benachrichtigungen.",
     "mark_all_read": "Alle als gelesen markieren",
     "mark_read": "Als gelesen markieren",
@@ -4127,6 +4129,7 @@
   },
   "user_menu": {
     "open": "Benutzermenü öffnen",
+    "open_named": "Benutzermenü öffnen: {{name}}",
     "profile": "Profileinstellungen",
     "sign_out": "Abmelden"
   },
@@ -5874,7 +5877,6 @@
     "retry": "Erneut versuchen",
     "digest_last_sent": "Zuletzt gesendet: {{time}}",
     "digest_never_sent": "Noch nicht gesendet",
-    "stat_open": "{{label}} öffnen",
     "attestations": {
       "empty": "Keine Attestierungen warten auf Ihre Entscheidung",
       "expires": "Läuft ab: {{date}}"

@@ -151,7 +151,7 @@ export default function ApiCallTemplatesPage() {
       width: 260,
       render: (_v, row) => (
         // React bubbles a click inside the confirmation popup up to the row, which would open it.
-        <span className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
+        <span role="presentation" className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
           <Button
             size="small"
             type="primary"

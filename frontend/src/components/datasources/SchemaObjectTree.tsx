@@ -109,24 +109,22 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
                   return (
                     <div key={tab.name}>
                       <div
-                        className="u-flex u-items-center u-fg u-gap-2" style={{ padding: '3px 12px 3px 24px', background: isSelected ? 'var(--bg-hover)' : 'transparent' }}
+                        className="u-flex u-items-center u-fg u-gap-2" style={{ padding: '0 12px 0 24px', background: isSelected ? 'var(--bg-hover)' : 'transparent' }}
                       >
                         <button
                           type="button"
                           onClick={() => setOpenTable(isOpen ? null : `${s.name}.${tab.name}`)}
                           aria-expanded={isOpen}
-                          // Explicit label so the accessible name is exactly the table name —
-                          // the visible column-count badge below would otherwise leak into it.
-                          aria-label={tab.name}
                           title={tab.name}
                           style={tableButtonStyle}
                         >
-                          <TableOutlined className="u-text-2xs u-shrink-0" style={{ color: 'var(--sql-table)' }} />
+                          <TableOutlined aria-hidden className="u-text-2xs u-shrink-0" style={{ color: 'var(--sql-table)' }} />
                           <span className={NAME_CLASS}>{tab.name}</span>
-                          <span className="u-text-2xs u-fg-faint u-shrink-0">
-                            {tab.columns.length}
-                          </span>
                         </button>
+                        {/* Outside the button, whose name is the table name alone. */}
+                        <span className="u-text-2xs u-fg-faint u-shrink-0" aria-hidden>
+                          {tab.columns.length}
+                        </span>
                         <ClassificationBadges
                           classifications={classificationsFor(tagsByObject, tab.name)}
                         />
@@ -177,6 +175,9 @@ export function SchemaObjectTree({ schemas, onPreview, selected, tagsByObject }:
   );
 }
 
+// WCAG 2.5.8: a target is at least 24 by 24 px.
+const MIN_TARGET = 24;
+
 // A name never wraps or overlaps its neighbours: it truncates, and the full text is the `title`.
 const NAME_CLASS = 'u-min-w-0 u-overflow-hidden u-ellipsis u-nowrap';
 
@@ -185,6 +186,7 @@ const schemaHeaderStyle: React.CSSProperties = {
   alignItems: 'center',
   gap: 4,
   width: '100%',
+  minHeight: MIN_TARGET,
   padding: '4px 12px',
   background: 'transparent',
   border: 'none',
@@ -203,6 +205,7 @@ const tableButtonStyle: React.CSSProperties = {
   gap: 6,
   flex: 1,
   minWidth: 0,
+  minHeight: MIN_TARGET,
   background: 'transparent',
   border: 'none',
   color: 'inherit',
@@ -218,9 +221,12 @@ const previewButtonStyle: React.CSSProperties = {
   border: 'none',
   color: 'var(--fg-faint)',
   cursor: 'pointer',
-  padding: '0 2px',
+  padding: 0,
+  minWidth: MIN_TARGET,
+  minHeight: MIN_TARGET,
   display: 'flex',
   alignItems: 'center',
+  justifyContent: 'center',
 };
 
 const columnRowStyle: React.CSSProperties = {

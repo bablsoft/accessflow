@@ -19,7 +19,7 @@ import {
   waitForQueryStatus,
 } from '../helpers/datasources';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
-import { pickSelectOption } from '../helpers/ui';
+import { notificationBell, pickSelectOption } from '../helpers/ui';
 
 const PASSWORD = 'Submitter-Pwd!123';
 
@@ -131,7 +131,7 @@ test.describe('notification settings on the profile page (#1487)', () => {
     await expect(shownEmailMode(page)).toContainText('Off', { timeout: 15_000 });
 
     const muted = await approvedQuery(request, `SELECT 'muted-${run}'`);
-    await page.getByLabel('Notifications', { exact: true }).click();
+    await notificationBell(page).click();
     await expect(
       page
         .locator('.af-notif-row')

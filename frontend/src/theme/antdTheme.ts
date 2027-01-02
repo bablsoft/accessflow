@@ -55,6 +55,10 @@ function buildTheme(p: Palette, dark: boolean): ThemeConfig {
     token: {
       ...sharedToken,
       colorPrimary: p.accent,
+      // Ant Design's own light hover shades fall below 4.5:1, as text and under a white label.
+      colorPrimaryHover: p.accentHover,
+      colorLinkHover: p.accentHover,
+      ...(dark ? {} : { colorErrorHover: p.dangerText }),
       colorInfo: p.info,
       colorSuccess: p.success,
       colorWarning: p.warning,

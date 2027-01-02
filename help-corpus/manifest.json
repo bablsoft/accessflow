@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "corpusVersion": "8cfca6f647e2",
-  "generatedAt": "2027-01-02T11:57:48.521Z",
-  "sourceCommit": "a6097790a28f52afba769e09dfca26fbb3e7d32d",
+  "generatedAt": "2027-01-02T13:06:39.781Z",
+  "sourceCommit": "81e37dd53e1e8433c07b300cb9f4e53dfd7ca088",
   "chunkCount": 739,
   "sha256": "8cfca6f647e2c3f62c7c45ad043176363cf9d7b25b78a7c0cde076b073d8a0a9",
   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
@@ -453,7 +453,7 @@
       "url": "https://accessflow.io/docs/",
       "section": "Navigation",
       "chunks": 12,
-      "sha256": "9dc571f5dbb7b895863276115537d07d2b841e04d8c75efc88357fa8a4971f79"
+      "sha256": "4510bda174c57093874fc92e2b20c7e4b607eb25edea59fd81a80893b999a233"
     }
   ]
 }

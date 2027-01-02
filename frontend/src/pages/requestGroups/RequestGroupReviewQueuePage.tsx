@@ -181,7 +181,7 @@ export default function RequestGroupReviewQueuePage() {
       key: 'actions',
       width: 220,
       render: (_v, row) => (
-        <span className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
+        <span role="presentation" className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
           <Button size="small" onClick={() => navigate(`/request-groups/${row.request_group_id}`)}>
             {t('requestGroups.reviews.view')}
           </Button>

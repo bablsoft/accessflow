@@ -70,6 +70,14 @@ describe('antdTheme', () => {
   it.each([
     ['light', lightTheme, lightPalette],
     ['dark', darkTheme, darkPalette],
+  ] as const)('hovers %s buttons and links in the tuned accent shade (#1514)', (_n, cfg, p) => {
+    expect(cfg.token?.colorPrimaryHover).toBe(p.accentHover);
+    expect(cfg.token?.colorLinkHover).toBe(p.accentHover);
+  });
+
+  it.each([
+    ['light', lightTheme, lightPalette],
+    ['dark', darkTheme, darkPalette],
   ] as const)('outlines the %s form controls, and nothing else, with the control border', (_n, cfg, p) => {
     for (const name of ['Input', 'InputNumber', 'Select', 'DatePicker', 'Checkbox', 'Radio'] as const) {
       expect(cfg.components?.[name]?.colorBorder, name).toBe(p.borderControl);

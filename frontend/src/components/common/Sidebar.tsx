@@ -542,6 +542,7 @@ export function Sidebar({
         </div>
       </aside>
       <div
+        role="presentation"
         className={`af-sidebar-scrim${mobileOpen ? ' visible' : ''}`}
         aria-hidden={!mobileOpen}
         onClick={onMobileClose}

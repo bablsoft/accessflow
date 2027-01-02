@@ -41,6 +41,9 @@ vi.mock('@/api/notifications', () => ({
   },
 }));
 
+/** The bell's name also carries the unread count. */
+const BELL = /^Notifications/;
+
 const navigateMock = vi.fn();
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -116,7 +119,7 @@ async function openBell(content: UserNotification[], extra?: ReactNode) {
       )}
     </ConfigProvider>,
   );
-  const bell = screen.getByLabelText('Notifications');
+  const bell = screen.getByLabelText(BELL);
   fireEvent.click(bell);
   const rows = await Promise.all(
     content.map(async (n) => {
@@ -188,7 +191,7 @@ describe('NotificationBell', () => {
     listNotificationsMock.mockResolvedValue(page([]));
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
 
     await waitFor(() => {
       expect(screen.getByText('No notifications yet.')).toBeInTheDocument();
@@ -215,7 +218,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/orders-prod/);
     fireEvent.click(rowOf(text));
 
@@ -244,7 +247,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText('A query on orders-prod has reached your review stage');
     fireEvent.click(rowOf(text));
 
@@ -281,7 +284,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(/orders-prod/);
       fireEvent.click(rowOf(text));
 
@@ -314,7 +317,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expectedText);
       fireEvent.click(rowOf(text));
 
@@ -342,7 +345,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/orders-prod/);
     fireEvent.click(rowOf(text));
 
@@ -370,7 +373,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     await waitFor(() => screen.getByText('Mark all as read'));
 
     fireEvent.click(screen.getByText('Mark all as read'));
@@ -397,7 +400,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/submitted an API request on payments-api/);
     fireEvent.click(rowOf(text));
 
@@ -426,7 +429,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/API request on payments-api was executed/);
     fireEvent.click(rowOf(text));
 
@@ -460,7 +463,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/carol@acme\.com requested access to orders-prod/);
     fireEvent.click(rowOf(text));
 
@@ -487,7 +490,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
 
     await waitFor(() => {
       expect(
@@ -521,7 +524,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(expected);
     fireEvent.click(rowOf(text));
 
@@ -554,7 +557,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/Sensitive data \(PCI, PHI\) exported from billing-prod/);
     fireEvent.click(rowOf(text));
 
@@ -623,7 +626,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expected);
       fireEvent.click(rowOf(text));
 
@@ -705,7 +708,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expected);
       fireEvent.click(rowOf(text));
 
@@ -769,7 +772,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expected);
       fireEvent.click(rowOf(text));
 
@@ -834,7 +837,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expected);
       fireEvent.click(rowOf(text));
 
@@ -913,7 +916,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expected);
       fireEvent.click(rowOf(text));
 
@@ -991,7 +994,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     await waitFor(() => screen.getByText(/sales/));
 
     fireEvent.click(screen.getByLabelText('Delete notification'));
@@ -1005,7 +1008,7 @@ describe('NotificationBell', () => {
     listNotificationsMock.mockResolvedValue(page([]));
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
 
     await waitFor(() => expect(screen.getByText('No notifications yet.')).toBeInTheDocument());
     expect(screen.queryByText('Delete all')).not.toBeInTheDocument();
@@ -1031,7 +1034,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     await waitFor(() => screen.getByText('Delete all'));
 
     // The mutation only fires after the Popconfirm is confirmed.
@@ -1116,7 +1119,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(expected);
     fireEvent.click(rowOf(text));
 
@@ -1185,7 +1188,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(expected);
     fireEvent.click(rowOf(text));
 
@@ -1224,7 +1227,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     await screen.findByText('1 new schema drift finding on billing / staging');
     const text = await screen.findByText('3 new schema drift findings on billing / prod');
     fireEvent.click(rowOf(text));
@@ -1271,7 +1274,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(expected);
     fireEvent.click(rowOf(text));
 
@@ -1350,7 +1353,7 @@ describe('NotificationBell', () => {
       );
 
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       const text = await screen.findByText(expected);
       expect(screen.queryByText('New notification')).toBeNull();
       fireEvent.click(rowOf(text));
@@ -1397,7 +1400,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     const text = await screen.findByText(/reported failed/);
     fireEvent.click(rowOf(text));
 
@@ -1434,7 +1437,7 @@ describe('NotificationBell', () => {
     );
 
     render(wrap(<NotificationBell />));
-    fireEvent.click(screen.getByLabelText('Notifications'));
+    fireEvent.click(screen.getByLabelText(BELL));
     await waitFor(() => {
       expect(
         screen.getByText('New deployment awaiting review on payments-pipeline'),
@@ -1474,7 +1477,7 @@ describe('NotificationBell', () => {
       fetchUnreadCountMock.mockResolvedValue({ count: 1 });
       listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha' })]));
       render(wrap(<NotificationBell />));
-      const bell = screen.getByLabelText('Notifications');
+      const bell = screen.getByLabelText(BELL);
       expect(bell).toHaveAttribute('aria-expanded', 'false');
       expect(bell).not.toHaveAttribute('aria-controls');
 
@@ -1496,7 +1499,7 @@ describe('NotificationBell', () => {
       ]);
       const stops = tabStops(bell);
       expect(stopNames(stops)).toEqual([
-        'Notifications',
+        'Notifications, 1 unread',
         'Mark all as read',
         'Delete all',
         expect.stringContaining('on alpha '),
@@ -1722,7 +1725,7 @@ describe('NotificationBell', () => {
       fetchUnreadCountMock.mockResolvedValue({ count: 0 });
       listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha', read: true })]));
       render(wrap(<NotificationBell />));
-      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByLabelText(BELL));
       await screen.findByText(/on alpha /);
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
@@ -1740,7 +1743,7 @@ describe('NotificationBell', () => {
       fetchUnreadCountMock.mockResolvedValue({ count: 1 });
       listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha' })]));
       render(wrap(<NotificationBell />));
-      const bell = screen.getByLabelText('Notifications');
+      const bell = screen.getByLabelText(BELL);
       fireEvent.click(bell);
       const row = rowOf(await screen.findByText(/on alpha /));
       const popup = row.closest('.ant-dropdown');

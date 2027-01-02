@@ -16,6 +16,7 @@ import {
   waitForQueryStatus,
 } from '../helpers/datasources';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
+import { notificationBell } from '../helpers/ui';
 
 const REVIEWER_PASSWORD = 'Reviewer-Pwd!123';
 
@@ -91,7 +92,7 @@ test.describe('nudge reviewers (#1458)', () => {
     try {
       const reviewerPage = await reviewerContext.newPage();
       await login(reviewerPage, reviewerEmail, REVIEWER_PASSWORD);
-      await reviewerPage.getByLabel('Notifications', { exact: true }).click();
+      await notificationBell(reviewerPage).click();
       await expect(
         reviewerPage
           .locator('.af-notif-row')

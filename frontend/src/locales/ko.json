@@ -37,6 +37,7 @@
     "no_match_description": "현재 검색어나 필터와 일치하는 항목이 없습니다.",
     "clear_filters": "필터 지우기",
     "language": "언어",
+    "language_current": "언어: {{language}}",
     "close": "닫기",
     "ok": "확인",
     "yes": "예",
@@ -3868,6 +3869,7 @@
   },
   "notifications": {
     "title": "알림",
+    "title_unread": "알림, 읽지 않음 {{unread}}",
     "empty": "아직 알림이 없습니다.",
     "mark_all_read": "모두 읽음으로 표시",
     "mark_read": "읽음으로 표시",
@@ -4127,6 +4129,7 @@
   },
   "user_menu": {
     "open": "사용자 메뉴 열기",
+    "open_named": "사용자 메뉴 열기: {{name}}",
     "profile": "프로필 설정",
     "sign_out": "로그아웃"
   },
@@ -5874,7 +5877,6 @@
     "retry": "다시 시도",
     "digest_last_sent": "마지막 발송 {{time}}",
     "digest_never_sent": "아직 발송되지 않음",
-    "stat_open": "진행 중 {{label}}",
     "attestations": {
       "empty": "결정을 기다리는 재인증 항목이 없습니다",
       "expires": "{{date}} 만료"
