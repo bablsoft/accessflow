@@ -112,6 +112,7 @@ import com.bablsoft.accessflow.security.api.TotpAuthenticationException;
 import com.bablsoft.accessflow.security.api.TotpRequiredException;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException;
 import com.bablsoft.accessflow.proxy.api.PoolInitializationException;
 import com.bablsoft.accessflow.proxy.api.QueryConcurrencyLimitExceededException;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
@@ -682,6 +683,16 @@ class GlobalExceptionHandler {
         // Message resolved at throw site via MessageSource
         var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         pd.setProperty("error", "INVALID_SQL");
+        pd.setProperty("timestamp", Instant.now().toString());
+        return pd;
+    }
+
+    @ExceptionHandler(DataChangeUnrecordableException.class)
+    ProblemDetail handleDataChangeUnrecordable(DataChangeUnrecordableException ex) {
+        // Message resolved at throw site via MessageSource, the same text the executor fails with.
+        var pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+        pd.setProperty("error", "DATA_CHANGE_UNRECORDABLE");
+        pd.setProperty("reason", ex.reason().name());
         pd.setProperty("timestamp", Instant.now().toString());
         return pd;
     }

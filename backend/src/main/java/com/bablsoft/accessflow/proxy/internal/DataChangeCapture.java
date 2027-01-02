@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.ColumnMasker;
-import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
@@ -113,7 +112,7 @@ final class DataChangeCapture {
     /** Runs one statement and returns its affected-row count. */
     long run(Connection connection, RowSecurityRewriter.RewriteResult rewrite, int statementIndex)
             throws SQLException {
-        return switch (DataChangePlan.of(rewrite.sql())) {
+        return switch (DataChangePlan.of(rewrite.sql(), request.dataChangeOrigin().kind())) {
             case DataChangePlan.Untouched ignored -> execute(connection, rewrite);
             case DataChangePlan.Unrecordable plan ->
                     runUnrecorded(connection, rewrite, statementIndex, plan);
@@ -177,7 +176,8 @@ final class DataChangeCapture {
         Before before;
         long affected;
         try {
-            before = attempt(connection, () -> readBefore(connection, rewrite, plan));
+            before = attempt(connection,
+                    () -> readRows(connection, rewrite, plan, describe(connection, plan)));
             affected = before.target().pinned() ? executePinned(connection, plan, before)
                     : execute(connection, rewrite);
         } catch (NotRecordable cause) {
@@ -237,17 +237,7 @@ final class DataChangeCapture {
         if (!policy.rejectUnrecordable()) {
             return;
         }
-        var key = switch (cause.reason) {
-            case UNSUPPORTED_STATEMENT -> "error.data_change.unsupported_statement";
-            case UNSTABLE_ROWS -> "error.data_change.unstable_rows";
-            case UPSERT -> "error.data_change.upsert";
-            case NO_TRANSACTIONS -> "error.data_change.no_transactions";
-            case REQUEST_GROUP -> "error.data_change.request_group";
-            case TOO_MANY_ROWS -> "error.data_change.too_many_rows";
-            case TOO_LARGE -> "error.data_change.too_large";
-            case ROWS_DIFFER -> "error.data_change.rows_differ";
-            case READ_FAILED -> throw new IllegalStateException("Only met without the policy", cause);
-        };
+        var key = DataChangeRefusalMessages.key(cause.reason);
         var message = cause.reason == DataChangeUnrecordedReason.TOO_MANY_ROWS
                 ? msg(key, policy.maxRows()) : msg(key);
         throw new QueryExecutionFailedException(message, null, null, 0, null);
@@ -314,16 +304,6 @@ final class DataChangeCapture {
         var state = ex.getSQLState();
         return state != null && !state.equals("40003")
                 && (state.startsWith("23") || state.startsWith("40"));
-    }
-
-    private Before readBefore(Connection connection, RowSecurityRewriter.RewriteResult rewrite,
-                              DataChangePlan.Recordable plan) throws SQLException, NotRecordable {
-        // Planned for from the start, recorded by a later change: until then a member is
-        // unrecordable like any other statement the ledger cannot follow.
-        if (request.dataChangeOrigin().kind() == DataChangeOrigin.Kind.REQUEST_GROUP_ITEM) {
-            throw new NotRecordable(DataChangeUnrecordedReason.REQUEST_GROUP);
-        }
-        return readRows(connection, rewrite, plan, describe(connection, plan));
     }
 
     /**

@@ -119,28 +119,33 @@ class AdminAccessSimulationControllerIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
-        assertThat(result).bodyJson().extractingPath("$.steps.length()").asNumber().isEqualTo(15);
+        assertThat(result).bodyJson().extractingPath("$.steps.length()").asNumber().isEqualTo(16);
         assertThat(result).bodyJson().extractingPath("$.steps[0].step").asString()
                 .isEqualTo("DATASOURCE_GATES");
-        // #864: the SQL review verdict sits between the permission gate and routing.
+        // #1683: the change ledger is the last check of the submission gate; it is off here.
         assertThat(result).bodyJson().extractingPath("$.steps[4].step").asString()
-                .isEqualTo("SQL_REVIEW");
+                .isEqualTo("CHANGE_LEDGER");
         assertThat(result).bodyJson().extractingPath("$.steps[4].outcome").asString()
                 .isEqualTo("NO_MATCH");
-        // #941: the bytes-scanned cap follows it; no cap configured here.
+        // #864: the SQL review verdict sits between the permission gate and routing.
         assertThat(result).bodyJson().extractingPath("$.steps[5].step").asString()
+                .isEqualTo("SQL_REVIEW");
+        assertThat(result).bodyJson().extractingPath("$.steps[5].outcome").asString()
+                .isEqualTo("NO_MATCH");
+        // #941: the bytes-scanned cap follows it; no cap configured here.
+        assertThat(result).bodyJson().extractingPath("$.steps[6].step").asString()
                 .isEqualTo("BYTES_SCANNED_CAP");
         // #942: the data budget follows the cap; no budget configured here.
-        assertThat(result).bodyJson().extractingPath("$.steps[6].step").asString()
+        assertThat(result).bodyJson().extractingPath("$.steps[7].step").asString()
                 .isEqualTo("DATA_BUDGET");
         // #945: the decision hook sits between routing and the grant fast path; none configured.
-        assertThat(result).bodyJson().extractingPath("$.steps[8].step").asString()
+        assertThat(result).bodyJson().extractingPath("$.steps[9].step").asString()
                 .isEqualTo("DECISION_HOOK");
-        assertThat(result).bodyJson().extractingPath("$.steps[8].outcome").asString()
+        assertThat(result).bodyJson().extractingPath("$.steps[9].outcome").asString()
                 .isEqualTo("NO_MATCH");
-        assertThat(result).bodyJson().extractingPath("$.steps[6].outcome").asString()
+        assertThat(result).bodyJson().extractingPath("$.steps[7].outcome").asString()
                 .isEqualTo("NO_MATCH");
-        assertThat(result).bodyJson().extractingPath("$.steps[14].step").asString()
+        assertThat(result).bodyJson().extractingPath("$.steps[15].step").asString()
                 .isEqualTo("BREAK_GLASS");
         assertThat(result).bodyJson().extractingPath("$.resulting_status").asString()
                 .isEqualTo("PENDING_REVIEW");
@@ -305,11 +310,11 @@ class AdminAccessSimulationControllerIntegrationTest {
                 .content(body(analyst.getId(), datasource.getId(), "SELECT id FROM orders"))
                 .exchange();
 
-        assertThat(result).bodyJson().extractingPath("$.steps[10].step").asString()
+        assertThat(result).bodyJson().extractingPath("$.steps[11].step").asString()
                 .isEqualTo("REVIEW_PLAN");
-        assertThat(result).bodyJson().doesNotHavePath("$.steps[10].details.review_plan_id");
-        assertThat(result).bodyJson().doesNotHavePath("$.steps[10].details.min_approvals_required");
-        assertThat(result).bodyJson().extractingPath("$.steps[10].details.requires_human_approval")
+        assertThat(result).bodyJson().doesNotHavePath("$.steps[11].details.review_plan_id");
+        assertThat(result).bodyJson().doesNotHavePath("$.steps[11].details.min_approvals_required");
+        assertThat(result).bodyJson().extractingPath("$.steps[11].details.requires_human_approval")
                 .asBoolean().isFalse();
     }
 

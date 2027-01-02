@@ -5722,6 +5722,7 @@ export type QueryDecisionStepKind =
   | 'QUOTA'
   | 'SQL_PARSE'
   | 'EFFECTIVE_PERMISSION'
+  | 'CHANGE_LEDGER'
   | 'SQL_REVIEW'
   | 'BYTES_SCANNED_CAP'
   | 'DATA_BUDGET'

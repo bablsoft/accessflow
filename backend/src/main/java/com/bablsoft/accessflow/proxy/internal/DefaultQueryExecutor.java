@@ -7,7 +7,6 @@ import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.QueryEngine;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.core.api.QueryType;
-import com.bablsoft.accessflow.core.api.ColumnMaskDirective;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.proxy.api.EffectiveRowCap;
 import com.bablsoft.accessflow.core.api.QueryAffectedRowsResult;
@@ -19,6 +18,7 @@ import com.bablsoft.accessflow.core.api.QueryEngineSampleRequest;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryExecutionResult;
 import com.bablsoft.accessflow.proxy.api.QueryExecutor;
+import com.bablsoft.accessflow.proxy.internal.RoutingDataSourceResolver.Lease;
 import com.bablsoft.accessflow.proxy.internal.dryrun.AffectedRowCounter;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanRequest;
 import com.bablsoft.accessflow.proxy.internal.dryrun.DryRunPlanner;
@@ -200,8 +200,9 @@ class DefaultQueryExecutor implements QueryExecutor {
         var capture = dataChangeCaptureFactory.open(request, descriptor.dbType(),
                 toTimeoutSeconds(effectiveTimeout), execProps.maxResultBytes());
         boolean writeSent = false;
-        try (Connection connection = routingResolver.acquire(request.datasourceId(),
+        try (Lease lease = routingResolver.lease(request.datasourceId(),
                 request.queryType(), descriptor.dbType(), toTimeoutSeconds(effectiveTimeout))) {
+            Connection connection = lease.connection();
             connection.setReadOnly(request.queryType() == QueryType.SELECT);
             if (capture.isPresent()) {
                 var result = runCaptured(connection, capture.get(), rewrite, start, effectiveSql,
@@ -209,22 +210,19 @@ class DefaultQueryExecutor implements QueryExecutor {
                 resultCache.invalidateTables(request.datasourceId(), request.referencedTables());
                 return result;
             }
+            if (request.queryType() == QueryType.SELECT) {
+                var result = runSelect(lease, rewrite, effectiveMaxRows, effectiveTimeout,
+                        execProps, descriptor.dbType(), start, request);
+                if (cacheable) {
+                    resultCache.put(request.datasourceId(), cacheKey,
+                            request.referencedTables(), resultCache.ttlFor(descriptor), result);
+                }
+                return result.withEffectiveSql(effectiveSql);
+            }
             try (PreparedStatement statement = connection.prepareStatement(rewrite.sql())) {
                 statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
                 statement.setFetchSize(Math.min(effectiveMaxRows + 1, execProps.defaultFetchSize()));
                 bind(statement, rewrite.binds());
-                if (request.queryType() == QueryType.SELECT) {
-                    var result = runSelect(statement, effectiveMaxRows,
-                            execProps.maxResultBytes(), descriptor.dbType(), start,
-                            request.restrictedColumns(), request.columnMasks(),
-                            rewrite.appliedPolicyIds(), StatementMaskAnalyzer.plan(request.sql(),
-                                    request.restrictedColumns(), request.columnMasks()));
-                    if (cacheable) {
-                        resultCache.put(request.datasourceId(), cacheKey,
-                                request.referencedTables(), resultCache.ttlFor(descriptor), result);
-                    }
-                    return result.withEffectiveSql(effectiveSql);
-                }
                 writeSent = true;
                 var result = runUpdate(statement, start, rewrite.appliedPolicyIds(), effectiveSql,
                         request.queryType() == QueryType.INSERT || request.queryType() == QueryType.UPDATE
@@ -261,25 +259,20 @@ class DefaultQueryExecutor implements QueryExecutor {
         if (metadata.listsTables() && scope == null) {
             throw new AccessDeniedException(msg("error.permission.table_scope_unavailable"));
         }
-        try (Connection connection = routingResolver.acquire(request.datasourceId(),
+        try (Lease lease = routingResolver.lease(request.datasourceId(),
                 QueryType.SELECT, dbType, toTimeoutSeconds(effectiveTimeout))) {
+            Connection connection = lease.connection();
             connection.setReadOnly(true);
             Predicate<List<Object>> visible = metadata.listsTables() && !scope.isUnrestricted()
                     ? visibleTables(metadata, scope, currentDatabase(connection, effectiveTimeout))
                     : null;
-            try (PreparedStatement statement = connection.prepareStatement(metadata.render())) {
-                statement.setQueryTimeout(toTimeoutSeconds(effectiveTimeout));
-                statement.setFetchSize(Math.min(effectiveMaxRows + 1, execProps.defaultFetchSize()));
-                bind(statement, metadata.binds());
-                if (visible == null) {
-                    statement.setMaxRows(effectiveMaxRows + 1);
-                }
-                try (var resultSet = statement.executeQuery()) {
-                    return rowMapper.materialize(resultSet, effectiveMaxRows,
-                            execProps.maxResultBytes(), dbType, durationSince(start), List.of(),
-                            List.of(), visible);
-                }
-            }
+            return StreamedRead.run(lease, select(metadata.render(), metadata.binds(),
+                            visible == null ? effectiveMaxRows + 1 : 0, effectiveMaxRows,
+                            effectiveTimeout, execProps),
+                    resultSet -> rowMapper.materialize(resultSet, effectiveMaxRows,
+                                    execProps.maxResultBytes(), dbType, durationSince(start),
+                                    List.of(), List.of(), visible)
+                            .withDuration(durationSince(start)));
         } catch (SQLException ex) {
             log.debug("Metadata statement failed for datasource {}: {}",
                     request.datasourceId(), ex.getMessage());
@@ -662,22 +655,31 @@ class DefaultQueryExecutor implements QueryExecutor {
         return anyRewritten ? joined.toString() : null;
     }
 
-    private SelectExecutionResult runSelect(PreparedStatement statement, int effectiveMaxRows,
-                                           long maxResultBytes, DbType dbType, Instant start,
-                                           List<String> restrictedColumns,
-                                           List<ColumnMaskDirective> columnMasks,
-                                           java.util.Set<java.util.UUID> appliedRowSecurityPolicyIds,
-                                           StatementMaskPlan maskPlan)
+    private SelectExecutionResult runSelect(Lease lease, RowSecurityRewriter.RewriteResult rewrite,
+                                            int effectiveMaxRows, Duration effectiveTimeout,
+                                            ProxyPoolProperties.Execution execProps, DbType dbType,
+                                            Instant start, QueryExecutionRequest request)
             throws SQLException {
-        statement.setMaxRows(effectiveMaxRows + 1);
-        try (var resultSet = statement.executeQuery()) {
-            SelectExecutionResult result = rowMapper.materialize(resultSet, effectiveMaxRows,
-                    maxResultBytes, dbType, durationSince(start), restrictedColumns, columnMasks,
-                    null, maskPlan);
-            return appliedRowSecurityPolicyIds.isEmpty()
-                    ? result
-                    : result.withRowSecurityPolicyIds(appliedRowSecurityPolicyIds);
-        }
+        var maskPlan = StatementMaskAnalyzer.plan(request.sql(), request.restrictedColumns(),
+                request.columnMasks());
+        // The time is taken again after the rows: a driver that hands them over as they arrive
+        // spends most of it there.
+        var result = StreamedRead.run(lease, select(rewrite.sql(), rewrite.binds(),
+                        effectiveMaxRows + 1, effectiveMaxRows, effectiveTimeout, execProps),
+                resultSet -> rowMapper.materialize(resultSet, effectiveMaxRows,
+                                execProps.maxResultBytes(), dbType, durationSince(start),
+                                request.restrictedColumns(), request.columnMasks(), null, maskPlan)
+                        .withDuration(durationSince(start)));
+        return rewrite.appliedPolicyIds().isEmpty()
+                ? result
+                : result.withRowSecurityPolicyIds(rewrite.appliedPolicyIds());
+    }
+
+    private static StreamedRead.Select select(String sql, List<Object> binds, int rowsRead,
+                                              int effectiveMaxRows, Duration timeout,
+                                              ProxyPoolProperties.Execution execProps) {
+        return new StreamedRead.Select(sql, binds, rowsRead,
+                Math.min(effectiveMaxRows + 1, execProps.defaultFetchSize()), toTimeoutSeconds(timeout));
     }
 
     private UpdateExecutionResult runUpdate(PreparedStatement statement, Instant start,
@@ -721,7 +723,7 @@ class DefaultQueryExecutor implements QueryExecutor {
         }
     }
 
-    private static void bind(PreparedStatement statement, List<Object> binds) throws SQLException {
+    static void bind(PreparedStatement statement, List<Object> binds) throws SQLException {
         for (int i = 0; i < binds.size(); i++) {
             statement.setObject(i + 1, binds.get(i));
         }

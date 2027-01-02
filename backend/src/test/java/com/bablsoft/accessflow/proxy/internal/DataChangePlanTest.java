@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DataChangeOperation;
 import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 import org.junit.jupiter.api.Test;
@@ -263,5 +265,30 @@ class DataChangePlanTest {
     })
     void aStatementThatChangesNoExistingRowIsLeftAlone(String sql) {
         assertThat(DataChangePlan.of(sql)).isInstanceOf(DataChangePlan.Untouched.class);
+    }
+
+    @Test
+    void aRecordableChangeOfAGroupMemberIsNotRecordedYet() {
+        assertThat(DataChangePlan.of("DELETE FROM a", DataChangeOrigin.Kind.REQUEST_GROUP_ITEM))
+                .isEqualTo(new DataChangePlan.Unrecordable(DataChangeOperation.DELETE, "a",
+                        DataChangeUnrecordedReason.REQUEST_GROUP, false));
+        assertThat(DataChangePlan.of("DELETE FROM a", DataChangeOrigin.Kind.QUERY_REQUEST))
+                .isInstanceOf(DataChangePlan.Recordable.class);
+    }
+
+    @Test
+    void aGroupMemberKeepsTheReasonOfItsOwnText() {
+        assertThat(((DataChangePlan.Unrecordable) DataChangePlan.of("REPLACE INTO a VALUES (1)",
+                DataChangeOrigin.Kind.REQUEST_GROUP_ITEM)).reason())
+                .isEqualTo(DataChangeUnrecordedReason.UPSERT);
+        assertThat(DataChangePlan.of("INSERT INTO a VALUES (1)",
+                DataChangeOrigin.Kind.REQUEST_GROUP_ITEM)).isInstanceOf(DataChangePlan.Untouched.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SELECT,false,false", "DDL,false,false", "INSERT,false,true", "UPDATE,false,true",
+            "DELETE,false,true", "OTHER,false,true", "SELECT,true,true"})
+    void onlyAStatementThatMayWriteIsLookedAt(QueryType type, boolean transactional, boolean writes) {
+        assertThat(DataChangePlan.writes(type, transactional)).isEqualTo(writes);
     }
 }

@@ -495,6 +495,31 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** The first statement fits when its rows are read, and no longer when they are read back. */
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aStatementThatIsNotRecordedUsesUpNothingOfTheBatch(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type)) {
+            var capture = capture(new DataChangePolicy(3, false), 520, DataChangeOrigin.Kind.QUERY_REQUEST,
+                    List.of(), List.of(), List.of());
+            assertThat(capture.run(connection, sql("UPDATE users SET age = 1"), 0)).isEqualTo(3);
+            assertThat(capture.run(connection, sql("UPDATE users SET age = 2 WHERE id = 1"), 1)).isEqualTo(1);
+            // What was recorded does count, both reads of it: this one would fit if only one did.
+            assertThat(capture.run(connection, sql("UPDATE users SET age = 3 WHERE id = 2"), 2)).isEqualTo(1);
+            capture.commit(connection);
+
+            assertThat(recorded().statementIndex()).isEqualTo(1);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "ann@example.com", "1"),
+                    List.of("1", "ann@example.com", "2"), 2));
+            assertThat(recorder.prepared.getFirst().unrecorded())
+                    .extracting(UnrecordedDataChange::statementIndex, UnrecordedDataChange::reason)
+                    .containsExactly(tuple(0, DataChangeUnrecordedReason.TOO_LARGE),
+                            tuple(2, DataChangeUnrecordedReason.TOO_LARGE));
+            assertThat(count(connection, "users WHERE age = 1")).isEqualTo(1);
+            assertThat(count(connection, "users WHERE id = 2 AND age = 3")).isEqualTo(1);
+        }
+    }
+
     private static final int WIDE_ROWS = 64;
     /** A value of a megabyte, which the capture counts as two. */
     private static final String WIDE_VALUE = "REPEAT('x', 1048576)";

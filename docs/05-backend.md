@@ -407,6 +407,7 @@ Implemented in `proxy/internal/`:
     PreparedStatement.setQueryTimeout(effectiveTimeout)
     PreparedStatement.setFetchSize(min(effectiveMaxRows + 1, accessflow.proxy.execution.default-fetch-size))
     if SELECT → setMaxRows(effectiveMaxRows + 1) + executeQuery + materialize
+                (MySQL and MariaDB drivers: see "Streamed reads" below)
     else      → execute, then the update count — or, when the statement hands rows back, the number of rows
     ```
     `autoCommit` is left at the HikariCP default (`true`). On PostgreSQL the pool's `readOnlyMode=always` driver property is what makes `setReadOnly(true)` effective under autocommit. A write may answer with rows — `UPDATE … RETURNING`, SQL Server `OUTPUT`, `EXPLAIN ANALYZE` of a write. It is run with `execute()`, never `executeLargeUpdate()`: the driver refuses a row-returning statement there only *after* the server has run and committed it, which recorded a request `FAILED` for a change that had happened. The rows are counted and dropped — they are never returned, so no mask or row cap has to apply to them — and they are a count of changed rows only for an `INSERT` / `UPDATE` / `DELETE`; a `DDL` or `OTHER` statement that answers with rows (a plan) reports `rowsAffected = 0`. The driver holds the returned rows in memory while they are counted. The `+1` row beyond the cap is read solely to mark the result `truncated=true` and is then discarded.
@@ -419,8 +420,8 @@ Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `max-rows` | `10000` | Global ceiling for SELECT result rows. Per-datasource `maxRowsPerQuery` is clamped to this. |
-| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution; the change ledger's reads on MySQL and MariaDB [give it to the server](#change-ledger-streaming) instead. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
-| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. MySQL Connector/J ignores it and holds the whole result, up to the row cap. |
+| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution; once rows arrive from a MySQL or MariaDB driver, AccessFlow [keeps the limit itself](#streamed-reads); the change ledger's reads on MySQL and MariaDB [give it to the server](#change-ledger-streaming) instead. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
+| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. A `SELECT` with a MySQL or MariaDB driver does not use it: those [stream](#streamed-reads) one row at a time. The PostgreSQL driver follows it only inside a transaction, and a `SELECT` runs in auto-commit mode, so there the driver holds the whole result, up to the row cap. |
 | `max-result-bytes` | `52428800` (50 MiB) | Per-result byte cap enforced during row materialization (#49). |
 | `max-concurrent` | `32` | Global in-flight execution budget across all datasources (#49). |
 | `acquire-timeout` | `5s` | How long an overflow execution waits for a permit before a 503 (#49). |
@@ -432,13 +433,16 @@ Exception → HTTP mapping is in `security/internal/web/GlobalExceptionHandler.j
 | `QueryExecutionTimeoutException` | 504 Gateway Timeout | `QUERY_EXECUTION_TIMEOUT` |
 | `QueryExecutionFailedException` | 422 Unprocessable Entity | `QUERY_EXECUTION_FAILED` (also exposes `sqlState`, `vendorCode`) |
 | `DatasourceUnavailableException` | 422 Unprocessable Entity | `DATASOURCE_UNAVAILABLE` |
+| `DataChangeUnrecordableException` | 422 Unprocessable Entity | `DATA_CHANGE_UNRECORDABLE` (also exposes `reason`), [at submission](#change-ledger-submission) |
 | `PoolInitializationException` | 503 Service Unavailable | `POOL_INITIALIZATION_FAILED` |
 | `QueryConcurrencyLimitExceededException` | 503 Service Unavailable | `QUERY_CONCURRENCY_LIMIT` |
 
 #### Result byte cap & concurrency budget (#49)
 
-Two heap-protection guards on top of the row cap. The first limits what AccessFlow keeps, not what the
-driver has buffered: MySQL Connector/J holds the whole result, up to the row cap, before it starts.
+Two heap-protection guards on top of the row cap. The first limits what AccessFlow keeps. It limits what
+the driver holds only when the driver hands rows over as they arrive, as MySQL's and MariaDB's do (see
+[Streamed reads](#streamed-reads)). PostgreSQL's holds the whole result, up to the row cap, before the
+first row is read.
 
 - **Per-result byte cap** (`max-result-bytes`, default 50 MiB). `JdbcResultRowMapper` accumulates a
   rough per-row size estimate (`ResultByteEstimator`: string length ×2 + overhead, BigDecimal digit
@@ -460,6 +464,49 @@ driver has buffered: MySQL Connector/J holds the whole result, up to the row cap
   `QUERY_CONCURRENCY_LIMIT`. Per-datasource concurrency remains HikariCP's job
   (`connectionPoolSize`) — the budget only bounds JVM-wide heap pressure. A saturation load test
   lives at `backend/load-tests/concurrency-budget.js` (k6, manual — see its README).
+
+<a id="streamed-reads"></a>
+#### Streamed reads on MySQL and MariaDB (#1930)
+
+`StreamedRead` runs every `SELECT` and metadata statement of the JDBC path: query requests, grouped
+members, sample rows, discovery scans and affected-row counts, on the primary and on a read replica. It
+asks the driver for rows one at a time, so the byte cap also limits the driver's memory. Measured with
+a 64 MB result under a 6.5 MB cap, 70 MB stayed on the heap before this change. Now it is at most 9 MB
+with each driver against each server, also while the driver takes in the rows after the cut.
+
+The driver's name decides, not the engine, because an uploaded driver can be used with either server:
+
+| Driver | Fetch size set | With a larger value |
+|---|---|---|
+| MySQL Connector/J | `Integer.MIN_VALUE` | it holds the whole result |
+| MariaDB Connector/J | `1` | it holds that many rows, however wide they are |
+| any other | `default-fetch-size` | |
+
+A streamed result has to be read to its end before its connection can be used again, which leads to
+three rules:
+
+- **Time limit.** Until the first row the driver keeps the statement timeout, as for any other statement.
+  Connector/J stops its timer there, and so does MariaDB's driver on a MySQL server, so from then on
+  AccessFlow keeps the time that is left. The limit is never written into the submitted SQL. It is not a
+  session setting either, because a `MAX_EXECUTION_TIME` hint in the submitted text would override one.
+- **Rows nobody wants.** After a cut at the byte or row cap the driver still has to receive the rest. It
+  gets one second for that, and the result is returned either way. AccessFlow closes the result before
+  the statement: closed through its statement, MariaDB's driver would hold every remaining row, and
+  Connector/J would hide that the connection was lost.
+- **Giving up.** A read that runs out of time, or has too much left to receive, loses its connection: it
+  is aborted and evicted, and the pool opens another one. MySQL notices a closed connection only when it
+  next sends something, so AccessFlow then ends the session with `KILL`. It opens a connection of its own
+  for that, outside the pool, so a busy pool cannot delay it, and sends the `KILL` only if the same server
+  (`@@hostname` and `@@port`) answers. This needs no extra privilege, because a user may end their own
+  sessions. It is best effort: if it cannot be done, a `WARN` says that the read may still run.
+
+MariaDB's driver also sends a `KILL` of its own when a connection is aborted in the middle of a read. It
+does not check which server answers, and a give-up can wait for the driver's `connectTimeout` (30 s by
+default) when the server cannot be reached.
+
+Each streamed read asks for the session's id and its server first, which costs two extra round trips.
+Connector/J adds two more, to raise `net_write_timeout` and to put it back. The recorded duration
+includes reading the rows.
 
 Out of scope for the executor itself (tracked separately): the workflow orchestrator that flips `QueryStatus` and writes execution metadata onto `query_requests`.
 
@@ -2467,15 +2514,15 @@ not evaluated on a failed analysis, and neither is the grant fast path or the re
 verdict cannot resurrect a fast path that production would never reach on that branch.
 
 **Why the trace is not opt-in.** Because the split is already structural: the evaluator records only
-the three stages it was going to compute anyway, and the eight expensive ones live in the simulator,
+the stages it was going to compute anyway, and the nine expensive ones live in the simulator,
 which no listener touches.
 
-Those three cost three immutable records per query. Set against the three database round-trips and the
+Those cost one immutable record each per query. Set against the three database round-trips and the
 transactional event publish the same listener already performs, that is not a measurable saving to
 reclaim — and a flag to reclaim it would mean two code paths through the decision chain, which is the
 drift the whole refactor exists to prevent.
 
-The other eight are the expensive ones, and the live path never runs them: the first four already ran
+The other nine are the expensive ones, and the live path never runs them: the first five already ran
 synchronously in the submission gate, row security and masking belong to execution, reviewer resolution
 to notification fan-out, and break-glass to a separate submission mode.
 
@@ -2487,7 +2534,7 @@ caller's language.
 #### The simulation
 
 `workflow.internal.DefaultAccessSimulationService` reconstructs the whole journey of a hypothetical
-request as fifteen ordered steps, delegating stages 5–11 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
+request as sixteen ordered steps, delegating stages 6–12 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
 decision hook named but never called — #945) to the
 evaluator wholesale and owning the rest.
 A stage that did not apply is reported as `SKIP`, never omitted, so a client renders a stable checklist
@@ -3159,8 +3206,8 @@ simulator lie, since its synthetic request has a random id. With a non-empty blo
 | Plan `requires_human_approval=false` / `auto_approve_reads` | `APPROVED` | **`PENDING_REVIEW`** (`workflow.decision.plan.suppressed_sql_review`) |
 | Plan requires review / no plan / AI failed | `PENDING_REVIEW` | `PENDING_REVIEW` — nothing to suppress |
 
-The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `EFFECTIVE_PERMISSION` and
-`ROUTING_POLICIES`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
+The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `CHANGE_LEDGER` and
+`BYTES_SCANNED_CAP`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
 suppressed stages report it in their reason keys and a `sql_review_suppressed` detail. When — and
 only when — the block actually changed the outcome, the decision carries a
 `SqlReviewSuppression` (rule ids + the suppressed paths, in evaluation order) and the state machine
@@ -4392,10 +4439,30 @@ server, a deadlock for example, and the savepoint with it. Then the execution fa
 | `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key |
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
-| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
+| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows`, each counted once, or more than `max-result-bytes` of values, where those before and after both count. Both limits cover the whole batch, and a statement that is not recorded uses up nothing of either. `TOO_LARGE` is also a single statement with more than 32,767 key values that has to run on its keys |
 | `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
-| `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
+| `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group whose text would be recordable outside one. Members carry their own origin kind already; recording them is a follow-up |
+
+<a id="change-ledger-submission"></a>**Refused at submission (#1683).** What the text already shows is
+refused before a reviewer is asked. `proxy.api.DataChangeSubmissionGuard` reads the datasource's
+settings and asks the same `DataChangePlan` as the capture, so both answer alike, with the same
+message (`DataChangeRefusalMessages`); `DefaultDataChangeSubmissionGuardTest` runs one list of
+statements through both.
+
+- It can answer `UNSUPPORTED_STATEMENT` (except a view), `UPSERT` and `REQUEST_GROUP`. The other
+  reasons need the database and stay with the execution, which checks everything again, because the
+  settings can change in between.
+- It judges the statement that will run. The soft-delete rewrite is applied first: MySQL's
+  `DELETE t FROM t WHERE …` cannot be recorded, but on a soft-delete table it runs as a plain
+  `UPDATE`. Row security only extends the `WHERE` and is left out.
+- `DefaultQuerySubmissionService.submit` (replay, scheduled and recurring queries and MCP included) and
+  `DefaultRequestGroupService.submit` (schema-change promotions included) call it after their
+  permission checks and before they save anything: `422 DATA_CHANGE_UNRECORDABLE`. The access
+  simulator reports it as the `CHANGE_LEDGER` step.
+- Break-glass does not: it runs at once, so the execution answers, and the attempt stays on record.
+- An occurrence of a recurring series is not asked again. It fails when it runs if the settings have
+  changed since.
 
 Whether a function can change its result is asked of the database (`DataChangeTableReader`):
 `pg_proc.provolatile` on PostgreSQL, and on MySQL and MariaDB the built-in functions known to vary

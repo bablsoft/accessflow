@@ -50,7 +50,8 @@ class QuerySubmissionController {
     @ApiResponse(responseCode = "404", description = "Datasource not found or not accessible, or "
             + "resubmission_of is not one of the caller's queries (RESUBMISSION_SOURCE_NOT_FOUND)")
     @ApiResponse(responseCode = "422", description = "SQL could not be parsed, query type is not "
-            + "supported, or the original cannot be resubmitted (RESUBMISSION_SOURCE_INVALID)")
+            + "supported, the original cannot be resubmitted (RESUBMISSION_SOURCE_INVALID), or the data "
+            + "change ledger cannot record the change (DATA_CHANGE_UNRECORDABLE)")
     ResponseEntity<SubmitQueryResponse> submit(@Valid @RequestBody SubmitQueryRequestBody body,
                                                Authentication authentication,
                                                RequestAuditContext auditContext,

@@ -684,6 +684,7 @@ export const QUERY_DECISION_STEP_KINDS: readonly QueryDecisionStepKind[] = [
   'QUOTA',
   'SQL_PARSE',
   'EFFECTIVE_PERMISSION',
+  'CHANGE_LEDGER',
   'SQL_REVIEW',
   'BYTES_SCANNED_CAP',
   'DATA_BUDGET',
@@ -1479,6 +1480,17 @@ export const dataChangeOperationLabel = (t: TFunction, v: DataChangeOperation): 
 export const dataChangeAfterStateLabel = (t: TFunction, v: DataChangeAfterState): string =>
   t(`enums.data_change_after_state.${v}` as const);
 
+export const DATA_CHANGE_UNRECORDED_REASONS: readonly DataChangeUnrecordedReason[] = [
+  'UNSUPPORTED_STATEMENT',
+  'UNSTABLE_ROWS',
+  'NO_TRANSACTIONS',
+  'UPSERT',
+  'REQUEST_GROUP',
+  'TOO_MANY_ROWS',
+  'TOO_LARGE',
+  'ROWS_DIFFER',
+  'READ_FAILED',
+] as const;
 export const dataChangeUnrecordedReasonLabel = (
   t: TFunction,
   v: DataChangeUnrecordedReason,

@@ -57,7 +57,8 @@ class QueryReplayController {
     @ApiResponse(responseCode = "202", description = "Replay accepted; a new query request enters the workflow")
     @ApiResponse(responseCode = "403", description = "The caller's permission on the target datasource does not cover the statement (DATASOURCE_ACCESS_DENIED)")
     @ApiResponse(responseCode = "404", description = "No execution snapshot for the query, the caller may not read the query, or target datasource not found")
-    @ApiResponse(responseCode = "422", description = "Target datasource is a different engine or is missing referenced tables")
+    @ApiResponse(responseCode = "422", description = "Target datasource is a different engine or is missing "
+            + "referenced tables, or its data change ledger cannot record the change (DATA_CHANGE_UNRECORDABLE)")
     ResponseEntity<SubmitQueryResponse> replay(
             @PathVariable UUID id,
             @Parameter(description = "Target (test) datasource to replay against", required = true)

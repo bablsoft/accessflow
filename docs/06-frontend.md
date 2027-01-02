@@ -695,7 +695,8 @@ and **Who has access** (either permission, so an auditor lands on the reverse in
   created*.
 - **Details formatting is pure.** `components/policies/decisionTraceDetails.ts` turns a step's
   `details` map into labelled rows in the backend's insertion order. Known keys have a label under
-  `decisionTrace.detail.*`, and an unknown key is humanised rather than dropped. Lists render one
+  `decisionTrace.detail.*`, and an unknown key is humanised rather than dropped. The `reason` of the
+  `CHANGE_LEDGER` step (#1683) reads like the reason on the *Changed data* card. Lists render one
   line each: contributing grants (*Direct grant* / *via group X* plus expiry), reviewers and plan
   approvers.
 - **Routing policies render as a table.** The `ROUTING_POLICIES` step renders its `policies[]` as a

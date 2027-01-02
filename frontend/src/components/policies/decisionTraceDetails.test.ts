@@ -48,6 +48,15 @@ describe('formatStepDetails', () => {
     expect(rows[1]?.value).not.toBe('SKIPPED');
   });
 
+  it('explains why the change ledger refuses a statement, and keeps a free-text reason', () => {
+    expect(formatStepDetails({ reason: 'UPSERT' }, t)[0]?.value).toBe(
+      en.enums.data_change_unrecorded_reason.UPSERT,
+    );
+    expect(formatStepDetails({ reason: 'Outside office hours' }, t)[0]?.value).toBe(
+      'Outside office hours',
+    );
+  });
+
   it('labels query shapes and denied shapes, and passes an unknown shape through', () => {
     const rows = formatStepDetails(
       { query_shapes: ['JOIN', 'GROUP_BY'], shapes_analyzed: true, denied_shapes: ['JOIN', 'MYSTERY'] },

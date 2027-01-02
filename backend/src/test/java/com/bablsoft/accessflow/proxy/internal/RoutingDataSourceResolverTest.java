@@ -12,6 +12,7 @@ import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.proxy.api.PoolInitializationException;
 import com.bablsoft.accessflow.proxy.api.ReplicaEndpointRef;
+import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -430,5 +431,41 @@ class RoutingDataSourceResolverTest {
 
     private static <T> T any() {
         return org.mockito.ArgumentMatchers.any();
+    }
+
+    @Test
+    void aLeaseFromAReplicaNamesThePoolOfThatReplica() throws SQLException {
+        givenReplicas(endpointA);
+        when(poolManager.resolveReplica(datasourceId, endpointA)).thenReturn(replicaPoolA);
+
+        try (var lease = resolver.lease(datasourceId, QueryType.SELECT, DbType.MYSQL, 30)) {
+            assertThat(lease.connection()).isSameAs(replicaConnectionA);
+            assertThat(lease.pool()).isSameAs(replicaPoolA);
+        }
+
+        verify(replicaConnectionA).close();
+    }
+
+    @Test
+    void aDiscardedConnectionIsEvictedAndNotGivenBack() throws SQLException {
+        var hikari = mock(HikariDataSource.class);
+        when(hikari.getConnection()).thenReturn(primaryConnection);
+        when(poolManager.resolve(datasourceId)).thenReturn(hikari);
+
+        try (var lease = resolver.lease(datasourceId, QueryType.SELECT, DbType.MYSQL, 30)) {
+            lease.discard();
+        }
+
+        verify(hikari).evictConnection(primaryConnection);
+        verify(primaryConnection, never()).close();
+    }
+
+    @Test
+    void aConnectionThatIsNotPooledIsStillClosedAfterADiscard() throws SQLException {
+        try (var lease = resolver.lease(datasourceId, QueryType.SELECT, DbType.MYSQL, 30)) {
+            lease.discard();
+        }
+
+        verify(primaryConnection).close();
     }
 }

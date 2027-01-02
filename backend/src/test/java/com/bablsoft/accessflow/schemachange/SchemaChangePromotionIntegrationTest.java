@@ -23,6 +23,7 @@ import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentE
 import com.bablsoft.accessflow.deploygov.internal.persistence.entity.DeploymentPipelineEntity;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentEnvironmentRepository;
 import com.bablsoft.accessflow.deploygov.internal.persistence.repo.DeploymentPipelineRepository;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupService;
 import com.bablsoft.accessflow.requestgroups.api.RequestGroupStatus;
@@ -160,6 +161,7 @@ class SchemaChangePromotionIntegrationTest {
         jdbcTemplate.update("delete from request_group_items where group_id in "
                 + "(select id from request_groups where organization_id = ?)", org.getId());
         jdbcTemplate.update("delete from request_groups where organization_id = ?", org.getId());
+        jdbcTemplate.update("delete from change_ledger_settings where organization_id = ?", org.getId());
         jdbcTemplate.update("delete from audit_log where organization_id = ?", org.getId());
         environmentRepository.deleteAll(List.of(dev, staging, prod));
         pipelineRepository.deleteById(pipeline.getId());
@@ -248,6 +250,25 @@ class SchemaChangePromotionIntegrationTest {
         assertThatThrownBy(() -> promotionService.promote(org.getId(), promoter.getId(), changeSet,
                 new PromoteSchemaChangeSetCommand(dev.getId())))
                 .isInstanceOf(SchemaChangePromotionDdlForbiddenException.class);
+        assertThat(changeSetService.get(org.getId(), changeSet).status()).isEqualTo(SchemaChangeSetStatus.DRAFT);
+    }
+
+    /** #1683: the group is refused at submission, so neither it nor the promotion may remain. */
+    @Test
+    void aStatementTheChangeLedgerCannotRecordLeavesNoPromotionAndNoGroup() {
+        var changeSet = changeSet("MERGE INTO orders USING incoming ON orders.id = incoming.id "
+                + "WHEN MATCHED THEN UPDATE SET total = incoming.total");
+        jdbcTemplate.update("insert into change_ledger_settings (id, organization_id, datasource_id, enabled) "
+                + "values (?, ?, ?, true)", UUID.randomUUID(), org.getId(), datasource.getId());
+
+        assertThatThrownBy(() -> promotionService.promote(org.getId(), promoter.getId(), changeSet,
+                new PromoteSchemaChangeSetCommand(dev.getId())))
+                .isInstanceOf(DataChangeUnrecordableException.class);
+
+        assertThat(jdbcTemplate.queryForObject("select count(*) from request_groups where organization_id = ?",
+                Long.class, org.getId())).isZero();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from schema_change_set_promotions "
+                + "where change_set_id = ?", Long.class, changeSet)).isZero();
         assertThat(changeSetService.get(org.getId(), changeSet).status()).isEqualTo(SchemaChangeSetStatus.DRAFT);
     }
 
