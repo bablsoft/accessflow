@@ -1,0 +1,4 @@
+# Artifact Hub repository metadata. release.yml copies this next to index.yaml on
+# gh-pages; a matching repositoryID is what earns the "Verified publisher" badge.
+# https://artifacthub.io/packages/search?repo=accessflow
+repositoryID: 88a6fa49-c7e9-4758-9f63-06652f98aa96

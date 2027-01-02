@@ -1,0 +1,200 @@
+{
+  "version": "2.10.0",
+  "connectors": [
+    {
+      "id": "bigquery",
+      "name": "Google BigQuery",
+      "dbType": "BIGQUERY",
+      "vendor": "Google Cloud",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "7a42769a5bd70098c1e4856160c034d5c65ca520e9327521d079a435b39c5d72"
+      }
+    },
+    {
+      "id": "cassandra",
+      "name": "Apache Cassandra",
+      "dbType": "CASSANDRA",
+      "vendor": "The Apache Software Foundation",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "5ffb3c2ed81ff5609c838ed21ea049559786878385eb80ee67258102bbeeee3d"
+      }
+    },
+    {
+      "id": "clickhouse",
+      "name": "ClickHouse",
+      "dbType": "CUSTOM",
+      "vendor": "ClickHouse, Inc.",
+      "bundled": false,
+      "driver": {
+        "type": "maven",
+        "sha256": "aad21a6b9d357d35d846d0c05b97cba6ed93cf9c6530c928ff38e423a26b6157"
+      }
+    },
+    {
+      "id": "couchbase",
+      "name": "Couchbase",
+      "dbType": "COUCHBASE",
+      "vendor": "Couchbase, Inc.",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "2a9659072df0fc99ebdddc4f7de09d837fd4cf66000b60a9be7983c1dcdf52b1"
+      }
+    },
+    {
+      "id": "databricks",
+      "name": "Databricks SQL",
+      "dbType": "DATABRICKS",
+      "vendor": "Databricks",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "de1035b1791719e195885529d7765a2004e07d0da8ed3ed881507361aa6d335d"
+      }
+    },
+    {
+      "id": "dynamodb",
+      "name": "Amazon DynamoDB",
+      "dbType": "DYNAMODB",
+      "vendor": "Amazon Web Services",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "34fdc07016ee9ca7b9d157b69d33fe441eb6fa36b62109edca14afe3c45ffc9d"
+      }
+    },
+    {
+      "id": "elasticsearch",
+      "name": "Elasticsearch",
+      "dbType": "ELASTICSEARCH",
+      "vendor": "Elastic",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "0527c40c25b9b38f3a2a4e40584ab43fb78b539a643a6adacdeaf87454e17354"
+      }
+    },
+    {
+      "id": "mariadb",
+      "name": "MariaDB",
+      "dbType": "MARIADB",
+      "vendor": "MariaDB Foundation",
+      "bundled": false,
+      "driver": {
+        "type": "maven",
+        "sha256": "85c4ba2f221d0dfd439c26affbb294f784960763544263c65aba9c2c76858706"
+      }
+    },
+    {
+      "id": "mongodb",
+      "name": "MongoDB",
+      "dbType": "MONGODB",
+      "vendor": "MongoDB, Inc.",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "e9e388cacd26ac7ce3f9a09fd90ba86dc75f0563f51525d747f56e332d037ce9"
+      }
+    },
+    {
+      "id": "mssql",
+      "name": "Microsoft SQL Server",
+      "dbType": "MSSQL",
+      "vendor": "Microsoft Corporation",
+      "bundled": false,
+      "driver": {
+        "type": "maven",
+        "sha256": "8b80e2a3d254c26f66d479bc51d2d235f054eeb6e8394260c129bbd7fc7394a7"
+      }
+    },
+    {
+      "id": "mysql",
+      "name": "MySQL",
+      "dbType": "MYSQL",
+      "vendor": "Oracle Corporation",
+      "bundled": false,
+      "driver": {
+        "type": "maven",
+        "sha256": "cef70caf532833c9ab8f41f74773ce22c08bf503fad215c9c2ee1e9db87e759e"
+      }
+    },
+    {
+      "id": "neo4j",
+      "name": "Neo4j",
+      "dbType": "NEO4J",
+      "vendor": "Neo4j, Inc.",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "d51d460fdac4fea65696fecc6ace42d5d167d4a4aa5ccb1000c77b29f4d17867"
+      }
+    },
+    {
+      "id": "opensearch",
+      "name": "OpenSearch",
+      "dbType": "OPENSEARCH",
+      "vendor": "OpenSearch Software Foundation",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "0527c40c25b9b38f3a2a4e40584ab43fb78b539a643a6adacdeaf87454e17354"
+      }
+    },
+    {
+      "id": "oracle",
+      "name": "Oracle Database",
+      "dbType": "ORACLE",
+      "vendor": "Oracle Corporation",
+      "bundled": false,
+      "driver": {
+        "type": "maven",
+        "sha256": "756663c916f64e94659c197768f5c7a29706bc0fd4274dfdf88f474885516d06"
+      }
+    },
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL",
+      "dbType": "POSTGRESQL",
+      "vendor": "PostgreSQL Global Development Group",
+      "bundled": true,
+      "driver": null
+    },
+    {
+      "id": "redis",
+      "name": "Redis",
+      "dbType": "REDIS",
+      "vendor": "Redis Ltd.",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "de58518bf38d38ddda39ad783f4b2573258392591521a307c8406b7ef10148c7"
+      }
+    },
+    {
+      "id": "scylladb",
+      "name": "ScyllaDB",
+      "dbType": "SCYLLADB",
+      "vendor": "ScyllaDB, Inc.",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "5ffb3c2ed81ff5609c838ed21ea049559786878385eb80ee67258102bbeeee3d"
+      }
+    },
+    {
+      "id": "snowflake",
+      "name": "Snowflake",
+      "dbType": "SNOWFLAKE",
+      "vendor": "Snowflake Inc.",
+      "bundled": false,
+      "driver": {
+        "type": "url",
+        "sha256": "f044e7139c4ca9310b666a757fbddce436c46103b226f1157905dfdd5db7b2eb"
+      }
+    }
+  ]
+}
