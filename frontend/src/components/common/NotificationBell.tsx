@@ -359,9 +359,13 @@ function renderMessage(
     case 'ACCESS_REQUEST_REJECTED':
       return t('notifications.events.ACCESS_REQUEST_REJECTED', { datasource: accessResource });
     case 'ACCESS_GRANT_EXPIRED':
-      return t('notifications.events.ACCESS_GRANT_EXPIRED', { datasource: accessResource });
+      return payload.permission_retained
+        ? t('notifications.events.ACCESS_GRANT_EXPIRED_retained', { datasource: accessResource })
+        : t('notifications.events.ACCESS_GRANT_EXPIRED', { datasource: accessResource });
     case 'ACCESS_GRANT_REVOKED':
-      return t('notifications.events.ACCESS_GRANT_REVOKED', { datasource: accessResource });
+      return payload.permission_retained
+        ? t('notifications.events.ACCESS_GRANT_REVOKED_retained', { datasource: accessResource })
+        : t('notifications.events.ACCESS_GRANT_REVOKED', { datasource: accessResource });
     // AF-383 — the flagged user rides in `submitter` / `submitter_name`, and is named the way the
     // anomalies page this row opens names them: display name, else email.
     case 'ANOMALY_DETECTED': {

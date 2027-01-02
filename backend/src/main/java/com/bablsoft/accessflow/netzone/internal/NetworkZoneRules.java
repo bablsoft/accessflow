@@ -116,8 +116,9 @@ final class NetworkZoneRules {
                 checked("findFor", "findDirectFor", "findContributions", "findContributionsForUser",
                         "findContributionsForDatasource", "findBreakGlassContributionsForOrganization",
                         "findBreakGlassEligible"),
-                // Pure merge of contributions that were read through the guarded methods.
-                exempt("mergeContributions"));
+                // A pure merge of contributions that were read through the guarded methods, and the row
+                // an ended access request leaves behind: taking access away must work from any network.
+                exempt("mergeContributions", "findDirectRefFor"));
         guard(QueryRequestLookupService.class, Map.of("parentId", ReferenceKind.QUERY_REQUEST), Map.of(),
                 // A query excluded from a lookup scoped by the datasource it names; on the result, the
                 // query's own id, its other runs, its AI analysis and the approving grant. A linked

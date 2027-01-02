@@ -557,7 +557,8 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         if (permission == null) {
             return false;
         }
-        if (isAdminGrant(permission.getExpiresAt(), grantedUntil, requestEnds)) {
+        if (ApiConnectorAdminService.outlastsRequest(permission.getExpiresAt(), grantedUntil,
+                requestEnds)) {
             log.info("Keeping permission {} on API connector {}: an admin has let it outlast the "
                             + "access request that granted it until {} (expiry now: {})",
                     permissionId, connectorId, grantedUntil, permission.getExpiresAt());
@@ -565,15 +566,6 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
         }
         permissionRepository.delete(permission);
         return true;
-    }
-
-    private static boolean isAdminGrant(Instant expiresAt, Instant grantedUntil,
-                                        Collection<Instant> requestEnds) {
-        if (grantedUntil == null) {
-            return false;
-        }
-        return expiresAt == null
-                || (expiresAt.isAfter(grantedUntil) && !requestEnds.contains(expiresAt));
     }
 
     @Override

@@ -3940,7 +3940,18 @@ Paginated queue of access requests the caller can currently act on, self-request
 
 ### POST /admin/access-requests/{id}/revoke — Request Body *(ADMIN only)*
 
-`{ "comment": "offboarded" }` (optional). Early-revokes an active grant before its natural expiry — revokes the materialised permission and transitions the request to `REVOKED`. If a newer approved request for the same resource has replaced this one, the permission belongs to the newer request and stays; revoke that one to end the access. An API connector permission that an admin has since granted or extended to last longer than the request stays too; remove it with `DELETE /api-connectors/{id}/permissions/{permissionId}`. Idempotent (`no_op: true` when already inactive). **Response 200** → `{ access_request_id, resulting_status, no_op }`.
+`{ "comment": "offboarded" }` (optional). Early-revokes an active grant before its natural expiry — revokes the materialised permission and transitions the request to `REVOKED`. If a newer approved request for the same resource has replaced this one, the permission belongs to the newer request and stays; revoke that one to end the access. An API connector permission that an admin has since granted or extended to last longer than the request stays too; remove it with `DELETE /api-connectors/{id}/permissions/{permissionId}`. Idempotent (`no_op: true` when already inactive). **Response 200** → `{ access_request_id, resulting_status, no_op, permission_retained, permission_outcome }`.
+
+`resulting_status: REVOKED` is about the request. **`permission_retained` says whether the requester still has direct access to the resource**, and `permission_outcome` says why and where to end it:
+
+| `permission_outcome` | `permission_retained` | Meaning |
+|---|---|---|
+| `REMOVED` | `false` | The permission was removed. |
+| `ALREADY_GONE` | `false` | There was nothing left to remove, and the requester has no direct permission in force. |
+| `KEPT_FOR_ANOTHER_REQUEST` | `true` | Another approved request, normally a newer one, holds the access. Revoke that request to end it. |
+| `KEPT_AS_ADMIN_GRANT` | `true` | An admin granted or extended the permission. Remove it with `DELETE /api-connectors/{id}/permissions/{permissionId}` or `DELETE /datasources/{id}/permissions/{permId}`. |
+
+On `no_op: true` both fields describe what the requester holds now, so repeating the call gives a current answer. That also holds for a request that was never approved: nothing is revoked, but access from elsewhere is reported. Access through a user group is not covered.
 
 ### Access Request Error Codes
 
@@ -10365,7 +10376,9 @@ campaign's name) and `due_at` (its due instant, ISO-8601), and a `WEEKLY_DIGEST`
 digest's counts: `total_queries`, `pending_approvals`, `open_anomalies` and `open_suggestions`.
 Neither sets a target id, and a row written before these keys existed has none of them. An
 `ERASURE_APPROVED` row sets no target id either; it carries the name of the datasource the request
-was filed on in `datasource`, or no key at all when that name cannot be resolved.
+was filed on in `datasource`, or no key at all when that name cannot be resolved. An
+`ACCESS_GRANT_EXPIRED` or `ACCESS_GRANT_REVOKED` row adds `permission_retained: true` when the
+requester still has direct access to the resource, and omits the key otherwise.
 
 ### GET /notifications/unread-count — Response 200
 

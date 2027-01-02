@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-12-31",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/guides/temporary-access/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/temporary-access/",
       "image": "https://accessflow.io/og-image.png",
@@ -287,7 +287,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Give temporary database access with approval.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -452,8 +452,11 @@
               chooses <strong>Revoke</strong> on the person's row. New queries are refused at once, unless the person
               also has access through a group.</li>
             <li><strong>If queries were pre-approved,</strong> end it through the API instead, with
-              <code>POST /api/v1/admin/access-requests/{id}/revoke</code>. This removes the access and the
-              pre-approval. Removing only the row leaves the pre-approval in place, and it counts again if the
+              <code>POST /api/v1/admin/access-requests/{id}/revoke</code>. This ends the request and its
+              pre-approval, and normally removes the access. If the answer says
+              <code>permission_retained: true</code>, the person still has access: through another approved
+              request, which you then revoke too, or through a permission an admin granted, which you remove on
+              the <strong>Permissions</strong> tab. Removing only the row leaves the pre-approval in place, and it counts again if the
               person gets new access before the original end time.</li>
             <li><strong>When someone leaves,</strong> do both: revoke their rows on the <strong>Permissions</strong> tabs, then
               deactivate their account. Deactivating alone does not always remove temporary access.</li>

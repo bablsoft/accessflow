@@ -500,6 +500,32 @@ describe('NotificationBell', () => {
   });
 
   it.each([
+    ['ACCESS_GRANT_EXPIRED', /access request for hr-db expired, but you still have access/],
+    ['ACCESS_GRANT_REVOKED', /access request for hr-db was revoked, but you still have access/],
+  ] as const)('says that access stays when %s retained the permission', async (eventType, expected) => {
+    fetchUnreadCountMock.mockResolvedValue({ count: 1 });
+    listNotificationsMock.mockResolvedValue(
+      page([
+        {
+          id: 'ar4',
+          event_type: eventType,
+          query_request_id: null,
+          api_request_id: null,
+          deployment_request_id: null,
+          payload: { access_request_id: 'req-4', datasource: 'hr-db', permission_retained: true },
+          read: false,
+          created_at: new Date().toISOString(),
+          read_at: null,
+        },
+      ]),
+    );
+
+    render(wrap(<NotificationBell />));
+    fireEvent.click(screen.getByLabelText(BELL));
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+  });
+
+  it.each([
     ['ACCESS_REQUEST_APPROVED', /access request for hr-db was approved/],
     ['ACCESS_REQUEST_REJECTED', /access request for hr-db was rejected/],
     ['ACCESS_GRANT_EXPIRED', /access grant on hr-db expired/],

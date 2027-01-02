@@ -78,8 +78,18 @@ describe('api/accessRequests', () => {
   });
 
   it('revokeAccessGrant posts to the admin revoke endpoint', async () => {
-    post.mockResolvedValueOnce({ data: { access_request_id: 'a-1', resulting_status: 'REVOKED', no_op: false } });
-    await api.revokeAccessGrant('a-1');
+    post.mockResolvedValueOnce({
+      data: {
+        access_request_id: 'a-1',
+        resulting_status: 'REVOKED',
+        no_op: false,
+        permission_retained: true,
+        permission_outcome: 'KEPT_AS_ADMIN_GRANT',
+      },
+    });
+    const result = await api.revokeAccessGrant('a-1');
+    expect(result.permission_retained).toBe(true);
+    expect(result.permission_outcome).toBe('KEPT_AS_ADMIN_GRANT');
     expect(post).toHaveBeenCalledWith('/api/v1/admin/access-requests/a-1/revoke', { comment: null });
   });
 

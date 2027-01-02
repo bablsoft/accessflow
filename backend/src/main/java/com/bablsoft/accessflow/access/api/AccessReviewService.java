@@ -33,7 +33,8 @@ public interface AccessReviewService {
     /**
      * Admin early-revoke of an active (APPROVED) grant: revokes the materialised permission and
      * transitions the request to {@code REVOKED}. Idempotent — {@code wasNoOp=true} when the grant
-     * was already inactive.
+     * was already inactive. The permission can stay when another request or an admin holds it by
+     * then; {@link RevocationOutcome#permissionOutcome()} says so.
      */
     RevocationOutcome revoke(UUID accessRequestId, ReviewerContext context, String comment);
 
@@ -70,6 +71,12 @@ public interface AccessReviewService {
             boolean wasIdempotentReplay) {
     }
 
-    record RevocationOutcome(AccessGrantStatus resultingStatus, boolean wasNoOp) {
+    /** On a no-op, {@code permissionOutcome} describes what the requester holds now. */
+    record RevocationOutcome(AccessGrantStatus resultingStatus, boolean wasNoOp,
+                             AccessPermissionOutcome permissionOutcome) {
+
+        public boolean permissionRetained() {
+            return permissionOutcome.isRetained();
+        }
     }
 }

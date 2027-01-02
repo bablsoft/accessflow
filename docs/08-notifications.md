@@ -53,6 +53,8 @@ The dispatcher runs on virtual-thread executors. Most of the handlers that call 
 | `ACCESS_REQUEST_SUBMITTED` | JIT access request enters `PENDING` | Eligible approvers at the lowest stage of the datasource's review plan (excluding the requester); **falls back to all active ADMIN users in the org** when the plan resolves no eligible approver (no plan, empty approver list, or datasource scope filtered everyone out) so a request nobody could approve is not overlooked. The fallback looks at who may approve, not at who is notified: an approver or admin who turned the bell off for `REVIEW_REQUESTS` is not told (see [Personal preferences](#personal-preferences)) | implemented |
 | `ACCESS_REQUEST_APPROVED` | JIT access request fully approved and grant materialised | Requester | implemented |
 | `ACCESS_REQUEST_REJECTED` | Reviewer/admin rejects a JIT access request | Requester | implemented |
+| `ACCESS_GRANT_EXPIRED` | `AccessGrantExpiryJob` ends an approved request at its expiry. When the requester still has direct access (another request or an admin holds it), the text says so | Requester | implemented |
+| `ACCESS_GRANT_REVOKED` | An admin ends an approved request early, or the requester's account is deactivated. Same addition when access stays | Requester | implemented |
 
 `AI_HIGH_RISK` only fires for `RiskLevel.CRITICAL`; lower risk levels still surface via the standard `QUERY_SUBMITTED` notification.
 
@@ -836,7 +838,7 @@ in `NotificationContextBuilder`:
 | `REVIEW_NUDGE` | Queries: current-stage reviewers only, or the active `REVIEW_OVERRIDE` holders when there is no review plan. API requests: every active `REVIEWER` and `ADMIN`. Deployments (#985): undecided eligible reviewers. Never the submitter or the on-behalf-of human (#1455) |
 | `REVIEW_STAGE_ADVANCED` | Active approvers of the stage after the one that just completed, excluding the submitter, the on-behalf-of human, and anyone who already decided at that stage (#1365) |
 | `ACCESS_REQUEST_SUBMITTED` | Eligible plan approvers at the lowest stage (excluding the requester), falling back to all active org admins when the plan resolves no one |
-| `ACCESS_REQUEST_APPROVED` / `ACCESS_REQUEST_REJECTED` | The requester |
+| `ACCESS_REQUEST_APPROVED` / `ACCESS_REQUEST_REJECTED` / `ACCESS_GRANT_EXPIRED` / `ACCESS_GRANT_REVOKED` | The requester |
 | `ATTESTATION_CAMPAIGN_OPENED` | The campaign's eligible reviewers (datasource reviewers) plus all active org admins |
 | `ERASURE_APPROVED` | The request's submitter, while their account is active |
 | `API_CONNECTOR_OAUTH2_TOKEN_FAILED` / `API_CONNECTOR_DRIFT` / `API_CONNECTOR_UNHEALTHY` / `API_CONNECTOR_BUDGET_EXCEEDED` / `API_CONNECTOR_SECRET_STALE` | All active org admins |

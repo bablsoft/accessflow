@@ -13,7 +13,8 @@ public interface AccessGrantExpiryService {
     List<UUID> findExpiredGrantedIds(Instant now);
 
     /**
-     * Revokes the materialised permission and transitions the request {@code APPROVED → EXPIRED}.
+     * Revokes the materialised permission, unless another request or an admin holds it by then, and
+     * transitions the request {@code APPROVED → EXPIRED}.
      * Idempotent: returns {@code false} (without throwing) when the row is no longer APPROVED — an
      * admin revoke may have raced the job.
      */

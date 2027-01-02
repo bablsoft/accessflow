@@ -734,7 +734,9 @@
             visible on the connector's Permissions tab alongside admin-granted rows; it's revoked
             automatically on expiry. An admin can end it early by revoking the row on the resource's
             <em>Permissions</em> tab, or through the API with
-            <code>POST /api/v1/admin/access-requests/{id}/revoke</code>. Use the API for access with
+            <code>POST /api/v1/admin/access-requests/{id}/revoke</code>. If the answer says
+            <code>permission_retained: true</code>, the person still has access through another approved
+            request or an admin's grant. Use the API for access with
             pre-approved queries, because removing only the row leaves the pre-approval in place until its
             original end. A query that was approved before the access ended can still be run by the person who
             submitted it, and a scheduled one runs by itself. Tune the revocation cadence

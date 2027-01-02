@@ -109,7 +109,8 @@ class AccessNotificationListenerTest {
                 .thenReturn(Optional.of(view(AccessGrantStatus.REVOKED)));
 
         listener().onAccessGrantRevoked(
-                new AccessGrantRevokedEvent(requestId, requesterId, UUID.randomUUID(), UUID.randomUUID()));
+                new AccessGrantRevokedEvent(requestId, requesterId, UUID.randomUUID(), UUID.randomUUID(),
+                        true));
 
         verify(userNotificationService).recordForUsers(
                 eq(NotificationEventType.ACCESS_GRANT_REVOKED), eq(Set.of(requesterId)),
@@ -131,7 +132,8 @@ class AccessNotificationListenerTest {
         when(accessRequestLookupService.findById(requestId))
                 .thenReturn(Optional.of(view(AccessGrantStatus.EXPIRED)));
 
-        listener().onAccessGrantExpired(new AccessGrantExpiredEvent(requestId, requesterId, UUID.randomUUID()));
+        listener().onAccessGrantExpired(new AccessGrantExpiredEvent(requestId, requesterId,
+                UUID.randomUUID(), false));
 
         verify(userNotificationService).recordForUsers(
                 eq(NotificationEventType.ACCESS_GRANT_EXPIRED), eq(Set.of(requesterId)),
@@ -174,6 +176,30 @@ class AccessNotificationListenerTest {
         org.assertj.core.api.Assertions.assertThat(payload.get("connector").asString())
                 .isEqualTo("billing-api");
         org.assertj.core.api.Assertions.assertThat(payload.has("datasource")).isFalse();
+    }
+
+    @Test
+    void payloadOfAnEndedGrantSaysWhenTheRequesterKeepsAccess() {
+        when(accessRequestLookupService.findById(requestId))
+                .thenReturn(Optional.of(view(AccessGrantStatus.EXPIRED)));
+
+        listener().onAccessGrantExpired(new AccessGrantExpiredEvent(requestId, requesterId,
+                UUID.randomUUID(), true));
+
+        org.assertj.core.api.Assertions.assertThat(
+                capturePayload().get("permission_retained").asBoolean()).isTrue();
+    }
+
+    @Test
+    void payloadOfAnEndedGrantStaysSilentWhenTheAccessIsGone() {
+        when(accessRequestLookupService.findById(requestId))
+                .thenReturn(Optional.of(view(AccessGrantStatus.REVOKED)));
+
+        listener().onAccessGrantRevoked(new AccessGrantRevokedEvent(requestId, requesterId,
+                UUID.randomUUID(), UUID.randomUUID(), false));
+
+        org.assertj.core.api.Assertions.assertThat(capturePayload().has("permission_retained"))
+                .isFalse();
     }
 
     private tools.jackson.databind.JsonNode capturePayload() {

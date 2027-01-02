@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.access.api.AccessGrantAlreadyExistsException;
 import com.bablsoft.accessflow.access.api.AccessGrantExpiryService;
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.api.AccessRequestService;
 import com.bablsoft.accessflow.access.api.AccessRequestService.SubmitCommand;
 import com.bablsoft.accessflow.access.api.AccessReviewService;
@@ -57,6 +58,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import static com.bablsoft.accessflow.access.api.AccessPermissionOutcome.ALREADY_GONE;
+import static com.bablsoft.accessflow.access.api.AccessPermissionOutcome.KEPT_AS_ADMIN_GRANT;
+import static com.bablsoft.accessflow.access.api.AccessPermissionOutcome.KEPT_FOR_ANOTHER_REQUEST;
+import static com.bablsoft.accessflow.access.api.AccessPermissionOutcome.REMOVED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -267,6 +272,7 @@ class AccessGrantLifecycleIntegrationTest {
         var newer = approve(submitConnectorRequest(connector, true));
 
         expireNow(older);
+        assertThat(auditedOutcome("ACCESS_GRANT_EXPIRED", older)).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
 
         assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
         assertThat(auditRows("ACCESS_GRANT_EXPIRED", older)).isEqualTo(1);
@@ -276,6 +282,7 @@ class AccessGrantLifecycleIntegrationTest {
                 .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
 
         expireNow(newer);
+        assertThat(auditedOutcome("ACCESS_GRANT_EXPIRED", newer)).isEqualTo(REMOVED);
 
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.EXPIRED);
         assertThat(auditRows("ACCESS_GRANT_EXPIRED", newer)).isEqualTo(1);
@@ -289,7 +296,7 @@ class AccessGrantLifecycleIntegrationTest {
         var older = approve(submitConnectorRequest(connector, false));
         var newer = approve(submitConnectorRequest(connector, true));
 
-        accessReviewService.revoke(older, adminContext(), "no longer needed");
+        assertThat(revoke(older, "no longer needed")).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
 
         assertThat(status(older)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
@@ -297,7 +304,7 @@ class AccessGrantLifecycleIntegrationTest {
                 .findByConnectorIdAndUserId(connector.getId(), requester.getId()))
                 .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
 
-        accessReviewService.revoke(newer, adminContext(), "incident");
+        assertThat(revoke(newer, "incident")).isEqualTo(REMOVED);
 
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(connectorPermissionRepository
@@ -317,6 +324,7 @@ class AccessGrantLifecycleIntegrationTest {
         assertThat(status(older)).isEqualTo(AccessGrantStatus.APPROVED);
 
         expireNow(older);
+        assertThat(auditedOutcome("ACCESS_GRANT_EXPIRED", older)).isEqualTo(ALREADY_GONE);
         assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
         assertThat(auditRows("ACCESS_GRANT_EXPIRED", older)).isEqualTo(1);
     }
@@ -328,7 +336,7 @@ class AccessGrantLifecycleIntegrationTest {
         var older = approve(submitConnectorRequest(connector, false));
         var newer = approve(submitConnectorRequest(connector, true, "PT1H"));
 
-        accessReviewService.revoke(older, adminContext(), "no longer needed");
+        assertThat(revoke(older, "no longer needed")).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
 
         assertThat(status(older)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
@@ -368,6 +376,7 @@ class AccessGrantLifecycleIntegrationTest {
         var newer = approve(submitDatasourceRequest(true));
 
         expireNow(older);
+        assertThat(auditedOutcome("ACCESS_GRANT_EXPIRED", older)).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
 
         assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
         assertThat(auditRows("ACCESS_GRANT_EXPIRED", older)).isEqualTo(1);
@@ -377,6 +386,7 @@ class AccessGrantLifecycleIntegrationTest {
                 .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
 
         expireNow(newer);
+        assertThat(auditedOutcome("ACCESS_GRANT_EXPIRED", newer)).isEqualTo(REMOVED);
 
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.EXPIRED);
         assertThat(permissionRepository
@@ -388,7 +398,7 @@ class AccessGrantLifecycleIntegrationTest {
         var older = approve(submitDatasourceRequest(false));
         var newer = approve(submitDatasourceRequest(true));
 
-        accessReviewService.revoke(older, adminContext(), "no longer needed");
+        assertThat(revoke(older, "no longer needed")).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
 
         assertThat(status(older)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
@@ -396,7 +406,7 @@ class AccessGrantLifecycleIntegrationTest {
                 .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId()))
                 .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
 
-        accessReviewService.revoke(newer, adminContext(), "incident");
+        assertThat(revoke(newer, "incident")).isEqualTo(REMOVED);
 
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(permissionRepository
@@ -416,6 +426,7 @@ class AccessGrantLifecycleIntegrationTest {
         takeOver(connector, request, takeover);
 
         expireNow(request);
+        assertThat(auditedOutcome("ACCESS_GRANT_EXPIRED", request)).isEqualTo(KEPT_AS_ADMIN_GRANT);
 
         assertThat(status(request)).isEqualTo(AccessGrantStatus.EXPIRED);
         assertThat(auditRows("ACCESS_GRANT_EXPIRED", request)).isEqualTo(1);
@@ -430,7 +441,7 @@ class AccessGrantLifecycleIntegrationTest {
         var request = approve(submitConnectorRequest(connector, false));
         takeOver(connector, request, takeover);
 
-        accessReviewService.revoke(request, adminContext(), "no longer needed");
+        assertThat(revoke(request, "no longer needed")).isEqualTo(KEPT_AS_ADMIN_GRANT);
 
         assertThat(status(request)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(connectorPermission(connector))
@@ -446,7 +457,7 @@ class AccessGrantLifecycleIntegrationTest {
                 permission.getId(), new UpdateApiConnectorPermissionCommand(true, true, false, false,
                         permission.getExpiresAt(), null, List.of("customer.ssn")));
 
-        accessReviewService.revoke(request, adminContext(), "incident");
+        assertThat(revoke(request, "incident")).isEqualTo(REMOVED);
 
         assertThat(status(request)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(connectorPermission(connector)).isEmpty();
@@ -460,7 +471,7 @@ class AccessGrantLifecycleIntegrationTest {
                 reviewer.getId(), new GrantApiConnectorPermissionCommand(requester.getId(), true,
                         false, false, false, Instant.now().plus(Duration.ofHours(1)), null, null));
 
-        accessReviewService.revoke(request, adminContext(), "incident");
+        assertThat(revoke(request, "incident")).isEqualTo(REMOVED);
 
         assertThat(status(request)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(connectorPermission(connector)).isEmpty();
@@ -473,10 +484,10 @@ class AccessGrantLifecycleIntegrationTest {
         takeOver(connector, older, AdminTakeover.GRANT_LONGER);
         var newer = approve(submitConnectorRequest(connector, false));
 
-        accessReviewService.revoke(older, adminContext(), "no longer needed");
+        assertThat(revoke(older, "no longer needed")).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
         assertThat(connectorPermission(connector)).isPresent();
 
-        accessReviewService.revoke(newer, adminContext(), "incident");
+        assertThat(revoke(newer, "incident")).isEqualTo(REMOVED);
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(connectorPermission(connector)).isEmpty();
     }
@@ -515,8 +526,8 @@ class AccessGrantLifecycleIntegrationTest {
         jdbcTemplate.update("UPDATE access_grant_decision SET decided_at = decided_at + interval '1 minute' "
                 + "WHERE access_grant_request_id = ?", decidedLater);
 
-        accessReviewService.revoke(wroteLast, adminContext(), "incident");
-        accessReviewService.revoke(decidedLater, adminContext(), "incident");
+        assertThat(revoke(wroteLast, "incident")).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
+        assertThat(revoke(decidedLater, "incident")).isEqualTo(REMOVED);
 
         assertThat(status(wroteLast)).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(status(decidedLater)).isEqualTo(AccessGrantStatus.REVOKED);
@@ -560,6 +571,79 @@ class AccessGrantLifecycleIntegrationTest {
         assertThat(status(newer)).isEqualTo(AccessGrantStatus.PENDING);
         assertThat(connectorPermission(connector))
                 .hasValueSatisfying(permission -> assertThat(permission.getExpiresAt()).isNull());
+    }
+
+    @Test
+    void aRowAnAdminExtendedBeyondTheNewerRequestIsReportedAsTheAdmins() {
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = approve(submitConnectorRequest(connector, false));
+        takeOver(connector, newer, AdminTakeover.EDIT_REMOVES_EXPIRY);
+
+        // Naming the newer request would be wrong: revoking it leaves the row as well.
+        assertThat(revoke(older, "incident")).isEqualTo(KEPT_AS_ADMIN_GRANT);
+        assertThat(revoke(newer, "incident")).isEqualTo(KEPT_AS_ADMIN_GRANT);
+        assertThat(connectorPermission(connector)).isPresent();
+    }
+
+    @Test
+    void repeatingARevokeStillReportsTheAccessThatStays() {
+        var older = approve(submitDatasourceRequest(false));
+        var newer = approve(submitDatasourceRequest(true));
+        assertThat(revoke(older, "incident")).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
+
+        var repeated = accessReviewService.revoke(older, adminContext(), "incident");
+        assertThat(repeated.wasNoOp()).isTrue();
+        assertThat(repeated.permissionOutcome())
+                .isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
+
+        assertThat(revoke(newer, "incident")).isEqualTo(REMOVED);
+        assertThat(accessReviewService.revoke(older, adminContext(), "incident").permissionOutcome())
+                .isEqualTo(ALREADY_GONE);
+    }
+
+    @Test
+    void revokingAPendingExtensionReportsTheAccessTheRequesterStillHas() {
+        var active = approve(submitDatasourceRequest(false));
+        var extension = submitDatasourceRequest(true);
+
+        var outcome = accessReviewService.revoke(extension, adminContext(), "incident");
+
+        assertThat(outcome.wasNoOp()).isTrue();
+        assertThat(outcome.permissionOutcome()).isEqualTo(KEPT_FOR_ANOTHER_REQUEST);
+        assertThat(revoke(active, "incident")).isEqualTo(REMOVED);
+    }
+
+    @Test
+    void revokingADatasourceRequestReportsTheStandingGrantAnAdminMadeInstead() {
+        var request = approve(submitDatasourceRequest(false));
+        permissionRepository.deleteById(requestRepository.findById(request).orElseThrow()
+                .getGrantedPermissionId());
+        var standing = new DatasourceUserPermissionEntity();
+        standing.setId(UUID.randomUUID());
+        standing.setUser(requester);
+        standing.setDatasource(datasource);
+        standing.setCanRead(true);
+        standing.setCreatedBy(reviewer);
+        permissionRepository.save(standing);
+
+        assertThat(revoke(request, "incident")).isEqualTo(KEPT_AS_ADMIN_GRANT);
+        assertThat(permissionRepository.findById(standing.getId())).isPresent();
+    }
+
+    private AccessPermissionOutcome revoke(UUID requestId, String comment) {
+        var outcome = accessReviewService.revoke(requestId, adminContext(), comment);
+        assertThat(outcome.wasNoOp()).isFalse();
+        return outcome.permissionOutcome();
+    }
+
+    private AccessPermissionOutcome auditedOutcome(String action, UUID requestId) {
+        var row = jdbcTemplate.queryForMap("SELECT metadata ->> 'permission_outcome' AS outcome, "
+                + "(metadata ->> 'permission_retained')::boolean AS retained "
+                + "FROM audit_log WHERE action = ? AND resource_id = ?", action, requestId);
+        var outcome = AccessPermissionOutcome.valueOf((String) row.get("outcome"));
+        assertThat(row.get("retained")).isEqualTo(outcome.isRetained());
+        return outcome;
     }
 
     private void takeOver(ApiConnectorEntity connector, UUID requestId, AdminTakeover takeover) {
