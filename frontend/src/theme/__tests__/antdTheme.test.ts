@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { theme } from 'antd';
 import { lightTheme, darkTheme } from '../antdTheme';
 import { darkPalette, lightPalette } from '../palette';
+import { contrast } from './contrast';
 
 describe('antdTheme', () => {
   describe('lightTheme', () => {
@@ -73,6 +74,18 @@ describe('antdTheme', () => {
   ] as const)('hovers %s buttons and links in the tuned accent shade (#1514)', (_n, cfg, p) => {
     expect(cfg.token?.colorPrimaryHover).toBe(p.accentHover);
     expect(cfg.token?.colorLinkHover).toBe(p.accentHover);
+  });
+
+  it.each([
+    ['light', lightTheme, lightPalette],
+    ['dark', darkTheme, darkPalette],
+  ] as const)('keeps the label of %s danger buttons and badges readable (#1514)', (_n, cfg, p) => {
+    expect(cfg.components?.Button?.dangerColor).toBe(p.accentFg);
+    expect(cfg.components?.Badge?.colorTextLightSolid).toBe(p.accentFg);
+    const { colorError, colorErrorHover } = theme.getDesignToken(cfg);
+    for (const fill of [colorError, colorErrorHover]) {
+      expect(contrast(p.accentFg, fill), fill).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it.each([

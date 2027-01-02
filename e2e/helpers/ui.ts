@@ -45,8 +45,11 @@ export async function pickSelectOption(
   page: Page,
   combobox: Locator,
   option: string,
+  /** The key that opens a combobox which already has the focus, for a test without a pointer. */
+  { openWith }: { openWith?: string } = {},
 ): Promise<void> {
-  await combobox.click();
+  if (openWith) await page.keyboard.press(openWith);
+  else await combobox.click();
   await expect(combobox).toHaveAttribute('aria-expanded', 'true');
   const activeLabel = async (): Promise<string | null> => {
     const id = await combobox.getAttribute('aria-activedescendant');

@@ -7196,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "Ցուցադրել քայլի մանրամասները",
-      "collapseStep": "Թաքցնել քայլի մանրամասները",
       "stepRequest": "Հարցում",
       "stepResponse": "Պատասխան",
       "responseIncomplete": "Պահված պատասխանը թերի է։",

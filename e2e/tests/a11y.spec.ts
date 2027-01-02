@@ -166,7 +166,11 @@ const SCREENS: Screen[] = [
     open: async (page, seed) => {
       const row = await openReviewQueue(page, seed);
       await row.getByRole('button', { name: 'Reject' }).click();
-      await expect(page.getByRole('dialog').getByText('Reject query')).toBeVisible();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByText('Reject query')).toBeVisible();
+      // axe skips a disabled control, and Reject is disabled until there is a reason.
+      await dialog.getByPlaceholder(/Explain why this query is being rejected/).fill('a11y');
+      await expect(dialog.getByRole('button', { name: 'Reject' })).toBeEnabled();
     },
   },
 ];

@@ -7196,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "Show step details",
-      "collapseStep": "Hide step details",
       "stepRequest": "Request",
       "stepResponse": "Response",
       "responseIncomplete": "The stored response is incomplete.",

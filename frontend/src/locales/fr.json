@@ -3869,7 +3869,7 @@
   },
   "notifications": {
     "title": "Notifications",
-    "title_unread": "Notifications, {{unread}} non lues",
+    "title_unread": "Notifications, non lues : {{unread}}",
     "empty": "Aucune notification pour le moment.",
     "mark_all_read": "Tout marquer comme lu",
     "mark_read": "Marquer comme lue",
@@ -7196,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "Afficher les détails de l'étape",
-      "collapseStep": "Masquer les détails de l'étape",
       "stepRequest": "Requête",
       "stepResponse": "Réponse",
       "responseIncomplete": "La réponse stockée est incomplète.",

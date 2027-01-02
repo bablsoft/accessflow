@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { App, Button, Drawer, Input, List, Popconfirm, Segmented, Space, Tag } from 'antd';
+import { SearchOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { StatusTag } from '@/components/layout';
@@ -78,11 +79,13 @@ export function QueryTemplatesDrawer({
       destroyOnHidden
     >
       <Space orientation="vertical" className="u-w-full" size="middle">
-        <Input.Search
+        <Input
           allowClear
+          prefix={<SearchOutlined aria-hidden />}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('editor.templates.search_placeholder')}
+          aria-label={t('editor.templates.search_placeholder')}
         />
         <Segmented<VisibilityFilter>
           block

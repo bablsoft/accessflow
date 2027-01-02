@@ -123,12 +123,16 @@ function buildTheme(p: Palette, dark: boolean): ThemeConfig {
       },
       Button: {
         fontWeight: 500,
-        // The dark accent is a light cobalt; Ant Design's default white label fails AA on it.
+        // The dark accent is a light cobalt; Ant Design's default white label fails AA on it, and on the
+        // dark danger fill.
         primaryColor: p.accentFg,
+        dangerColor: p.accentFg,
         primaryShadow: 'none',
         defaultShadow: 'none',
         dangerShadow: 'none',
       },
+      // The count, on the same danger fill.
+      Badge: { colorTextLightSolid: p.accentFg },
       Card: {
         headerFontSize: 14,
         headerBg: 'transparent',

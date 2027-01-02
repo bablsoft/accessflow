@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   A11Y_PASSWORD,
   seedA11yScene,
@@ -9,11 +9,18 @@ import {
 } from '../helpers/a11y';
 import { deleteDatasource } from '../helpers/datasources';
 import { login } from '../helpers/login';
-import { openEditorOnDatasource } from '../helpers/ui';
+import { pickSelectOption } from '../helpers/ui';
 
-// #1514 — the main flows with the keyboard alone: after the setup a test moves the focus with Tab
-// only, never with `focus()` or a click. Setup is picking the datasource and putting the focus in
-// the SQL editor: the schema tree before it has two Tab stops for every table.
+/** The first Tab stop of every page, past the sidebar and the top bar. */
+async function skipToContent(page: Page): Promise<void> {
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main-content')).toBeFocused();
+}
+
+// #1514 — the main flows with the keyboard alone: the focus moves with Tab only, never with
+// `focus()` or a click.
 // Leaving the SQL editor in detail, and focus after navigation: a11y-navigation.spec.ts.
 
 test.describe('the main flows with the keyboard (#1514)', () => {
@@ -30,19 +37,24 @@ test.describe('the main flows with the keyboard (#1514)', () => {
   test('the first Tab reaches the skip link, which leads into the page', async ({ page }) => {
     await login(page);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await page.keyboard.press('Tab');
-    const skip = page.getByRole('link', { name: 'Skip to content' });
-    await expect(skip).toBeFocused();
-    await expect(skip).toBeInViewport();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#main-content')).toBeFocused();
+    await skipToContent(page);
   });
 
   test('write and submit a query', async ({ page }) => {
     await login(page);
-    await openEditorOnDatasource(page, scene.datasource.name);
+    await page.goto('/editor');
+    const datasource = page.getByRole('combobox').first();
+    await expect(datasource).toBeVisible();
+    await skipToContent(page);
+    await tabTo(page, datasource);
+    await pickSelectOption(page, datasource, scene.datasource.name, { openWith: 'ArrowDown' });
+    // Every table in the schema tree is two Tab stops, so narrow the tree before passing it.
+    const filter = page.getByLabel('Filter schemas, tables, columns');
+    await expect(filter).toBeVisible({ timeout: 15_000 });
+    await tabTo(page, filter);
+    await page.keyboard.type('no such table');
     const editor = page.getByRole('textbox', { name: 'SQL query' });
-    await editor.focus();
+    await tabTo(page, editor);
     await page.keyboard.type('SELECT 1', { delay: 20 });
     await page.keyboard.press('Escape');
     await page.keyboard.press('Tab');
@@ -103,12 +115,25 @@ test.describe('the main flows with the keyboard (#1514)', () => {
   test('nothing in the page moves with reduced motion', async ({ page, request }) => {
     const queryId = await submitPendingQuery(request, scene);
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // An animation that ends is over before anything can look at the page, so count the starts.
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      const started: string[] = [];
+      Object.assign(window, { started });
+      Element.prototype.animate = function (this: Element, ...args) {
+        started.push(this.className || this.tagName);
+        return animate.apply(this, args);
+      };
+    });
     await login(page, scene.reviewerEmail, A11Y_PASSWORD);
     // The dot of the pending approval pulses without end when motion is allowed.
     for (const path of ['/queries', `/queries/${queryId}`]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 });
+      if (path !== '/queries') await expect(page.locator('#main-content .pulse')).toBeVisible();
       await waitForSettled(page);
+      const started = await page.evaluate(() => (window as unknown as { started: string[] }).started);
+      expect(started, `animations started on ${path}`).toEqual([]);
       const moving = await page
         .locator('#main-content')
         .evaluate((main) => main.getAnimations({ subtree: true }).length);

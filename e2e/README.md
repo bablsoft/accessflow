@@ -591,7 +591,8 @@ and scans each with [axe](https://github.com/dequelabs/axe-core) against WCAG 2.
 level AA. `tests/a11y-keyboard.spec.ts` submits, approves and rejects a query and
 starts a datasource with the keyboard alone. Both run in the `parallel` project.
 
-To scan one screen, filter by its name in the `SCREENS` list:
+To scan one screen, filter by its name in the `SCREENS` list. Run it in `e2e/` with the
+main stack up (`npm run stack:up`):
 
 ```bash
 npx playwright test --project=parallel a11y.spec.ts -g "/queries/:id"
@@ -605,12 +606,17 @@ color-contrast â€” Elements must meet minimum color contrast ratio thresholds â€
 ```
 
 That is the rule, what it asks for, and a selector for the element. Every rule is
-explained at `https://dequeuniversity.com/rules/axe/4.14/<rule>`.
+explained in [axe's rule list](https://github.com/dequelabs/axe-core/blob/develop/doc/rule-descriptions.md).
+
+`icon-button-name` is the one check of our own. An Ant Design icon is an image with an
+English name, so axe accepts an icon-only button without an `aria-label`, which a screen
+reader would call "moon" or "ellipsis".
 
 **Fix the violation; do not exclude it.** An exclusion is acceptable only for a defect
 in Ant Design's own markup that app code cannot reach (link the upstream issue) or in
 the vendored charts. It goes in `A11Y_EXCLUSIONS` in [`helpers/a11y.ts`](helpers/a11y.ts)
-with the rule, the selector and a one-line reason. Never switch a rule off in a spec.
+with the rule, the selector and a one-line reason; one that only a single scan needs is
+passed to it as `extraExclusions`, in the same shape. Never switch a rule off.
 
 axe finds only part of what can go wrong. It does not know whether a label makes sense
 or whether a control works from the keyboard, so the checklist in

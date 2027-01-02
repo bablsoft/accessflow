@@ -60,7 +60,7 @@ export default tseslint.config(
   },
   // Design-system guard: no hand-rolled page gutters, and no font sizes off the --text-* scale.
   // Prefer the utility classes in src/styles/utilities.css over an inline style.
-  // The last two stand in for eslint-plugin-jsx-a11y, which does not accept ESLint 10 yet (#1514).
+  // The last three stand in for eslint-plugin-jsx-a11y, which does not accept ESLint 10 yet (#1514).
   {
     files: ['src/pages/**/*.tsx', 'src/components/**/*.tsx'],
     ignores: ['**/*.test.tsx', '**/__tests__/**'],
@@ -75,6 +75,11 @@ export default tseslint.config(
           selector:
             "JSXAttribute[name.name='style'] Property[key.name='fontSize'][value.raw=/^(9|9\\.5|10|10\\.5|11\\.5|12\\.5|13\\.5|15|17|18|19)$/]",
           message: 'Font size is off the type scale — use a --text-* token (11, 12, 13, 14, 16, 20, 24).',
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name='a']:has(> JSXAttribute[name.name='onClick']):not(:has(> JSXAttribute[name.name='href']))",
+          message: 'An <a> without href is no Tab stop. Use <Link>, or a <button> for an action.',
         },
         {
           selector:

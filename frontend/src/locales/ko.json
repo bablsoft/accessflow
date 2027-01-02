@@ -7196,8 +7196,6 @@
       "cancelled": "그룹이 취소되었습니다.",
       "approved": "그룹을 승인했습니다.",
       "rejected": "그룹을 거부했습니다.",
-      "expandStep": "단계 세부 정보 표시",
-      "collapseStep": "단계 세부 정보 숨기기",
       "stepRequest": "요청",
       "stepResponse": "응답",
       "responseIncomplete": "저장된 응답이 불완전합니다.",

@@ -40,6 +40,35 @@ export const A11Y_EXCLUSIONS: readonly A11yExclusion[] = [
   },
 ];
 
+const ICON_NAME_RULE = 'icon-button-name';
+
+/**
+ * Icon-only buttons and links without an `aria-label`. axe accepts them: an Ant Design icon is an
+ * image with an English name, so the button for the dark theme would be called "moon".
+ */
+async function namedByIconOnly(
+  page: Page,
+  include = 'body',
+  excluded: string[] = [],
+): Promise<string[]> {
+  return page.locator(include).evaluateAll(
+    (roots, skip) =>
+      roots
+        .flatMap((root) => [...root.querySelectorAll('button, a[href], [role="button"]')])
+        .filter(
+          (el) =>
+            el.checkVisibility({ visibilityProperty: true }) &&
+            !el.hasAttribute('aria-label') &&
+            !el.hasAttribute('aria-labelledby') &&
+            !el.textContent?.trim() &&
+            el.querySelector('.anticon[aria-label]:not([aria-hidden="true"])') &&
+            !skip.some((selector) => el.matches(selector)),
+        )
+        .map((el) => el.outerHTML.replace(/<svg.*?<\/svg>/gs, '').slice(0, 200)),
+    excluded,
+  );
+}
+
 /** Scans the page with axe and fails with one line per offending element. */
 export async function expectNoA11yViolations(
   page: Page,
@@ -54,8 +83,13 @@ export async function expectNoA11yViolations(
 
   const exclusions = [...A11Y_EXCLUSIONS, ...extraExclusions];
   const lines: string[] = [];
+  const selectorsFor = (id: string) =>
+    exclusions.filter(({ rule }) => rule === id).map(({ selector }) => selector);
+  for (const html of await namedByIconOnly(page, include, selectorsFor(ICON_NAME_RULE))) {
+    lines.push(`${ICON_NAME_RULE} — Buttons and links need a name of their own — ${html}`);
+  }
   for (const { id, help, nodes } of violations) {
-    const selectors = exclusions.filter(({ rule }) => rule === id).map(({ selector }) => selector);
+    const selectors = selectorsFor(id);
     for (const { target, failureSummary } of nodes) {
       const element = target.flat().join(' ');
       // Filtered here, not with axe's `exclude()`, which would hide the element from every rule.

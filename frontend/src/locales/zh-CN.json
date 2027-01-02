@@ -7196,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "显示步骤详情",
-      "collapseStep": "隐藏步骤详情",
       "stepRequest": "请求",
       "stepResponse": "响应",
       "responseIncomplete": "存储的响应不完整。",

@@ -131,7 +131,7 @@ describe('ConnectorsPage', () => {
     renderPage();
 
     await screen.findByText('ClickHouse');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search connectors' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search connectors' }), {
       target: { value: 'click' },
     });
 

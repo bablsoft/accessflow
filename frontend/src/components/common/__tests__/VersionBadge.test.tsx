@@ -78,7 +78,9 @@ describe('VersionBadge', () => {
     fetchUpdateStatusMock.mockResolvedValue(behind);
     render(wrap(<VersionBadge />));
 
-    const link = await screen.findByRole('link', { name: 'v2.5.0 is available — view the changelog' });
+    const link = await screen.findByRole('link', {
+      name: `v${APP_VERSION} · v2.5.0 is available — view the changelog`,
+    });
     expect(link).toHaveAttribute('href', 'https://accessflow.io/changelog/#v2-5-0');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
