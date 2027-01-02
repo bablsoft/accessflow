@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2027-01-01",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/audit-compliance/",
       "image": "https://accessflow.io/og-image.png",
@@ -276,7 +276,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Audit & compliance.</h1>
-          <p class="docs-updated">Last updated <time datetime="2027-01-01">1 January 2027</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -286,7 +286,8 @@
             logins, query submissions and decisions, datasource changes, channel edits. It's your
             answer to "who did what, when" for security reviews and compliance. Records are
             append-only and cryptographically chained, so a deleted or altered entry is detectable
-            after the fact (query result data is never stored).
+            after the fact. The log holds no query results; AccessFlow
+            <a href="/security/#data-handling">stores those separately</a>.
           </p>
           <h3>What makes the AccessFlow audit log tamper-evident?</h3>
           <p>

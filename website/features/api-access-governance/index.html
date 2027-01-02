@@ -64,7 +64,7 @@
         "articleSection": "Features",
         "inLanguage": "en",
         "datePublished": "2026-08-30",
-        "dateModified": "2026-12-31",
+        "dateModified": "2027-01-02",
         "url": "https://accessflow.io/features/api-access-governance/",
         "mainEntityOfPage": "https://accessflow.io/features/api-access-governance/",
         "image": "https://accessflow.io/og-image.png",
@@ -280,7 +280,7 @@
 
         <section class="docs-section scroll-pad" id="masking">
           <h2>What comes back is governed too</h2>
-          <p>Approving a call decides whether it happens; masking decides what the caller gets to read. A response field is not a column, so a masking policy targets it four ways: a field of a parsed schema operation, a JSON dot-path (descending through arrays, and masking every leaf beneath a sub-tree), an XPath into an XML or SOAP body, or a regular expression over whatever is left. Each policy carries a masking strategy and reveal lists by role, group or user, so the same call returns different bodies to different people. The body is masked once, before the snapshot is stored, so the raw value never persists.</p>
+          <p>Approving a call decides whether it happens; masking decides what the caller gets to read. A response field is not a column, so a masking policy targets it four ways: a field of a parsed schema operation, a JSON dot-path (descending through arrays, and masking every leaf beneath a sub-tree), an XPath into an XML or SOAP body, or a regular expression over whatever is left. Each policy carries a masking strategy and reveal lists by role, group or user, so the same call returns different bodies to different people. The body is masked once, before the snapshot is stored, so a value hidden from the caller is hidden in the stored copy too.</p>
           <p>Fields can also be tagged PII, PCI, PHI, GDPR, FINANCIAL or SENSITIVE. A tag derives a sensible masking policy automatically and raises the AI analyzer's risk score for calls to that operation — it can never lower the model's verdict, only strengthen it.</p>
           <h3>Values computed per call</h3>
           <p>Some vendor contracts require a value that cannot exist until the moment of the call: an HMAC request signature, a nonce, a timestamp, an idempotency key. A submitter cannot hand-compute a signature for a request a reviewer will approve hours later. Connectors can therefore declare named variables — constants, UUIDs, timestamps, random hex, hashes, HMACs and encodings — evaluated at execution time and substituted into headers, the path, query values or the body. They resolve after authentication, so a signature can cover the freshly minted OAuth2 token, and dependency cycles are caught when you save the variable rather than when the call fails. <a href="/docs/configuration/connectors/#cfg-api-connectors">API connector docs →</a></p>

@@ -1282,9 +1282,11 @@ value-rendering control, not an access boundary:
   ADMIN bypass** — admins are masked too unless explicitly revealed, so the rule is fully expressed in
   the row and auditable. Masking is keyed on the query **submitter** (`submittedByUserId`), consistent
   with `restricted_columns`.
-- **No unmasked persistence.** Masking is applied at result-read time in the proxy (`ColumnMasker`),
+- **Masked before it is stored.** Masking is applied at result-read time in the proxy (`ColumnMasker`),
   before serialization and before the `query_request_results` snapshot is stored. The raw value is read
-  transiently into the masker and discarded; for `FULL` the raw value is never materialized at all.
+  transiently into the masker and discarded; for `FULL` the raw value is never materialized at all. A
+  value revealed to the submitter is stored as it is. The snapshot is not encrypted and has no retention
+  ([03-data-model.md](03-data-model.md#query_request_results)).
 - **No value in a failure message.** A server quotes the value it could not cast or convert
   (`invalid input syntax for type integer: "123-45-6789"`), and PostgreSQL prints the whole failing
   row under a constraint violation, so a statement built to fail could read a masked column, or a
@@ -1329,9 +1331,9 @@ an access boundary.
   `REGEX` (regex over a JSON/text body; first capture group or whole match masked). Strategies and
   `reveal_to_*` semantics are identical to AF-381 (no implicit ADMIN bypass; keyed on the call
   **submitter**).
-- **No unmasked persistence.** Resolved policies are merged with the legacy per-permission
+- **Masked before it is stored.** Resolved policies are merged with the legacy per-permission
   `restricted_response_fields` and applied by `ApiResponseMasker` (reusing `ColumnMasker`) **once**,
-  before the immutable response snapshot is stored — the raw body never persists.
+  before the immutable response snapshot is stored. A field revealed to the submitter is stored as it is.
 - **Fails closed (#1108).** Each policy is evaluated on its own, and an error never lets a raw value
   through. When a policy that applies cannot be evaluated — an invalid XPath or regex, an XPath that
   does not select nodes — or the body cannot be parsed in the format its masks target (malformed XML
@@ -1873,7 +1875,7 @@ AccessFlow instance serves both. Settings live in `network_zone_settings` and ar
 ### Data change ledger (#1656)
 
 A datasource can keep the row values an `UPDATE` or `DELETE` changed. That makes AccessFlow hold
-customer data it otherwise never sees, so it is off by default, set per datasource, and turning it on
+customer data it would otherwise not keep, so it is off by default, set per datasource, and turning it on
 asks for confirmation. How it records is in
 [05-backend.md → Data change ledger](05-backend.md#data-change-ledger-1656).
 

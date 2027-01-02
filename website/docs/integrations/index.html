@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Integrations & boundaries",
       "datePublished": "2026-09-11",
-      "dateModified": "2026-09-30",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/integrations/",
       "mainEntityOfPage": "https://accessflow.io/docs/integrations/",
       "image": "https://accessflow.io/og-image.png",
@@ -278,7 +278,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Integrations &amp; boundaries.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-09-30">30 September 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
         <section id="fit" class="docs-section">
@@ -456,11 +456,14 @@
         <section id="data" class="docs-section">
           <h2>What AccessFlow stores</h2>
           <p>
-            Its own PostgreSQL holds the governance record, not a copy of your data: the query or
-            call text, the AI analysis, every review decision, the tamper-evident audit log, result
-            snapshots (masked before they are written, and governed on export), and the encrypted
-            datasource credentials. Retention of results and audit rows is configurable per
-            organization (<a href="/docs/configuration/audit-compliance/">Audit &amp; compliance</a>).
+            Its own PostgreSQL holds the governance record, not a copy of your database: the query or
+            call text, the AI analysis, every review decision, the tamper-evident audit log, the last
+            result of each query that returned rows, API responses, and the encrypted datasource
+            credentials. Results and responses are masked before they are written. They and the audit
+            rows stay until you remove them from that database: AccessFlow has no expiry setting for
+            them. An optional data change ledger also keeps the row values an <code>UPDATE</code> or
+            <code>DELETE</code> changed, encrypted, for a period you set per datasource. See
+            <a href="/security/#data-handling">what AccessFlow keeps of your data</a>.
           </p>
         </section>
 

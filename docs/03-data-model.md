@@ -427,7 +427,8 @@ datasource column, with an optional **reveal condition** evaluated per query sub
 whose role, one of whose group ids, or whose user id appears in any `reveal_to_*` column sees the
 unmasked value; everyone else gets the strategy output. This *enhances* `restricted_columns` masking —
 it governs *how* a visible value is rendered, applied at result-read time in the proxy **before
-serialization and before the result snapshot is stored**, so unmasked values never persist. Created by
+serialization and before the result snapshot is stored**, so a value masked for the submitter is stored
+masked; a revealed value is stored as it is. Created by
 `V58__create_masking_policy.sql`.
 
 | Column | Type / Notes |
@@ -1436,6 +1437,8 @@ derived (`recurrence_next_run_at IS NULL`), a fail-closed halt additionally sets
 ## query_request_results
 
 JSONB snapshot of the **last** SELECT execution for a query request (migration `V15`); overwritten on re-execute, read by `GET /queries/{id}/results`. Values are post-mask — restricted columns are stored as `"***"`, never raw.
+
+The values are **not encrypted** by AccessFlow, and **nothing deletes them**: there is no retention setting or job, so a row lives as long as its query request. `api_requests.response_snapshot` and `request_group_items.result_snapshot` are the same in both respects. A `QUERY` member of a request group stores only its row count, not its rows.
 
 | Column | Notes |
 |--------|-------|
