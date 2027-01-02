@@ -109,6 +109,13 @@ public record SelectExecutionResult(
                 bytes);
     }
 
+    /** Returns a copy that took this long. */
+    public SelectExecutionResult withDuration(Duration took) {
+        return new SelectExecutionResult(columns, rows, rowCount, truncated, took,
+                appliedMaskingPolicyIds, appliedRowSecurityPolicyIds, truncatedReason, effectiveSql,
+                resultBytes);
+    }
+
     /** Returns a copy whose truncation is attributed to {@code reason}. */
     public SelectExecutionResult withTruncatedReason(String reason) {
         return new SelectExecutionResult(columns, rows, rowCount, truncated, duration,
