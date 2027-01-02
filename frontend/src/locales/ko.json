@@ -5266,7 +5266,7 @@
     },
     "data_change_unrecorded_reason": {
       "UNSUPPORTED_STATEMENT": "둘 이상의 테이블, WITH, LIMIT 또는 MySQL이나 MariaDB의 뷰를 사용해 변경된 행을 특정할 수 없습니다",
-      "UNSTABLE_ROWS": "WHERE 조건이 평가할 때마다 다른 행을 선택할 수 있고, 테이블에 행을 특정할 기본 키가 없습니다",
+      "UNSTABLE_ROWS": "WHERE 조건이 평가할 때마다 다른 행을 선택할 수 있고, 테이블에 모든 행을 포괄하여 행을 특정할 기본 키가 없습니다",
       "NO_TRANSACTIONS": "스토리지 엔진이 트랜잭션을 지원하지 않아 테이블의 변경을 롤백할 수 없습니다",
       "UPSERT": "기존 행을 수정하는 INSERT, REPLACE, MERGE는 기록할 수 없습니다",
       "REQUEST_GROUP": "요청 그룹의 변경은 아직 기록되지 않습니다",

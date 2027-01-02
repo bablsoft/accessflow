@@ -1109,6 +1109,154 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    private Connection connectWithInherited(String... rows) throws SQLException {
+        var connection = connect(DbType.POSTGRESQL);
+        execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                "CREATE TABLE base (id INT PRIMARY KEY, n INT)", "CREATE TABLE derived_base () INHERITS (base)");
+        execute(connection, rows);
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    private Connection connectWithSharedId() throws SQLException {
+        return connectWithInherited("INSERT INTO base VALUES (1, 10)", "INSERT INTO derived_base VALUES (1, 20)");
+    }
+
+    /** The read by key finds the other row as well, whose values are not those of the change. */
+    @ParameterizedTest
+    @CsvSource({"10, 11, 20", "20, 10, 21"})
+    void aRowThatSharesItsKeyWithAnUnchangedOneIsNotRecorded(int changed, int parentAfter, int childAfter)
+            throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            var update = sql("UPDATE base SET n = n + 1 WHERE n = " + changed);
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded()).isEqualTo(new UnrecordedDataChange(0, "base",
+                    DataChangeOperation.UPDATE, 1, DataChangeUnrecordedReason.ROWS_DIFFER));
+            assertThat(count(connection, "ONLY base WHERE n = " + parentAfter)).isEqualTo(1);
+            assertThat(count(connection, "derived_base WHERE n = " + childAfter)).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10, 0, 1", "20, 1, 0"})
+    void aDeletedRowThatSharesItsKeyWithAKeptOneIsNotRecorded(int deleted, int parents, int children)
+            throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            var delete = sql("DELETE FROM base WHERE n = " + deleted);
+            assertThatThrownBy(() -> capture(10, true).run(connection, delete, 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, delete, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            assertThat(count(connection, "ONLY base")).isEqualTo(parents);
+            assertThat(count(connection, "derived_base")).isEqualTo(children);
+        }
+    }
+
+    @Test
+    void anInheritedTableWhoseRowsHaveKeysOfTheirOwnIsRecorded() throws SQLException {
+        try (var connection = connectWithInherited("INSERT INTO base VALUES (1, 10)",
+                "INSERT INTO derived_base VALUES (2, 20)")) {
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE base SET n = n + 1"), 0)).isEqualTo(2);
+            capture.commit(connection);
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.RECORDED);
+            assertThat(recorded().rows()).containsExactlyInAnyOrder(
+                    row(List.of("1", "10"), List.of("1", "11"), 1),
+                    row(List.of("2", "20"), List.of("2", "21"), 1));
+        }
+    }
+
+    /** On its keys it would change the child's row as well, which its own WHERE does not allow. */
+    @Test
+    void aStatementOnAnInheritedTableDoesNotRunOnItsKeys() throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            var update = sql("UPDATE base SET n = n + 1 WHERE id IN (SELECT id FROM base) AND n = ?", 10);
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded()).isEqualTo(new UnrecordedDataChange(0, "base",
+                    DataChangeOperation.UPDATE, 1, DataChangeUnrecordedReason.UNSTABLE_ROWS));
+            assertThat(count(connection, "ONLY base WHERE n = 11")).isEqualTo(1);
+            assertThat(count(connection, "derived_base WHERE n = 20")).isEqualTo(1);
+        }
+    }
+
+    /** The trigger skips the row that was read, so one row is changed on the keys: the wrong one. */
+    @Test
+    void anEqualCountDoesNotLetAnInheritedRowBeChangedInPlaceOfTheOneRead() throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            execute(connection, """
+                    CREATE OR REPLACE FUNCTION skip_row() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN RETURN NULL; END $$""",
+                    "CREATE TRIGGER skip_row BEFORE UPDATE ON base FOR EACH ROW EXECUTE FUNCTION skip_row()");
+            connection.commit();
+            var update = sql("UPDATE base SET n = n + 1 WHERE id IN (SELECT id FROM base) AND n = ?", 10);
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isZero();
+            capture.commit(connection);
+            assertThat(recorder.prepared).isEmpty();
+            assertThat(count(connection, "derived_base WHERE n = 20")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void theKeyOfAPartitionedTableCoversItsPartitions() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS parted",
+                    "CREATE TABLE parted (id INT PRIMARY KEY, n INT) PARTITION BY LIST (id)",
+                    "CREATE TABLE parted_one PARTITION OF parted FOR VALUES IN (1)",
+                    "CREATE TABLE parted_two PARTITION OF parted FOR VALUES IN (2)",
+                    "INSERT INTO parted VALUES (1, 10), (2, 20)");
+            connection.setAutoCommit(false);
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE parted SET n = n + 1 WHERE id IN (SELECT 1 FROM parted)"), 0))
+                    .isEqualTo(1);
+            capture.commit(connection);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "10"), List.of("1", "11"), 1));
+        }
+    }
+
+    /** Added with ONLY, it stays invalid until each partition has one, and two rows can share it. */
+    @Test
+    void aKeyThatThePartitionsDoNotHaveIsNotUsed() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS parted",
+                    "CREATE TABLE parted (id INT NOT NULL, n INT) PARTITION BY LIST (id)",
+                    "CREATE TABLE parted_one PARTITION OF parted FOR VALUES IN (1)",
+                    "ALTER TABLE ONLY parted ADD PRIMARY KEY (id)",
+                    "INSERT INTO parted VALUES (1, 10), (1, 20)");
+            connection.setAutoCommit(false);
+            assertThatThrownBy(() -> capture(10, true).run(connection,
+                    sql("UPDATE parted SET n = n + 1 WHERE id IN (SELECT 1 FROM parted) AND n = 10"), 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE parted SET n = n + 1 WHERE n = 10"), 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.NO_PRIMARY_KEY);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "10"), null));
+        }
+    }
+
     /** The server has rolled the whole transaction back by then, and the savepoint with it. */
     @ParameterizedTest
     @EnumSource(names = {"MYSQL", "MARIADB"})

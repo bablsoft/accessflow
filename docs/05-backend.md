@@ -4284,7 +4284,8 @@ looked at statement by statement, whatever it starts with:
    There the statement runs with the primary keys that were read in place of its `WHERE`
    (`DataChangePlan.Recordable.onKeys`), so it changes exactly the rows that are recorded. If it does
    not change all of them it is `ROWS_DIFFER`. Without a primary key such a statement is
-   `UNSTABLE_ROWS`.
+   `UNSTABLE_ROWS`, and so it is on a PostgreSQL table that others inherit from
+   ([why](#change-ledger-inherited)).
 3. The same rows are read again by primary key ([how](#change-ledger-read-back)), and each one must be
    found after an `UPDATE` and none after a `DELETE`. On MariaDB the read after a `DELETE` is sometimes
    left out ([when](#change-ledger-deleted)).
@@ -4424,8 +4425,25 @@ What this cannot notice is a trigger or a cascade that makes the `DELETE` keep a
 
 A row that is still not found after an `UPDATE` makes the statement `ROWS_DIFFER`, so an entry that says
 `RECORDED` has the values after of every row. That happens when a trigger, or `ON UPDATE
-CURRENT_TIMESTAMP`, changes the key, and when two rows share one: the primary key of a PostgreSQL table
-does not cover the tables that inherit from it.
+CURRENT_TIMESTAMP`, changes the key.
+
+<a id="change-ledger-inherited"></a>**Rows that share a key (#1685).** With PostgreSQL's `INHERITS`, a
+statement on the parent table also changes the rows of its child tables, and the parent's primary key
+does not cover those. A parent row and a child row, or two rows of one child, can have the same key.
+
+- When the read by key returns two rows with one key, the statement is `ROWS_DIFFER`, even if only one of
+  them was changed: the key does not say which. A `DELETE` of one of them is `ROWS_DIFFER` as well,
+  because the other is still found. Running the statement again does not help.
+- A statement that would have to run on its keys (step 2) is `UNSTABLE_ROWS` before any row is read. The
+  keys replace its whole `WHERE`, row security included, so it could change a row that the `WHERE` does
+  not allow. An equal row count does not rule that out: a trigger can skip the row that was read.
+- While no two rows share a key, every other statement is recorded in full.
+
+One case is not noticed: a trigger changes the key of the updated row, and a row that was not updated has
+the old key. The read by key then finds only that one, and its values are recorded as those after.
+
+The primary key of a partitioned table does cover its partitions. One added with `ALTER TABLE ONLY` is
+not valid until every partition has it. Until then the table counts as one without a primary key.
 
 **What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
 whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
@@ -4436,11 +4454,11 @@ server, a deadlock for example, and the savepoint with it. Then the execution fa
 | `unrecorded_reason` | When |
 |---|---|
 | `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; on MySQL and MariaDB a view, because the storage engine behind it is not known; a statement the ledger cannot parse; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
-| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key |
+| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key, or [other PostgreSQL tables inherit from it](#change-ledger-inherited) |
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows`, each counted once, or more than `max-result-bytes` of values, where those before and after both count. Both limits cover the whole batch, and a statement that is not recorded uses up nothing of either. `TOO_LARGE` is also a single statement with more than 32,767 key values that has to run on its keys |
-| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
+| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys), and a change of a row that [shares its key](#change-ledger-inherited) with another |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
 | `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group whose text would be recordable outside one. Members carry their own origin kind already; recording them is a follow-up |
 

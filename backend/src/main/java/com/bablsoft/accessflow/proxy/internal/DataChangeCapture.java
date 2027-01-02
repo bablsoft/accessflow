@@ -326,7 +326,7 @@ final class DataChangeCapture {
             }
             var columns = columnNames(meta);
             var primaryKey = usableKey(columns, reader.primaryKey(connection, plan, meta));
-            if (pinned && primaryKey.isEmpty()) {
+            if (pinned && (primaryKey.isEmpty() || reader.hasChildTables(connection, plan))) {
                 throw new NotRecordable(DataChangeUnrecordedReason.UNSTABLE_ROWS);
             }
             var keyIndexes = indexesOf(columns, primaryKey);
@@ -405,7 +405,7 @@ final class DataChangeCapture {
         for (int i = 0; i < before.rows().size(); i++) {
             List<String> rowAfter = null;
             if (state == DataChangeAfterState.RECORDED) {
-                // Removed, as it stands for one row: two can have the same key in an inherited table.
+                // Removed, as it stands for one row: a second one with its key was not found again.
                 rowAfter = after.remove(comparable(before.keys().get(i)));
                 if (rowAfter == null) {
                     throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
@@ -456,8 +456,12 @@ final class DataChangeCapture {
                     if (bytes > remainingBytes) {
                         throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
                     }
-                    after.put(comparable(reader.readKey(rs, meta, target.keyIndexes(),
-                            target.columns().size())), row);
+                    var key = comparable(reader.readKey(rs, meta, target.keyIndexes(),
+                            target.columns().size()));
+                    if (after.put(key, row) != null) {
+                        // The key of an inherited table does not cover its child tables.
+                        throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
+                    }
                 }
             }
         }

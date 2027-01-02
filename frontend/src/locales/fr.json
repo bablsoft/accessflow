@@ -5228,7 +5228,7 @@
     },
     "data_change_unrecorded_reason": {
       "UNSUPPORTED_STATEMENT": "L'instruction utilise plusieurs tables, WITH, LIMIT ou une vue MySQL ou MariaDB : les lignes modifiées ne peuvent pas être identifiées",
-      "UNSTABLE_ROWS": "Son WHERE peut choisir des lignes différentes à chaque évaluation et la table n'a pas de clé primaire pour les désigner",
+      "UNSTABLE_ROWS": "Son WHERE peut choisir des lignes différentes à chaque évaluation et la table n'a pas de clé primaire couvrant toutes ses lignes pour les désigner",
       "NO_TRANSACTIONS": "Sa table ne peut pas annuler une modification, car son moteur de stockage ne gère pas les transactions",
       "UPSERT": "Un INSERT qui met à jour des lignes existantes, REPLACE et MERGE ne peuvent pas être enregistrés",
       "REQUEST_GROUP": "Les modifications des groupes de requêtes ne sont pas encore enregistrées",

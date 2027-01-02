@@ -31,13 +31,21 @@ final class DataChangeTableReader {
      */
     private static final int MARIADB_FETCH_SIZE = 1;
 
+    /** Not one added with ONLY that its partitions do not have yet: it is not valid. */
     private static final String POSTGRES_PRIMARY_KEY = """
             SELECT a.attname
             FROM pg_index i
             CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
             JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-            WHERE i.indisprimary AND i.indrelid = to_regclass(CAST(? AS text))
+            WHERE i.indisprimary AND i.indisvalid AND i.indrelid = to_regclass(CAST(? AS text))
             ORDER BY k.position
+            """;
+    /** The primary key of a partitioned table covers its partitions. */
+    private static final String POSTGRES_CHILD_TABLES = """
+            SELECT 1 FROM pg_inherits h
+            JOIN pg_class c ON c.oid = h.inhparent
+            WHERE c.oid = to_regclass(CAST(? AS text)) AND c.relkind <> 'p'
+            LIMIT 1
             """;
     /**
      * The key columns of a table and of its partitions and child tables, each of which can have
@@ -423,6 +431,22 @@ final class DataChangeTableReader {
             }
         }
         return names;
+    }
+
+    /**
+     * Whether other tables inherit from it. A statement on the table changes their rows as well, and
+     * its primary key does not cover them: one key can stand for several rows.
+     */
+    boolean hasChildTables(Connection connection, DataChangePlan.Recordable plan)
+            throws SQLException {
+        if (dbType != DbType.POSTGRESQL) {
+            return false;
+        }
+        try (PreparedStatement select = prepare(connection, POSTGRES_CHILD_TABLES,
+                List.of(plan.tableName()));
+             ResultSet rs = select.executeQuery()) {
+            return rs.next();
+        }
     }
 
     /**

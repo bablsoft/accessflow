@@ -5228,7 +5228,7 @@
     },
     "data_change_unrecorded_reason": {
       "UNSUPPORTED_STATEMENT": "该语句使用了多个表、WITH、LIMIT 或 MySQL、MariaDB 视图，无法确定被更改的行",
-      "UNSTABLE_ROWS": "其 WHERE 每次求值可能选中不同的行，而该表没有可用来确定这些行的主键",
+      "UNSTABLE_ROWS": "其 WHERE 每次求值可能选中不同的行，而该表没有覆盖所有行、可用来确定这些行的主键",
       "NO_TRANSACTIONS": "该表的存储引擎不支持事务，无法回滚更改",
       "UPSERT": "更新现有行的 INSERT、REPLACE 和 MERGE 无法记录",
       "REQUEST_GROUP": "请求组的变更尚不记录",
