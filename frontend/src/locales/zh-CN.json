@@ -1985,7 +1985,7 @@
         "load_error": "无法加载变更账本设置",
         "unsupported": "变更账本仅记录 PostgreSQL、MySQL 和 MariaDB 数据源上的变更。",
         "label_enabled": "记录更改的值",
-        "help_enabled": "适用于从现在起执行的查询。数据库用户需要对所更改的表拥有 SELECT 权限。",
+        "help_enabled": "适用于从现在起执行的查询。数据库用户需要对所更改的表拥有 SELECT 权限。在 PostgreSQL 上还需要 UPDATE 权限，即使执行的是 DELETE。",
         "label_reject_unrecordable": "拒绝无法记录的变更",
         "help_reject_unrecordable": "联接、WITH、LIMIT、upsert、超过行数上限的变更以及请求组的变更无法记录。开启：如果从语句文本就能看出，则在提交时拒绝；否则语句在执行时失败并回滚。关闭：照常执行，仅保留原因。",
         "label_max_rows": "每个查询的行数上限",
