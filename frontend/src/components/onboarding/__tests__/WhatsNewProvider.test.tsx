@@ -149,6 +149,21 @@ describe('WhatsNewProvider', () => {
     await closed();
   });
 
+  it.each([
+    ['gives the focus back to the button that opened it', 'Close', true],
+    ['leaves the focus to the page it opens', 'Open Dashboard', false],
+  ])('%s', async (_name, button, returned) => {
+    renderProvider();
+    const opener = screen.getByText('open the panel');
+    opener.focus();
+    press('open the panel');
+    fireEvent.click(within(panel()!).getByRole('button', { name: button }));
+    // As `RouteAnnouncer` does when the page changes.
+    if (!returned) document.getElementById('main-content')!.focus();
+    await closed();
+    await waitFor(() => expect(returned ? opener : document.getElementById('main-content')).toHaveFocus());
+  });
+
   it('says so when there is nothing to list, and still links to the changelog', () => {
     build.version = 'dev';
     renderProvider([]);

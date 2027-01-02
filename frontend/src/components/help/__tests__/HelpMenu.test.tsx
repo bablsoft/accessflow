@@ -291,6 +291,13 @@ describe('buildHelpMenuItems', () => {
       openAssistant: vi.fn(),
     });
 
+  it('offers the shortcut list on a phone only to turn single keys back on', () => {
+    const entry = (on: boolean) =>
+      build(false, false, [], '/queries', on).find((item) => item?.key === 'shortcuts');
+    expect(entry(true)).toHaveProperty('className', 'hide-mobile');
+    expect(entry(false)).toHaveProperty('className', undefined);
+  });
+
   it('lists the entries in order', () => {
     expect(build(false).map((item) => item?.key)).toEqual(['whats-new', 'documentation', 'shortcuts']);
     expect(build(true).map((item) => item?.key)).toEqual([

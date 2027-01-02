@@ -22,6 +22,9 @@ export function tabKey(): Extension {
           leaving = false;
         }
       },
+      mousedown: () => {
+        leaving = false;
+      },
       blur: () => {
         leaving = false;
       },

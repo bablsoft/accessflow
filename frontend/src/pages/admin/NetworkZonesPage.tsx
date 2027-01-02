@@ -5,6 +5,7 @@ import axios from 'axios';
 import type { AxiosError } from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -36,6 +37,8 @@ const isAdmin = (user: AuthUser | null) => user?.role === 'ADMIN' || Boolean(use
 
 export function NetworkZonesPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.network_zones.title'));
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<NetworkZoneSettings>();

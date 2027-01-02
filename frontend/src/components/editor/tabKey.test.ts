@@ -41,6 +41,7 @@ describe('tabKey', () => {
 
   it.each([
     ['another key', () => press('x')],
+    ['a click in the editor', () => fireEvent.mouseDown(view.contentDOM)],
     ['leaving the editor', () => fireEvent.blur(view.contentDOM)],
   ])('indents again after %s', (_name, act) => {
     vi.useFakeTimers();

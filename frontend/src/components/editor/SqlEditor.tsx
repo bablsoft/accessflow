@@ -42,8 +42,6 @@ interface SqlEditorProps {
   issues?: readonly AiIssue[];
   /** Live deterministic SQL review findings (#865), shown as diagnostics on the same surface. */
   findings?: readonly SqlReviewFinding[];
-  /** Shows how to leave the editor with the keyboard. Otherwise only a screen reader gets the hint. */
-  showTabHint?: boolean;
 }
 
 export function SqlEditor({
@@ -57,7 +55,6 @@ export function SqlEditor({
   height = 280,
   issues = NO_ISSUES,
   findings = NO_FINDINGS,
-  showTabHint = false,
 }: SqlEditorProps) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -233,7 +230,7 @@ export function SqlEditor({
         className={`${readOnly ? 'u-border' : 'u-border-control'} u-rounded u-overflow-hidden`}
         style={{ height }}
       />
-      {!readOnly && <EditorTabHint id={hintId} visible={showTabHint} />}
+      {!readOnly && <EditorTabHint id={hintId} />}
     </div>
   );
 }

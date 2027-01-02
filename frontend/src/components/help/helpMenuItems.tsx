@@ -76,7 +76,8 @@ export function buildHelpMenuItems({
     },
     {
       key: 'shortcuts',
-      className: 'hide-mobile',
+      // The list also holds the switch that turns single keys back on, and `?` no longer opens it.
+      className: characterShortcuts ? 'hide-mobile' : undefined,
       label: t('help_menu.shortcuts'),
       extra: characterShortcuts && (
         <span className="kbd" aria-hidden>

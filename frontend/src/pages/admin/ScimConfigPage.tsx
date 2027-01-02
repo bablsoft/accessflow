@@ -4,6 +4,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { CheckOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { DataTable, FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -50,6 +51,8 @@ interface CreateTokenFormValues {
 
 export function ScimConfigPage() {
   const { t, i18n } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.scim.title'));
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<ScimFormValues>();

@@ -148,19 +148,14 @@ describe('SqlEditor accessibility (#1513)', () => {
   const HINT = 'Tab indents. Press Esc, then Tab, to leave the editor.';
   const box = (name: string) => screen.getByRole('textbox', { name });
 
-  it('names the field and describes how to leave it, also when the hint is not shown', () => {
+  it('names the field and shows how to leave it', () => {
     render(<SqlEditor ariaLabel="Statement 2" value="SELECT 1" onChange={() => {}} />);
     expect(box('Statement 2')).toHaveAccessibleDescription(HINT);
-    expect(screen.getByText(HINT)).toHaveClass('u-sr-only');
-  });
-
-  it('shows the hint under a main editor', () => {
-    render(<SqlEditor ariaLabel="SQL query" showTabHint value="" onChange={() => {}} />);
     expect(screen.getByText(HINT)).not.toHaveClass('u-sr-only');
   });
 
   it('gives a read-only editor a name but no hint', () => {
-    render(<SqlEditor ariaLabel="SQL query" readOnly showTabHint value="" onChange={() => {}} />);
+    render(<SqlEditor ariaLabel="SQL query" readOnly value="" onChange={() => {}} />);
     expect(box('SQL query')).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByText(HINT)).toBeNull();
   });

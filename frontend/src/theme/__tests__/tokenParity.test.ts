@@ -62,6 +62,15 @@ describe.each(themes)('%s tokens', (_name, palette, vars) => {
     }
   });
 
+  it('keep the risk and warning colours at WCAG AA on every surface', () => {
+    for (const colour of ['--risk-low', '--risk-med', '--risk-high', '--risk-crit', '--status-warn']) {
+      for (const surface of SURFACES) {
+        const ratio = contrast(vars[colour] as string, vars[surface] as string);
+        expect(ratio, `${colour} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('keep the SQL syntax colours at WCAG AA on the code surface', () => {
     for (const name of SYNTAX) {
       const ratio = contrast(vars[`--sql-${name}`] as string, vars['--bg-code'] as string);

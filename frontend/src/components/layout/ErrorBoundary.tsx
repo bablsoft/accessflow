@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button } from 'antd';
 import { WarningOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { EmptyState } from '@/components/common/EmptyState';
 
 interface ErrorBoundaryProps {
@@ -17,6 +18,7 @@ interface ErrorBoundaryState {
 
 function ErrorFallback({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
+  useDocumentTitle(t('common.error_boundary_title'));
   return (
     <div role="alert">
       <EmptyState
