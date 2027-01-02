@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, App, Button, DatePicker, Input, Select, Space } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useLocation, useNavigate, useSearchParams, type Location } from 'react-router-dom';
@@ -16,6 +16,8 @@ import {
 } from '@/api/apiRequests';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { useMountedRef } from '@/hooks/useMountedRef';
+import { ApiErrorNotice } from '@/components/common/ApiErrorNotice';
 import { ApiAuthoringPanel } from '@/components/apigov/ApiAuthoringPanel';
 import {
   apiConnectorVariableKeys,
@@ -42,6 +44,7 @@ import type {
   ApiConnector,
   ApiRequest,
   StoredApiRequestComposition,
+  SubmitApiRequestInput,
 } from '@/types/api';
 
 const connectorIdOf = ({ state }: Location) =>
@@ -230,6 +233,12 @@ function ApiEditor({
   const [recurrenceRule, setRecurrenceRule] = useState('');
   const [recurrenceUntil, setRecurrenceUntil] = useState<Dayjs | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
+  const mounted = useMountedRef();
+  const [submitFailure, setSubmitFailure] = useState<{
+    error: unknown;
+    request: SubmitApiRequestInput;
+    at: number;
+  } | null>(null);
   const [value, setValue] = useState<ApiAuthoringValue>(() =>
     saved
       ? {
@@ -266,22 +275,33 @@ function ApiEditor({
   const hasCall = !!value.verb && !!value.requestPath;
 
   const queryClient = useQueryClient();
+  // What Submit sends now: another object after every edit of it.
+  const request = useMemo<SubmitApiRequestInput>(
+    () => ({
+      connector_id: connectorId as string,
+      operation_id: value.operationId,
+      verb: value.verb,
+      request_path: value.requestPath,
+      justification: justification || null,
+      scheduled_for: scheduledFor ? scheduledFor.toISOString() : null,
+      recurrence_rule: recurring ? recurrenceRule.trim() : null,
+      recurrence_until: recurring && recurrenceUntil ? recurrenceUntil.toISOString() : null,
+      ...compositionToSubmit(value.composition),
+      ...(resubmissionOf ? { resubmission_of: resubmissionOf } : {}),
+    }),
+    [
+      connectorId,
+      value,
+      justification,
+      scheduledFor,
+      recurring,
+      recurrenceRule,
+      recurrenceUntil,
+      resubmissionOf,
+    ],
+  );
   const submitMutation = useMutation({
-    mutationFn: () => {
-      const parts = compositionToSubmit(value.composition);
-      return submitApiRequest({
-        connector_id: connectorId as string,
-        operation_id: value.operationId,
-        verb: value.verb,
-        request_path: value.requestPath,
-        justification: justification || null,
-        scheduled_for: scheduledFor ? scheduledFor.toISOString() : null,
-        recurrence_rule: recurring ? recurrenceRule.trim() : null,
-        recurrence_until: recurring && recurrenceUntil ? recurrenceUntil.toISOString() : null,
-        ...parts,
-        ...(resubmissionOf ? { resubmission_of: resubmissionOf } : {}),
-      });
-    },
+    mutationFn: (sent: SubmitApiRequestInput) => submitApiRequest(sent),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: apiRequestKeys.lists() });
       // The original now names the request that replaced it. `exact`: the stored call is a child key.
@@ -294,8 +314,18 @@ function ApiEditor({
       message.success(t('apiGov.editor.submitted'));
       navigate(`/api-requests/${created.id}`);
     },
-    onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('apiGov.error'))),
+    onMutate: () => setSubmitFailure(null),
+    onError: (error, sent) => {
+      setSubmitFailure({ error, request: sent, at: Date.now() });
+      // Nothing else would say that it failed when the notice is not there.
+      if (!mounted.current || sent !== request) {
+        showApiError(message, error, (e) => apiErrorMessage(e, () => t('apiGov.error')));
+      }
+    },
   });
+  // Shown only for the call it answers, so an edit clears it.
+  const currentFailure = submitFailure?.request === request ? submitFailure : null;
+  const canSubmit = !!connectorId && hasCall && !scheduleInPast && !recurrenceInvalid;
 
   const scheduleHint = () => {
     if (scheduleInPast) return t('apiGov.editor.scheduleInPast');
@@ -402,6 +432,17 @@ function ApiEditor({
               <Input.TextArea rows={2} value={justification} onChange={(e) => setJustification(e.target.value)} />
             </label>
 
+            {currentFailure && (
+              <ApiErrorNotice
+                error={currentFailure.error}
+                failedAt={currentFailure.at}
+                fallback={t('apiGov.error')}
+                onRetry={canSubmit ? () => submitMutation.mutate(request) : undefined}
+                onDismiss={() => setSubmitFailure(null)}
+                testId="submit-error-notice"
+              />
+            )}
+
             <Space>
               <Button
                 onClick={authoring.analyze}
@@ -412,9 +453,9 @@ function ApiEditor({
               </Button>
               <Button
                 type="primary"
-                onClick={() => submitMutation.mutate()}
+                onClick={() => submitMutation.mutate(request)}
                 loading={submitMutation.isPending}
-                disabled={!connectorId || !hasCall || scheduleInPast || recurrenceInvalid}
+                disabled={!canSubmit}
               >
                 {t('apiGov.editor.submit')}
               </Button>

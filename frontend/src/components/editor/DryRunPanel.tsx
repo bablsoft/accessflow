@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Drawer, Segmented } from 'antd';
 import { ExperimentOutlined, InfoCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -13,11 +13,13 @@ interface DryRunPanelProps {
   running: boolean;
   result: QueryDryRunResult | null;
   stale?: boolean;
+  /** Why the last run failed, in place of the empty text. */
+  failure?: ReactNode;
   onRun?: () => void;
 }
 
 /** Right-rail panel showing the dry-run execution plan + estimated impact (AF-445). */
-export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPanelProps) {
+export function DryRunPanel({ running, result, stale = false, failure, onRun }: DryRunPanelProps) {
   const { t } = useTranslation();
   const [view, setView] = useState<'tree' | 'table'>('tree');
   const [tableExpanded, setTableExpanded] = useState(false);
@@ -60,6 +62,8 @@ export function DryRunPanel({ running, result, stale = false, onRun }: DryRunPan
             <div className="skeleton" style={{ height: 40, width: '90%' }} />
             <div className="skeleton" style={{ height: 40, width: '95%' }} />
           </div>
+        ) : !result && failure ? (
+          failure
         ) : !result ? (
           <div className="muted u-text-xs u-text-center u-py-10 u-px-0">
             {t('dry_run_panel.empty_prompt')}

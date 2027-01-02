@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { EffectivePermission } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const getEffectivePermission = vi.fn();
 
@@ -325,7 +326,7 @@ describe('EffectivePermissionExplorer', () => {
   });
 
   it('shows the server error detail', async () => {
-    getEffectivePermission.mockRejectedValue(new Error('boom'));
+    getEffectivePermission.mockRejectedValue(problemError('boom'));
     renderExplorer({ userId: 'u-1', datasourceId: 'ds-1' });
 
     expect(await screen.findByText('boom')).toBeInTheDocument();

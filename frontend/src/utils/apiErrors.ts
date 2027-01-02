@@ -39,22 +39,41 @@ export function apiErrorTraceId(err: unknown): string | undefined {
   return undefined;
 }
 
+/** The request got no answer at all: offline, timed out, or the server is gone. */
+export function isNetworkError(err: unknown): boolean {
+  return axios.isAxiosError(err) && !err.response;
+}
+
+/** How long a 429 asks the caller to wait: `retryAfterSeconds` in the body, else `Retry-After`. */
+export function apiRetryAfterSeconds(err: unknown): number | null {
+  if (!axios.isAxiosError<{ retryAfterSeconds?: unknown }>(err) || err.response?.status !== 429) {
+    return null;
+  }
+  const { data, headers } = err.response;
+  const seconds = Number(data?.retryAfterSeconds ?? headers?.['retry-after']);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null;
+}
+
 /**
- * Shared generic extractor for call sites that have no dedicated domain handler.
- * Prefers the backend-localized, occurrence-specific `detail` over the `title`
- * (which is only the HTTP reason phrase, e.g. "Forbidden"), then the axios/Error
- * message, and finally the caller's generic fallback. Use this — routed through
- * `showApiError` — instead of a static toast that discards `err`.
+ * What a handler shows for an error it has no text of its own for. The backend-localized `detail`
+ * comes before `title`, which is only the HTTP reason phrase ("Forbidden"). `err.message` is never
+ * shown: it is axios's own English text.
+ */
+function problemFallback<T extends string | null>(err: unknown, generic: () => T): string | T {
+  if (isNetworkError(err)) return i18n.t('errors.server_unreachable');
+  if (!axios.isAxiosError<ProblemDetail>(err)) return generic();
+  const body = err.response?.data;
+  if (body?.detail) return body.detail;
+  if ((err.response?.status ?? 0) >= 500) return i18n.t('errors.server_unavailable');
+  return body?.title || generic();
+}
+
+/**
+ * For call sites that have no dedicated domain handler. Pass it to `showApiError` or
+ * `ApiErrorNotice` instead of a static text that discards `err`.
  */
 export function apiErrorMessage(err: unknown, fallback: () => string): string {
-  if (axios.isAxiosError(err)) {
-    const body = (err as AxiosError<ProblemDetail>).response?.data;
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (err.message) return err.message;
-  }
-  if (err instanceof Error && err.message) return err.message;
-  return fallback();
+  return problemFallback(err, fallback);
 }
 
 /**
@@ -129,13 +148,8 @@ export function authErrorMessage(err: unknown): string {
       return i18n.t('errors.service_account_sign_in_blocked');
     }
     if (ax.response?.status === 401) return i18n.t('errors.auth_invalid');
-    const body = ax.response?.data;
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.auth_generic');
+  return problemFallback(err, () => i18n.t('errors.auth_generic'));
 }
 
 /**
@@ -209,13 +223,8 @@ export function profileErrorMessage(err: unknown): string {
     if (code === 'TOTP_NOT_ENABLED') return i18n.t('errors.totp_not_enabled');
     if (code === 'TOTP_ALREADY_ENABLED') return i18n.t('errors.totp_already_enabled');
     if (code === 'TOTP_INVALID_CODE') return i18n.t('errors.totp_invalid_code');
-    const body = ax.response?.data;
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.profile_generic');
+  return problemFallback(err, () => i18n.t('errors.profile_generic'));
 }
 
 export function resetPasswordErrorMessage(err: unknown): string {
@@ -226,13 +235,8 @@ export function resetPasswordErrorMessage(err: unknown): string {
     if (code === 'PASSWORD_RESET_EXPIRED') return i18n.t('errors.password_reset_expired');
     if (code === 'PASSWORD_RESET_ALREADY_USED') return i18n.t('errors.password_reset_already_used');
     if (code === 'PASSWORD_RESET_REVOKED') return i18n.t('errors.password_reset_revoked');
-    const body = ax.response?.data;
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.password_reset_generic');
+  return problemFallback(err, () => i18n.t('errors.password_reset_generic'));
 }
 
 export function setupErrorMessage(err: unknown): string {
@@ -245,12 +249,8 @@ export function setupErrorMessage(err: unknown): string {
     if (body?.error === 'EMAIL_ALREADY_EXISTS') {
       return i18n.t('errors.email_already_exists');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.setup_generic');
+  return problemFallback(err, () => i18n.t('errors.setup_generic'));
 }
 
 export function reviewErrorMessage(err: unknown): string {
@@ -270,12 +270,8 @@ export function reviewErrorMessage(err: unknown): string {
     if (code === 'QUERY_REQUEST_NOT_FOUND') {
       return i18n.t('errors.review_query_not_found');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.review_generic');
+  return problemFallback(err, () => i18n.t('errors.review_generic'));
 }
 
 export function collaborationErrorMessage(err: unknown): string {
@@ -289,12 +285,8 @@ export function collaborationErrorMessage(err: unknown): string {
     if (code === 'QUERY_COMMENT_NOT_FOUND') {
       return i18n.t('errors.comment_not_found');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.collaboration_generic');
+  return problemFallback(err, () => i18n.t('errors.collaboration_generic'));
 }
 
 export function adminErrorMessage(err: unknown): string {
@@ -305,8 +297,6 @@ export function adminErrorMessage(err: unknown): string {
     if (code === 'EMAIL_ALREADY_EXISTS') return i18n.t('errors.email_already_exists');
     if (code === 'USER_NOT_FOUND') return i18n.t('errors.user_not_found');
     if (code === 'ILLEGAL_USER_OPERATION') return i18n.t('errors.illegal_user_operation_admin');
-    // Localised server-side and names the Service accounts page (#1130).
-    if (code === 'USER_IS_SERVICE_ACCOUNT' && body?.detail) return body.detail;
     if (code === 'AI_CONFIG_NAME_ALREADY_EXISTS') {
       return i18n.t('errors.ai_config_name_already_exists');
     }
@@ -322,20 +312,11 @@ export function adminErrorMessage(err: unknown): string {
     }
     if (code === 'BAD_AUDIT_QUERY') return i18n.t('errors.bad_audit_query');
     if (code === 'INVALID_ERASURE_CONFIG') {
-      // The backend localises a reason-specific detail; prefer it over the generic
-      // ProblemDetail title ("Unprocessable Content").
       if (body?.detail) return body.detail;
       return i18n.t('errors.invalid_erasure_config');
     }
-    // "The address changed, enter the saved secret again": the server says which secret and why,
-    // where the ProblemDetail title is only "Unprocessable Content".
-    if (code?.endsWith('_SECRET_REQUIRED') && body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.admin_generic');
+  return problemFallback(err, () => i18n.t('errors.admin_generic'));
 }
 
 // External audit sinks (#628). Config/test failures carry a backend-localized,
@@ -359,12 +340,8 @@ export function auditSinkErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.audit_sink_test_failed');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.audit_sink_generic');
+  return problemFallback(err, () => i18n.t('errors.audit_sink_generic'));
 }
 
 export function datasourceGrantErrorMessage(err: unknown): string {
@@ -378,16 +355,8 @@ export function datasourceGrantErrorMessage(err: unknown): string {
     if (code === 'ILLEGAL_DATASOURCE_PERMISSION') {
       return i18n.t('errors.illegal_datasource_permission');
     }
-    // The server's localized detail names the engine (#935); the title is a bare "422".
-    if (code === 'DENIED_COLUMNS_NOT_SUPPORTED' && body?.detail) return body.detail;
-    if (code === 'DENIED_SHAPES_NOT_SUPPORTED' && body?.detail) return body.detail;
-    if (code === 'BYTES_SCANNED_CAP_NOT_SUPPORTED' && body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.datasource_grant_generic');
+  return problemFallback(err, () => i18n.t('errors.datasource_grant_generic'));
 }
 
 export function datasourceCreateErrorMessage(err: unknown): string | null {
@@ -427,12 +396,8 @@ export function datasourceCreateErrorMessage(err: unknown): string | null {
           });
       }
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return null;
+  return problemFallback(err, () => null);
 }
 
 function isConnectionFailureReason(value: string | undefined): value is ConnectionFailureReason {
@@ -446,7 +411,7 @@ export function connectionTestFailure(
 ): ConnectionTestFailure {
   const body = axios.isAxiosError<ProblemDetail>(err) ? err.response?.data : undefined;
   const traceId = apiErrorTraceId(err) ?? null;
-  // Not apiErrorMessage: without a server sentence it would show axios's own English text.
+  // Not apiErrorMessage: without a server sentence, this names what to check for a connection.
   const detail =
     body?.detail || body?.title || i18n.t('datasources.create.test_failure_unknown');
   if (body?.error === 'DATASOURCE_CONNECTION_TEST_FAILED') {
@@ -503,12 +468,8 @@ export function customDriverErrorMessage(err: unknown): string {
     if (code === 'VALIDATION_ERROR') {
       return i18n.t('errors.custom_driver_validation');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.custom_driver_generic');
+  return problemFallback(err, () => i18n.t('errors.custom_driver_generic'));
 }
 
 export function connectorErrorMessage(err: unknown): string {
@@ -522,12 +483,8 @@ export function connectorErrorMessage(err: unknown): string {
     if (code === 'DATASOURCE_DRIVER_UNAVAILABLE') {
       return body?.detail ?? i18n.t('errors.connector_install_failed');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.connector_generic');
+  return problemFallback(err, () => i18n.t('errors.connector_generic'));
 }
 
 export function queryCancelErrorMessage(err: unknown): string {
@@ -538,12 +495,8 @@ export function queryCancelErrorMessage(err: unknown): string {
     if (code === 'QUERY_NOT_CANCELLABLE') {
       return i18n.t('errors.query_not_cancellable');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.query_cancel_generic');
+  return problemFallback(err, () => i18n.t('errors.query_cancel_generic'));
 }
 
 export function queryReplayErrorMessage(err: unknown): string {
@@ -564,12 +517,8 @@ export function queryReplayErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.replay_schema_incompatible');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.query_replay_generic');
+  return problemFallback(err, () => i18n.t('errors.query_replay_generic'));
 }
 
 export function apiReplayErrorMessage(err: unknown): string {
@@ -584,12 +533,8 @@ export function apiReplayErrorMessage(err: unknown): string {
     if (code === 'API_REQUEST_PERMISSION_DENIED') {
       return i18n.t('errors.api_replay_permission_denied');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.api_replay_generic');
+  return problemFallback(err, () => i18n.t('errors.api_replay_generic'));
 }
 
 export function textToSqlErrorMessage(err: unknown): string {
@@ -601,14 +546,8 @@ export function textToSqlErrorMessage(err: unknown): string {
     if (body?.error === 'AI_RESPONSE_INVALID' && body?.reason) {
       return i18n.t('editor.text_to_sql.error_with_reason', { reason: body.reason });
     }
-    // TEXT_TO_SQL_DISABLED / TEXT_TO_SQL_NOT_CONFIGURED / AI_PROVIDER_UNAVAILABLE already carry a
-    // localized `detail` from the backend.
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('editor.text_to_sql.error');
+  return problemFallback(err, () => i18n.t('editor.text_to_sql.error'));
 }
 
 export function reviewPlanErrorMessage(err: unknown): string {
@@ -628,12 +567,8 @@ export function reviewPlanErrorMessage(err: unknown): string {
     if (code === 'ILLEGAL_REVIEW_PLAN') {
       return i18n.t('errors.illegal_review_plan');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.review_plan_generic');
+  return problemFallback(err, () => i18n.t('errors.review_plan_generic'));
 }
 
 export function organizationErrorMessage(err: unknown): string {
@@ -649,12 +584,8 @@ export function organizationErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.quota_exceeded');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.organization_generic');
+  return problemFallback(err, () => i18n.t('errors.organization_generic'));
 }
 
 // Custom roles admin errors (AF-522).
@@ -675,12 +606,8 @@ export function rolesErrorMessage(err: unknown): string {
     if (code === 'ROLE_NOT_FOUND') {
       return i18n.t('errors.role_not_found');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.roles_generic');
+  return problemFallback(err, () => i18n.t('errors.roles_generic'));
 }
 
 const SERVICE_ACCOUNT_ERROR_KEYS: Record<string, string> = {
@@ -711,12 +638,8 @@ export function serviceAccountErrorMessage(err: unknown): string {
     }
     const key = code ? SERVICE_ACCOUNT_ERROR_KEYS[code] : undefined;
     if (key) return i18n.t(key);
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.service_account_generic');
+  return problemFallback(err, () => i18n.t('errors.service_account_generic'));
 }
 
 export function routingPolicyErrorMessage(err: unknown): string {
@@ -734,12 +657,8 @@ export function routingPolicyErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.routing_policy_invalid');
     }
-    if (body?.title) return body.title;
-    if (body?.detail) return body.detail;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.routing_policy_generic');
+  return problemFallback(err, () => i18n.t('errors.routing_policy_generic'));
 }
 
 /**
@@ -771,12 +690,8 @@ export function sqlReviewRulesetErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.sql_review_ruleset_invalid');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.sql_review_ruleset_generic');
+  return problemFallback(err, () => i18n.t('errors.sql_review_ruleset_generic'));
 }
 
 /** Custom SQL review rules (#1010): CRUD and the draft test endpoint. */
@@ -798,12 +713,8 @@ export function sqlReviewRuleErrorMessage(err: unknown): string {
     if (code === 'INVALID_SQL') {
       return body?.detail || i18n.t('errors.sql_review_rule_invalid_sql');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.sql_review_rule_generic');
+  return problemFallback(err, () => i18n.t('errors.sql_review_rule_generic'));
 }
 
 // Dashboard self-service errors (AF-498): suggestion dismissal + own-anomaly acknowledge/dismiss.
@@ -815,12 +726,8 @@ export function dashboardErrorMessage(err: unknown): string {
     if (body?.error === 'DASHBOARD_SUGGESTION_NOT_FOUND') {
       return i18n.t('errors.dashboard_suggestion_not_found');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.dashboard_generic');
+  return problemFallback(err, () => i18n.t('errors.dashboard_generic'));
 }
 
 export function decisionHookErrorMessage(err: unknown): string {
@@ -840,10 +747,6 @@ export function decisionHookErrorMessage(err: unknown): string {
       if (body?.detail) return body.detail;
       return i18n.t('errors.decision_hook_invalid');
     }
-    if (body?.detail) return body.detail;
-    if (body?.title) return body.title;
-    if (ax.message) return ax.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return i18n.t('errors.decision_hook_generic');
+  return problemFallback(err, () => i18n.t('errors.decision_hook_generic'));
 }

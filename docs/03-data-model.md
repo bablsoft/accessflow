@@ -719,7 +719,7 @@ row per datasource; no row means the ledger is off. Created by
 | `enabled` | BOOLEAN NOT NULL DEFAULT FALSE |
 | `max_rows` | INT NOT NULL DEFAULT 10000 — most rows one query may change while it is recorded (1–100000, CHECK) |
 | `retention_days` | INT NOT NULL DEFAULT 365 — how long a recorded change is kept (1–3650, CHECK) |
-| `reject_unrecordable` | BOOLEAN NOT NULL DEFAULT TRUE — refuse an `UPDATE` / `DELETE` that cannot be recorded |
+| `reject_unrecordable` | BOOLEAN NOT NULL DEFAULT TRUE — refuse an `UPDATE` / `DELETE` that cannot be recorded, at submission if its text already shows it (#1683) |
 | `updated_by` | UUID nullable — last editor |
 | `version` | BIGINT — optimistic lock, round-tripped by the API |
 | `created_at` / `updated_at` | TIMESTAMPTZ |

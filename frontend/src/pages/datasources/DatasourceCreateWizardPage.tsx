@@ -29,6 +29,7 @@ import {
 } from '@/api/datasources';
 import { setupProgressKeys } from '@/api/admin';
 import {
+  apiErrorMessage,
   apiErrorTraceId,
   connectionTestFailure,
   datasourceCreateErrorMessage,
@@ -182,7 +183,7 @@ function DuplicateLoader({ from }: { from: string }) {
             ? t('datasources.settings.load_error')
             : t('datasources.create.types_error_title')
         }
-        description={extractDetail(datasourceQuery.error ?? typesQuery.error) ?? undefined}
+        description={apiErrorMessage(datasourceQuery.error ?? typesQuery.error, () => '')}
         action={
           <div className="u-flex u-gap-2">
             <Button
@@ -336,8 +337,7 @@ function DatasourceWizard({ source }: { source?: DuplicateSource }) {
   const startFrom = (datasourceId: string) => setSearchParams({ from: datasourceId });
 
   const reportSaveError = (err: unknown) => {
-    const text =
-      datasourceCreateErrorMessage(err) ?? extractDetail(err) ?? t('datasources.create.save_error');
+    const text = datasourceCreateErrorMessage(err) ?? t('datasources.create.save_error');
     setSaveError({ text, traceId: apiErrorTraceId(err) ?? null });
   };
 
@@ -746,20 +746,5 @@ function isNameConflict(err: unknown): boolean {
   return (
     axios.isAxiosError<{ error?: string }>(err) &&
     err.response?.data?.error === 'DATASOURCE_NAME_ALREADY_EXISTS'
-  );
-}
-
-interface AxiosLikeError {
-  response?: { data?: { detail?: string; title?: string } };
-  message?: string;
-}
-
-function extractDetail(err: unknown): string | null {
-  const axiosErr = err as AxiosLikeError;
-  return (
-    axiosErr?.response?.data?.detail ??
-    axiosErr?.response?.data?.title ??
-    axiosErr?.message ??
-    null
   );
 }

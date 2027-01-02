@@ -4,6 +4,7 @@ import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { DataBudget } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const listDataBudgets = vi.fn();
 const createDataBudget = vi.fn();
@@ -200,7 +201,7 @@ describe('DataBudgetTab', () => {
 
   it('surfaces a save failure', async () => {
     listDataBudgets.mockResolvedValue([]);
-    createDataBudget.mockRejectedValue(new Error('Budget rejected'));
+    createDataBudget.mockRejectedValue(problemError('Budget rejected'));
     renderTab();
     const modal = await openModal(await screen.findByText('Add budget'));
     fireEvent.change(within(modal).getByLabelText('Name'), { target: { value: 'X' } });

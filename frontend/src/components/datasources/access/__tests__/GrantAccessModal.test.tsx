@@ -4,6 +4,7 @@ import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { DbType, UserOption } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const grantPermission = vi.fn();
 const grantGroupPermission = vi.fn();
@@ -81,7 +82,7 @@ describe('GrantAccessModal', () => {
   });
 
   it('closes after a grant and stays open when the server refuses it', async () => {
-    grantPermission.mockRejectedValueOnce(new Error('boom'));
+    grantPermission.mockRejectedValueOnce(problemError('boom'));
     const dialog = await openModal();
     await selectAnalyst(dialog);
 

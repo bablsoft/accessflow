@@ -206,10 +206,9 @@ test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry 
 
   // ── E. Server-side failure → error banner + retry path intact ──────────────
   // Mock the PUT to return a 422 ProblemDetail so we exercise the alert render
-  // without depending on a backend SMTP failure mode. setupErrorMessage prefers
-  // body.title over body.detail when no error code matches, so the banner
-  // surfaces the title text.
-  const MOCKED_ERROR_TITLE = 'SMTP server rejected the configuration';
+  // without depending on a backend SMTP failure mode. No error code matches, so
+  // the banner shows the detail, never the title (#1512).
+  const MOCKED_ERROR_DETAIL = 'Could not reach the SMTP host you provided.';
   await page.route('**/api/v1/admin/system-smtp', async (route) => {
     if (route.request().method() === 'PUT') {
       await route.fulfill({
@@ -217,8 +216,8 @@ test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry 
         contentType: 'application/problem+json',
         body: JSON.stringify({
           type: 'about:blank',
-          title: MOCKED_ERROR_TITLE,
-          detail: 'Could not reach the SMTP host you provided.',
+          title: 'Unprocessable Content',
+          detail: MOCKED_ERROR_DETAIL,
           status: 422,
           error: 'VALIDATION_ERROR',
           traceId: 'e2e-smtp-422-trace',
@@ -234,7 +233,7 @@ test('first-run setup wizard: redirect, validation, domains, preset, SMTP retry 
 
   const errorBanner = page
     .getByRole('alert')
-    .filter({ hasText: MOCKED_ERROR_TITLE });
+    .filter({ hasText: MOCKED_ERROR_DETAIL });
   await expect(errorBanner).toBeVisible({ timeout: 10_000 });
   // User is still on /setup; Skip is still available — this is the
   // "user can retry or skip" branch from the spec.

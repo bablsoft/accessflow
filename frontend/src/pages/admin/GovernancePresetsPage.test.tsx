@@ -8,6 +8,7 @@ import '@/i18n';
 import type { AuthUser } from '@/api/auth';
 import { useAuthStore } from '@/store/authStore';
 import type { GovernancePreset, GovernancePresetItem, GovernancePresetList } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { listPresets, applyPreset } = vi.hoisted(() => ({
   listPresets: vi.fn(),
@@ -216,7 +217,7 @@ describe('GovernancePresetsPage (#1436)', () => {
 
   it('keeps the result on screen when the refetch after an apply fails', async () => {
     applyPreset.mockImplementation(() => {
-      listPresets.mockRejectedValue(new Error('boom'));
+      listPresets.mockRejectedValue(problemError('boom'));
       return Promise.resolve({
         key: 'SMALL_TEAM',
         items: [{ ...item(), status: 'CREATED', id: 'pol-2' }],
@@ -258,7 +259,7 @@ describe('GovernancePresetsPage (#1436)', () => {
   });
 
   it('shows the load error, and retries', async () => {
-    listPresets.mockRejectedValueOnce(new Error('boom'));
+    listPresets.mockRejectedValueOnce(problemError('boom'));
     renderPage();
     expect(await screen.findByText('Could not load the governance presets')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Retry'));

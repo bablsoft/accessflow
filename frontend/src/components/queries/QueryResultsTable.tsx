@@ -103,7 +103,7 @@ function QueryResults({ queryId, defaultView = 'table' }: Props) {
         type="info"
         showIcon
         title={t('queries.detail.results_unavailable')}
-        description={(error as Error).message}
+        description={apiErrorMessage(error, () => '')}
       />
     );
   }

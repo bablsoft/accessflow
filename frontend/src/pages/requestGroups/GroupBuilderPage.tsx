@@ -46,10 +46,13 @@ import {
   submitRequestGroup,
   updateRequestGroup,
 } from '@/api/requestGroups';
+import type { SaveRequestGroupInput } from '@/types/api';
 import { useAuthStore } from '@/store/authStore';
 import { aggregateRisk } from '@/utils/requestGroupRisk';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { useMountedRef } from '@/hooks/useMountedRef';
+import { ApiErrorNotice } from '@/components/common/ApiErrorNotice';
 import { GroupMemberCard } from './GroupMemberCard';
 import { GroupMemberEditDrawer } from './GroupMemberEditDrawer';
 import {
@@ -139,20 +142,36 @@ export default function GroupBuilderPage() {
   const scheduleInPast = !!scheduledFor && !scheduledFor.isAfter(dayjs());
   const canSave = nameValid && descriptionValid && allMembersValid;
 
-  const buildPayload = () => ({
-    name: name.trim(),
-    description: description.trim() || null,
-    continue_on_error: continueOnError,
-    items: members.map(memberToBody),
-  });
+  const draft = useMemo<SaveRequestGroupInput>(
+    () => ({
+      name: name.trim(),
+      description: description.trim() || null,
+      continue_on_error: continueOnError,
+      items: members.map(memberToBody),
+    }),
+    [name, description, continueOnError, members],
+  );
+  // What Submit sends now: another object after every edit of it.
+  const submission = useMemo(
+    () => ({
+      draft,
+      options: {
+        break_glass: breakGlass,
+        scheduled_for: scheduledFor ? scheduledFor.toISOString() : null,
+      },
+    }),
+    [draft, breakGlass, scheduledFor],
+  );
+  const mounted = useMountedRef();
+  const [submitFailure, setSubmitFailure] = useState<{
+    error: unknown;
+    submission: typeof submission;
+    at: number;
+  } | null>(null);
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const payload = buildPayload();
-      return groupId
-        ? updateRequestGroup(groupId, payload)
-        : createRequestGroup(payload);
-    },
+    mutationFn: async () =>
+      groupId ? updateRequestGroup(groupId, draft) : createRequestGroup(draft),
     onSuccess: (saved) => {
       setGroupId(saved.id);
       message.success(t('requestGroups.builder.saved'));
@@ -161,23 +180,31 @@ export default function GroupBuilderPage() {
   });
 
   const submitMutation = useMutation({
-    mutationFn: async () => {
-      const payload = buildPayload();
+    mutationFn: async (sent: typeof submission) => {
       const saved = groupId
-        ? await updateRequestGroup(groupId, payload)
-        : await createRequestGroup(payload);
-      await submitRequestGroup(saved.id, {
-        break_glass: breakGlass,
-        scheduled_for: scheduledFor ? scheduledFor.toISOString() : null,
-      });
+        ? await updateRequestGroup(groupId, sent.draft)
+        : await createRequestGroup(sent.draft);
+      // Before the submission: when that fails, the next try must not create a second draft.
+      setGroupId(saved.id);
+      await submitRequestGroup(saved.id, sent.options);
       return saved;
     },
     onSuccess: (saved) => {
       message.success(t('requestGroups.builder.submitted'));
       navigate(`/request-groups/${saved.id}`);
     },
-    onError: (err) => showApiError(message, err, (e) => apiErrorMessage(e, () => t('requestGroups.error'))),
+    onMutate: () => setSubmitFailure(null),
+    onError: (error, sent) => {
+      setSubmitFailure({ error, submission: sent, at: Date.now() });
+      // Nothing else would say that it failed when the notice is not there.
+      if (!mounted.current || sent !== submission) {
+        showApiError(message, error, (e) => apiErrorMessage(e, () => t('requestGroups.error')));
+      }
+    },
   });
+  // Shown only for what was submitted, so an edit clears it.
+  const currentFailure = submitFailure?.submission === submission ? submitFailure : null;
+  const canSubmit = canSave && !scheduleInPast;
 
   const addMember = (kind: DraftMember['targetKind']) => {
     const member = newMember(kind);
@@ -370,6 +397,17 @@ export default function GroupBuilderPage() {
             </Space>
           </Card>
 
+          {currentFailure && (
+            <ApiErrorNotice
+              error={currentFailure.error}
+              failedAt={currentFailure.at}
+              fallback={t('requestGroups.error')}
+              onRetry={canSubmit ? () => submitMutation.mutate(submission) : undefined}
+              onDismiss={() => setSubmitFailure(null)}
+              testId="submit-error-notice"
+            />
+          )}
+
           <Space>
             <Button
               onClick={() => saveMutation.mutate()}
@@ -380,9 +418,9 @@ export default function GroupBuilderPage() {
             </Button>
             <Button
               type="primary"
-              onClick={() => submitMutation.mutate()}
+              onClick={() => submitMutation.mutate(submission)}
               loading={submitMutation.isPending}
-              disabled={!canSave || scheduleInPast}
+              disabled={!canSubmit}
             >
               {t('requestGroups.builder.submit')}
             </Button>

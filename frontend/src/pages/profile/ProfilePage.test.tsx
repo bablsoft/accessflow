@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import '@/i18n';
+import { networkError } from '@/mocks/problemError';
 import { ProfilePage } from './ProfilePage';
 
 const { getCurrentUserMock } = vi.hoisted(() => ({ getCurrentUserMock: vi.fn() }));
@@ -68,8 +69,8 @@ describe('ProfilePage', () => {
   });
 
   it('shows why the profile could not be loaded', async () => {
-    getCurrentUserMock.mockRejectedValue(new Error('No connection'));
+    getCurrentUserMock.mockRejectedValue(networkError());
     renderPage();
-    expect(await screen.findByText('No connection')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not reach the AccessFlow server/)).toBeInTheDocument();
   });
 });

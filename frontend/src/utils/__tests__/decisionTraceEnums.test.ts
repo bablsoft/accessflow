@@ -4,6 +4,7 @@ import i18n from '@/i18n';
 import {
   ACCESS_SOURCE_KINDS,
   API_DECISION_STEP_KINDS,
+  DATA_CHANGE_UNRECORDED_REASONS,
   DECISION_STEP_OUTCOMES,
   DEPLOYMENT_DECISION_STEP_KINDS,
   EFFECTIVE_ACCESS_TABLE_SCOPES,
@@ -12,6 +13,7 @@ import {
   STATEMENT_CAPABILITIES,
   accessSourceKindLabel,
   apiDecisionStepLabel,
+  dataChangeUnrecordedReasonLabel,
   decisionStepOutcomeLabel,
   deploymentDecisionStepLabel,
   effectiveAccessTableScopeLabel,
@@ -31,6 +33,7 @@ const CASES: [string, readonly string[], (t: TFunction, v: never) => string][] =
   ['query_decision_step', QUERY_DECISION_STEP_KINDS, queryDecisionStepLabel],
   ['api_decision_step', API_DECISION_STEP_KINDS, apiDecisionStepLabel],
   ['deployment_decision_step', DEPLOYMENT_DECISION_STEP_KINDS, deploymentDecisionStepLabel],
+  ['data_change_unrecorded_reason', DATA_CHANGE_UNRECORDED_REASONS, dataChangeUnrecordedReasonLabel],
   ['simulated_ai_outcome', SIMULATED_AI_OUTCOMES, simulatedAiOutcomeLabel],
   ['statement_capability', STATEMENT_CAPABILITIES, statementCapabilityLabel],
   ['access_source_kind', ACCESS_SOURCE_KINDS, accessSourceKindLabel],
@@ -45,8 +48,8 @@ describe('decision-trace enum labels', () => {
     }
   });
 
-  it('keeps the query step enum at the fifteen backend values', () => {
-    expect(QUERY_DECISION_STEP_KINDS).toHaveLength(15);
+  it('keeps the query step enum at the sixteen backend values', () => {
+    expect(QUERY_DECISION_STEP_KINDS).toHaveLength(16);
     expect(API_DECISION_STEP_KINDS).toHaveLength(9);
     expect(DEPLOYMENT_DECISION_STEP_KINDS).toHaveLength(10);
   });

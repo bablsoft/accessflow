@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
 import '@/i18n';
 import type { ApiCallTemplate, ApiCallTemplateVersion } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const mocks = vi.hoisted(() => ({
   listApiCallTemplates: vi.fn(),
@@ -152,7 +153,7 @@ describe('ApiCallTemplatesPage (#981)', () => {
   });
 
   it('reports a failed load without a false total, and retries', async () => {
-    mocks.listApiCallTemplates.mockRejectedValueOnce(new Error('boom'));
+    mocks.listApiCallTemplates.mockRejectedValueOnce(problemError('boom'));
     renderPage();
     expect(await screen.findByText('The templates could not be loaded')).toBeInTheDocument();
     expect(screen.queryByText('0 total')).toBeNull();
@@ -225,7 +226,7 @@ describe('ApiCallTemplatesPage (#981)', () => {
   });
 
   it('reports a failed restore and a failed history', async () => {
-    mocks.restoreApiCallTemplateVersion.mockRejectedValue(new Error('Too late'));
+    mocks.restoreApiCallTemplateVersion.mockRejectedValue(problemError('Too late'));
     renderPage();
     fireEvent.click(await screen.findByText('History'));
     fireEvent.click(await screen.findByText('Restore'));
@@ -235,7 +236,7 @@ describe('ApiCallTemplatesPage (#981)', () => {
   });
 
   it('reports a history that cannot be loaded', async () => {
-    mocks.listApiCallTemplateVersions.mockRejectedValue(new Error('boom'));
+    mocks.listApiCallTemplateVersions.mockRejectedValue(problemError('boom'));
     renderPage();
     fireEvent.click(await screen.findByText('History'));
     expect(await screen.findByText('The version history could not be loaded')).toBeInTheDocument();

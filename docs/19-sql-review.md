@@ -364,8 +364,8 @@ same way, so a `SQL_REVIEW: MATCH` in a simulation is exactly the block a real s
 | Plan `requires_human_approval=false` / `auto_approve_reads` | `APPROVED` | **`PENDING_REVIEW`** |
 | Plan requires review / no plan / AI failed | `PENDING_REVIEW` | `PENDING_REVIEW` — nothing to suppress |
 
-The decision trace (AF-859) gains a **`SQL_REVIEW`** step between `EFFECTIVE_PERMISSION` and
-`ROUTING_POLICIES`: `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; each
+The decision trace (AF-859) gains a **`SQL_REVIEW`** step between `CHANGE_LEDGER` and
+`BYTES_SCANNED_CAP`: `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; each
 suppressed stage reports it in its reason and a `sql_review_suppressed` detail.
 
 **Request groups** apply the same rule in `GroupAiAnalysisListener.route()`: one member's `BLOCK`

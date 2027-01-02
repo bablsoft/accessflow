@@ -19,6 +19,7 @@ import {
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { useAuthStore } from '@/store/authStore';
 import { adminErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import { userDisplay } from '@/utils/userDisplay';
 import { BREAK_GLASS_STATUSES, breakGlassStatusLabel, enumOptions } from '@/utils/enumLabels';
@@ -92,7 +93,7 @@ export default function BreakGlassLogPage() {
       void queryClient.invalidateQueries({ queryKey: breakGlassKeys.all });
       closeAck();
     },
-    onError: (err) => message.error(adminErrorMessage(err)),
+    onError: (err) => showApiError(message, err, adminErrorMessage),
   });
 
   const closeAck = () => {

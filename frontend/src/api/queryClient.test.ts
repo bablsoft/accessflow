@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxiosError, type AxiosResponse } from 'axios';
+import { MutationObserver, onlineManager } from '@tanstack/react-query';
 import { createQueryClient } from './queryClient';
 
 const answer = (status: number) =>
@@ -28,5 +29,18 @@ describe('createQueryClient', () => {
     expect(await callsUntilFailed(answer(500))).toBe(4);
     expect(await callsUntilFailed(answer(403))).toBe(4);
     expect(await callsUntilFailed(new AxiosError('Network Error', 'ERR_NETWORK'))).toBe(4);
+  });
+
+  it('fails a mutation at once while offline, rather than send it later (#1512)', async () => {
+    const error = new AxiosError('Network Error', 'ERR_NETWORK');
+    const mutation = new MutationObserver(createQueryClient(), {
+      mutationFn: () => Promise.reject(error),
+    });
+    onlineManager.setOnline(false);
+    try {
+      await expect(mutation.mutate()).rejects.toBe(error);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });

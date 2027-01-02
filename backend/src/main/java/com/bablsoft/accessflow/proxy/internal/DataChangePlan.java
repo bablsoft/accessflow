@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DataChangeOperation;
 import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 import net.sf.jsqlparser.JSQLParserException;
@@ -30,10 +32,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/** What the data change ledger does with one statement (#1656). */
+/**
+ * What the data change ledger does with one statement (#1656). Submission and execution both decide
+ * by it, so that a statement is not approved and then refused for what its text already said (#1683).
+ */
 sealed interface DataChangePlan {
 
     /** It changes no existing row. */
@@ -65,11 +71,18 @@ sealed interface DataChangePlan {
      *                       a variable or advances a sequence, functions aside
      * @param valueFunctions the functions those call: one with a side effect can change what the
      *                       WHERE reads for the next row, which is up to the database as well
+     * @param plainlyReads   the columns that the WHERE of a DELETE compares, when that is all it does
+     *                       and the statement has nothing but a table and a WHERE; empty otherwise
      */
     record Recordable(DataChangeOperation operation, Table table, List<String> updatedColumns,
                       String read, boolean stableWhere, Set<String> whereFunctions,
-                      boolean quietValues, Set<String> valueFunctions,
+                      boolean quietValues, Set<String> valueFunctions, Optional<Set<String>> plainlyReads,
                       Statement statement) implements DataChangePlan {
+
+        /** The read, with {@code moreColumns} after those of the table. */
+        String read(String moreColumns) {
+            return "SELECT *" + moreColumns + read.substring("SELECT *".length());
+        }
 
         /** The table as written, without its alias. */
         String tableName() {
@@ -121,6 +134,25 @@ sealed interface DataChangePlan {
                     new ParenthesedExpressionList<>(Collections.nCopies(rows,
                             composite ? new ParenthesedExpressionList<>(values) : values.getFirst())));
         }
+    }
+
+    /** Whether an execution of this type is looked at by the ledger at all; a batch always is. */
+    static boolean writes(QueryType type, boolean transactional) {
+        return transactional || switch (type) {
+            case INSERT, UPDATE, DELETE, OTHER -> true;
+            case SELECT, DDL -> false;
+        };
+    }
+
+    /** As {@link #of(String)}, for a statement of that kind of request. */
+    static DataChangePlan of(String sql, DataChangeOrigin.Kind kind) {
+        var plan = of(sql);
+        // Planned for from the start, recorded by a later change: until then a member is
+        // unrecordable like any other statement the ledger cannot follow.
+        return kind == DataChangeOrigin.Kind.REQUEST_GROUP_ITEM && plan instanceof Recordable change
+                ? new Unrecordable(change.operation(), change.tableName(),
+                        DataChangeUnrecordedReason.REQUEST_GROUP, false)
+                : plan;
     }
 
     /** Parses as the gate does, which has let it through; what still does not parse may change rows. */
@@ -225,7 +257,15 @@ sealed interface DataChangePlan {
         var values = RowSelectionStability.ofComputed(computed);
         var read = "SELECT * FROM " + table + (where == null ? "" : " WHERE " + where);
         return new Recordable(operation, table, updatedColumns, read, stability.stable(),
-                stability.functions(), values.stable(), values.functions(), statement);
+                stability.functions(), values.stable(), values.functions(),
+                isBareDelete(table, where, statement) && stability.functions().isEmpty()
+                        ? PlainCondition.columnsOf(where) : Optional.empty(), statement);
+    }
+
+    /** By its text, so that a clause nobody thought of counts as more than that. */
+    private static boolean isBareDelete(Table table, Expression where, Statement statement) {
+        return statement.toString().equals(
+                "DELETE FROM " + table + (where == null ? "" : " WHERE " + where));
     }
 
     private static void addReturned(List<Expression> computed, ReturningClause returning) {

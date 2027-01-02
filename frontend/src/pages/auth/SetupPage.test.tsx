@@ -7,6 +7,7 @@ import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { useSetupStore } from '@/store/setupStore';
 import type { GovernancePresetList } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const submitSetup = vi.fn();
 const updateSystemSmtp = vi.fn();
@@ -359,7 +360,7 @@ describe('SetupPage', () => {
     });
 
     it('skipping after a failed apply clears the error', async () => {
-      applyPreset.mockRejectedValueOnce(new Error('Preset broke'));
+      applyPreset.mockRejectedValueOnce(problemError('Preset broke'));
       render(wrap(<SetupPage />));
       await reachPresetStep();
       fireEvent.click(await presetRadio(/^Small team/));
@@ -372,7 +373,7 @@ describe('SetupPage', () => {
     });
 
     it('a list that cannot be loaded offers Retry and never blocks Skip', async () => {
-      listPresets.mockRejectedValueOnce(new Error('No presets for you'));
+      listPresets.mockRejectedValueOnce(problemError('No presets for you'));
       render(wrap(<SetupPage />));
       await reachPresetStep();
 

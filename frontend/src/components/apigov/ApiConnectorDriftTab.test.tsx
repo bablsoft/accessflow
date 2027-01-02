@@ -36,6 +36,7 @@ vi.mock('@/api/apiConnectors', async () => {
 });
 
 import { ApiConnectorDriftTab } from './ApiConnectorDriftTab';
+import { problemError } from '@/mocks/problemError';
 
 const schema: ApiSchema = {
   id: 's-1',
@@ -276,7 +277,7 @@ describe('ApiConnectorDriftTab (#896)', () => {
   });
 
   it('shows a load error instead of the empty "no drift" state when findings fail', async () => {
-    listApiDriftFindings.mockRejectedValue(new Error('upstream exploded'));
+    listApiDriftFindings.mockRejectedValue(problemError('upstream exploded'));
     setup();
 
     expect(await screen.findByText('upstream exploded')).toBeInTheDocument();
@@ -284,7 +285,7 @@ describe('ApiConnectorDriftTab (#896)', () => {
   });
 
   it('shows a load error instead of "nothing to refresh" when schemas fail', async () => {
-    listApiSchemas.mockRejectedValue(new Error('upstream exploded'));
+    listApiSchemas.mockRejectedValue(problemError('upstream exploded'));
     setup();
 
     await screen.findAllByText('upstream exploded');
@@ -294,7 +295,7 @@ describe('ApiConnectorDriftTab (#896)', () => {
   });
 
   it('shows a load error instead of "no revisions" when revisions fail', async () => {
-    listApiSchemaRevisions.mockRejectedValue(new Error('upstream exploded'));
+    listApiSchemaRevisions.mockRejectedValue(problemError('upstream exploded'));
     setup();
 
     await screen.findByText('upstream exploded');

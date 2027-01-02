@@ -11,6 +11,7 @@ import type {
   Datasource,
   DatasourceTypesResponse,
 } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 // These tests walk several steps with async form validation in between; the default 1s wait is
 // too tight on a loaded CI runner.
@@ -656,7 +657,7 @@ describe('DatasourceCreateWizardPage', () => {
   });
 
   it('shows any other save failure above the form', async () => {
-    createDatasource.mockRejectedValueOnce(new Error('boom'));
+    createDatasource.mockRejectedValueOnce(problemError('boom'));
     render(wrap(<DatasourceCreateWizardPage />));
     await screen.findByText('PostgreSQL');
     fireEvent.click(screen.getByText('PostgreSQL'));
@@ -911,7 +912,7 @@ describe('DatasourceCreateWizardPage', () => {
 
     it('stays on the step and shows why when the save fails', async () => {
       await openAccess();
-      updateDatasource.mockRejectedValueOnce(new Error('boom'));
+      updateDatasource.mockRejectedValueOnce(problemError('boom'));
       fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }));
 
       expect(await screen.findByText('boom')).toBeInTheDocument();

@@ -5,6 +5,7 @@ import { App as AntdApp } from 'antd';
 import '@/i18n';
 import { newComposition } from '@/utils/apiRequestComposition';
 import type { ApiAuthoringValue } from './useApiAuthoring';
+import { problemError } from '@/mocks/problemError';
 
 const { createApiCallTemplate } = vi.hoisted(() => ({ createApiCallTemplate: vi.fn() }));
 vi.mock('@/api/apiCallTemplates', async () => {
@@ -115,7 +116,7 @@ describe('SaveApiCallTemplateModal (#981)', () => {
   });
 
   it('keeps the dialog open and shows the error when saving fails', async () => {
-    createApiCallTemplate.mockRejectedValue(new Error('Name already used'));
+    createApiCallTemplate.mockRejectedValue(problemError('Name already used'));
     const onClose = renderModal();
     typeName('Duplicate');
     fireEvent.click(screen.getByText('Save'));

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { createQueryClient } from '@/api/queryClient';
 import type { MePreferences } from '@/types/api';
 
 // How writes queue, overlap with reads and end with the session is covered through
@@ -18,7 +19,7 @@ const { usePreferenceValue } = await import('../usePreferenceValue');
 const asNumber = (stored: unknown) => (typeof stored === 'number' ? stored : 0);
 
 function setup(preferences?: Record<string, unknown>, onError?: (error: unknown) => void) {
-  const client = new QueryClient();
+  const client = createQueryClient();
   if (preferences) client.setQueryData(preferenceKeys.me(), { preferences });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -63,5 +64,19 @@ describe('usePreferenceValue', () => {
     expect(onError.mock.calls[0]![0]).toBe(failure);
     await waitFor(() => expect(result.current.a.value).toBe(1));
     expect(stored()).toEqual({ 'editor.a': 1 });
+  });
+
+  it('keeps a write made offline on screen and sends it once the connection is back', async () => {
+    const { result, stored } = setup({ 'editor.a': 1 });
+    onlineManager.setOnline(false);
+    try {
+      act(() => result.current.a.write(() => 7));
+      await waitFor(() => expect(result.current.a.value).toBe(7));
+      expect(patchMock).not.toHaveBeenCalled();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+    await waitFor(() => expect(stored()).toEqual({ 'editor.a': 7 }));
+    expect(patchMock).toHaveBeenCalledOnce();
   });
 });

@@ -90,6 +90,7 @@ class DefaultAccessSimulationServiceTest {
     @Mock QueryParser queryParser;
     @Mock DatasourceUserPermissionLookupService permissionLookupService;
     @Mock RolePermissionHolderLookupService rolePermissionHolderLookupService;
+    @Mock com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard dataChangeSubmissionGuard;
     @Mock QueryDecisionEvaluator queryDecisionEvaluator;
     @Mock com.bablsoft.accessflow.workflow.internal.hook.DecisionHookGateway decisionHookGateway;
     @Mock SqlReviewService sqlReviewService;
@@ -116,7 +117,8 @@ class DefaultAccessSimulationServiceTest {
     void buildService() {
         service = new DefaultAccessSimulationService(datasourceAdminService, userQueryService,
                 quotaService, queryParser, permissionLookupService,
-                rolePermissionHolderLookupService, queryDecisionEvaluator, decisionHookGateway,
+                rolePermissionHolderLookupService, dataChangeSubmissionGuard,
+                queryDecisionEvaluator, decisionHookGateway,
                 sqlReviewService,
                 routingPolicyEngine,
                 reviewPlanLookupService, reviewerEligibilityService, rowSecurityResolutionService,
@@ -301,6 +303,38 @@ class DefaultAccessSimulationServiceTest {
                 .isEqualTo(StepOutcome.SKIP);
         verify(queryDecisionEvaluator, never()).evaluate(any(), any(), any(),
                 org.mockito.ArgumentMatchers.anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void aStatementTheLedgerCannotRecordStopsTheRequestAtItsOwnStage() {
+        when(dataChangeSubmissionGuard.findRefusal(eq(organizationId), eq(datasourceId),
+                eq(com.bablsoft.accessflow.core.api.DataChangeOrigin.Kind.QUERY_REQUEST), any()))
+                .thenReturn(Optional.of(
+                        com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason.UNSUPPORTED_STATEMENT));
+
+        var result = service.simulate(organizationId, input(AiOutcome.COMPLETED, RiskLevel.LOW, 5));
+
+        var ledger = step(result.steps(), QueryDecisionStepKind.CHANGE_LEDGER);
+        assertThat(ledger.outcome()).isEqualTo(StepOutcome.DENY);
+        assertThat(ledger.reasonKey()).isEqualTo("workflow.access_simulation.change_ledger.refused");
+        assertThat(ledger.details()).containsEntry("reason", "UNSUPPORTED_STATEMENT");
+        assertThat(result.steps()).extracting("step")
+                .containsExactly((Object[]) QueryDecisionStepKind.values());
+        assertThat(result.resultingStatus()).isNull();
+        assertThat(step(result.steps(), QueryDecisionStepKind.EFFECTIVE_PERMISSION).outcome())
+                .isEqualTo(StepOutcome.ALLOW);
+        assertThat(step(result.steps(), QueryDecisionStepKind.SQL_REVIEW).outcome())
+                .isEqualTo(StepOutcome.SKIP);
+        org.mockito.Mockito.verifyNoInteractions(queryDecisionEvaluator, sqlReviewService);
+    }
+
+    @Test
+    void aStatementTheLedgerDoesNotRefusePassesItsStage() {
+        var result = service.simulate(organizationId, input(AiOutcome.COMPLETED, RiskLevel.LOW, 5));
+
+        var ledger = step(result.steps(), QueryDecisionStepKind.CHANGE_LEDGER);
+        assertThat(ledger.outcome()).isEqualTo(StepOutcome.NO_MATCH);
+        assertThat(ledger.details()).isEmpty();
     }
 
     @Test
@@ -739,7 +773,8 @@ class DefaultAccessSimulationServiceTest {
         // UTC bean, so a default-constructed simulator must too or those conditions trace wrong.
         var fresh = new DefaultAccessSimulationService(datasourceAdminService, userQueryService,
                 quotaService, queryParser, permissionLookupService,
-                rolePermissionHolderLookupService, queryDecisionEvaluator, decisionHookGateway,
+                rolePermissionHolderLookupService, dataChangeSubmissionGuard,
+                queryDecisionEvaluator, decisionHookGateway,
                 sqlReviewService,
                 routingPolicyEngine,
                 reviewPlanLookupService, reviewerEligibilityService, rowSecurityResolutionService,
