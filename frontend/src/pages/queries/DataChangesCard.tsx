@@ -5,9 +5,10 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useTranslation } from 'react-i18next';
 import type { ColumnsType } from 'antd/es/table';
 import { DetailCard } from '@/components/common/DetailCard';
+import { LoadError } from '@/components/common/LoadError';
 import { DataTable } from '@/components/layout';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { changeLedgerKeys, getDataChangeRows, listDataChanges } from '@/api/changeLedger';
-import { apiErrorMessage } from '@/utils/apiErrors';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';
 import {
   dataChangeAfterStateLabel,
@@ -28,16 +29,20 @@ export function DataChangesCard({ queryId }: { queryId: string }) {
     queryFn: () => listDataChanges(queryId),
     retry: false,
   });
+  const failure = useLoadFailure(changesQuery);
   const log = changesQuery.data;
-  if (!changesQuery.isError && !log?.entries.length) return null;
+  if (!failure && !log?.entries.length) return null;
 
   return (
     <DetailCard title={t('queries.data_changes.title')} icon={<HistoryOutlined />}>
       <div className="u-flex u-col u-gap-4 u-p-4" data-testid="data-changes-card">
-        {changesQuery.isError && (
-          <div role="alert" className="muted u-text-sm">
-            {apiErrorMessage(changesQuery.error, () => t('queries.data_changes.load_error'))}
-          </div>
+        {failure && (
+          <LoadError
+            title={t('queries.data_changes.load_error')}
+            error={failure.error}
+            onRetry={failure.retry}
+            retrying={failure.retrying}
+          />
         )}
         {log && !log.values_readable && (
           <div className="muted u-text-sm">{t('queries.data_changes.values_hidden')}</div>
@@ -141,10 +146,14 @@ function RecordedRows({ queryId, entry }: { queryId: string; entry: DataChangeEn
     staleTime: Infinity,
     gcTime: KEEP_ROWS_MS,
   });
-  const error = rowsQuery.isError && (
-    <div role="alert" className="muted u-text-sm">
-      {apiErrorMessage(rowsQuery.error, () => t('queries.data_changes.load_error'))}
-    </div>
+  const failure = useLoadFailure(rowsQuery);
+  const error = failure && (
+    <LoadError
+      title={t('queries.data_changes.load_error')}
+      error={failure.error}
+      onRetry={failure.retry}
+      retrying={failure.retrying}
+    />
   );
   // A page that fails leaves the one before it on screen: loading that again would cost again.
   const data =

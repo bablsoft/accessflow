@@ -64,6 +64,15 @@ function renderCard() {
 }
 
 const showRows = async () => fireEvent.click(await screen.findByRole('button', { name: 'Show rows of statement 1' }));
+const retry = () => screen.getByRole('button', { name: /Retry/ });
+/** An answer that stays out until `send` is called. */
+function heldAnswer() {
+  let send: (value: unknown) => void = () => undefined;
+  const answer = new Promise<unknown>((resolve) => {
+    send = resolve;
+  });
+  return { answer, send };
+}
 const header = (name: string) => screen.queryByRole('columnheader', { name: new RegExp(`^${name}`) });
 
 describe('DataChangesCard', () => {
@@ -283,15 +292,63 @@ describe('DataChangesCard', () => {
     expect(screen.queryByRole('button', { name: /^Show rows/ })).not.toBeInTheDocument();
   });
 
-  it('says why the records or their rows could not be loaded', async () => {
-    getRows.mockRejectedValue(problemError('This record is gone.'));
-    const first = renderCard();
-    await showRows();
-    expect(await screen.findByRole('alert')).toHaveTextContent('This record is gone.');
-    first.unmount();
-
-    listChanges.mockRejectedValue(problemError('Not reachable.'));
+  it('says why the records could not be loaded, and loads them again on Retry', async () => {
+    listChanges.mockReset().mockRejectedValueOnce(problemError('Not reachable.'));
+    const { answer, send } = heldAnswer();
+    listChanges.mockReturnValueOnce(answer);
     renderCard();
     expect(await screen.findByRole('alert')).toHaveTextContent('Not reachable.');
+
+    fireEvent.click(retry());
+    await waitFor(() => expect(retry()).toHaveClass('ant-btn-loading'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Not reachable.');
+
+    send({ values_readable: true, entries: [update] });
+    expect(await screen.findByText('accounts')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(listChanges).toHaveBeenCalledTimes(2);
+  });
+
+  it('says why the rows could not be loaded, and loads them again on Retry', async () => {
+    getRows.mockRejectedValueOnce(problemError('This record is gone.'));
+    renderCard();
+    await showRows();
+    expect(await screen.findByRole('alert')).toHaveTextContent('This record is gone.');
+
+    const { answer, send } = heldAnswer();
+    getRows.mockReturnValueOnce(answer);
+    fireEvent.click(retry());
+    await waitFor(() => expect(retry()).toHaveClass('ant-btn-loading'));
+    expect(screen.getByRole('alert')).toHaveTextContent('This record is gone.');
+
+    send(rows);
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getRows).toHaveBeenCalledTimes(2);
+    expect(listChanges).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads only the failed page again on Retry', async () => {
+    listChanges.mockResolvedValue({ values_readable: true, entries: [{ ...update, row_count: 45 }] });
+    getRows.mockResolvedValueOnce({ ...rows, readable_rows: 45 });
+    getRows.mockRejectedValueOnce(problemError('Not reachable.'));
+    const { answer, send } = heldAnswer();
+    getRows.mockReturnValueOnce(answer);
+    renderCard();
+    await showRows();
+    fireEvent.click(await screen.findByText('2', { selector: '.ant-pagination-item a' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not reachable.');
+    expect(screen.getAllByRole('deletion')).toHaveLength(2);
+
+    fireEvent.click(retry());
+    await waitFor(() => expect(retry()).toHaveClass('ant-btn-loading'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Not reachable.');
+    expect(screen.getAllByRole('deletion')).toHaveLength(2);
+
+    send({ ...rows, readable_rows: 45, page: 1, rows: rows.rows.slice(1) });
+    await waitFor(() => expect(screen.getAllByRole('deletion')).toHaveLength(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.querySelector('.ant-pagination-item-active')).toHaveTextContent('2');
+    expect(getRows.mock.calls.map((call) => call[2])).toEqual([0, 1, 1]);
   });
 });
