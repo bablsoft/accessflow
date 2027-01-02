@@ -6,6 +6,8 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
 import com.bablsoft.accessflow.core.api.QueryType;
+import com.bablsoft.accessflow.core.api.RowSecurityDirective;
+import com.bablsoft.accessflow.core.api.RowSecurityOperator;
 import com.bablsoft.accessflow.core.api.SoftDeleteDirective;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.proxy.api.DataChangePolicy;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.support.StaticMessageSource;
@@ -188,23 +191,42 @@ class DefaultDataChangeSubmissionGuardTest {
             OTHER  | GRANT SELECT ON a TO u
             """)
     void submissionAndExecutionRefuseTheSame(QueryType type, String sql) throws Exception {
+        assertRefusedAlike(parsed(type, sql).get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "BEGIN; UPDATE a SET x = 1 WHERE id = 1; DELETE FROM a WHERE id = 2; COMMIT;",
+            "BEGIN; UPDATE a SET x = 1 WHERE id = 1; DELETE FROM a WHERE x = 1 LIMIT 5; COMMIT;",
+            "BEGIN; INSERT INTO a VALUES (1); INSERT INTO a VALUES (2); COMMIT;",
+            "BEGIN; INSERT INTO a VALUES (1); UPDATE a SET x = b.x FROM b WHERE a.id = b.id; COMMIT;",
+            "BEGIN; INSERT INTO a VALUES (1) ON CONFLICT (id) DO UPDATE SET x = 1; DELETE FROM s; COMMIT;"})
+    void submissionAndExecutionRefuseTheSameBatches(String sql) throws Exception {
+        var batch = new SqlParserServiceImpl(messages).parse(sql, DbType.POSTGRESQL);
+        assertThat(batch.transactional()).isTrue();
+
+        assertRefusedAlike(batch);
+    }
+
+    private void assertRefusedAlike(SqlParseResult submitted) throws SQLException {
         policy(true);
         softDeletes("s");
         var factory = new DataChangeCaptureFactory(recorder, messages);
         for (var kind : DataChangeOrigin.Kind.values()) {
-            var refused = guard.findRefusal(organizationId, datasourceId, kind, parsed(type, sql))
+            var refused = guard.findRefusal(organizationId, datasourceId, kind, () -> submitted)
                     .map(DataChangeRefusalMessages::key);
 
-            assertThat(refusedByTheExecutor(factory, kind, type, sql)).as("%s", kind).isEqualTo(refused);
+            assertThat(refusedByTheExecutor(factory, kind, submitted)).as("%s", kind).isEqualTo(refused);
         }
     }
 
     /** The executor's message when it refuses by the text, empty when it goes to the database. */
     private Optional<String> refusedByTheExecutor(DataChangeCaptureFactory factory,
-                                                  DataChangeOrigin.Kind kind, QueryType type,
-                                                  String sql) throws SQLException {
-        var request = new QueryExecutionRequest(datasourceId, sql, type, null, null, List.of(), List.of(),
-                List.of(), false, null, List.of())
+                                                  DataChangeOrigin.Kind kind,
+                                                  SqlParseResult submitted) throws SQLException {
+        var request = new QueryExecutionRequest(datasourceId, String.join("; ", submitted.statements()),
+                submitted.type(), null, null, List.of(), List.of(), List.of(), submitted.transactional(),
+                submitted.statements(), List.of())
                 .withDataChangeOrigin(new DataChangeOrigin(organizationId, kind, UUID.randomUUID()),
                         List.of());
         var capture = factory.open(request, DbType.POSTGRESQL, 30, 1_000);
@@ -215,14 +237,18 @@ class DefaultDataChangeSubmissionGuardTest {
         var connection = mock(Connection.class, invocation -> {
             throw database;
         });
-        var rewritten = rewriter.rewrite(sql, List.of(),
-                lifecycleDirectiveService.resolveSoftDeletes(organizationId, datasourceId));
-        try {
-            capture.get().run(connection, rewritten, 0);
-        } catch (QueryExecutionFailedException ex) {
-            return Optional.of(ex.getMessage());
-        } catch (SQLException ex) {
-            assertThat((Throwable) ex).isSameAs(database);
+        // A soft delete always comes with this filter, which the submission leaves out.
+        var notDeleted = new RowSecurityDirective(UUID.randomUUID(), "s", "deleted_at",
+                RowSecurityOperator.IS_NULL, List.of());
+        var softDeletes = lifecycleDirectiveService.resolveSoftDeletes(organizationId, datasourceId);
+        for (var statement : submitted.statements()) {
+            try {
+                capture.get().run(connection, rewriter.rewrite(statement, List.of(notDeleted), softDeletes), 0);
+            } catch (QueryExecutionFailedException ex) {
+                return Optional.of(ex.getMessage());
+            } catch (SQLException ex) {
+                assertThat((Throwable) ex).isSameAs(database);
+            }
         }
         return Optional.empty();
     }

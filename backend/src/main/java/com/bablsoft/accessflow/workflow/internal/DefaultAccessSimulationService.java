@@ -66,10 +66,11 @@ import java.util.stream.Collectors;
 /**
  * Traces a hypothetical request through the real evaluators (issue AF-859).
  *
- * <p>Stages 5–7 come straight from {@link QueryDecisionEvaluator}, the same object the live listener
- * uses, so the routing / grant / review-plan verdicts here are not a model of production — they are
- * production. The stages around them are reconstructed: 1–4 and the change
- * ledger are the synchronous submission gate, which has already run by the time the live decision path starts, and 8–11 belong to execution.
+ * <p>{@code SQL_REVIEW} through {@code REVIEW_PLAN} come straight from {@link QueryDecisionEvaluator},
+ * the same object the live listener uses, so those verdicts are not a model of production — they are
+ * production. The stages around them are reconstructed: the first five are the synchronous submission
+ * gate, which has already run by the time the live decision path starts, and the last four belong to
+ * execution, the reviewers and break-glass.
  *
  * <p><strong>Read-only by construction.</strong> Note what is absent from the constructor: no
  * persistence service, no state service, no event publisher, no AI analyzer, no notification
@@ -209,7 +210,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         return outcome;
     }
 
-    // ── 1. Datasource gates ───────────────────────────────────────────────────
+    // ── Datasource gates ───────────────────────────────────────────────────
 
     private static DecisionTraceStep datasourceStep(DatasourceView datasource, boolean visible) {
         var details = new LinkedHashMap<String, Object>();
@@ -232,7 +233,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         return DecisionTraceStep.of(QueryDecisionStepKind.DATASOURCE_GATES, outcome, reasonKey, details);
     }
 
-    // ── 2. Quota ──────────────────────────────────────────────────────────────
+    // ── Quota ──────────────────────────────────────────────────────────────
 
     private DecisionTraceStep quotaStep(UUID organizationId) {
         try {
@@ -254,7 +255,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
                 && s.outcome() == StepOutcome.DENY);
     }
 
-    // ── 3. Parse ──────────────────────────────────────────────────────────────
+    // ── Parse ──────────────────────────────────────────────────────────────
 
     /** @return the parse result, or {@code null} when the submission would be rejected with 422. */
     private SqlParseResult parse(DatasourceView datasource, String sql,
@@ -289,7 +290,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         return shapes.stream().sorted().map(QueryShape::name).toList();
     }
 
-    // ── 4. Effective permission ───────────────────────────────────────────────
+    // ── Effective permission ───────────────────────────────────────────────
 
     private boolean permissionStep(UUID organizationId, AccessSimulationInput input,
                                    DatasourceView datasource, SqlParseResult parsed,
@@ -441,7 +442,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         return refusal.isEmpty();
     }
 
-    // ── 5–7. The live decision chain, with the full policy list attached ──────
+    // ── The live decision chain, with the full policy list attached ──────
 
     /**
      * The evaluator's own steps, with the routing step enriched by every policy it considered.
@@ -485,7 +486,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
                 step.reasonArgs(), details);
     }
 
-    // ── 8. Eligible reviewers ─────────────────────────────────────────────────
+    // ── Eligible reviewers ─────────────────────────────────────────────────
 
     private DecisionTraceStep reviewerStep(AccessSimulationInput input, QueryStatus resultingStatus) {
         if (resultingStatus != QueryStatus.PENDING_REVIEW) {
@@ -543,7 +544,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         return entry;
     }
 
-    // ── 9. Row security ───────────────────────────────────────────────────────
+    // ── Row security ───────────────────────────────────────────────────────
 
     private DecisionTraceStep rowSecurityStep(UUID organizationId, AccessSimulationInput input,
                                               DatasourceView datasource,
@@ -596,7 +597,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
                 .toList();
     }
 
-    // ── 10. Masking ───────────────────────────────────────────────────────────
+    // ── Masking ───────────────────────────────────────────────────────────
 
     /**
      * Masking policies, not masked columns. The live resolver keys off the executing statement's
@@ -660,7 +661,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         return false;
     }
 
-    // ── 11. Break-glass ───────────────────────────────────────────────────────
+    // ── Break-glass ───────────────────────────────────────────────────────
 
     private DecisionTraceStep breakGlassStep(UserView user, AccessSimulationInput input) {
         var eligibility = breakGlassEligibilityService

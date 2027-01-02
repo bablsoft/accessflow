@@ -2095,7 +2095,7 @@ Identification and audit only — never an authorization input and not a routing
   - unmatched `BEGIN` (no closing `COMMIT`) or unmatched `COMMIT` (no opening `BEGIN`);
   - MongoDB only (#1264) — a read, a DDL operation or `findOneAndUpdate` inside a write batch or transaction; a write carrying an option the engine does not honour (`collation`, `arrayFilters`, `hint`, `writeConcern`, …); an update that is not a non-empty document of `$` operators; a JSON `delete` element whose `limit` is not `0` or `1`, or a JSON `update` / `delete` element with no `q`; unbalanced brackets, an unterminated string or regex literal, a regex with an unescaped `/` inside a character class or spanning a line, or two values with no separator between them. Several MongoDB write statements are otherwise a valid batch, not a multi-statement error.
 - `422 DATASOURCE_UNAVAILABLE` — datasource exists but is inactive.
-- `422 DATA_CHANGE_UNRECORDABLE` — the datasource has the [data change ledger](#data-change-ledger-settings-1656) on with `reject_unrecordable`, and the statement's text shows that it cannot be recorded (#1683). `reason` is `UNSUPPORTED_STATEMENT` (a join, `WITH`, `USING`, `LIMIT`, …) or `UPSERT`; `detail` says what to write instead. Nothing is saved. Checked after the permission. What only the database can tell (too many rows, no primary key, a storage engine without transactions, a MySQL or MariaDB view) still fails at execution. The same check runs for a replay.
+- `422 DATA_CHANGE_UNRECORDABLE` — the datasource has the [data change ledger](#data-change-ledger-settings-1656) on with `reject_unrecordable`, and the statement's text shows that it cannot be recorded (#1683). `reason` is `UNSUPPORTED_STATEMENT` (a join, `WITH`, `USING`, `LIMIT`, …) or `UPSERT`; `detail` says what to write instead. Nothing is saved. Checked after the permission. What only the database can tell (too many rows, rows that can no longer be told apart because the table has no primary key, a storage engine without transactions, a MySQL or MariaDB view) still fails at execution. The same check runs for a replay.
 
 #### Permission refusal (`403 DATASOURCE_ACCESS_DENIED`)
 
@@ -2779,6 +2779,7 @@ The replay is **distinctly audited**: a `QUERY_SUBMITTED` audit row is written o
 - `404 QUERY_SNAPSHOT_NOT_FOUND` — no execution snapshot exists for the query (it never executed, or it is in another organization), or the caller may not read the query.
 - `404 DATASOURCE_NOT_FOUND` — the target datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no unexpired permission for it, direct or through a group.
 - `422 REPLAY_SCHEMA_INCOMPATIBLE` — the target is a different engine, or is missing tables the query references. The response carries `missing_tables` (when applicable) as an extension property.
+- `422 DATA_CHANGE_UNRECORDABLE` — the target's data change ledger cannot record the statement and refuses what it cannot record; same as [`POST /queries`](#post-queries--response-202-accepted).
 
 ### GET /queries/{id}/results — Response 200
 
@@ -6018,11 +6019,19 @@ uses.
       }
     },
     {
+      "step": "CHANGE_LEDGER",
+      "outcome": "NO_MATCH",
+      "reason": "Nothing in this statement’s text makes the change ledger refuse it",
+      "details": {}
+    },
+    {
       "step": "SQL_REVIEW",
       "outcome": "NO_MATCH",
       "reason": "No blocking SQL review finding",
       "details": {}
     },
+    { "step": "BYTES_SCANNED_CAP", "outcome": "NO_MATCH", "reason": "No bytes-scanned cap applies", "details": {} },
+    { "step": "DATA_BUDGET", "outcome": "NO_MATCH", "reason": "No data budget applies", "details": {} },
     {
       "step": "ROUTING_POLICIES",
       "outcome": "MATCH",
@@ -11430,7 +11439,7 @@ deleted keeps its `api_connector_id`; its `api_connector_name` is **omitted**.
 | `GET` | `/request-groups/{id}` | Get a group with its ordered items (per-member status and risk; a member's stored result is not returned), its review `decisions` and, while `PENDING_REVIEW`, `review_progress` — see [Review decisions and progress](#get-request-groupsid--review-decisions-and-progress) (#1362). Readable by the submitter, a `QUERY_ADMIN` holder, anyone who already decided on the group and, while it is `PENDING_REVIEW`, its eligible reviewers; anyone else in the organization gets `403 REQUEST_GROUP_PERMISSION_DENIED` (`404` outside it). Each item embeds its full **`aiAnalysis`** object (AF-531) when one was persisted — same shape as the query-detail `aiAnalysis`: `summary`, raw `issues`/`optimizations` JSON arrays, `missingIndexesDetected`, `affectsRowEstimate`, `aiProvider`/`aiModel`, token counts, `failed`/`errorMessage`. Both `QUERY` and `API_CALL` members are analyzed and persisted at submission. Each `API_CALL` item also embeds its full saved **request composition** (#559) — `requestHeaders`, `queryParams`, `bodyType`, `requestContentType`, `requestBody`, `formFields` (same `key`/`type` shape as create), `binaryFilename` — so a `DRAFT` can be re-opened for editing without losing the composed request. Note that `FILE`/`BINARY` payloads ride back as the originally uploaded base64. Each `QUERY` item also carries **`sql_review_findings`** (#864) — the deterministic SQL review findings recorded for that member when the group was submitted, in the rendered per-finding shape of [`GET /queries/{id}`](#get-queriesid--response); empty for `API_CALL` members and for a clean / not-applicable evaluation. A `BLOCK` on any member forced the whole group to `PENDING_REVIEW` (audited once as `SQL_REVIEW_BLOCKED` against the group when it changed the outcome). The **list** endpoint does *not* embed `aiAnalysis`, the composition, or the findings (risk scalars + call shape only). Every item, on the list too, carries `response_truncated`: `true` when an `API_CALL` member's stored response is incomplete, because it was cut at the response size cap or a [paginated fetch](#paginated-fetch-980) stopped early; always `false` for a `QUERY` member. A paginated member also carries `pages_fetched` and `pagination_stop_reason`, with the meaning they have on `GET /api-requests/{id}`; both are absent when the member ran as a single call. |
 | `PUT` | `/request-groups/{id}` | **Submitter only.** Replace a `DRAFT` group's editable fields + items (same body as create). `409` when the group is no longer `DRAFT`. |
 | `DELETE` | `/request-groups/{id}` | **Submitter only.** Delete a `DRAFT` group (`204`). |
-| `POST` | `/request-groups/{id}/submit` | Submit the bundle for governance (`202`): `{breakGlass?, scheduledFor?}`. Transitions `DRAFT → PENDING_AI`; per-member AI runs async + rate-limited + fail-safe; the aggregate group risk = **max** of members. Every `QUERY` member is also evaluated by the deterministic SQL review engine synchronously at submit (#864) and its findings persisted; a member `BLOCK` forces the group to human review even when no member plan requires it (never rejects). `422 DATA_CHANGE_UNRECORDABLE` when a `QUERY` member changes rows on a datasource whose data change ledger refuses what it cannot record (#1683): group members are not recorded yet, so every `UPDATE` and `DELETE` is refused (`reason` `REQUEST_GROUP`), as are upserts and `MERGE` (`UPSERT`); the group stays a `DRAFT`. A break-glass group is not checked here; such a member fails when it runs. A break-glass group requires `can_break_glass` on **every** member target and records the findings without being gated by them. `scheduledFor` defers the ordered run until after approval. |
+| `POST` | `/request-groups/{id}/submit` | Submit the bundle for governance (`202`): `{breakGlass?, scheduledFor?}`. Transitions `DRAFT → PENDING_AI`; per-member AI runs async + rate-limited + fail-safe; the aggregate group risk = **max** of members. Every `QUERY` member is also evaluated by the deterministic SQL review engine synchronously at submit (#864) and its findings persisted; a member `BLOCK` forces the group to human review even when no member plan requires it (never rejects). `422 DATA_CHANGE_UNRECORDABLE` when a `QUERY` member changes rows on a datasource whose data change ledger refuses what it cannot record (#1683): group members are not recorded yet, so every `UPDATE` and `DELETE` is refused. `reason` is `REQUEST_GROUP`, or what would stop it outside a group as well: `UNSUPPORTED_STATEMENT` (a join, `WITH`, `LIMIT`, …) or `UPSERT` (also `MERGE` and `REPLACE`). The group stays a `DRAFT`. A break-glass group skips this check, and such a member fails when it runs; it requires `can_break_glass` on **every** member target and records the findings without being gated by them. `scheduledFor` defers the ordered run until after approval. |
 | `POST` | `/request-groups/{id}/execute` | **Submitter, or a `QUERY_ADMIN` holder.** Run an `APPROVED` group's ordered sequence (`202`). On the first member failure with `continueOnError=false`, the run stops, remaining members are `SKIPPED`, and the group becomes `PARTIALLY_EXECUTED` (or `FAILED` if the first member fails); with `continueOnError=true` all members run and the group becomes `EXECUTED` with mixed item statuses. |
 | `POST` | `/request-groups/{id}/cancel` | **Submitter only.** Cancel a `PENDING_REVIEW` group, or an `APPROVED` group whose deferred (`scheduledFor`) run has not yet fired (`204`). |
 
@@ -12637,8 +12646,8 @@ of them pass:
 | 12 | No non-terminal promotion of this set to this environment exists | `409 SCHEMA_CHANGE_PROMOTION_CONFLICT` (`changeSetId`, `environmentId`) |
 
 Submitting the group can still refuse the promotion, and then nothing is saved either:
-`422 DATA_CHANGE_UNRECORDABLE` when a statement changes rows (a `MERGE`, for example) and the target's
-data change ledger refuses what it cannot record (#1683).
+`422 DATA_CHANGE_UNRECORDABLE` when the target's data change ledger refuses what it cannot record and a
+statement is such a change (a `MERGE`, for example) or cannot be parsed by the ledger (#1683).
 
 On success the change set moves `DRAFT → ACTIVE`, the promotion row records
 `statements_checksum` recomputed from the statements it sent, and the request group is submitted

@@ -12,7 +12,7 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
-import { createQueryGroupViaApi } from '../helpers/requestGroups';
+import { createQueryGroupViaApi, getGroupViaApi } from '../helpers/requestGroups';
 import { clickTab, openEditorOnDatasource } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
@@ -120,8 +120,7 @@ test.describe.serial('data change ledger (#1656)', () => {
       reason: 'REQUEST_GROUP',
     });
 
-    const after = await request.get(`${apiBase()}/api/v1/request-groups/${group.id}`, { headers });
-    expect(((await after.json()) as { status: string }).status).toBe('DRAFT');
+    expect((await getGroupViaApi(request, adminToken, group.id)).status).toBe('DRAFT');
     await request.delete(`${apiBase()}/api/v1/request-groups/${group.id}`, { headers });
   });
 

@@ -432,6 +432,7 @@ Exception → HTTP mapping is in `security/internal/web/GlobalExceptionHandler.j
 | `QueryExecutionTimeoutException` | 504 Gateway Timeout | `QUERY_EXECUTION_TIMEOUT` |
 | `QueryExecutionFailedException` | 422 Unprocessable Entity | `QUERY_EXECUTION_FAILED` (also exposes `sqlState`, `vendorCode`) |
 | `DatasourceUnavailableException` | 422 Unprocessable Entity | `DATASOURCE_UNAVAILABLE` |
+| `DataChangeUnrecordableException` | 422 Unprocessable Entity | `DATA_CHANGE_UNRECORDABLE` (also exposes `reason`), [at submission](#change-ledger-submission) |
 | `PoolInitializationException` | 503 Service Unavailable | `POOL_INITIALIZATION_FAILED` |
 | `QueryConcurrencyLimitExceededException` | 503 Service Unavailable | `QUERY_CONCURRENCY_LIMIT` |
 
@@ -2467,15 +2468,15 @@ not evaluated on a failed analysis, and neither is the grant fast path or the re
 verdict cannot resurrect a fast path that production would never reach on that branch.
 
 **Why the trace is not opt-in.** Because the split is already structural: the evaluator records only
-the three stages it was going to compute anyway, and the eight expensive ones live in the simulator,
+the stages it was going to compute anyway, and the nine expensive ones live in the simulator,
 which no listener touches.
 
-Those three cost three immutable records per query. Set against the three database round-trips and the
+Those cost one immutable record each per query. Set against the three database round-trips and the
 transactional event publish the same listener already performs, that is not a measurable saving to
 reclaim — and a flag to reclaim it would mean two code paths through the decision chain, which is the
 drift the whole refactor exists to prevent.
 
-The other eight are the expensive ones, and the live path never runs them: the first four already ran
+The other nine are the expensive ones, and the live path never runs them: the first five already ran
 synchronously in the submission gate, row security and masking belong to execution, reviewer resolution
 to notification fan-out, and break-glass to a separate submission mode.
 
@@ -4386,6 +4387,17 @@ affected-row count and the reason, but no values; a savepoint taken before each 
 failed read from failing the transaction (`READ_FAILED`). Some errors end the whole transaction on the
 server, a deadlock for example, and the savepoint with it. Then the execution fails, with that error.
 
+| `unrecorded_reason` | When |
+|---|---|
+| `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; on MySQL and MariaDB a view, because the storage engine behind it is not known; a statement the ledger cannot parse; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
+| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key |
+| `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
+| `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
+| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
+| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
+| `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
+| `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group whose text would be recordable outside one. Members carry their own origin kind already; recording them is a follow-up |
+
 <a id="change-ledger-submission"></a>**Refused at submission (#1683).** What the text already shows is
 refused before a reviewer is asked. `proxy.api.DataChangeSubmissionGuard` reads the datasource's
 settings and asks the same `DataChangePlan` as the capture, so both answer alike, with the same
@@ -4405,17 +4417,6 @@ statements through both.
 - Break-glass does not: it runs at once, so the execution answers, and the attempt stays on record.
 - An occurrence of a recurring series is not asked again. It fails when it runs if the settings have
   changed since.
-
-| `unrecorded_reason` | When |
-|---|---|
-| `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; on MySQL and MariaDB a view, because the storage engine behind it is not known; a statement the ledger cannot parse; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
-| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key |
-| `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
-| `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
-| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
-| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
-| `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
-| `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group. Members carry their own origin kind already; recording them is a follow-up |
 
 Whether a function can change its result is asked of the database (`DataChangeTableReader`):
 `pg_proc.provolatile` on PostgreSQL, and on MySQL and MariaDB the built-in functions known to vary
