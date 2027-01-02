@@ -130,4 +130,47 @@ test.describe.serial('query template version history from /editor', () => {
     // History now has a third (RESTORED) version — restore preserves history.
     await expect(versionRows).toHaveCount(3, { timeout: 10_000 });
   });
+
+  test('the delete confirmation in the drawer is used with the keyboard only', async ({ page }) => {
+    await login(page);
+    await page.goto('/editor');
+    await page.getByRole('button', { name: 'book Templates' }).click();
+    const drawer = page.getByRole('dialog').filter({ hasText: 'Query templates' });
+    await drawer.getByPlaceholder('Search by name or description').fill(TEMPLATE_NAME);
+    await expect(drawer.locator('.ant-list-item')).toHaveCount(1, { timeout: 10_000 });
+    const trigger = drawer.getByRole('button', { name: 'Delete' });
+    const confirmation = page.locator('.ant-popconfirm');
+    const keep = confirmation.getByRole('button', { name: 'Cancel' });
+    const confirm = confirmation.getByRole('button', { name: 'Delete' });
+
+    // The drawer keeps the focus inside it, except for the popup of one of its own buttons.
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(drawer).toBeVisible();
+
+    // The trigger is the last control of the drawer: Tab must not land in the closing popup.
+    await page.keyboard.press('Enter');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect(await page.locator('.ant-popconfirm :focus').count()).toBe(0);
+    await expect(confirmation).toBeHidden();
+    // As after any last control: one stop at the edge of the window, then the drawer again.
+    await page.keyboard.press('Tab');
+    await expect(drawer.locator(':focus')).toHaveCount(1);
+
+    // The last row goes: the focus stays in the drawer.
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(trigger).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator('.ant-drawer :focus, .ant-drawer:focus')).toHaveCount(1);
+  });
 });

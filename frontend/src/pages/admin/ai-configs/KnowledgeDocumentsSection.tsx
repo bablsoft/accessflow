@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Input, Modal, Popconfirm } from 'antd';
+import { App, Button, Form, Input, Modal } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, ExperimentOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +13,7 @@ import {
   testRag,
 } from '@/api/admin';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import { fmtDate, fmtNum } from '@/utils/dateFormat';

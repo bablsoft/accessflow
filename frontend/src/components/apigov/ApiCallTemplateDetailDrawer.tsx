@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Descriptions, Drawer, Popconfirm, Select, Tabs, Tag } from 'antd';
+import { App, Button, Descriptions, Drawer, Select, Tabs, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { json } from '@codemirror/lang-json';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,6 +9,7 @@ import {
   listApiCallTemplateVersions,
   restoreApiCallTemplateVersion,
 } from '@/api/apiCallTemplates';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { MergeDiffView } from '@/components/editor/MergeDiffView';
 import { DataTable, StatusTag, type StatusTone } from '@/components/layout';
 import { apiCallTemplateText } from '@/utils/apiCallTemplateText';

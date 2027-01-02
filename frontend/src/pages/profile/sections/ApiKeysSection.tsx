@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, App, Button, DatePicker, Form, Input, Modal, Popconfirm, Space, Typography } from 'antd';
+import { Alert, App, Button, DatePicker, Form, Input, Modal, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -9,6 +9,7 @@ import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { apiKeysKeys, createApiKey, listApiKeys, revokeApiKey } from '@/api/apiKeys';
 import type { ApiKey, CreateApiKeyInput, CreateApiKeyResponse } from '@/types/api';
 import { apiErrorTraceId, profileErrorMessage } from '@/utils/apiErrors';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { TraceIdFooter } from '@/components/common/TraceIdFooter';
 import { NO_CONTROL_CHARACTERS } from '@/pages/admin/service-accounts/serviceAccountForm';
 

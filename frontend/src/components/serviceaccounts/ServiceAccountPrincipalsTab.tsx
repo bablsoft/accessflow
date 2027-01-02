@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Modal, Popconfirm, Select, Space, Typography } from 'antd';
+import { App, Button, Form, Modal, Select, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +12,7 @@ import {
   revokeDelegatedPrincipal,
   serviceAccountKeys,
 } from '@/api/serviceAccounts';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { renderUserOption } from '@/components/common/renderUserOption';
 import type { ServiceAccount, ServiceAccountDelegation } from '@/types/api';
 import { fmtDate } from '@/utils/dateFormat';

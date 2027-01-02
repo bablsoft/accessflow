@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Alert, App, Button, Form, Input, Popconfirm, Select, Skeleton, Space, Switch, Tabs, Tooltip } from 'antd';
+import { Alert, App, Button, Form, Input, Select, Skeleton, Space, Switch, Tabs, Tooltip } from 'antd';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { Page, PageBody, UnsavedChangesGuard, useDirtyState } from '@/components
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   deleteOAuth2Config,
   listOAuth2Configs,

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Drawer, Input, List, Popconfirm, Segmented, Space, Tag } from 'antd';
+import { App, Button, Drawer, Input, List, Segmented, Space, Tag } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { StatusTag } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   deleteQueryTemplate,
   listQueryTemplates,

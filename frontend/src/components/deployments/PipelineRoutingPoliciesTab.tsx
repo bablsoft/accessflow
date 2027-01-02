@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Switch, TimePicker } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Select, Switch, TimePicker } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -15,6 +15,7 @@ import {
   updateDeploymentRoutingPolicy,
 } from '@/api/deploymentRoutingPolicies';
 import { deploymentPipelineKeys, listDeploymentEnvironments } from '@/api/deploymentPipelines';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   PIPELINE_PROVIDERS,
   enumOptions,

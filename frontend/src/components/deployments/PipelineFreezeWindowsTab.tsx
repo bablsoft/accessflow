@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, DatePicker, Form, Input, Modal, Popconfirm, Radio, Select, Switch, TimePicker } from 'antd';
+import { App, Button, DatePicker, Form, Input, Modal, Radio, Select, Switch, TimePicker } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -15,6 +15,7 @@ import {
   updateDeploymentFreezeWindow,
 } from '@/api/deploymentFreezeWindows';
 import { deploymentPipelineKeys, listDeploymentEnvironments } from '@/api/deploymentPipelines';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   FREEZE_BEHAVIORS,
   enumOptions,

@@ -543,12 +543,11 @@ test.describe('notification bell — keyboard', () => {
     const deleteAll = page.locator('.af-notif-actions > button', { hasText: 'Delete all' });
     await expect(deleteAll).toBeFocused();
 
-    // The confirmation opens right after its button: Cancel is the next stop, and cancelling
-    // returns the focus to "Delete all" with the panel still open.
+    // The confirmation takes the focus to its Cancel button, and cancelling returns it to
+    // "Delete all" with the panel still open.
     await page.keyboard.press('Enter');
     const confirmation = page.locator('.ant-popconfirm');
     await expect(confirmation).toBeVisible();
-    await page.keyboard.press('Tab');
     await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(confirmation).toBeHidden();
