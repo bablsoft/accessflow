@@ -1720,8 +1720,8 @@ describe('NotificationBell', () => {
       expect(question).not.toBeVisible();
     });
 
-    it('hides a cancelled confirmation at once, while Ant Design is still fading it out', async () => {
-      // Motion on, as in the app: in jsdom the fade never ends, which is the moment in question.
+    it('closes a cancelled confirmation at once, without a fade', async () => {
+      // Motion on, as in the app: in jsdom a fade never ends.
       fetchUnreadCountMock.mockResolvedValue({ count: 0 });
       listNotificationsMock.mockResolvedValue(page([notification({ id: 'alpha', read: true })]));
       render(wrap(<NotificationBell />));
@@ -1730,12 +1730,12 @@ describe('NotificationBell', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
       const popup = (await screen.findByText(CONFIRM_QUESTION)).closest('.ant-popconfirm');
-      expect(popup).not.toHaveStyle({ visibility: 'hidden' });
+      expect(popup).not.toHaveClass('ant-popover-hidden');
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       // Still in the document, and no longer a place Tab can stop.
       expect(popup).toBeInTheDocument();
-      expect(popup).toHaveStyle({ visibility: 'hidden' });
+      expect(popup).toHaveClass('ant-popover-hidden');
     });
 
     it('hides a closed panel at once, while Ant Design is still fading it out', async () => {

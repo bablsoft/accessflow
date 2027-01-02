@@ -58,6 +58,25 @@ export default tseslint.config(
       '@typescript-eslint/no-deprecated': 'error',
     },
   },
+  // Ant Design's own Popconfirm cannot be reached from the keyboard.
+  {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/components/common/Popconfirm.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'antd',
+              importNames: ['Popconfirm'],
+              message: 'Use <Popconfirm> from @/components/common/Popconfirm: it moves the focus in and back.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Design-system guard: no hand-rolled page gutters, and no font sizes off the --text-* scale.
   // Prefer the utility classes in src/styles/utilities.css over an inline style.
   // The last three stand in for eslint-plugin-jsx-a11y, which does not accept ESLint 10 yet (#1514).

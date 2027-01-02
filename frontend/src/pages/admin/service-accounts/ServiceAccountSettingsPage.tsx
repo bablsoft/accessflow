@@ -1,4 +1,4 @@
-import { Alert, App, Button, Popconfirm, Skeleton, Space, Tabs, Tag } from 'antd';
+import { Alert, App, Button, Skeleton, Space, Tabs, Tag } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { DetailLoadError, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { ManagedByTag } from '@/components/common/ManagedByTag';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { ServiceAccountActivityTab } from '@/components/serviceaccounts/ServiceAccountActivityTab';
 import { ServiceAccountAttributesTab } from '@/components/serviceaccounts/ServiceAccountAttributesTab';
 import { ServiceAccountKeysTab } from '@/components/serviceaccounts/ServiceAccountKeysTab';

@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, Descriptions, Input, Modal, Popconfirm, Progress, Skeleton, Tag } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Input, Modal, Progress, Skeleton, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { ThunderboltOutlined } from '@ant-design/icons';
@@ -62,6 +62,7 @@ import type {
 } from '@/types/api';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
 import { Avatar } from '@/components/common/Avatar';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { userDisplay } from '@/utils/userDisplay';
 
 /**

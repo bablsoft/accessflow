@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Input, Modal, Popconfirm, Select, Switch, Tag } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Switch, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {

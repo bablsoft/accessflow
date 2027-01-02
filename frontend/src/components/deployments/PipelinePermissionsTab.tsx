@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, DatePicker, Form, Modal, Popconfirm, Segmented, Select, Switch, Tag } from 'antd';
+import { App, Button, DatePicker, Form, Modal, Segmented, Select, Switch, Tag } from 'antd';
 import { TeamOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,6 +28,7 @@ import type {
   UserOption,
 } from '@/types/api';
 import { userSelectOptions } from '@/utils/userOptions';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { renderUserOption } from '@/components/common/renderUserOption';
 
 type GrantTarget = 'user' | 'group';

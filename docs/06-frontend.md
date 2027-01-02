@@ -60,6 +60,7 @@ accessflow-ui/
 │   │   │   ├── StatusBadge.tsx     # Color-coded query status badge
 │   │   │   ├── RiskBadge.tsx       # Color-coded AI risk level badge
 │   │   │   ├── AnomalyBadge.tsx    # Caller's open-anomaly count for a datasource (UBA — AF-383)
+│   │   │   ├── Popconfirm.tsx      # Ant Design's confirmation popup, usable from the keyboard
 │   │   │   ├── CopyButton.tsx      # Copy-to-clipboard wrapper
 │   │   │   ├── LogoMark.tsx        # Two-tone brand mark (mirrors website logo)
 │   │   │   └── PageHeader.tsx      # Consistent page header with breadcrumbs + docs deep-link
@@ -279,6 +280,7 @@ accessflow-ui/
 │   │   ├── personas.ts              # Who a user is for onboarding, and which sidebar entries they have (#1469)
 │   │   ├── semver.ts                # Pure: reads and compares release versions (#1473)
 │   │   ├── createdSort.ts           # Newest / oldest sorter for a Created column (#1506)
+│   │   ├── focus.ts                 # Where the focus goes when its control is removed; held-Enter guard
 │   │   ├── downloadBlob.ts          # Saves an export blob to disk (shared by every CSV/PDF export)
 │   │   └── sqlFormat.ts             # sql-formatter wrapper
 │   │
@@ -967,6 +969,29 @@ A reusable badge that surfaces the **current user's own** open-anomaly count for
 
 The version under the brand mark in the sidebar. Queries `GET /api/v1/system/update-status` through `api/updates.ts` (`updateKeys.status()`, `fetchUpdateStatus`) with a one-hour `staleTime` and `retry: false` — the backend already caches the answer for a day, it must never poll, and a failed check has to stay silent. Rendered for **every** signed-in user (no permission gate). When `update_available` is true it becomes a warn-toned `Pill` (`driftColor(true)` from `utils/statusColors.ts` — being behind a release is an operational fact, not a failure) wrapped in a link that opens `changelog_url` from the response in a new tab (`rel="noopener noreferrer"`), falling back to `CHANGELOG_URL` from `config/docs.ts` when the manifest carries none. `CHANGELOG_URL` is deliberately **not** routed through `docsUrl()` / `DOCS_ANCHOR_PAGES`, which is a `/docs/`-only contract; `config/__tests__/docs.test.ts` pins it to the changelog page's canonical URL. Otherwise it renders the plain `v{APP_VERSION}` text. The login page keeps the plain version (no request before sign-in).
 
+### Popconfirm (`components/common/Popconfirm.tsx`) <a id="popconfirm"></a>
+
+The app's confirmation popup. It takes Ant Design's `Popconfirm` props except `showCancel`, `defaultOpen`,
+`motion` and a function as `title` or `description`. ESLint refuses the import
+from `antd`: that one mounts its popup at the end of `<body>` and leaves the focus on the trigger, so
+the confirm button was many Tabs away, or out of reach past a SQL editor.
+
+- **Opening** moves the focus to **Cancel**, whose accessible description is the title and the
+  description. Cancel is always shown.
+- **Escape, Cancel and confirming** give the focus back to the trigger, unless `onConfirm` has moved it
+  somewhere else.
+- **Tab** past the last button, or Shift+Tab past the first, closes the popup and goes on as if the
+  popup came right after its trigger. The popup closes without a fade: during
+  one its buttons stay Tab stops, and it swallows an Escape meant for the drawer under it.
+- **A trigger that goes away** (its row was deleted, its action is no longer possible) hands the focus to
+  what took its place: the next row, card or button of the same kind, else the previous one, else the
+  nearest area around it that can take the focus, such as the tab panel, the drawer or `#main-content`.
+  "Same kind" means a shared class name. This is `rememberFocusPlace` in `utils/focus.ts`.
+- **A held Enter** repeats onto whatever the focus moved to. Those repeats are ignored until the key is
+  released (`ignoreHeldEnter`, same file).
+
+The child must be one element that takes a ref and can be focused. A new call site needs nothing else.
+
 ### What's new (#1473)
 
 After an upgrade, a card on `/dashboard` tells the user once what changed for them: the first three items of the
@@ -1432,7 +1457,7 @@ around the bell icon. It uses TanStack Query for the unread count
 (`['notifications','list',{page,size}]`) when the dropdown opens. Mutations for mark-read,
 mark-all-read, delete, and delete-all invalidate both keys on success. The dropdown header
 carries the two bulk actions: **Mark all read** (shown while the unread count is non-zero)
-and **Delete all** (shown while the list is non-empty), the latter guarded by an Ant Design
+and **Delete all** (shown while the list is non-empty), the latter guarded by a
 `<Popconfirm>` because clearing the inbox is destructive and irreversible. Clicking a row marks it
 read and navigates to the page `routeForNotification` (exported from the same file) returns for
 it; that function is the source of truth. Most of its branches go by the event type alone — a
@@ -1479,18 +1504,19 @@ to the page:
   Escape closes the panel hand it to the bell; a row that opens another page then passes it on to
   that page, as every navigation does (#1513);
 - a deleted row hands it to the row that takes its place, or to the bell after the last one;
-- **Cancel** in the confirmation hands it back to **Delete all**.
+- the confirmation takes it to its **Cancel** button, and Cancel hands it back to **Delete all**.
 
 Because the focus moves on the first keydown, a held Enter would repeat onto the control that
 just received it; repeated Enter keydowns are ignored inside the bell and the panel. The panel
-and the confirmation are each hidden at once when they close (`styles.root`), so neither offers a
-Tab stop while Ant Design fades it out.
+is hidden at once when it closes (`styles.root`), so it offers no Tab stop while Ant Design fades it
+out; the confirmation closes without a fade.
 
 Two things make this work on top of Ant Design's `Dropdown`, which is built for menus: its
 window-level key handler reads Tab as leaving the menu, moves the focus onto the popup once, and
 on the next Tab closes it and refocuses the trigger. The panel is mounted right after the bell
-(`getPopupContainer`), so the document order is the Tab order; the **Delete all** `Popconfirm` is
-mounted right after its trigger for the same reason. And the wrapper around both keeps Tab key
+(`getPopupContainer`), so the document order is the Tab order; the **Delete all**
+[`Popconfirm`](#popconfirm) is mounted inside the panel too, because the panel closes when the focus
+leaves it. And the wrapper around both keeps Tab key
 events from reaching that handler. A new control in the panel must be a real `<button>`; one that
 disappears or is disabled when used must hand its focus on as above, and one that opens a popup
 must mount it beside itself. Do not let the panel render into `document.body` again: that puts

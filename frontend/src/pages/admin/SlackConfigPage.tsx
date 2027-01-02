@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { App, Button, Form, Input, Popconfirm, Skeleton, Switch, Typography } from 'antd';
+import { App, Button, Form, Input, Skeleton, Switch, Typography } from 'antd';
 import { CheckOutlined, DeleteOutlined, SendOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { FormActions, Page, PageBody, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   deleteSlackAppConfig,
   getSlackAppConfig,

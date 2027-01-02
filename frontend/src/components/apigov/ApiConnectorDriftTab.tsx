@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Popconfirm, Select, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Select, Space, Tag, Typography } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, StatusTag } from '@/components/layout';
@@ -16,6 +16,7 @@ import {
   refreshApiSchema,
 } from '@/api/apiConnectors';
 import { Pill } from '@/components/common/Pill';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   API_DRIFT_FINDING_STATUSES,
   apiDriftFindingKindLabel,

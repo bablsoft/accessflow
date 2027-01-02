@@ -1,7 +1,8 @@
-import { Button, Popconfirm, Tag, Tooltip } from 'antd';
+import { Button, Tag, Tooltip } from 'antd';
 import { CheckCircleFilled, LockOutlined, RocketOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import type { SchemaChangeLadder, SchemaChangeLadderRung } from '@/types/api';
 import { schemaChangePromotionStatusLabel } from '@/utils/enumLabels';
 import { schemaChangeLadderRungColor, schemaChangePromotionStatusColor } from '@/utils/statusColors';

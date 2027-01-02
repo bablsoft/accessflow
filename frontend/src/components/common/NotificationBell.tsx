@@ -10,7 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Badge, Button, Dropdown, message, Popconfirm, Skeleton, Tooltip } from 'antd';
+import { Badge, Button, Dropdown, message, Skeleton, Tooltip } from 'antd';
 import { BellOutlined, DeleteOutlined } from '@ant-design/icons';
 import {
   deleteAllNotifications,
@@ -21,6 +21,7 @@ import {
   markNotificationRead,
   notificationKeys,
 } from '@/api/notifications';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
@@ -40,7 +41,6 @@ export function NotificationBell() {
   const [confirming, setConfirming] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLButtonElement>(null);
-  const deleteAllRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const panelId = useId();
 
   const unreadQuery = useQuery({
@@ -188,21 +188,10 @@ export function NotificationBell() {
                 focusBell();
                 removeAll.mutate();
               }}
-              // Cancel is hidden with the confirmation: its focus goes back to the button that
-              // opened it.
-              onCancel={() => deleteAllRef.current?.focus()}
-              // Next to its trigger, so Tab reaches the confirmation before the rows.
+              // Inside the panel, which closes when the focus leaves it.
               getPopupContainer={(trigger) => trigger.parentElement ?? document.body}
-              // Hidden at once when it closes: its buttons are no Tab stops while it fades out.
-              styles={{ root: confirming ? {} : { visibility: 'hidden' } }}
             >
-              <Button
-                ref={deleteAllRef}
-                type="link"
-                size="small"
-                danger
-                disabled={removeAll.isPending}
-              >
+              <Button type="link" size="small" danger disabled={removeAll.isPending}>
                 {t('notifications.delete_all')}
               </Button>
             </Popconfirm>

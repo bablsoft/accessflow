@@ -65,6 +65,10 @@ and ignores clicks that land on a nested control. Do not hand-roll `onRow={{ onC
 **Disclosure (expand / collapse)** — a real `<button>` with `aria-expanded` and `aria-controls`
 pointing at the id of the region it shows.
 
+**Confirmation popup** — `Popconfirm` from `frontend/src/components/common/Popconfirm.tsx`, never the
+one from `antd` (ESLint refuses it). It moves the focus to Cancel, gives it back on close, and hands it
+on when the trigger goes away with what it deleted.
+
 **Status that changes without navigation** — `role="status"` or `aria-live="polite"` for progress
 and counts (`frontend/src/components/layout/FilterBar.tsx:29`); `role="alert"` only for an error
 the user must act on (`frontend/src/components/dashboard/WidgetError.tsx:20`).
@@ -93,6 +97,8 @@ the user must act on (`frontend/src/components/dashboard/WidgetError.tsx:20`).
 - [ ] A custom widget that opens or collapses exposes `aria-expanded` and `aria-controls`.
 - [ ] A result that appears without a page change (a saved hint, a count, an inline error) is in a
       `role="status"` / `aria-live` / `role="alert"` region.
+- [ ] A control that disappears when it is used hands its focus on first, or the focus falls to the
+      page. `rememberFocusPlace` in `frontend/src/utils/focus.ts` finds the place.
 - [ ] Headings keep their order: `PageHeader` renders the page's one `h1`, section components
       render `h2`. Do not pick a heading level for its size.
 - [ ] Decorative images and icons are hidden from assistive technology (`alt=""` or
