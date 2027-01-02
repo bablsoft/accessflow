@@ -311,14 +311,14 @@ class AccessGrantMaterializerTest {
 
         materializer.materialize(requestId, approverId);
 
-        // The older grants are locked before the row is read, so none of them can delete it meanwhile.
+        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call. The older
+        // grants are locked before the row is read, so none of them can delete it meanwhile.
         var order = inOrder(requestRepository, connectorPermissionLookupService,
                 apiConnectorAdminService);
         order.verify(requestRepository).findConnectorGrantsForUpdate(connectorId, requesterId,
                 AccessGrantStatus.APPROVED);
         order.verify(connectorPermissionLookupService).findDirectFor(connectorId, requesterId);
-        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call — and writes
-        // every field of the command, so the admin's masked fields must be on it.
+        // The upsert writes every field of the command, so the admin's masked fields must be on it.
         var captor = ArgumentCaptor.forClass(GrantApiConnectorPermissionCommand.class);
         order.verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), captor.capture());
