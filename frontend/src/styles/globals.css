@@ -152,12 +152,25 @@ label[for] {
   scroll-margin-top: 20px;
 }
 
+/* WCAG 2.5.8: Ant Design draws the show-password eye as a 13px target. The margin keeps the icon
+   where it was. */
+.ant-input-affix-wrapper .ant-input-password-icon {
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: -4px;
+  margin-inline-end: -5px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* Without this an endless animation (a pulsing dot, a skeleton) flickers instead of stopping. */
+    animation-iteration-count: 1 !important;
   }
 
   /* AntD measures a popup right after moving it from its hidden spot. The duration above would turn

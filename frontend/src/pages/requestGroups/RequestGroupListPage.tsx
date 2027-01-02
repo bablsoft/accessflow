@@ -150,7 +150,7 @@ export default function RequestGroupListPage() {
       key: 'actions',
       width: 200,
       render: (_v, r) => (
-        <span className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
+        <span role="presentation" className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
           <Button size="small" onClick={() => navigate(`/request-groups/${r.id}`)}>
             {t('requestGroups.list.view')}
           </Button>

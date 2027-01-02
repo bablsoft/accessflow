@@ -35,6 +35,7 @@
     "no_match_description": "没有符合当前搜索或筛选条件的内容。",
     "clear_filters": "清除筛选",
     "language": "语言",
+    "language_current": "语言：{{language}}",
     "close": "关闭",
     "ok": "确定",
     "create": "Create",
@@ -3868,6 +3869,7 @@
   },
   "notifications": {
     "title": "通知",
+    "title_unread": "通知，{{unread}} 条未读",
     "empty": "暂无通知。",
     "mark_all_read": "全部标记为已读",
     "mark_read": "标记为已读",
@@ -4127,6 +4129,7 @@
   },
   "user_menu": {
     "open": "打开用户菜单",
+    "open_named": "打开用户菜单：{{name}}",
     "profile": "个人资料设置",
     "sign_out": "退出登录"
   },
@@ -5874,7 +5877,6 @@
     "retry": "重试",
     "digest_last_sent": "上次发送:{{time}}",
     "digest_never_sent": "尚未发送",
-    "stat_open": "打开{{label}}",
     "attestations": {
       "empty": "没有等待您决定的认证项",
       "expires": "到期:{{date}}"
@@ -7194,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "显示步骤详情",
-      "collapseStep": "隐藏步骤详情",
       "stepRequest": "请求",
       "stepResponse": "响应",
       "responseIncomplete": "存储的响应不完整。",

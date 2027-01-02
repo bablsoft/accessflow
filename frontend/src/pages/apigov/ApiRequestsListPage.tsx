@@ -230,7 +230,7 @@ export default function ApiRequestsListPage() {
       key: 'actions',
       width: 160,
       render: (_v, r) => (
-        <span className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
+        <span role="presentation" className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
           <Button size="small" onClick={() => navigate(`/api-requests/${r.id}`)}>
             {t('apiGov.requests.view')}
           </Button>

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Alert, Button, Checkbox, Form, Radio, Space, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { CheckboxGroup } from '@/components/common/CheckboxGroup';
 import { listMcpTools, serviceAccountKeys } from '@/api/serviceAccounts';
 import type { ServiceAccount } from '@/types/api';
 import { mcpToolDescription } from '@/utils/enumLabels';
@@ -63,7 +64,7 @@ export function ServiceAccountToolsTab({ account }: { account: ServiceAccount })
               />
             )}
             <Form.Item name="tools" label={t('admin.service_accounts.tools.tools_label')}>
-              <Checkbox.Group className="u-w-full">
+              <CheckboxGroup className="u-w-full">
                 <Space orientation="vertical" size={6}>
                   {(catalogQuery.data ?? []).map((tool) => {
                     const description = mcpToolDescription(t, tool);
@@ -79,7 +80,7 @@ export function ServiceAccountToolsTab({ account }: { account: ServiceAccount })
                     );
                   })}
                 </Space>
-              </Checkbox.Group>
+              </CheckboxGroup>
             </Form.Item>
           </>
         )}

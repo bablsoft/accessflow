@@ -17,6 +17,7 @@ export interface Palette {
   fgSubtle: string;
   fgFaint: string;
   accent: string;
+  accentHover: string;
   accentFg: string;
   info: string;
   success: string;
@@ -52,6 +53,7 @@ export const PALETTE_CSS_VARS: Record<keyof Palette, string> = {
   fgSubtle: '--fg-subtle',
   fgFaint: '--fg-faint',
   accent: '--accent',
+  accentHover: '--accent-hover',
   accentFg: '--accent-fg',
   info: '--status-info',
   success: '--risk-low',
@@ -86,6 +88,7 @@ export const lightPalette: Palette = {
   fgSubtle: '#5f5f69',
   fgFaint: '#696972',
   accent: '#255ce8',
+  accentHover: '#174bd7',
   accentFg: '#ffffff',
   info: '#255ce8',
   success: '#147a3a',
@@ -120,6 +123,7 @@ export const darkPalette: Palette = {
   fgSubtle: '#a1a1aa',
   fgFaint: '#8b8b94',
   accent: '#74acff',
+  accentHover: '#9cc6ff',
   accentFg: '#0a0a0c',
   info: '#74acff',
   success: '#4ade80',

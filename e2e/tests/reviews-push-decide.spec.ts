@@ -108,7 +108,8 @@ test.describe.serial('mobile PWA + one-tap push decide (AF-444)', () => {
       const credential = approverPage.getByLabel('Confirm your password');
       await expect(credential).toBeVisible({ timeout: 15_000 });
       await credential.fill(APPROVER_PASSWORD);
-      await approverPage.getByRole('button', { name: 'Approve' }).click();
+      // In the page only: the user menu is named after the user, here "…approver…".
+      await approverPage.locator('#main-content').getByRole('button', { name: 'Approve' }).click();
 
       // Success toast from reviews.decide.approved, then redirect to /reviews.
       await expect(approverPage.getByText('Query approved')).toBeVisible({ timeout: 10_000 });

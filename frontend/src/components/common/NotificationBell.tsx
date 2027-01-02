@@ -31,6 +31,7 @@ import type { UserNotification, UserNotificationPayload } from '@/types/api';
 import './notification-bell.css';
 
 const PAGE_SIZE = 20;
+const MAX_BADGE = 99;
 
 export function NotificationBell() {
   const { t, i18n } = useTranslation();
@@ -270,11 +271,17 @@ export function NotificationBell() {
           ref={bellRef}
           type="button"
           className="af-icon-btn"
-          aria-label={t('notifications.title')}
+          aria-label={
+            unreadCount > 0
+              ? t('notifications.title_unread', {
+                  unread: unreadCount > MAX_BADGE ? `${MAX_BADGE}+` : unreadCount,
+                })
+              : t('notifications.title')
+          }
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
         >
-          <Badge count={unreadCount} size="small" overflowCount={99}>
+          <Badge count={unreadCount} size="small" overflowCount={MAX_BADGE}>
             <BellOutlined />
           </Badge>
         </button>

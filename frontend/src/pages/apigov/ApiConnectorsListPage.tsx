@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { App, Button, Form, Input, Modal, Select, Switch, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag, useDirtyClose } from '@/components/layout';
@@ -120,7 +120,7 @@ export default function ApiConnectorsListPage() {
       title: t('apiGov.connectors.name'),
       dataIndex: 'name',
       render: (name: string, row: ApiConnector) => (
-        <a onClick={() => navigate(`/api-connectors/${row.id}/settings`)}>{name}</a>
+        <Link to={`/api-connectors/${row.id}/settings`}>{name}</Link>
       ),
     },
     {

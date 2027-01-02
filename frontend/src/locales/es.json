@@ -35,6 +35,7 @@
     "no_match_description": "Nada coincide con la búsqueda o los filtros actuales.",
     "clear_filters": "Borrar filtros",
     "language": "Idioma",
+    "language_current": "Idioma: {{language}}",
     "close": "Cerrar",
     "ok": "OK",
     "create": "Create",
@@ -3868,6 +3869,7 @@
   },
   "notifications": {
     "title": "Notificaciones",
+    "title_unread": "Notificaciones, {{unread}} sin leer",
     "empty": "Aún no hay notificaciones.",
     "mark_all_read": "Marcar todas como leídas",
     "mark_read": "Marcar como leída",
@@ -4127,6 +4129,7 @@
   },
   "user_menu": {
     "open": "Abrir menú de usuario",
+    "open_named": "Abrir menú de usuario: {{name}}",
     "profile": "Ajustes del perfil",
     "sign_out": "Cerrar sesión"
   },
@@ -5874,7 +5877,6 @@
     "retry": "Reintentar",
     "digest_last_sent": "Último envío: {{time}}",
     "digest_never_sent": "Aún no enviado",
-    "stat_open": "Abrir {{label}}",
     "attestations": {
       "empty": "No hay atestaciones pendientes de su decisión",
       "expires": "Caduca: {{date}}"
@@ -7194,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "Mostrar detalles del paso",
-      "collapseStep": "Ocultar detalles del paso",
       "stepRequest": "Solicitud",
       "stepResponse": "Respuesta",
       "responseIncomplete": "La respuesta almacenada está incompleta.",

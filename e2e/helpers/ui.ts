@@ -26,6 +26,11 @@ export async function clickTab(page: Page, name: RegExp | string): Promise<void>
   await page.getByRole('tab', { name }).dispatchEvent('click');
 }
 
+/** The top bar's bell. Its name carries the unread count: "Notifications, 3 unread". */
+export function notificationBell(page: Page): Locator {
+  return page.getByRole('button', { name: /^Notifications(,|$)/ });
+}
+
 /**
  * Pick the option labelled `option` in an AntD Select, with the keyboard.
  *
@@ -40,8 +45,11 @@ export async function pickSelectOption(
   page: Page,
   combobox: Locator,
   option: string,
+  /** The key that opens a combobox which already has the focus, for a test without a pointer. */
+  { openWith }: { openWith?: string } = {},
 ): Promise<void> {
-  await combobox.click();
+  if (openWith) await page.keyboard.press(openWith);
+  else await combobox.click();
   await expect(combobox).toHaveAttribute('aria-expanded', 'true');
   const activeLabel = async (): Promise<string | null> => {
     const id = await combobox.getAttribute('aria-activedescendant');

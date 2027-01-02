@@ -19,6 +19,7 @@ import {
   type RoleSummary,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { notificationBell } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -98,7 +99,7 @@ test.describe.serial('stage hand-over tells the next stage (AF-1365)', () => {
     const handOver = page.getByText(`A query on ${datasourceName} has reached your review stage`);
 
     // Stage one is still open: nothing has been sent to stage two yet.
-    const bell = page.getByLabel('Notifications', { exact: true });
+    const bell = notificationBell(page);
     await bell.click();
     await expect(page.getByText('No notifications yet.')).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press('Escape');

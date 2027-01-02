@@ -584,6 +584,44 @@ Distinct host ports (5175 / 8082 / 8085) and a distinct compose project
 name (`accessflow-e2e-sso`) so this variant can coexist with the main
 (5173 / 8080) and setup-wizard (5174 / 8081) stacks.
 
+## Accessibility checks
+
+`tests/a11y.spec.ts` (#1514) opens the main screens in the light and the dark theme
+and scans each with [axe](https://github.com/dequelabs/axe-core) against WCAG 2.2
+level AA. `tests/a11y-keyboard.spec.ts` submits, approves and rejects a query and
+starts a datasource with the keyboard alone. Both run in the `parallel` project.
+
+To scan one screen, filter by its name in the `SCREENS` list. Run it in `e2e/` with the
+main stack up (`npm run stack:up`):
+
+```bash
+npx playwright test --project=parallel a11y.spec.ts -g "/queries/:id"
+```
+
+A failure prints one line for each offending element, with axe's advice under it:
+
+```
+color-contrast — Elements must meet minimum color contrast ratio thresholds — .muted
+    Element has insufficient color contrast of 3.9 (foreground color: …); …
+```
+
+That is the rule, what it asks for, and a selector for the element. Every rule is
+explained in [axe's rule list](https://github.com/dequelabs/axe-core/blob/develop/doc/rule-descriptions.md).
+
+`icon-button-name` is the one check of our own. An Ant Design icon is an image with an
+English name, so axe accepts an icon-only button without an `aria-label`, which a screen
+reader would call "moon" or "ellipsis".
+
+**Fix the violation; do not exclude it.** An exclusion is acceptable only for a defect
+in Ant Design's own markup that app code cannot reach (link the upstream issue) or in
+the vendored charts. It goes in `A11Y_EXCLUSIONS` in [`helpers/a11y.ts`](helpers/a11y.ts)
+with the rule, the selector and a one-line reason; one that only a single scan needs is
+passed to it as `extraExclusions`, in the same shape. Never switch a rule off.
+
+axe finds only part of what can go wrong. It does not know whether a label makes sense
+or whether a control works from the keyboard, so the checklist in
+[`frontend-a11y.md`](../.claude/patterns/frontend-a11y.md) still applies.
+
 ## Adding new specs
 
 Drop a new `*.spec.ts` under `tests/`. The main suite is split into two
@@ -614,6 +652,9 @@ UI preferences follow a user between browser contexts, so `login` keeps the shar
 admin's out of the server: a sidebar section opened by one such spec does not
 appear in another. Signing in through the /login form is not isolated this way.
 `preferences-sync.spec.ts` covers the real thing with a user of its own.
+
+A new route or dialog also gets a row in `tests/a11y.spec.ts` — see
+[Accessibility checks](#accessibility-checks).
 
 If you need a fresh database between specs, tear the stack down and bring it
 back up between runs. Prefer a fresh database (`npm run stack:down &&

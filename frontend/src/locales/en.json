@@ -37,6 +37,7 @@
     "no_match_description": "Nothing matches the current search or filters.",
     "clear_filters": "Clear filters",
     "language": "Language",
+    "language_current": "Language: {{language}}",
     "close": "Close",
     "ok": "OK",
     "yes": "Yes",
@@ -3868,6 +3869,7 @@
   },
   "notifications": {
     "title": "Notifications",
+    "title_unread": "Notifications, {{unread}} unread",
     "empty": "No notifications yet.",
     "mark_all_read": "Mark all as read",
     "mark_read": "Mark as read",
@@ -4127,6 +4129,7 @@
   },
   "user_menu": {
     "open": "Open user menu",
+    "open_named": "Open user menu: {{name}}",
     "profile": "Profile settings",
     "sign_out": "Sign out"
   },
@@ -5874,7 +5877,6 @@
     "retry": "Retry",
     "digest_last_sent": "Last sent {{time}}",
     "digest_never_sent": "Not sent yet",
-    "stat_open": "Open {{label}}",
     "attestations": {
       "empty": "No attestation items awaiting your decision",
       "expires": "Expires {{date}}"
@@ -7194,8 +7196,6 @@
       "cancelled": "Group cancelled.",
       "approved": "Group approved.",
       "rejected": "Group rejected.",
-      "expandStep": "Show step details",
-      "collapseStep": "Hide step details",
       "stepRequest": "Request",
       "stepResponse": "Response",
       "responseIncomplete": "The stored response is incomplete.",

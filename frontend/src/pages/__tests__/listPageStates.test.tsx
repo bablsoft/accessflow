@@ -443,7 +443,7 @@ describe('a filter of a report or a worklist', () => {
     ['/admin/privileged-access', type(0, USER_ID)],
     ['/admin/service-accounts', choose(0, 'Bootstrap')],
     ['/admin/connectors', async () => {
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzz' } });
     }],
     ['/deployment-versions', choose(0, 'Thing')],
     ['/deployment-versions', choose(2, 'Behind latest only')],

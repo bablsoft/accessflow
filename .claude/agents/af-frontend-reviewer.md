@@ -109,14 +109,20 @@ module is a Concern. Changed components with branching UI need their branches as
 
 ### 8. Accessibility (`patterns/frontend-a11y.md`)
 
-Nothing lints this — no `jsx-a11y`, no axe run — so you are the only check. For each new or
-changed interactive element, walk the pattern's `## Required` list. The ones a diff reader misses:
+Only part of this is checked: axe scans the screens listed in `e2e/tests/a11y.spec.ts`,
+`e2e/tests/a11y-keyboard.spec.ts` walks the main flows with the keyboard, and ESLint
+refuses a click handler on a plain element without a `role`, an `<a onClick>` without `href` and an
+`img` without `alt`. A new route
+or dialog with no row in `a11y.spec.ts` is a Concern. For each new or changed interactive element, walk
+the pattern's `## Required` list. The ones a diff reader misses:
 
 - An icon-only `Button` (an `icon` prop and no children) without an `aria-label`. JSX spans
   lines, so read the whole tag rather than grepping one line. A wrapping `Tooltip` does not name it.
 - `onClick` on a `div` / `span` / `li` / `tr` without `role`, `tabIndex={0}` and an Enter/Space
   handler. A clickable table row should use `DataTable`'s `onRowActivate` instead.
-  (`onClick={(e) => e.stopPropagation()}` on a wrapper is not an interaction.)
+  (`onClick={(e) => e.stopPropagation()}` on a `role="presentation"` wrapper is not an interaction,
+  but that role on anything that does act on the click hides a real defect from the lint rule,
+  unless the keyboard reaches the same action elsewhere, as with the sidebar's scrim.)
 - A `Select` / `Input` outside a labelled `Form.Item` — filter bars especially — with no
   `aria-label`.
 - A new status or severity indicator that is a colour and nothing else.

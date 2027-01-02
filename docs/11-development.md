@@ -126,6 +126,7 @@ cd backend && mvn verify -Pcoverage
 | Unit | Vitest | Utility functions, store logic, API client helpers |
 | Component | React Testing Library | Key components (SqlEditor, ReviewCard, PermissionMatrix) |
 | E2E | Playwright (see `e2e/`) | Login flow, submit query, review queue approval flow |
+| Accessibility | axe in Playwright (`e2e/tests/a11y.spec.ts`, `a11y-keyboard.spec.ts`), ESLint selectors | The WCAG 2.2 AA rules axe can check, on the main screens in both themes; the main flows with the keyboard alone; no click handler on a plain element without a `role`, no link without `href`, no image without `alt` |
 
 ```bash
 cd frontend
