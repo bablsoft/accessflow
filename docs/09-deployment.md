@@ -2252,9 +2252,9 @@ single `version` input as build-arg, version-bump target, and tag name.
   affected. To find such a run, export the `RETENTION_POLICY_UPDATED` audit rows
   (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_UPDATED`) and keep those whose
   `metadata_json` has `enabled` false. Use the export and not the audit-log query: the query is
-  paged and returns the newest 20 rows unless asked for more, and the audit page's action filter
-  does not offer this action. For each row kept, look in the same export for
-  `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
+  paged and returns the newest 20 rows unless asked for more. The audit page makes the same export:
+  choose the action in its filter, then **Export CSV**. For each row kept, look in the same export
+  for `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
   and before the policy was switched on again — normally one, within one execution interval. Its
   `table` and `affected_rows` say what was removed. An export stops at 50,000 rows and then
   answers with the header `X-AccessFlow-Export-Truncated: true`; narrow it with `from` and `to`.
@@ -2325,14 +2325,14 @@ single `version` input as build-arg, version-bump target, and tag name.
   (`failure_reason` `No table in scope`), and its audit row is `DATA_ERASURE_FAILED` with
   `reason` `no_table_in_scope`. It can still be approved; it fails when it is run. To find the
   past ones, export the completed rows
-  (`GET /api/v1/admin/audit-log/export.csv?action=DATA_ERASURE_COMPLETED`, up to 50,000 rows;
-  the list call returns 20 rows a page, and the audit page's action filter does not offer the
-  action) and keep those whose `metadata_json` has an empty `tables` list. `resource_id` is the
-  request and `subject_identifier`, in the metadata, the subject; the `DATA_ERASURE_REQUESTED`
-  row with the same `resource_id` names the datasource and who asked. An audit row is written
-  best-effort, so a missing one proves nothing: in the database, the `lifecycle_runs` row of
-  such a request is `COMPLETED` with `matched_tables = '[]'`. Past requests and rows are not
-  rewritten, and no request is run again. To erase the subject's data, submit a new request for
+  (`GET /api/v1/admin/audit-log/export.csv?action=DATA_ERASURE_COMPLETED`, or **Export CSV** on
+  the audit page with that action chosen in the filter; up to 50,000 rows, while the list call
+  returns 20 rows a page) and keep those whose `metadata_json` has an empty `tables` list.
+  `resource_id` is the request and `subject_identifier`, in the metadata, the subject; the
+  `DATA_ERASURE_REQUESTED` row with the same `resource_id` names the datasource and who asked. An
+  audit row is written best-effort, so a missing one proves nothing: in the database, the
+  `lifecycle_runs` row of such a request is `COMPLETED` with `matched_tables = '[]'`. Past requests
+  and rows are not rewritten, and no request is run again. To erase the subject's data, submit a new request for
   each table that holds it, naming the table as `target_table`. No migration. See
   [05-backend.md → A request with no table in scope fails](05-backend.md#erasure-no-table-in-scope).
 - **Erasure: a run with a failed delete is no longer audited as completed.** Every run of an

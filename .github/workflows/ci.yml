@@ -57,6 +57,9 @@ jobs:
             frontend:
               - 'frontend/**'
               - 'website/**'
+              # auditCatalog.test.ts compares the audit log filters with these two enums.
+              - 'backend/src/main/java/com/bablsoft/accessflow/audit/api/AuditAction.java'
+              - 'backend/src/main/java/com/bablsoft/accessflow/audit/api/AuditResourceType.java'
               - '.github/workflows/ci.yml'
             helm:
               - 'charts/**'
