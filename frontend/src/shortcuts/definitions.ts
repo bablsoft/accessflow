@@ -70,6 +70,17 @@ type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | '
 export const normalizeKey = (key: string | undefined) =>
   (key?.length === 1 ? key.toLowerCase() : (key ?? ''));
 
+/** Whether a key types a character, unlike `Enter` or an arrow. */
+export const isCharacter = (key: string) => key.length === 1;
+
+/** What is left of `keys` without the presses of a lone character; `null` when nothing is. */
+export function withoutCharacters(keys: ShortcutKeys): ShortcutKeys | null {
+  if ('sequence' in keys) return null;
+  if (keys.mod || keys.alt) return keys;
+  const [key, ...aliases] = [keys.key, ...(keys.aliases ?? [])].filter((k) => !isCharacter(k));
+  return key === undefined ? null : { ...keys, key, aliases };
+}
+
 /** Whether one key press is `keys`. Always false for a sequence, which takes two. */
 export function matches(event: KeyPress, keys: ShortcutKeys): boolean {
   if ('sequence' in keys) return false;

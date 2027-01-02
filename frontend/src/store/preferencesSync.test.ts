@@ -12,6 +12,7 @@ import {
 
 const ALL_KEYS = [
   'ui.theme',
+  'ui.character_shortcuts',
   'nav.sidebar',
   'dashboard.layout',
   'dashboard.trends_range',
@@ -24,6 +25,7 @@ const ALL_KEYS = [
 /** A setup that differs from the defaults in every synced field. */
 const customised: SyncState = {
   theme: 'dark',
+  characterShortcuts: false,
   sidebarCollapsed: true,
   navExpandedSubgroups: ['workflow-api'],
   navPinned: ['audit'],
@@ -44,6 +46,7 @@ const customised: SyncState = {
 
 const customisedDocument = {
   'ui.theme': 'dark',
+  'ui.character_shortcuts': false,
   'nav.sidebar': { collapsed: true, expanded: ['workflow-api'], pinned: ['audit'] },
   'dashboard.layout': {
     hidden: ['trends'],
@@ -76,7 +79,7 @@ const codec = (key: string) => {
 const syncedFields = ({ syncOwner: _owner, syncDirty: _dirty, ...fields }: SyncState) => fields;
 
 describe('SYNCED_KEYS', () => {
-  it('covers exactly the eight keys of the contract', () => {
+  it('covers exactly the nine keys of the contract', () => {
     expect(SYNCED_KEYS.map(({ key }) => key)).toEqual(ALL_KEYS);
   });
 
@@ -91,6 +94,8 @@ describe('SYNCED_KEYS', () => {
   it.each([
     ['ui.theme', 'blue'],
     ['ui.theme', { theme: 'dark' }],
+    ['ui.character_shortcuts', 'off'],
+    ['ui.character_shortcuts', { on: true }],
     ['nav.sidebar', null],
     ['nav.sidebar', true],
     ['nav.sidebar', []],

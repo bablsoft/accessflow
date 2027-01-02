@@ -235,5 +235,14 @@ function SqlEditorField({
   onChange?: (next: string) => void;
   dbType?: Parameters<typeof SqlEditor>[0]['dbType'];
 }) {
-  return <SqlEditor value={value ?? ''} onChange={(next) => onChange?.(next)} dbType={dbType} height={160} />;
+  const { t } = useTranslation();
+  return (
+    <SqlEditor
+      ariaLabel={t('access.simulation.sql')}
+      value={value ?? ''}
+      onChange={(next) => onChange?.(next)}
+      dbType={dbType}
+      height={160}
+    />
+  );
 }

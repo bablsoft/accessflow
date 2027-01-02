@@ -3,6 +3,7 @@ import { App, Button, Form, Input, Popconfirm, Skeleton, Switch, Typography } fr
 import { CheckOutlined, DeleteOutlined, SendOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { FormActions, Page, PageBody, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -29,6 +30,8 @@ interface SlackFormValues {
 
 export function SlackConfigPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.slack.title'));
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<SlackFormValues>();

@@ -17,7 +17,6 @@ export interface TableNodeData extends Record<string, unknown> {
   columns: { name: string; type: string; primary_key: boolean }[];
   pkLabel: string;
   selectedNodeId: string | null;
-  onSelect: (id: string) => void;
 }
 
 function nodeId(schema: string, table: string): string {
@@ -51,7 +50,6 @@ function resolveTargetNodeId(
 export function buildLayout(
   schemas: SchemaNamespace[],
   selectedNodeId: string | null,
-  onSelect: (id: string) => void,
   pkLabel: string,
   fkLabelTemplate: (from: string, to: string) => string,
 ): { nodes: Node<TableNodeData>[]; edges: Edge[] } {
@@ -82,7 +80,6 @@ export function buildLayout(
           columns: t.columns,
           pkLabel,
           selectedNodeId,
-          onSelect,
         },
       });
     }

@@ -1,6 +1,7 @@
 import { App, Button, Form, Skeleton, Switch } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { Page, PageBody, Section } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -24,6 +25,8 @@ import type { GovernanceDomainsConfig } from '@/types/api';
  */
 export function GovernanceDomainsPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.governance_domains.title'));
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const patchUser = useAuthStore((s) => s.patchUser);

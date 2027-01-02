@@ -3,6 +3,7 @@ import { App, Button, Checkbox, Form, Select, Skeleton } from 'antd';
 import type { CheckboxChangeEvent } from 'antd/es/checkbox';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -24,6 +25,8 @@ interface LanguagesFormValues {
 
 export function LanguagesConfigPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.languages.title'));
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<LanguagesFormValues>();

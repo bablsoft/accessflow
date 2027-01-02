@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import '@/i18n';
 import type { AiIssue, SqlReviewFinding } from '@/types/api';
 
@@ -37,7 +37,7 @@ describe('SqlEditor diagnostics (#865)', () => {
   it('mounts CodeMirror with the lint gutter and applies the initial diagnostics', () => {
     setDiagnosticsSpy.mockClear();
     const { container } = render(
-      <SqlEditor value={'SELECT *\nFROM t'} onChange={() => {}} findings={[finding]} />,
+      <SqlEditor ariaLabel="SQL query" value={'SELECT *\nFROM t'} onChange={() => {}} findings={[finding]} />,
     );
     expect(container.querySelector('.cm-editor')).not.toBeNull();
     expect(container.querySelector('.cm-gutter-lint')).not.toBeNull();
@@ -49,13 +49,13 @@ describe('SqlEditor diagnostics (#865)', () => {
   it('pushes new diagnostics by transaction without rebuilding the editor view', () => {
     setDiagnosticsSpy.mockClear();
     const { container, rerender } = render(
-      <SqlEditor value={'SELECT *\nFROM t'} onChange={() => {}} findings={[finding]} />,
+      <SqlEditor ariaLabel="SQL query" value={'SELECT *\nFROM t'} onChange={() => {}} findings={[finding]} />,
     );
     const editorDom = container.querySelector('.cm-editor');
     const before = setDiagnosticsSpy.mock.calls.length;
 
     rerender(
-      <SqlEditor
+      <SqlEditor ariaLabel="SQL query"
         value={'SELECT *\nFROM t'}
         onChange={() => {}}
         findings={[finding]}
@@ -75,11 +75,11 @@ describe('SqlEditor diagnostics (#865)', () => {
   it('re-applies the latest diagnostics after a rebuild (dbType change)', () => {
     setDiagnosticsSpy.mockClear();
     const { container, rerender } = render(
-      <SqlEditor value="SELECT 1" onChange={() => {}} dbType="POSTGRESQL" findings={[finding]} />,
+      <SqlEditor ariaLabel="SQL query" value="SELECT 1" onChange={() => {}} dbType="POSTGRESQL" findings={[finding]} />,
     );
     const editorDom = container.querySelector('.cm-editor');
 
-    rerender(<SqlEditor value="SELECT 1" onChange={() => {}} dbType="MYSQL" findings={[finding]} />);
+    rerender(<SqlEditor ariaLabel="SQL query" value="SELECT 1" onChange={() => {}} dbType="MYSQL" findings={[finding]} />);
 
     expect(container.querySelector('.cm-editor')).not.toBe(editorDom);
     expect(lastDiagnostics()).toHaveLength(1);
@@ -90,11 +90,11 @@ describe('SqlEditor view lifecycle', () => {
   it('syncs an external value change into the doc while unfocused, and reports edits', async () => {
     const { EditorView } = await import('@codemirror/view');
     const onChange = vi.fn();
-    const { container, rerender } = render(<SqlEditor value="SELECT 1" onChange={onChange} />);
+    const { container, rerender } = render(<SqlEditor ariaLabel="SQL query" value="SELECT 1" onChange={onChange} />);
     const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!;
     expect(view.state.doc.toString()).toBe('SELECT 1');
 
-    rerender(<SqlEditor value="SELECT 2" onChange={onChange} />);
+    rerender(<SqlEditor ariaLabel="SQL query" value="SELECT 2" onChange={onChange} />);
     expect(view.state.doc.toString()).toBe('SELECT 2');
 
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'SELECT 3' } });
@@ -105,7 +105,7 @@ describe('SqlEditor view lifecycle', () => {
     const { EditorView } = await import('@codemirror/view');
     const { runScopeHandlers } = await import('@codemirror/view');
     const onChange = vi.fn();
-    const { container } = render(<SqlEditor value="select id from t" onChange={onChange} />);
+    const { container } = render(<SqlEditor ariaLabel="SQL query" value="select id from t" onChange={onChange} />);
     const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!;
     // jsdom reports no platform, so CodeMirror resolves Mod to Ctrl.
     // CodeMirror reads keyCode to resolve the unshifted key name when Shift is held.
@@ -117,7 +117,7 @@ describe('SqlEditor view lifecycle', () => {
     expect(view.state.doc.toString()).toContain('SELECT');
 
     const mongo = render(
-      <SqlEditor value="db.users.find()" onChange={onChange} dbType="MONGODB" syntax="shell" />,
+      <SqlEditor ariaLabel="SQL query" value="db.users.find()" onChange={onChange} dbType="MONGODB" syntax="shell" />,
     );
     const mongoView = EditorView.findFromDOM(mongo.container.querySelector('.cm-editor') as HTMLElement)!;
     expect(runScopeHandlers(mongoView, formatKey(), 'editor')).toBe(false);
@@ -125,15 +125,15 @@ describe('SqlEditor view lifecycle', () => {
 
   it('mounts the JSON and JavaScript languages for MongoDB syntaxes and honours readOnly', async () => {
     const { EditorView } = await import('@codemirror/view');
-    const json = render(<SqlEditor value="{}" onChange={() => {}} dbType="MONGODB" syntax="json" readOnly />);
+    const json = render(<SqlEditor ariaLabel="SQL query" value="{}" onChange={() => {}} dbType="MONGODB" syntax="json" readOnly />);
     const jsonView = EditorView.findFromDOM(json.container.querySelector('.cm-editor') as HTMLElement)!;
     expect(jsonView.state.readOnly).toBe(true);
     const shell = render(
-      <SqlEditor value="db.x.find()" onChange={() => {}} dbType="MONGODB" syntax="shell" schema={{ schemas: [] }} />,
+      <SqlEditor ariaLabel="SQL query" value="db.x.find()" onChange={() => {}} dbType="MONGODB" syntax="shell" schema={{ schemas: [] }} />,
     );
     expect(shell.container.querySelector('.cm-editor')).not.toBeNull();
     const pg = render(
-      <SqlEditor
+      <SqlEditor ariaLabel="SQL query"
         value="SELECT 1"
         onChange={() => {}}
         dbType="COUCHBASE"
@@ -141,5 +141,32 @@ describe('SqlEditor view lifecycle', () => {
       />,
     );
     expect(pg.container.querySelector('.cm-editor')).not.toBeNull();
+  });
+});
+
+describe('SqlEditor accessibility (#1513)', () => {
+  const HINT = 'Tab indents. Press Esc, then Tab, to leave the editor.';
+  const box = (name: string) => screen.getByRole('textbox', { name });
+
+  it('names the field and shows how to leave it', () => {
+    render(<SqlEditor ariaLabel="Statement 2" value="SELECT 1" onChange={() => {}} />);
+    expect(box('Statement 2')).toHaveAccessibleDescription(HINT);
+    expect(screen.getByText(HINT)).not.toHaveClass('u-sr-only');
+  });
+
+  it('gives a read-only editor a name but no hint', () => {
+    render(<SqlEditor ariaLabel="SQL query" readOnly value="" onChange={() => {}} />);
+    expect(box('SQL query')).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('renames the field without rebuilding the editor', () => {
+    const { container, rerender } = render(
+      <SqlEditor ariaLabel="Statement 1" value="" onChange={() => {}} />,
+    );
+    const dom = container.querySelector('.cm-editor');
+    rerender(<SqlEditor ariaLabel="Statement 2" value="" onChange={() => {}} />);
+    expect(box('Statement 2')).toBeInTheDocument();
+    expect(container.querySelector('.cm-editor')).toBe(dom);
   });
 });

@@ -275,6 +275,7 @@ describe('buildHelpMenuItems', () => {
     welcomeAvailable = false,
     tours: TourDef[] = [],
     pathname = '/queries',
+    characterShortcuts = true,
   ) =>
     buildHelpMenuItems({
       t,
@@ -285,9 +286,17 @@ describe('buildHelpMenuItems', () => {
       pathname,
       startTour,
       openWhatsNew,
+      characterShortcuts,
       openShortcuts: vi.fn(),
       openAssistant: vi.fn(),
     });
+
+  it('offers the shortcut list on a phone only to turn single keys back on', () => {
+    const entry = (on: boolean) =>
+      build(false, false, [], '/queries', on).find((item) => item?.key === 'shortcuts');
+    expect(entry(true)).toHaveProperty('className', 'hide-mobile');
+    expect(entry(false)).toHaveProperty('className', undefined);
+  });
 
   it('lists the entries in order', () => {
     expect(build(false).map((item) => item?.key)).toEqual(['whats-new', 'documentation', 'shortcuts']);
@@ -304,6 +313,13 @@ describe('buildHelpMenuItems', () => {
       'shortcuts',
       'assistant',
     ]);
+  });
+
+  it('shows the ? only while single-key shortcuts are on', () => {
+    const extra = (on: boolean) =>
+      build(false, false, [], '/queries', on).find((item) => item?.key === 'shortcuts');
+    expect(extra(true)).toHaveProperty('extra', expect.anything());
+    expect(extra(false)).toHaveProperty('extra', false);
   });
 
   it('lists the tours after the welcome card, the one of this page first', () => {

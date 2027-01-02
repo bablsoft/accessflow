@@ -4,6 +4,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useLocation, useNavigate, useSearchParams, type Location } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { apiConnectorKeys, listApiConnectors } from '@/api/apiConnectors';
@@ -57,6 +58,8 @@ const hasConnectorPreset = (location: Location) => !!connectorIdOf(location);
  */
 export default function ApiEditorPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('apiGov.editor.title'));
   const [searchParams] = useSearchParams();
   const resubmitId = searchParams.get('resubmit');
   const templateId = resubmitId ? null : searchParams.get('template');

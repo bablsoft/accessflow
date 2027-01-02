@@ -43,6 +43,9 @@ const themes: [string, Palette, Record<string, string>][] = [
   ['dark', darkPalette, dark],
 ];
 
+const SURFACES = ['--bg', '--bg-elev', '--bg-sunken', '--bg-hover', '--bg-active'];
+const SYNTAX = ['keyword', 'string', 'number', 'fn', 'comment', 'table', 'op'];
+
 describe.each(themes)('%s tokens', (_name, palette, vars) => {
   it('match palette.ts', () => {
     for (const [key, cssVar] of Object.entries(PALETTE_CSS_VARS)) {
@@ -50,12 +53,35 @@ describe.each(themes)('%s tokens', (_name, palette, vars) => {
     }
   });
 
-  it('keep every text tier at WCAG AA on both surfaces', () => {
+  it('keep every text tier at WCAG AA on every surface', () => {
     for (const tier of ['--fg', '--fg-muted', '--fg-subtle', '--fg-faint']) {
-      for (const surface of ['--bg', '--bg-elev']) {
+      for (const surface of SURFACES) {
         const ratio = contrast(vars[tier] as string, vars[surface] as string);
         expect(ratio, `${tier} on ${surface}`).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it('keep the risk and warning colours at WCAG AA on every surface', () => {
+    for (const colour of ['--risk-low', '--risk-med', '--risk-high', '--risk-crit', '--status-warn']) {
+      for (const surface of SURFACES) {
+        const ratio = contrast(vars[colour] as string, vars[surface] as string);
+        expect(ratio, `${colour} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keep the SQL syntax colours at WCAG AA on the code surface', () => {
+    for (const name of SYNTAX) {
+      const ratio = contrast(vars[`--sql-${name}`] as string, vars['--bg-code'] as string);
+      expect(ratio, `--sql-${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keep the outline of a form control visible (WCAG 1.4.11)', () => {
+    for (const surface of ['--bg', '--bg-elev']) {
+      const ratio = contrast(vars['--border-control'] as string, vars[surface] as string);
+      expect(ratio, `on ${surface}`).toBeGreaterThanOrEqual(3);
     }
   });
 

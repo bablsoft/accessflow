@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
 import { LogoMark } from '@/components/common/LogoMark';
 import { APP_VERSION } from '@/config/version';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import './auth-layout.css';
 
 interface AuthLayoutProps {
-  title: ReactNode;
+  /** The heading, and the name of the browser tab. */
+  title: string;
   subtitle?: ReactNode;
   /** The wider column, for forms with more than a couple of fields. */
   wide?: boolean;
@@ -22,6 +24,7 @@ export function AuthLayout({
   title, subtitle, wide = false, languageSwitcher = false, footer, children,
 }: AuthLayoutProps) {
   const { t } = useTranslation();
+  useDocumentTitle(title);
   return (
     <main className="af-auth">
       <div className={wide ? 'af-auth-column af-auth-column--wide' : 'af-auth-column'}>

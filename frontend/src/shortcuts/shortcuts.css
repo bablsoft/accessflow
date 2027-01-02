@@ -48,3 +48,19 @@
   font-size: var(--text-2xs);
   color: var(--fg-muted);
 }
+.af-shortcuts-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+.af-shortcuts-switch label {
+  font-weight: 600;
+}
+.af-shortcuts-switch-hint {
+  color: var(--fg-muted);
+}

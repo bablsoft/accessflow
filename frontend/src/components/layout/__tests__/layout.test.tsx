@@ -395,6 +395,7 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>,
     );
     expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(document.title).toMatch(/.+ · AccessFlow$/);
 
     fireEvent.click(screen.getByRole('button'));
     expect(screen.getByRole('alert')).toBeInTheDocument();

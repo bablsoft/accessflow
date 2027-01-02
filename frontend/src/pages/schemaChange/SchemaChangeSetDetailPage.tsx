@@ -245,6 +245,7 @@ export default function SchemaChangeSetDetailPage() {
   return (
     <Page>
       <PageHeader
+        documentTitle={set.name}
         title={
           <span className="u-inline-flex u-gap-2 u-items-center">
             {set.name}

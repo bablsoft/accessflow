@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { createPostgresDatasource, deleteDatasource, loginViaApi } from '../helpers/datasources';
+import {
+  createPostgresDatasource,
+  createUserViaApi,
+  deleteDatasource,
+  loginViaApi,
+} from '../helpers/datasources';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, login } from '../helpers/login';
 import { openEditorOnDatasource } from '../helpers/ui';
 
@@ -23,6 +28,48 @@ test.describe('keyboard shortcuts (#1478)', () => {
     await page.keyboard.press('q');
     await expect(page).toHaveURL(/\/queries$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Query history' })).toBeVisible();
+  });
+
+  test('single-key shortcuts can be turned off, for good, and on again', async ({ page, request }) => {
+    // A user of its own: the choice is kept on the server and would reach the other specs.
+    const token = await loginViaApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const email = `shortcuts-${Date.now()}@accessflow.test`;
+    const password = 'ShortcutsPass!123';
+    await createUserViaApi(request, token, { email, password, display_name: 'Shortcuts', role: 'ANALYST' });
+    const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    const toggle = sheet.getByRole('switch', { name: 'Single-key shortcuts' });
+    const openFromMenu = async () => {
+      await page.getByRole('button', { name: 'Help and tours' }).click();
+      await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+      await expect(toggle).toBeVisible();
+    };
+
+    await login(page, email, password);
+    await openFromMenu();
+    await expect(sheet.getByText('Go to the query history')).toBeVisible();
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/me/preferences') && r.request().method() === 'PATCH',
+    );
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(sheet.getByText('Go to the query history')).toHaveCount(0);
+    await expect(sheet.getByText('Open or close search')).toBeVisible();
+    expect((await saved).ok()).toBe(true);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const before = page.url();
+    for (const key of ['?', '/', 'g', 'q']) await page.keyboard.press(key);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(page.url()).toBe(before);
+
+    await openFromMenu();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ant-modal-wrap:not([style*="display: none"])')).toHaveCount(0);
+    await page.keyboard.press('?');
+    await expect(sheet).toBeVisible();
   });
 
   test('? typed in the SQL editor is text, and the sheet lists the editor keys', async ({

@@ -554,6 +554,7 @@ export function QueryDetailPage() {
     <Page>
       <PageHeader
         breadcrumbs={[t('queries.detail.breadcrumb_queries'), query.id]}
+        documentTitle={t('queries.detail.document_title', { id: query.id.slice(0, 8) })}
         title={
           <span className="u-inline-flex u-items-center u-gap-3">
             <span className="mono">{query.id}</span>

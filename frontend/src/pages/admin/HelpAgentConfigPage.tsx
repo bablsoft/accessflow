@@ -14,6 +14,7 @@ import {
 import { ApiOutlined, CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -47,6 +48,8 @@ interface HelpAgentFormValues {
 
 export function HelpAgentConfigPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.help_agent.title'));
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<HelpAgentFormValues>();

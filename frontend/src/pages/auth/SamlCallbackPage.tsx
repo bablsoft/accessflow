@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { exchangeSamlCode } from '@/api/auth';
 import { useAuthStore } from '@/store/authStore';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { homePathForUser } from '@/utils/homePath';
 import { apiErrorTraceId, authErrorMessage } from '@/utils/apiErrors';
 import { TraceIdFooter } from '@/components/common/TraceIdFooter';
@@ -28,6 +29,9 @@ export function SamlCallbackPage() {
   const setSession = useAuthStore((s) => s.setSession);
   const [error, setError] = useState<{ message: string; traceId?: string } | null>(null);
   const exchangedRef = useRef(false);
+  useDocumentTitle(
+    error ? t('auth.saml_callback.error_title') : t('auth.saml_callback.exchanging'),
+  );
 
   const code = params.get('code');
   const errorParam = params.get('error');

@@ -15,6 +15,7 @@ import type { ListKey } from '@/types/api';
 export type SyncedPreferences = Pick<
   PreferencesState,
   | 'theme'
+  | 'characterShortcuts'
   | 'sidebarCollapsed'
   | 'navExpandedSubgroups'
   | 'navPinned'
@@ -98,6 +99,12 @@ export const SYNCED_KEYS: readonly SyncedKey[] = [
     fields: ['theme'],
     select: (s) => s.theme,
     parse: (value) => (includes(THEMES, value) ? { theme: value } : null),
+  },
+  {
+    key: 'ui.character_shortcuts',
+    fields: ['characterShortcuts'],
+    select: (s) => s.characterShortcuts,
+    parse: (value) => (isBoolean(value) ? { characterShortcuts: value } : null),
   },
   {
     key: 'nav.sidebar',

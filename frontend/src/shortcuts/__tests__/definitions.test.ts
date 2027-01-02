@@ -5,6 +5,7 @@ import {
   matches,
   SHORTCUT_DEFINITIONS,
   shortcutHint,
+  withoutCharacters,
   type ShortcutKeys,
 } from '../definitions';
 
@@ -118,5 +119,19 @@ describe('formatKeys', () => {
   it('gives a button the hint of its shortcut', () => {
     expect(shortcutHint('editor.submit', true)).toBe('⌘↵');
     expect(shortcutHint('editor.submit', false)).toBe('Ctrl+↵');
+  });
+});
+
+describe('withoutCharacters', () => {
+  it.each<[ShortcutKeys, string[] | null]>([
+    [{ key: 'j', aliases: ['ArrowDown'] }, ['↓']],
+    [{ key: 'Enter' }, ['Enter']],
+    [{ key: 'k', mod: true }, ['⌘K']],
+    [{ key: 'Enter', alt: true }, ['⌥↵']],
+    [{ key: '?' }, null],
+    [{ sequence: ['g', 'd'] }, null],
+  ])('leaves of %j what is not a lone character', (keys, left) => {
+    const rest = withoutCharacters(keys);
+    expect(rest && formatKeys(rest, true)).toEqual(left);
   });
 });

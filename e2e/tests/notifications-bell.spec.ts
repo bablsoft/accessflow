@@ -590,10 +590,12 @@ test.describe('notification bell — keyboard', () => {
       timeout: 15_000,
     });
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
-    await expect(bell).toBeFocused();
+    // Opening a row goes to another page, and the focus goes with it (#1513).
+    await expect(page.locator('#main-content')).toBeFocused();
 
     // Space opens a row as well. Tabbing back out past the bell would have closed the panel;
     // Shift+Tab from the first control returns to the bell and leaves it open.
+    await bell.focus();
     await page.keyboard.press('Enter');
     await expect(bell).toHaveAttribute('aria-expanded', 'true');
     await expect(rows.first()).toBeVisible();
