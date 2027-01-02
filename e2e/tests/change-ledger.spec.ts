@@ -216,8 +216,9 @@ test.describe.serial('data change ledger (#1656)', () => {
     const filter = page.getByRole('combobox', { name: 'Action', exact: true });
     for (const action of ['CHANGE_LEDGER_SETTINGS_UPDATED', 'DATA_CHANGE_VALUES_PURGED']) {
       await pickSelectOption(page, filter, action);
-      await expect(rows).toHaveCount(1);
+      // The text first: the previous row stays on screen while the next ones load.
       await expect(rows.getByText(action, { exact: true })).toBeVisible();
+      await expect(rows).toHaveCount(1);
     }
   });
 });

@@ -421,6 +421,8 @@ export function AuditLogPage() {
           value={values.action ?? 'all'}
           onChange={(v) => set({ action: v === 'all' ? null : v })}
           className="u-w-md"
+          // Wide enough to tell CHANGE_LEDGER_SETTINGS_UPDATED from …_UPDATE_REVERTED.
+          popupMatchSelectWidth={400}
           showSearch={{ optionFilterProp: 'label' }}
           options={[
             { value: 'all', label: t('admin.audit.filter_all_actions') },

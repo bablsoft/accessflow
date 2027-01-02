@@ -635,7 +635,7 @@ immediately.
 - `SavedViewsPicker` saves the filters, sort and hidden columns under a name (#1507, see [Saved views](#saved-views-1507)). A link such as `?actor_id=…` wins over the default view
 - Row click opens `AuditDetailDrawer` with full metadata JSON
 - The action filter includes the data-budget actions (#942): `QUERY_DATA_BUDGET_ENFORCED` and `DATA_BUDGET_CREATED` / `_UPDATED` / `_DELETED`
-- It also includes the data change ledger actions (#1689): `CHANGE_LEDGER_SETTINGS_UPDATED` / `_UPDATE_REVERTED` and `DATA_CHANGE_VALUES_READ` / `_PURGED` / `_PURGE_REVERTED`
+- The action filter includes the data change ledger actions (#1689): `CHANGE_LEDGER_SETTINGS_UPDATED` / `_UPDATE_REVERTED` and `DATA_CHANGE_VALUES_READ` / `_PURGED` / `_PURGE_REVERTED`
 - **Verify chain** button in the page header calls `GET /api/v1/admin/audit-log/verify` and renders an inline dismissible alert with the outcome (`Chain valid` + rows-checked count on success; `Chain invalid` with `first_bad_row_id` / `first_bad_reason` when tampering is detected)
 
 ### AuditorDashboardPage *(AUDITOR or ADMIN)* — AF-459
