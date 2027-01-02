@@ -5269,13 +5269,13 @@
     },
     "data_change_unrecorded_reason": {
       "UNSUPPORTED_STATEMENT": "It involves more than one table, WITH, LIMIT or a MySQL or MariaDB view, so the changed rows cannot be named",
-      "UNSTABLE_ROWS": "Its WHERE can pick different rows each time it is evaluated, and the table has no primary key to tell them by",
+      "UNSTABLE_ROWS": "Its WHERE can pick different rows each time it is evaluated, and the table has no primary key that identifies every row",
       "NO_TRANSACTIONS": "Its table cannot roll a change back, because its storage engine has no transactions",
       "UPSERT": "An INSERT that updates existing rows, REPLACE and MERGE cannot be recorded",
       "REQUEST_GROUP": "Changes made by request groups are not recorded yet",
       "TOO_MANY_ROWS": "It changed more rows than the row limit allows",
       "TOO_LARGE": "The changed values were too large",
-      "ROWS_DIFFER": "The changed rows did not match the rows read before the change",
+      "ROWS_DIFFER": "The changed rows could not be matched to the rows read before the change",
       "READ_FAILED": "The database refused to read the rows"
     },
     "configuration_severity": {

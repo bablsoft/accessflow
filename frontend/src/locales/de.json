@@ -5231,13 +5231,13 @@
     },
     "data_change_unrecorded_reason": {
       "UNSUPPORTED_STATEMENT": "Die Anweisung verwendet mehrere Tabellen, WITH, LIMIT oder eine View in MySQL oder MariaDB, daher lassen sich die geänderten Zeilen nicht bestimmen",
-      "UNSTABLE_ROWS": "Ihr WHERE kann bei jeder Auswertung andere Zeilen auswählen, und die Tabelle hat keinen Primärschlüssel, der sie bestimmt",
+      "UNSTABLE_ROWS": "Ihr WHERE kann bei jeder Auswertung andere Zeilen auswählen, und die Tabelle hat keinen Primärschlüssel, der alle Zeilen abdeckt und sie bestimmt",
       "NO_TRANSACTIONS": "Ihre Tabelle kann eine Änderung nicht zurückrollen, weil die Storage-Engine keine Transaktionen kennt",
       "UPSERT": "Ein INSERT, das vorhandene Zeilen ändert, REPLACE und MERGE können nicht aufgezeichnet werden",
       "REQUEST_GROUP": "Änderungen durch Anfragegruppen werden noch nicht aufgezeichnet",
       "TOO_MANY_ROWS": "Es wurden mehr Zeilen geändert, als das Zeilenlimit erlaubt",
       "TOO_LARGE": "Die geänderten Werte waren zu groß",
-      "ROWS_DIFFER": "Die geänderten Zeilen stimmten nicht mit den vorher gelesenen Zeilen überein",
+      "ROWS_DIFFER": "Die geänderten Zeilen ließen sich den vorher gelesenen Zeilen nicht zuordnen",
       "READ_FAILED": "Die Datenbank hat das Lesen der Zeilen verweigert"
     },
     "configuration_severity": {

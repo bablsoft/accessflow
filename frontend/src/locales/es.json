@@ -5231,13 +5231,13 @@
     },
     "data_change_unrecorded_reason": {
       "UNSUPPORTED_STATEMENT": "Usa más de una tabla, WITH, LIMIT o una vista de MySQL o MariaDB, por lo que no se pueden identificar las filas modificadas",
-      "UNSTABLE_ROWS": "Su WHERE puede elegir filas distintas cada vez que se evalúa y la tabla no tiene una clave primaria que las identifique",
+      "UNSTABLE_ROWS": "Su WHERE puede elegir filas distintas cada vez que se evalúa y la tabla no tiene una clave primaria que cubra todas las filas y las identifique",
       "NO_TRANSACTIONS": "Su tabla no puede revertir un cambio porque el motor de almacenamiento no tiene transacciones",
       "UPSERT": "Un INSERT que actualiza filas existentes, REPLACE y MERGE no se pueden registrar",
       "REQUEST_GROUP": "Los cambios de los grupos de solicitudes aún no se registran",
       "TOO_MANY_ROWS": "Modificó más filas de las que permite el límite de filas",
       "TOO_LARGE": "Los valores modificados eran demasiado grandes",
-      "ROWS_DIFFER": "Las filas modificadas no coincidían con las leídas antes del cambio",
+      "ROWS_DIFFER": "Las filas modificadas no se pudieron emparejar con las leídas antes del cambio",
       "READ_FAILED": "La base de datos rechazó la lectura de las filas"
     },
     "configuration_severity": {
