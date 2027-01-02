@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -65,11 +66,18 @@ sealed interface DataChangePlan {
      *                       a variable or advances a sequence, functions aside
      * @param valueFunctions the functions those call: one with a side effect can change what the
      *                       WHERE reads for the next row, which is up to the database as well
+     * @param plainlyReads   the columns that the WHERE of a DELETE compares, when that is all it does
+     *                       and the statement has nothing but a table and a WHERE; empty otherwise
      */
     record Recordable(DataChangeOperation operation, Table table, List<String> updatedColumns,
                       String read, boolean stableWhere, Set<String> whereFunctions,
-                      boolean quietValues, Set<String> valueFunctions,
+                      boolean quietValues, Set<String> valueFunctions, Optional<Set<String>> plainlyReads,
                       Statement statement) implements DataChangePlan {
+
+        /** The read, with {@code moreColumns} after those of the table. */
+        String read(String moreColumns) {
+            return "SELECT *" + moreColumns + read.substring("SELECT *".length());
+        }
 
         /** The table as written, without its alias. */
         String tableName() {
@@ -225,7 +233,15 @@ sealed interface DataChangePlan {
         var values = RowSelectionStability.ofComputed(computed);
         var read = "SELECT * FROM " + table + (where == null ? "" : " WHERE " + where);
         return new Recordable(operation, table, updatedColumns, read, stability.stable(),
-                stability.functions(), values.stable(), values.functions(), statement);
+                stability.functions(), values.stable(), values.functions(),
+                isBareDelete(table, where, statement) && stability.functions().isEmpty()
+                        ? PlainCondition.columnsOf(where) : Optional.empty(), statement);
+    }
+
+    /** By its text, so that a clause nobody thought of counts as more than that. */
+    private static boolean isBareDelete(Table table, Expression where, Statement statement) {
+        return statement.toString().equals(
+                "DELETE FROM " + table + (where == null ? "" : " WHERE " + where));
     }
 
     private static void addReturned(List<Expression> computed, ReturningClause returning) {

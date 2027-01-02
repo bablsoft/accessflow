@@ -4238,8 +4238,9 @@ looked at statement by statement, whatever it starts with:
    (`DataChangePlan.Recordable.onKeys`), so it changes exactly the rows that are recorded. If it does
    not change all of them it is `ROWS_DIFFER`. Without a primary key such a statement is
    `UNSTABLE_ROWS`.
-3. The same rows are read again by primary key ([how](#change-ledger-read-back)). Rows of a `DELETE`
-   must be gone.
+3. The same rows are read again by primary key ([how](#change-ledger-read-back)), and each one must be
+   found after an `UPDATE` and none after a `DELETE`. On MariaDB the read after a `DELETE` is sometimes
+   left out ([when](#change-ledger-deleted)).
 4. `prepare` stores the change set in its own AccessFlow transaction as `PENDING`; the customer
    transaction commits; `confirm` marks the set `COMMITTED`.
 
@@ -4323,10 +4324,67 @@ already locked: a server that looks at the whole table to find them would lock a
 `DELETE` the read takes no lock. A transaction always sees its own deletes, and with the rows gone a lock
 would only hold their neighbours.
 
+<a id="change-ledger-deleted"></a>**When a `DELETE` is checked by its count (#1931).** The read after a
+`DELETE` is there because an equal count does not prove equal rows. But a plain read takes the
+transaction's snapshot, and a MariaDB server with `innodb_snapshot_isolation` (on by default in recent
+versions, 12.2 for one) then fails any later statement of the batch that meets a row someone else has
+changed since (error 1020, *Record has changed since last read*). So with that setting on,
+`DataChangeTableReader.looksForDeletedRows` leaves the read out where the count does prove the rows. The
+rows read are locked, so nobody else can change them. If each of them also still meets the `WHERE` when
+its turn comes, each is deleted, and an equal count leaves room for no other row. That holds when:
+
+- the statement is `DELETE FROM table WHERE …` and nothing more. `DELETE IGNORE` skips a row it cannot
+  delete, and `FOR PORTION OF` puts the rest of the row back;
+- the `WHERE` only compares columns and constants (`PlainCondition`, a list of what is allowed:
+  comparisons, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, `AND`, `OR`, `NOT`). Anything else, a function, a
+  variable, a cast or a calculation, can depend on the clock or a session setting, which a trigger can
+  change while the statement runs;
+- every column it names is one of the table's that keeps its value in the meantime. Those that may not:
+  one in a foreign key with `ON DELETE SET NULL`, or `ON UPDATE CASCADE` or `SET NULL`, because a
+  cascade can come back to the table; a generated column, which can depend on one; a `TIMESTAMP` or a
+  `TIME`, which the server converts with the time zone or the clock.
+
+No trigger can put a row back: MariaDB refuses one that changes the table being deleted from. In every
+other case the read stays, and with the setting on, so does error 1020 for a later statement of the batch:
+the execution fails and is rolled back, and nothing wrong is recorded. An `UPDATE` is not affected, as a
+read that locks takes no snapshot.
+
+<a id="change-ledger-keys"></a>**What a key is compared as (#1931).** The value that is sent must equal the
+stored one, or the row is not found again. `DataChangeTableReader.readKey` therefore does not always use
+the Java type that the driver suggests. On PostgreSQL:
+
+| Key column | Sent as |
+|---|---|
+| most types | its text, without a type, like a literal |
+| a type JDBC does not know (`uuid`, `regclass`, a composite type), except `interval` | the driver's own object, which carries the name of the type |
+
+On MySQL and MariaDB:
+
+| Key column | Sent as |
+|---|---|
+| `FLOAT` | a `DOUBLE`, which both reads select as `` `key` + 0e0 ``. The server prints a `FLOAT` with six digits, so its text neither equals the value nor tells two close ones apart |
+| `BIT` | a number; bytes would be compared as text |
+| `DATE`, `TIME`, `DATETIME`, `TIMESTAMP` | its text. `java.sql.Time` has no microseconds and ends at 24 hours, and `java.sql.Date` skips days in 1582 |
+| anything else | the driver's value |
+
+When the clock is set back, a `TIMESTAMP` in the repeated hour has the same text as the one an hour
+earlier, and the server takes the text for the earlier one. Where rows are changed or recorded by their
+key, in an `UPDATE` or a statement that runs on its keys, the reads ask the server whether the text means
+the stored value. If it does not, the key would stand for another row, and the statement is `ROWS_DIFFER`
+before it runs. Any other `DELETE` only looks for the key afterwards and goes ahead. If the row an hour
+earlier is still there, it is taken for the deleted one, and the statement is `ROWS_DIFFER`.
+What this cannot notice is a trigger or a cascade that makes the `DELETE` keep a row with such a key.
+
+A row that is still not found after an `UPDATE` makes the statement `ROWS_DIFFER`, so an entry that says
+`RECORDED` has the values after of every row. That happens when a trigger, or `ON UPDATE
+CURRENT_TIMESTAMP`, changes the key, and when two rows share one: the primary key of a PostgreSQL table
+does not cover the tables that inherit from it.
+
 **What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
 whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
 affected-row count and the reason, but no values; a savepoint taken before each statement keeps a
-failed read from failing the transaction (`READ_FAILED`).
+failed read from failing the transaction (`READ_FAILED`). Some errors end the whole transaction on the
+server, a deadlock for example, and the savepoint with it. Then the execution fails, with that error.
 
 | `unrecorded_reason` | When |
 |---|---|
@@ -4335,7 +4393,7 @@ failed read from failing the transaction (`READ_FAILED`).
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
-| `ROWS_DIFFER` | the affected-row count differs from the rows read, or a deleted row is still there: a row that appeared in between, or a trigger that skipped or restored some |
+| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
 | `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
 

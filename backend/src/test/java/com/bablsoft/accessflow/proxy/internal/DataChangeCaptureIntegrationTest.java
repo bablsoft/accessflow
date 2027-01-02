@@ -75,7 +75,8 @@ class DataChangeCaptureIntegrationTest {
     private static final long MAX_BYTES = 1_000_000;
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0");
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0")
+            .withCommand("--log-bin-trust-function-creators=1");
     static final MySQLContainer MARIADB = new MySQLContainer(
             DockerImageName.parse("mariadb:11.4").asCompatibleSubstituteFor("mysql"));
 
@@ -731,6 +732,414 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** MariaDB 12 has the setting on by default: it refuses a row that changed after the snapshot. */
+    private static void refuseRowsNewerThanTheSnapshot(DbType type, Connection connection) throws SQLException {
+        if (type == DbType.MARIADB) {
+            execute(connection, "SET SESSION innodb_snapshot_isolation = ON");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL, true", "MYSQL, true", "MARIADB, true", "POSTGRESQL, false", "MYSQL, false",
+            "MARIADB, false"})
+    void aRowSomeoneElseChangesAfterARecordedDeleteCanStillBeUpdated(DbType type, boolean rejectUnrecordable)
+            throws SQLException {
+        try (var connection = connectWithUsers(type); var other = connect(type)) {
+            refuseRowsNewerThanTheSnapshot(type, connection);
+            var capture = capture(10, rejectUnrecordable);
+            capture.run(connection, sql("DELETE FROM users WHERE id = 1"), 0);
+            execute(other, "UPDATE users SET age = 99 WHERE id = 2");
+            capture.run(connection, sql("UPDATE users SET email = 'bo@example.com' WHERE id = 2"), 1);
+            capture.commit(connection);
+
+            var changes = recorder.prepared.getFirst().changes();
+            assertThat(changes).extracting(DataChange::afterState)
+                    .containsExactly(DataChangeAfterState.DELETED, DataChangeAfterState.RECORDED);
+            assertThat(changes.getLast().rows()).containsExactly(
+                    row(Arrays.asList("2", null, "99"), List.of("2", "bo@example.com", "99"), 1));
+        }
+    }
+
+    /**
+     * A DELETE that removes as many rows as it picked at first, and keeps one of those: row 2. What a
+     * trigger or a cascade does to one row changes what the WHERE picks next.
+     */
+    private enum MovingDelete {
+        ITS_OWN_FOREIGN_KEY("id = 1 OR parent = 1 AND kind = 'a' OR parent IS NULL AND kind = 'b'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "FOREIGN KEY (parent) REFERENCES moving (id) ON DELETE SET NULL)",
+                "INSERT INTO moving VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')"),
+        A_GENERATED_COLUMN("id = 1 OR doubled = 2 AND kind = 'a' OR doubled IS NULL AND kind = 'b'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "doubled INT AS (parent * 2) VIRTUAL, "
+                        + "FOREIGN KEY (parent) REFERENCES moving (id) ON DELETE SET NULL)",
+                "INSERT INTO moving (id, parent, kind) VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')"),
+        A_TRIGGER_ON_THE_PARENT("id > 0 AND parent = 1 AND kind = 'a' OR parent = 2 AND kind = 'b'",
+                "CREATE TABLE parents (id INT PRIMARY KEY)", "INSERT INTO parents VALUES (1)",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "FOREIGN KEY (parent) REFERENCES parents (id) ON UPDATE CASCADE)",
+                "INSERT INTO moving VALUES (1, 1, 'a'), (2, 1, 'a'), (3, 1, 'b')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW UPDATE parents SET id = 2 WHERE id = 1"),
+        A_TRIGGER_AND_A_VARIABLE("parent = @moving",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT)",
+                "INSERT INTO moving VALUES (1, 1), (2, 1), (3, 2)",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET @moving = 2",
+                "SET @moving = 1"),
+        A_TRIGGER_AND_THE_TIME_ZONE("seen BETWEEN '2026-01-01 12:00:00' AND '2026-01-01 12:30:00'",
+                "SET SESSION time_zone = '+00:00'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIMESTAMP NULL)",
+                "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
+                        + "(3, '2026-01-01 07:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'"),
+        A_TRIGGER_AND_THE_CLOCK("due = seen",
+                "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIME, due DATETIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00', '2026-01-01 10:00:00'), "
+                        + "(2, '10:00:00', '2026-01-01 10:00:00'), (3, '10:00:00', '2026-01-02 10:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000"),
+        A_TRIGGER_AND_A_CAST("due = CAST(seen AS TIME)",
+                "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen VARCHAR(10), due DATETIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00', '2026-01-01 10:00:00'), "
+                        + "(2, '10:00:00', '2026-01-01 10:00:00'), (3, '10:00:00', '2026-01-02 10:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000"),
+        A_COLUMN_IN_ANOTHER_CASE("`χσ` BETWEEN '2026-01-01 12:00:00' AND '2026-01-01 12:30:00'",
+                "SET SESSION time_zone = '+00:00'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, `ΧΣ` TIMESTAMP NULL)",
+                "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
+                        + "(3, '2026-01-01 07:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'");
+
+        private final String where;
+        private final String[] setup;
+
+        MovingDelete(String where, String... setup) {
+            this.where = where;
+            this.setup = setup;
+        }
+
+        void prepare(Connection connection) throws SQLException {
+            execute(connection, "SET FOREIGN_KEY_CHECKS = 0", "DROP TABLE IF EXISTS moving, parents",
+                    "SET FOREIGN_KEY_CHECKS = 1");
+            execute(connection, setup);
+            connection.setAutoCommit(false);
+        }
+    }
+
+    /** The count is that of the rows read, so only looking for them shows it. */
+    @ParameterizedTest
+    @EnumSource(MovingDelete.class)
+    void aDeleteThatMovesItsOwnWhereIsNotRecordedWithARowItKept(MovingDelete moving) throws SQLException {
+        for (var type : List.of(DbType.MYSQL, DbType.MARIADB)) {
+            try (var connection = connect(type)) {
+                moving.prepare(connection);
+                refuseRowsNewerThanTheSnapshot(type, connection);
+                recorder.prepared.clear();
+                var capture = capture(10, false);
+                assertThat(capture.run(connection, sql("DELETE FROM moving WHERE " + moving.where), 0))
+                        .as("%s", type).isEqualTo(2);
+                capture.commit(connection);
+
+                assertThat(count(connection, "moving WHERE id = 2")).as("the row it kept, %s", type).isEqualTo(1);
+                assertThat(unrecorded().reason()).as("%s", type).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            }
+        }
+    }
+
+    /** MariaDB cuts the period out of the row and puts the rest back. */
+    @Test
+    void aDeleteOfPartOfARowIsNotRecordedAsDeletingIt() throws SQLException {
+        try (var connection = connect(DbType.MARIADB)) {
+            execute(connection, "DROP TABLE IF EXISTS booked",
+                    "CREATE TABLE booked (id INT PRIMARY KEY, since DATE, until DATE, PERIOD FOR span (since, until))",
+                    "INSERT INTO booked VALUES (1, '2026-01-01', '2026-12-31')");
+            connection.setAutoCommit(false);
+            refuseRowsNewerThanTheSnapshot(DbType.MARIADB, connection);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("DELETE FROM booked "
+                    + "FOR PORTION OF span FROM '2026-03-01' TO '2027-01-01' WHERE id = 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    /** What the catalog shows such a user of a foreign key is less: the referenced table has no name. */
+    @Test
+    void aUserWithoutRightsOnTheParentTableCanDelete() throws SQLException {
+        try (var admin = connect(DbType.MARIADB);
+             var root = DriverManager.getConnection("jdbc:mariadb:"
+                     + MARIADB.getJdbcUrl().substring("jdbc:mysql:".length()), "root", MARIADB.getPassword())) {
+            execute(admin, "DROP TABLE IF EXISTS orders, customers", "CREATE TABLE customers (id INT PRIMARY KEY)",
+                    "CREATE TABLE orders (id INT PRIMARY KEY, customer INT, "
+                            + "FOREIGN KEY (customer) REFERENCES customers (id) ON DELETE SET NULL)",
+                    "INSERT INTO customers VALUES (1)", "INSERT INTO orders VALUES (1, 1), (2, 1), (3, 1)");
+            execute(root, "CREATE OR REPLACE USER clerk IDENTIFIED BY 'clerk'",
+                    "GRANT SELECT, DELETE, UPDATE ON " + MARIADB.getDatabaseName() + ".orders TO clerk");
+            var reads = new ArrayList<String>();
+            try (var clerk = DriverManager.getConnection("jdbc:mariadb:"
+                    + MARIADB.getJdbcUrl().substring("jdbc:mysql:".length()), "clerk", "clerk")) {
+                clerk.setAutoCommit(false);
+                refuseRowsNewerThanTheSnapshot(DbType.MARIADB, clerk);
+                var capture = capture(10, true);
+                var watched = onPrepare(clerk, prepared -> {
+                    if (prepared.contains(" = ?)")) {
+                        reads.add(prepared);
+                    }
+                });
+                capture.run(watched, sql("DELETE FROM orders WHERE id = 1"), 0);
+                assertThat(reads).as("the count proves it").isEmpty();
+                capture.run(watched, sql("DELETE FROM orders WHERE customer = 1 AND id = 2"), 1);
+                assertThat(reads).as("a cascade can change what this reads").hasSize(1);
+                capture.commit(clerk);
+            }
+            assertThat(recorder.prepared.getFirst().changes()).hasSize(2);
+            assertThat(count(admin, "orders")).isEqualTo(1);
+        }
+    }
+
+    /** When the clock is set back, two instants have the same text, and the server takes the first. */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aTimestampKeyThatLooksLikeAnotherIsNotTakenForIt(DbType type, String scheme) throws SQLException {
+        try (var connection = connect(type, scheme)) {
+            execute(connection, "DROP TABLE IF EXISTS events", "SET time_zone = '+00:00'",
+                    "CREATE TABLE events (at TIMESTAMP PRIMARY KEY, n INT, note INT)",
+                    "INSERT INTO events VALUES ('2026-10-25 00:30:00', 10, 0), ('2026-10-25 01:30:00', 20, 0)",
+                    "SET time_zone = 'Europe/Berlin'");
+            connection.setAutoCommit(false);
+            for (var statement : List.of("UPDATE events SET note = 1 WHERE n = 20",
+                    "UPDATE events SET note = 1 WHERE n IN (SELECT 20 FROM (SELECT 1) x)",
+                    "DELETE FROM events WHERE n IN (SELECT 20 FROM (SELECT 1) x)")) {
+                assertThatThrownBy(() -> capture(10, true).run(connection, sql(statement), 0))
+                        .as(statement).hasMessage("error.data_change.rows_differ");
+                connection.rollback();
+            }
+            var capture = capture(10, true);
+            capture.run(connection, sql("UPDATE events SET note = 1 WHERE n = 10"), 0);
+            capture.commit(connection);
+            assertThat(recorded().rows()).containsExactly(row(List.of("2026-10-25 02:30:00", "10", "0"),
+                    List.of("2026-10-25 02:30:00", "10", "1"), 2));
+
+            // Both are gone, whichever of them the text stands for.
+            var purge = capture(10, true);
+            purge.run(connection, sql("DELETE FROM events WHERE at < '2026-12-01'"), 0);
+            purge.commit(connection);
+            assertThat(recorder.prepared.getLast().changes().getFirst().rows()).hasSize(2);
+        }
+    }
+
+    /** One row is kept and one that was not read is deleted, so the count is the same. */
+    @ParameterizedTest
+    @EnumSource(names = {"MYSQL", "MARIADB"})
+    void aDeleteThatSkipsARowItCannotDeleteIsNotRecorded(DbType type) throws SQLException {
+        try (var connection = connect(type); var other = connect(type)) {
+            execute(connection, "DROP TABLE IF EXISTS held, holder", "CREATE TABLE holder (id INT PRIMARY KEY)",
+                    "CREATE TABLE held (holder_id INT, FOREIGN KEY (holder_id) REFERENCES holder (id))",
+                    "INSERT INTO holder VALUES (1), (2)", "INSERT INTO held VALUES (1)");
+            connection.setAutoCommit(false);
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            var anotherAppears = onPrepare(connection, prepared -> {
+                if (prepared.startsWith("DELETE")) {
+                    execute(other, "INSERT INTO holder VALUES (3)");
+                }
+            });
+
+            assertThatThrownBy(() -> capture(10, true).run(anotherAppears, sql("DELETE IGNORE FROM holder"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, sql("DELETE IGNORE FROM holder"), 0)).isEqualTo(2);
+            capture.commit(connection);
+            assertThat(count(connection, "holder")).isEqualTo(1);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+        }
+    }
+
+    private static final String MYSQL_KEYS = """
+            FLOAT | 0.1, 2, 16777216, 16777200, 1e30
+            FLOAT(10, 3) | 0.1, 2.125
+            DOUBLE | 0.1, 0.30000000000000004, 1e300
+            BIT(1) | b'0', b'1'
+            BIT(8) | b'0', b'1100001'
+            BIT(16) | 1, 257, 65535
+            BIT(64) | 5, 18446744073709551615
+            TIME(6) | '12:00:00', '12:00:00.123456', '-01:00:00', '100:00:00'
+            DATE | '2026-01-02', '1582-10-10'
+            DATETIME(6) | '2026-01-02 03:04:05.123456', '2026-03-29 02:30:00'
+            TIMESTAMP(6) | '2026-01-02 03:04:05.123456', '2026-07-01 00:00:00'
+            YEAR | 2024
+            TINYINT(1) | 5, -1
+            BIGINT UNSIGNED | 18446744073709551615, 18446744073709551614
+            DECIMAL(40, 10) | 12345678901234567890.1234567891
+            BINARY(4) | x'DEADBEEF', x'00'
+            VARCHAR(20) | 'a', 'x''y'
+            ENUM('a', 'b') | 'a', 'b'
+            """;
+    private static final String POSTGRES_KEYS = """
+            real | 0.1, 16777216, 16777218, 'NaN'
+            float8 | 0.1, 0.30000000000000004, 'Infinity'
+            bit(1) | B'0', B'1'
+            bit(3) | B'101'
+            varbit | B'1011'
+            time | '12:00:00', '12:00:00.123456', '24:00:00'
+            timetz | '12:00:00.123456+02', '12:00:00+05:30'
+            timestamp | '2026-01-02 03:04:05.123456', 'infinity', '0044-03-15 BC'
+            timestamptz | '2026-01-02 03:04:05.123456+00'
+            date | '2026-01-02', 'infinity', '1582-10-10'
+            interval | '1 mon 2 days 00:00:00.123456', '1 mon -1 day', 'infinity'
+            numeric | 1.10, 'NaN'
+            bytea | '\\xdead'
+            uuid | '11111111-1111-1111-1111-111111111111'
+            bpchar(5) | 'a'
+            int4range | '[1,5)'
+            inet | '10.0.0.1/8'
+            int[] | '{1,2}'
+            boolean | true, false
+            jsonb | '{"a": 1}'
+            bigint | 9223372036854775807, 9223372036854775806
+            regclass | 'pg_class', 'pg_type'
+            spot_key | '(a,1)', '(b,2)'
+            """;
+
+    /** Two parts to each key, and each row with a number of its own, so that none can be mixed up. */
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL,", "MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:",
+            "MYSQL, jdbc:mariadb:"})
+    void everyRowIsFoundAgainWhateverTheTypeOfItsKey(DbType type, String scheme) throws SQLException {
+        var everyRow = List.of("n > 0", "n IN (SELECT n FROM (SELECT n FROM typed) t)");
+        for (var line : (type == DbType.POSTGRESQL ? POSTGRES_KEYS : MYSQL_KEYS).lines().toList()) {
+            var keyType = line.substring(0, line.indexOf(" | "));
+            var keys = List.of(line.substring(keyType.length() + 3).split(", "));
+            try (var connection = connect(type, scheme)) {
+                execute(connection, "DROP TABLE IF EXISTS typed");
+                if (type == DbType.POSTGRESQL) {
+                    execute(connection, "DROP TYPE IF EXISTS spot_key", "CREATE TYPE spot_key AS (a TEXT, b INT)");
+                }
+                execute(connection,
+                        "CREATE TABLE typed (id " + keyType + ", part INT, n INT, PRIMARY KEY (id, part))",
+                        "INSERT INTO typed VALUES " + IntStream.range(0, keys.size())
+                                .mapToObj(i -> "(" + keys.get(i) + ", 7, " + (i + 1) * 10 + ")")
+                                .collect(Collectors.joining(", ")));
+                connection.setAutoCommit(false);
+                for (var where : everyRow) {
+                    recorder.prepared.clear();
+                    var update = capture(10, true);
+                    assertThat(update.run(connection, sql("UPDATE typed SET n = n + 1 WHERE " + where), 0))
+                            .as("%s, %s", keyType, where).isEqualTo(keys.size());
+                    update.commit(connection);
+                    assertThat(recorded().rows()).as("%s, %s", keyType, where).hasSize(keys.size())
+                            .allSatisfy(row -> {
+                                assertThat(row.changed()).containsExactly(2);
+                                assertThat(Integer.parseInt(row.after().getLast()))
+                                        .isEqualTo(Integer.parseInt(row.before().getLast()) + 1);
+                            });
+                }
+                var delete = capture(10, true);
+                assertThat(delete.run(connection, sql("DELETE FROM typed WHERE " + everyRow.getLast()), 0))
+                        .as(keyType).isEqualTo(keys.size());
+                delete.commit(connection);
+                assertThat(count(connection, "typed")).isZero();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aRowWhoseKeyATriggerChangesIsNotRecordedWithoutItsValuesAfter(DbType type) throws SQLException {
+        try (var connection = connect(type)) {
+            execute(connection, "DROP TABLE IF EXISTS renumbered",
+                    "CREATE TABLE renumbered (id INT PRIMARY KEY, n INT)",
+                    "INSERT INTO renumbered VALUES (1, 0), (2, 0)");
+            if (type == DbType.POSTGRESQL) {
+                execute(connection, """
+                        CREATE OR REPLACE FUNCTION renumber() RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN IF OLD.id = 1 THEN NEW.id = 101; END IF; RETURN NEW; END $$""",
+                        "CREATE TRIGGER renumber BEFORE UPDATE ON renumbered FOR EACH ROW EXECUTE FUNCTION renumber()");
+            } else {
+                execute(connection, "CREATE TRIGGER renumber BEFORE UPDATE ON renumbered FOR EACH ROW "
+                        + "SET NEW.id = IF(OLD.id = 1, 101, OLD.id)");
+            }
+            connection.setAutoCommit(false);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE renumbered SET n = 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, sql("UPDATE renumbered SET n = 1"), 0)).isEqualTo(2);
+            capture.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            assertThat(count(connection, "renumbered WHERE n = 1")).isEqualTo(2);
+        }
+    }
+
+    /** The primary key of the parent does not cover its child, so one key stands for two rows. */
+    @Test
+    void twoRowsWithTheSameKeyAreNotRecordedAsOne() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                    "CREATE TABLE base (id INT PRIMARY KEY, n INT)", "CREATE TABLE derived_base () INHERITS (base)",
+                    "INSERT INTO base VALUES (1, 10)", "INSERT INTO derived_base VALUES (1, 20)");
+            connection.setAutoCommit(false);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE base SET n = n + 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    /** The server has rolled the whole transaction back by then, and the savepoint with it. */
+    @ParameterizedTest
+    @EnumSource(names = {"MYSQL", "MARIADB"})
+    void aDeadlockInAReadIsReportedAsOne(DbType type) throws Exception {
+        try (var connection = connectWithGroups(type, null, 200); var other = connect(type);
+             var sessions = Executors.newVirtualThreadPerTaskExecutor()) {
+            other.setAutoCommit(false);
+            var capture = capture(300, false);
+            capture.run(connection, sql("UPDATE grouped SET n = 1 WHERE id = 1"), 0);
+            // It has changed more, so the server gives up the other transaction.
+            execute(other, "UPDATE grouped SET n = 2 WHERE id > 100");
+            var waiting = sessions.submit(() -> {
+                execute(other, "UPDATE grouped SET n = 2 WHERE id = 1");
+                return null;
+            });
+            awaitLockWait(type);
+
+            assertThatThrownBy(() -> capture.run(connection, sql("UPDATE grouped SET n = 1 WHERE id = 150"), 1))
+                    .isInstanceOfSatisfying(SQLException.class, ex -> {
+                        assertThat(ex.getErrorCode()).isEqualTo(1213);
+                        assertThat(ex.getSuppressed()).as("the rollback that failed").hasSize(1);
+                    });
+            waiting.get();
+            other.rollback();
+            connection.rollback();
+            assertThat(count(connection, "grouped WHERE n = 0")).isEqualTo(200);
+        }
+    }
+
+    private void awaitLockWait(DbType type) throws Exception {
+        try (var watcher = connect(type)) {
+            for (int i = 0; i < 200; i++) {
+                if (count(watcher, "information_schema.processlist WHERE info LIKE 'UPDATE grouped%' "
+                        + "AND time > 0") > 0) {
+                    return;
+                }
+                Thread.sleep(50);
+            }
+        }
+        throw new AssertionError("The other session is not waiting");
+    }
+
+    @Test
+    void aRowNewerThanTheSnapshotIsReportedAsOne() throws SQLException {
+        try (var connection = connectWithUsers(DbType.MARIADB); var other = connect(DbType.MARIADB)) {
+            refuseRowsNewerThanTheSnapshot(DbType.MARIADB, connection);
+            count(connection, "users");
+            execute(other, "UPDATE users SET age = 99 WHERE id = 2");
+
+            assertThatThrownBy(() -> capture(10, false)
+                    .run(connection, sql("UPDATE users SET age = 1 WHERE id = 2"), 0))
+                    .isInstanceOfSatisfying(SQLException.class,
+                            ex -> assertThat(ex.getErrorCode()).isEqualTo(1020));
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
     void theTableKeepsItsDefinitionBetweenTheLookupsAndTheRead(DbType type) throws SQLException {
@@ -1174,19 +1583,15 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
-    void aPinnedStatementThatSkipsARowIsUndoneAndRunsAsWritten(DbType type) throws SQLException {
-        try (var connection = connect(type)) {
-            execute(connection, "DROP TABLE IF EXISTS kept", "CREATE TABLE kept (id "
-                    + (type == DbType.POSTGRESQL ? "INT" : "FLOAT") + " PRIMARY KEY, n INT)",
-                    "INSERT INTO kept VALUES (" + (type == DbType.POSTGRESQL ? "1" : "0.1") + ", 0), (2, 0)");
-            if (type == DbType.POSTGRESQL) {
-                execute(connection, """
-                        CREATE OR REPLACE FUNCTION skip_first() RETURNS trigger LANGUAGE plpgsql AS $$
-                        BEGIN IF OLD.id = 1 THEN RETURN NULL; END IF; RETURN NEW; END $$""",
-                        "CREATE TRIGGER skip_first BEFORE UPDATE ON kept FOR EACH ROW EXECUTE FUNCTION skip_first()");
-            }
+    @Test
+    void aPinnedStatementThatSkipsARowIsUndoneAndRunsAsWritten() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS kept", "CREATE TABLE kept (id INT PRIMARY KEY, n INT)",
+                    "INSERT INTO kept VALUES (1, 0), (2, 0)",
+                    """
+                    CREATE OR REPLACE FUNCTION skip_first() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN IF OLD.id = 1 THEN RETURN NULL; END IF; RETURN NEW; END $$""",
+                    "CREATE TRIGGER skip_first BEFORE UPDATE ON kept FOR EACH ROW EXECUTE FUNCTION skip_first()");
             connection.setAutoCommit(false);
             var update = "UPDATE kept SET n = n + 1 WHERE id IN (SELECT id FROM (SELECT id FROM kept) k)";
             assertThatThrownBy(() -> capture(10, true).run(connection, sql(update), 0))
@@ -1194,10 +1599,9 @@ class DataChangeCaptureIntegrationTest {
             connection.rollback();
 
             var capture = capture(10, false);
-            long affected = capture.run(connection, sql(update), 0);
+            assertThat(capture.run(connection, sql(update), 0)).isEqualTo(1);
             capture.commit(connection);
-            assertThat(affected).isEqualTo(type == DbType.POSTGRESQL ? 1 : 2);
-            assertThat(count(connection, "kept WHERE n = 1")).isEqualTo(affected);
+            assertThat(count(connection, "kept WHERE n = 1")).isEqualTo(1);
             assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
         }
     }

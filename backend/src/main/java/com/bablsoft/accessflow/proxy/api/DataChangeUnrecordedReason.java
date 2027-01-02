@@ -14,7 +14,7 @@ public enum DataChangeUnrecordedReason {
     REQUEST_GROUP,
     TOO_MANY_ROWS,
     TOO_LARGE,
-    /** The rows changed were not the rows read. */
+    /** The rows changed were not the rows read, or one of them was not found again. */
     ROWS_DIFFER,
     /** The database refused one of the extra reads. */
     READ_FAILED
