@@ -17,7 +17,8 @@ public interface ApiConnectorPermissionLookupService {
     /**
      * The user's <em>direct</em> permission row only — group grants excluded. Used by the access
      * (JIT) module to decide whether a standing admin-granted row would be clobbered by a JIT
-     * materialisation ({@code expiresAt == null} = standing).
+     * materialisation ({@code expiresAt == null} = standing), and to carry that row's
+     * {@code restrictedResponseFields} onto the grant that replaces it (empty = none).
      */
     Optional<ApiConnectorDirectPermissionView> findDirectFor(UUID connectorId, UUID userId);
 
@@ -25,6 +26,7 @@ public interface ApiConnectorPermissionLookupService {
             UUID id,
             UUID connectorId,
             UUID userId,
+            List<String> restrictedResponseFields,
             Instant expiresAt) {
     }
 

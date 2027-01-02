@@ -38,6 +38,10 @@
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
+/* A wrapper that only hides: its child stays a flex item of the bar. */
+.af-filter-bar-item:not([hidden]) {
+  display: contents;
+}
 .af-filter-bar-search {
   width: 260px;
   max-width: 100%;
@@ -203,8 +207,19 @@
   .af-filter-bar {
     padding: var(--sp-3) var(--sp-4);
   }
-  .af-filter-bar-search {
-    width: 100%;
+  /* `!important` and the extra class beat the width utilities the controls carry on a desktop. */
+  .af-filter-bar .af-filter-bar-search {
+    width: 100% !important;
+  }
+  .af-filter-bar .af-filter-bar-item--folds > * {
+    width: 100% !important;
+  }
+  .af-filter-bar-item--folds .af-saved-views > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .af-filter-bar-item--folds .af-saved-views .ant-select {
+    width: 100% !important;
   }
   .af-route-fallback {
     padding: var(--sp-4);

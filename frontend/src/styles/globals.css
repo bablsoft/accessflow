@@ -163,6 +163,20 @@ label[for] {
   margin-inline-end: -5px;
 }
 
+/* The two months of a range picker stack on a phone; side by side they are wider than the screen.
+   Above or below its field there is room for about one of them, so the second scrolls into view.
+   The container class is there to outrank Ant Design's own rule. */
+@media (max-width: 720px) {
+  .ant-picker-dropdown .ant-picker-panel-container {
+    max-width: calc(100vw - var(--sp-4) * 2);
+  }
+  .ant-picker-dropdown .ant-picker-panel-container .ant-picker-panels {
+    flex-direction: column;
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

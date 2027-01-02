@@ -34,6 +34,8 @@
     "no_match_title": "没有匹配项",
     "no_match_description": "没有符合当前搜索或筛选条件的内容。",
     "clear_filters": "清除筛选",
+    "filters": "筛选",
+    "filters_active": "筛选 ({{count}})",
     "language": "语言",
     "language_current": "语言：{{language}}",
     "close": "关闭",
