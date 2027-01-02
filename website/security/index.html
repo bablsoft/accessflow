@@ -468,8 +468,9 @@
           <p>
             The audit log holds row counts and timings, not query results. When a query fails, it
             also records the database's error message, which can quote a value. If you turn on result
-            caching for a datasource, Redis holds results as well, masked the same way: for 60
-            seconds by default, and one day at most.
+            caching for a datasource, Redis holds results as well, masked the same way, until the
+            cache time you set runs out (60 seconds by default).
+            <a class="prose-link" href="/docs/configuration/audit-compliance/">Audit &amp; compliance →</a>
             <a class="prose-link" href="/docs/configuration/datasources/">Datasource settings →</a>
           </p>
           <p>

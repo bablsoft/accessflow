@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "f51c476c02a5",
-  "generatedAt": "2027-01-02T18:13:16.933Z",
-  "sourceCommit": "fb4fe05ecdbb8f32faa0a1239711b9678b9212f0",
+  "corpusVersion": "753957617381",
+  "generatedAt": "2027-01-02T18:14:01.114Z",
+  "sourceCommit": "33d9936082383d2966a251720c53591298bfed64",
   "chunkCount": 741,
-  "sha256": "f51c476c02a5f6ff522b17c35e5ca6a5772d24bb8865df7ed265428ca467d7b0",
+  "sha256": "753957617381bac2f66f7d14c4868249ab1406cf566e6acda243fdad777ce7c8",
   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
   "sources": [
     {
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/security/",
       "section": "Security",
       "chunks": 12,
-      "sha256": "b075e1a28c0cdbf14de35f9c0f6c1c1f48b6a3fec1c8d4ae430862470bc8b734"
+      "sha256": "24fb9c874da81152f7e5818ef5854af8098d37ecac2a76772d43bc5659ea03c8"
     },
     {
       "path": "website/use-cases/index.html",

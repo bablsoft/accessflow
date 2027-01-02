@@ -1436,7 +1436,7 @@ derived (`recurrence_next_run_at IS NULL`), a fail-closed halt additionally sets
 
 ## query_request_results
 
-JSONB snapshot of the **last** SELECT execution for a query request (migration `V15`), read by `GET /queries/{id}/results`. Values are post-mask — restricted columns are stored as `"***"`, never raw.
+JSONB snapshot of the SELECT result of a query request (migration `V15`), read by `GET /queries/{id}/results`. Values are post-mask — restricted columns are stored as `"***"`, never raw.
 
 An executed request cannot run again, so every run keeps its own row: running the same SQL again is a new request, and each occurrence of a recurring query has its own.
 
