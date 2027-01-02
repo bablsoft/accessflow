@@ -901,6 +901,17 @@ class DatasourceAdminServiceImpl implements DatasourceAdminService {
     }
 
     @Override
+    @Transactional
+    public boolean revokePermissionIfPresent(UUID datasourceId, UUID organizationId,
+                                             UUID permissionId) {
+        var permission = permissionRepository.findById(permissionId)
+                .filter(p -> p.getDatasource().getId().equals(datasourceId))
+                .filter(p -> p.getDatasource().getOrganization().getId().equals(organizationId));
+        permission.ifPresent(permissionRepository::delete);
+        return permission.isPresent();
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<DatasourceGroupPermissionView> listGroupPermissions(UUID datasourceId,
                                                                     UUID organizationId) {

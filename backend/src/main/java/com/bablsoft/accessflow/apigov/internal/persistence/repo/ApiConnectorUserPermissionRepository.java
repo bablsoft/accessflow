@@ -1,7 +1,9 @@
 package com.bablsoft.accessflow.apigov.internal.persistence.repo;
 
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,16 @@ public interface ApiConnectorUserPermissionRepository
     Optional<ApiConnectorUserPermissionEntity> findByConnectorIdAndUserId(UUID connectorId, UUID userId);
 
     List<ApiConnectorUserPermissionEntity> findByUserId(UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from ApiConnectorUserPermissionEntity p where p.id = :id")
+    Optional<ApiConnectorUserPermissionEntity> findByIdForUpdate(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from ApiConnectorUserPermissionEntity p "
+            + "where p.connectorId = :connectorId and p.userId = :userId")
+    Optional<ApiConnectorUserPermissionEntity> findByConnectorIdAndUserIdForUpdate(
+            @Param("connectorId") UUID connectorId, @Param("userId") UUID userId);
 
     void deleteByConnectorIdAndUserId(UUID connectorId, UUID userId);
 

@@ -2005,7 +2005,7 @@ Just-in-time (JIT) time-bound access request (AF-378, Flyway V56). A user self-r
 | `pre_approve_queries` | BOOLEAN NOT NULL DEFAULT false — opt-in query pre-approval (#582, Flyway V112): while the grant is `APPROVED` and unexpired, a query it covers (capability + table scope) is auto-approved by the workflow state machine instead of routing to human review. A partial index on `(requester_id, datasource_id) WHERE status = 'APPROVED' AND pre_approve_queries` backs the per-submission lookup |
 | `status` | ENUM `access_grant_status`: `PENDING` \| `APPROVED` \| `REJECTED` \| `EXPIRED` \| `REVOKED` \| `CANCELLED` |
 | `expires_at` | TIMESTAMPTZ nullable — set to `now + requested_duration` on grant |
-| `granted_permission_id` | UUID nullable — id of the materialised `datasource_user_permissions` (datasource kind) or `api_connector_user_permissions` (connector kind, AF-567) row. Bare UUID (no FK; the permission is hard-deleted on revoke), mirroring the `ai_analysis_id` convention. Since V169 the datasource-kind permission row carries the reverse link as a real FK (`datasource_user_permissions.access_grant_request_id`, #969) |
+| `granted_permission_id` | UUID nullable — id of the materialised `datasource_user_permissions` (datasource kind) or `api_connector_user_permissions` (connector kind, AF-567) row. Bare UUID (no FK; the permission is hard-deleted on revoke), mirroring the `ai_analysis_id` convention. A connector row keeps its id when a newer request or an admin grant reuses it, so this id alone does not mean that the row is still this request's. Since V169 the datasource-kind permission row carries the reverse link as a real FK (`datasource_user_permissions.access_grant_request_id`, #969) |
 | `version` | BIGINT — optimistic lock |
 | `created_at` / `updated_at` | TIMESTAMPTZ |
 
@@ -3183,7 +3183,7 @@ Per-user, per-connector grants — how an admin shares governed connectivity wit
 | `user_id` | UUID | Bare UUID. |
 | `can_read` / `can_write` / `can_break_glass` | BOOLEAN | |
 | `can_override_variables` | BOOLEAN NOT NULL DEFAULT FALSE | AF-613. May supply per-request overrides for the connector's overridable dynamic variables. A capability distinct from submitting; never conferred by a JIT access grant. |
-| `expires_at` | TIMESTAMPTZ | JIT expiry (nullable). |
+| `expires_at` | TIMESTAMPTZ | JIT expiry (nullable). An approved access request writes its own `expires_at` here. A row that lasts longer than the request that wrote it, or has no expiry, has been granted or extended by an admin since, and stays when that request expires or is revoked (see [docs/05-backend.md](05-backend.md) → "JIT time-bound access requests"). |
 | `allowed_operations` | TEXT[] | Operation-id subset the user may call (null = all). |
 | `restricted_response_fields` | TEXT[] | Dot-paths masked in responses for this user (legacy FULL masks; merged with `api_connector_masking_policy` since AF-518). A JIT approval that replaces a time-boxed row keeps them. |
 | `created_by` | UUID | |

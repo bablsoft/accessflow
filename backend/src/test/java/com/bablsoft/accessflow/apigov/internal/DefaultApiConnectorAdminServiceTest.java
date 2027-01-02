@@ -76,7 +76,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -1003,6 +1005,85 @@ class DefaultApiConnectorAdminServiceTest {
 
         assertThatThrownBy(() -> service.revokePermission(entity.getId(), orgId, permId))
                 .isInstanceOf(ApiConnectorPermissionNotFoundException.class);
+    }
+
+    @Test
+    void revokePermissionGrantedUntilDeletesARowThatEndsNoLaterThanTheGrant() {
+        var grantedUntil = Instant.parse("2026-06-01T12:00:00Z");
+
+        assertThat(revokeGrantedUntil(grantedUntil, grantedUntil)).isTrue();
+        assertThat(revokeGrantedUntil(grantedUntil.minusSeconds(60), grantedUntil)).isTrue();
+
+        verify(permissionRepository, times(2)).delete(any());
+    }
+
+    @Test
+    void revokePermissionGrantedUntilKeepsARowThatLastsLongerThanTheGrant() {
+        var grantedUntil = Instant.parse("2026-06-01T12:00:00Z");
+
+        assertThat(revokeGrantedUntil(null, grantedUntil)).isFalse();
+        assertThat(revokeGrantedUntil(grantedUntil.plusSeconds(60), grantedUntil)).isFalse();
+
+        verify(permissionRepository, never()).delete(any());
+    }
+
+    @Test
+    void revokePermissionGrantedUntilDeletesARowThatEndsWithAnotherRequest() {
+        var grantedUntil = Instant.parse("2026-06-01T12:00:00Z");
+        var otherEnd = grantedUntil.plusSeconds(3600);
+
+        assertThat(revokeGrantedUntil(otherEnd, grantedUntil, grantedUntil, otherEnd)).isTrue();
+        assertThat(revokeGrantedUntil(otherEnd.minusSeconds(60), grantedUntil, grantedUntil, otherEnd))
+                .isFalse();
+
+        verify(permissionRepository).delete(any());
+    }
+
+    @Test
+    void revokePermissionGrantedUntilDeletesWhenTheGrantHasNoRecordedEnd() {
+        assertThat(revokeGrantedUntil(null, null)).isTrue();
+
+        verify(permissionRepository).delete(any());
+    }
+
+    private boolean revokeGrantedUntil(Instant rowExpiresAt, Instant grantedUntil, Instant... otherEnds) {
+        var requestEnds = List.of(otherEnds);
+        var entity = persistedConnector();
+        var permission = new ApiConnectorUserPermissionEntity();
+        permission.setId(UUID.randomUUID());
+        permission.setConnectorId(entity.getId());
+        permission.setExpiresAt(rowExpiresAt);
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(permissionRepository.findByIdForUpdate(permission.getId())).thenReturn(Optional.of(permission));
+        return service.revokePermissionGrantedUntil(entity.getId(), orgId, permission.getId(), grantedUntil,
+                requestEnds);
+    }
+
+    @Test
+    void revokePermissionGrantedUntilAnswersFalseForAMissingOrForeignPermission() {
+        var entity = persistedConnector();
+        var missing = UUID.randomUUID();
+        var foreign = new ApiConnectorUserPermissionEntity();
+        foreign.setId(UUID.randomUUID());
+        foreign.setConnectorId(UUID.randomUUID());
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(permissionRepository.findByIdForUpdate(missing)).thenReturn(Optional.empty());
+        when(permissionRepository.findByIdForUpdate(foreign.getId())).thenReturn(Optional.of(foreign));
+
+        assertThat(service.revokePermissionGrantedUntil(entity.getId(), orgId, missing, null, List.of())).isFalse();
+        assertThat(service.revokePermissionGrantedUntil(entity.getId(), orgId, foreign.getId(), null, List.of())).isFalse();
+
+        verify(permissionRepository, never()).delete(any());
+    }
+
+    @Test
+    void revokePermissionGrantedUntilAnswersFalseWhenTheConnectorIsGone() {
+        var connectorId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.empty());
+
+        assertThat(service.revokePermissionGrantedUntil(connectorId, orgId, UUID.randomUUID(), null, List.of())).isFalse();
+
+        verifyNoInteractions(permissionRepository);
     }
 
     @Test
