@@ -615,12 +615,12 @@ Follow `docs/06-frontend.md` exactly. Key conventions:
 ```
 src/
 ├── api/          # One Axios module per domain (queries.ts, datasources.ts, etc.)
-├── components/   # Shared UI — common/, layout/ (page primitives), auth/, command/, editor/, review/, datasources/, audit/
-├── hooks/        # Custom hooks — useQueryRequest, useWebSocket, useCurrentUser, etc.
+├── components/   # Shared UI — common/, layout/ (page primitives), auth/, command/, editor/, review/, datasources/, …
+├── hooks/        # Custom hooks — useLoadFailure, useWebSocket, useListUrlState, etc.
 ├── layouts/      # AppLayout — the signed-in shell; signed-out pages use components/auth/AuthLayout
 ├── pages/        # One directory per route group (auth, editor, queries, reviews, admin)
-├── store/        # Zustand stores (authStore, notificationStore, preferencesStore)
-├── types/        # TypeScript types — api.ts, query.ts, datasource.ts, user.ts
+├── store/        # Zustand stores (authStore, preferencesStore, setupStore)
+├── types/        # TypeScript types — api.ts, ws.ts
 └── utils/        # Pure functions (riskColors, statusColors, dateFormat, sqlFormat)
 ```
 
@@ -628,7 +628,7 @@ src/
 
 Everything else — state management, routing, WebSocket conventions, error envelopes, loading
 states, code splitting, theming, a11y — is in `docs/06-frontend.md` and the pattern files. These
-eight are the rules an agent needs *before* it knows which pattern to open:
+nine are the rules an agent needs *before* it knows which pattern to open:
 
 1. **`strict: true`.** Never `as any` to silence a type error — fix the type. API shapes live in
    `src/types/api.ts`.
@@ -636,7 +636,7 @@ eight are the rules an agent needs *before* it knows which pattern to open:
    `aria-label`s, and backend enum values (via `src/utils/enumLabels.ts`, never an inline
    `{ value: 'EMAIL', label: 'EMAIL' }`).
 3. **TanStack Query for all server data.** No `useEffect` fetching, and **no server data in
-   Zustand** — only `authStore`, `notificationStore`, `preferencesStore` are legitimate.
+   Zustand** — only `authStore`, `preferencesStore`, `setupStore` are legitimate.
 4. **JWT access token in memory** (Zustand), never `localStorage`/`sessionStorage`. The refresh
    token is an `HttpOnly; Secure; SameSite=Strict` cookie the frontend never reads.
 5. **Config via `getApiBaseUrl()`/`getWsUrl()`** from `src/config/runtimeConfig.ts` — never
@@ -655,6 +655,10 @@ eight are the rules an agent needs *before* it knows which pattern to open:
 8. **Validation parity.** Every backend Bean Validation constraint has a matching `Form.Item`
    rule and vice versa, changed in the same commit
    (`.claude/patterns/frontend-form.md`).
+9. **Accessible by default (WCAG 2.2 AA).** A new route or dialog joins the axe guard
+   (`e2e/tests/a11y.spec.ts`) and passes it, nothing is a bare `<div onClick>` (one without a
+   role, a tab stop and a key handler), and text and control contrast come from the tokens
+   `tokenParity.test.ts` checks (`.claude/patterns/frontend-a11y.md`).
 
 Commands: `npm run lint`, `npm run typecheck`, `npm run test:coverage` (≥90% lines / ≥80%
 branches), `npm run build`. Note `build` is **stricter than `typecheck`** — it enforces
