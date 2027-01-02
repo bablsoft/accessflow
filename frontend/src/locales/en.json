@@ -1983,7 +1983,7 @@
         "load_error": "Could not load the change ledger settings",
         "unsupported": "The change ledger records changes on PostgreSQL, MySQL and MariaDB datasources only.",
         "label_enabled": "Record changed values",
-        "help_enabled": "Applies to queries run from now on. The database user needs SELECT on the tables it changes.",
+        "help_enabled": "Applies to queries run from now on. The database user needs SELECT on the tables it changes. On PostgreSQL it also needs UPDATE, even for a DELETE.",
         "label_reject_unrecordable": "Refuse changes that cannot be recorded",
         "help_reject_unrecordable": "Joins, WITH, LIMIT, upserts and changes over the row limit cannot be recorded, nor can changes made by request groups. On: such a statement is refused when it is submitted if its text already shows this, otherwise it fails when it runs and is rolled back. Off: it runs, and only the reason is kept.",
         "label_max_rows": "Row limit per query",

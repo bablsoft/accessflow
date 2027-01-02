@@ -1983,7 +1983,7 @@
         "load_error": "No se pudo cargar la configuración del registro de cambios",
         "unsupported": "El registro de cambios solo registra cambios en fuentes de datos PostgreSQL, MySQL y MariaDB.",
         "label_enabled": "Registrar los valores modificados",
-        "help_enabled": "Se aplica a las consultas que se ejecuten desde ahora. El usuario de la base de datos necesita SELECT en las tablas que modifica.",
+        "help_enabled": "Se aplica a las consultas que se ejecuten desde ahora. El usuario de la base de datos necesita SELECT en las tablas que modifica. En PostgreSQL también necesita UPDATE, incluso para un DELETE.",
         "label_reject_unrecordable": "Rechazar los cambios que no se pueden registrar",
         "help_reject_unrecordable": "No se pueden registrar joins, WITH, LIMIT, upserts, cambios que superen el límite de filas ni cambios de grupos de solicitudes. Activado: esa sentencia se rechaza al enviarla si su texto ya lo muestra; si no, falla al ejecutarse y se revierte. Desactivado: se ejecuta y solo se guarda el motivo.",
         "label_max_rows": "Límite de filas por consulta",
