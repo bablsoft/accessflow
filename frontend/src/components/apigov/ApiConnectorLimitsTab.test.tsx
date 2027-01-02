@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import '@/i18n';
 import { bklitChartMocks } from '@/components/dashboard/chartsTestMocks';
 import type { ApiConnector, ApiConnectorUsage } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const { getApiConnector, updateApiConnector, getApiConnectorUsage } = vi.hoisted(() => ({
   getApiConnector: vi.fn(),
@@ -144,7 +145,7 @@ describe('ApiConnectorLimitsTab', () => {
   });
 
   it('surfaces the server detail when saving fails', async () => {
-    updateApiConnector.mockRejectedValue(new Error('Limit rejected'));
+    updateApiConnector.mockRejectedValue(problemError('Limit rejected'));
     render(wrap(<ApiConnectorLimitsTab connectorId="c-1" />));
     fireEvent.click(await screen.findByText('Save limits'));
     expect(await screen.findByText('Limit rejected')).toBeInTheDocument();
@@ -211,7 +212,7 @@ describe('ApiConnectorLimitsTab', () => {
   });
 
   it('shows a retryable error when usage fails to load', async () => {
-    getApiConnectorUsage.mockRejectedValue(new Error('usage down'));
+    getApiConnectorUsage.mockRejectedValue(problemError('usage down'));
     render(wrap(<ApiConnectorLimitsTab connectorId="c-1" />));
     expect(await screen.findByText('usage down')).toBeInTheDocument();
   });

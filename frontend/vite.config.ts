@@ -85,6 +85,7 @@ export default defineConfig({
         'src/components/auth/SessionQueryProvider.tsx',
         'src/api/queryClient.ts',
         'src/components/common/AuthGuard.tsx',
+        'src/components/common/ApiErrorNotice.tsx',
         'src/components/common/DetailLoadError.tsx',
         'src/components/common/EmptyState.tsx',
         'src/components/common/ListState.tsx',

@@ -164,9 +164,8 @@ test.describe('invitation acceptance flow', () => {
     ).not.toBeNull();
 
     await page.goto(`/invite/${acceptedInviteToken}`);
-    // Backend returns 422 INVITATION_ALREADY_ACCEPTED; setupErrorMessage maps
-    // it to the ProblemDetail title ("Unprocessable Entity") today. Assert
-    // alert role + missing form, same defensive shape as test #1.
+    // Backend returns 422 INVITATION_ALREADY_ACCEPTED. Assert alert role + missing form, same
+    // defensive shape as test #1.
     await expect(page.getByRole('alert')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
   });

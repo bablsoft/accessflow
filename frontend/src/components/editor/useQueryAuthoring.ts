@@ -3,6 +3,7 @@ import { App } from 'antd';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { analyzeOnly, dryRunQuery } from '@/api/queries';
+import { useMountedRef } from '@/hooks/useMountedRef';
 import { formatSql } from '@/utils/sqlFormat';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
@@ -26,27 +27,42 @@ export type SqlChangeSource =
   | 'template'
   | 'generated';
 
+/** A failed request, kept with what it was sent for: it says nothing about any other statement. */
+export interface StatementFailure {
+  error: unknown;
+  sql: string;
+  datasourceId: string;
+  /** Epoch ms. */
+  at: number;
+}
+
 /** What the hook remembers besides the SQL. */
 export interface AuthoringState {
   analyzing: boolean;
   analysis: AiAnalysis | null;
   /** The SQL `analysis` ran against. */
   analyzedSql: string | null;
+  analyzeFailure: StatementFailure | null;
   dryRunning: boolean;
   dryRunResult: QueryDryRunResult | null;
   /** The SQL `dryRunResult` ran against. */
   dryRunSql: string | null;
+  dryRunFailure: StatementFailure | null;
   syntax: string | undefined;
   rightPanel: RightPanel;
 }
+
+type SentStatement = Pick<StatementFailure, 'sql' | 'datasourceId'>;
 
 export const EMPTY_AUTHORING_STATE: AuthoringState = {
   analyzing: false,
   analysis: null,
   analyzedSql: null,
+  analyzeFailure: null,
   dryRunning: false,
   dryRunResult: null,
   dryRunSql: null,
+  dryRunFailure: null,
   syntax: undefined,
   rightPanel: 'ai',
 };
@@ -88,12 +104,17 @@ export interface QueryAuthoring {
   hasFreshAnalysis: boolean;
   canAnalyze: boolean;
   analyze: () => void;
+  /** Why the last run failed; null once the SQL or the datasource is another one. */
+  analyzeFailure: StatementFailure | null;
+  dismissAnalyzeFailure: () => void;
   // dry-run
   dryRunning: boolean;
   dryRunResult: QueryDryRunResult | null;
   dryRunStale: boolean;
   canDryRun: boolean;
   dryRun: () => void;
+  dryRunFailure: StatementFailure | null;
+  dismissDryRunFailure: () => void;
   // live deterministic SQL review (#865) — debounced, read-only, never gates submission
   sqlReview: SqlReviewLintState;
   // right rail
@@ -129,37 +150,67 @@ export function useQueryAuthoring({
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [ownState, setOwnState] = useState(EMPTY_AUTHORING_STATE);
-  const { analyzing, analysis, analyzedSql, dryRunning, dryRunResult, dryRunSql, syntax, rightPanel } =
-    host?.state ?? ownState;
+  const {
+    analyzing,
+    analysis,
+    analyzedSql,
+    analyzeFailure,
+    dryRunning,
+    dryRunResult,
+    dryRunSql,
+    dryRunFailure,
+    syntax,
+    rightPanel,
+  } = host?.state ?? ownState;
   const update =
     host?.update ??
     ((patch: Partial<AuthoringState>) => setOwnState((state) => ({ ...state, ...patch })));
+  const mounted = useMountedRef();
   const setSyntax = (next: string) => update({ syntax: next });
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [pendingTemplate, setPendingTemplate] = useState<QueryTemplate | null>(null);
   const sqlReview = useSqlReviewLint({ datasourceId: ds?.id, dbType: ds?.db_type, sql });
 
+  const isCurrent = (sent: SentStatement) => sent.sql === sql.trim() && sent.datasourceId === ds?.id;
+  // The notice is only there for the statement it is about, and only while the host is on screen.
+  // TanStack Query keeps the callbacks of a running mutation up to date, so `isCurrent` is too.
+  const reportUnlessShown = (error: unknown, sent: SentStatement, fallback: string) => {
+    if (mounted.current && isCurrent(sent)) return;
+    showApiError(message, error, (e) => apiErrorMessage(e, () => fallback));
+  };
+
   const analyzeMutation = useMutation({
-    mutationFn: (sqlToAnalyze: string) => analyzeOnly({ datasource_id: ds!.id, sql: sqlToAnalyze }),
-    onSuccess: (data, sqlToAnalyze) => {
+    mutationFn: (sent: SentStatement) =>
+      analyzeOnly({ datasource_id: sent.datasourceId, sql: sent.sql }),
+    onSuccess: (data, sent) => {
       // Remember the exact SQL this analysis ran against so we can detect staleness later.
-      update({ analyzing: false, analysis: data, analyzedSql: sqlToAnalyze });
+      update({ analyzing: false, analysis: data, analyzedSql: sent.sql });
     },
-    onError: (err) => {
-      update({ analyzing: false });
-      showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.analyze_error')));
+    onError: (error, sent) => {
+      // The notice is in the AI panel, so that one comes to the front.
+      update({
+        analyzing: false,
+        analyzeFailure: { error, ...sent, at: Date.now() },
+        ...(isCurrent(sent) ? { rightPanel: 'ai' } : {}),
+      });
+      reportUnlessShown(error, sent, t('editor.analyze_error'));
     },
   });
 
   const dryRunMutation = useMutation({
-    mutationFn: (sqlToRun: string) => dryRunQuery({ datasource_id: ds!.id, sql: sqlToRun }),
-    onSuccess: (data, sqlToRun) => {
-      update({ dryRunning: false, dryRunResult: data, dryRunSql: sqlToRun });
+    mutationFn: (sent: SentStatement) =>
+      dryRunQuery({ datasource_id: sent.datasourceId, sql: sent.sql }),
+    onSuccess: (data, sent) => {
+      update({ dryRunning: false, dryRunResult: data, dryRunSql: sent.sql });
     },
-    onError: (err) => {
-      update({ dryRunning: false });
-      showApiError(message, err, (e) => apiErrorMessage(e, () => t('editor.dry_run_error')));
+    onError: (error, sent) => {
+      update({
+        dryRunning: false,
+        dryRunFailure: { error, ...sent, at: Date.now() },
+        ...(isCurrent(sent) ? { rightPanel: 'plan' } : {}),
+      });
+      reportUnlessShown(error, sent, t('editor.dry_run_error'));
     },
   });
 
@@ -184,6 +235,9 @@ export function useQueryAuthoring({
   const dryRunStale = !!dryRunResult && dryRunSql !== sql.trim();
   const canDryRun = sqlNonEmpty && !dryRunning;
 
+  const ifCurrent = (failure: StatementFailure | null) =>
+    failure && isCurrent(failure) ? failure : null;
+
   return {
     mode,
     effectiveSyntax,
@@ -197,18 +251,22 @@ export function useQueryAuthoring({
     canAnalyze,
     analyze: () => {
       // A new run replaces the old result at once, so a failed one leaves nothing to submit on.
-      update({ analyzing: true, analysis: null });
-      analyzeMutation.mutate(sql.trim());
+      update({ analyzing: true, analysis: null, analyzeFailure: null });
+      analyzeMutation.mutate({ sql: sql.trim(), datasourceId: ds!.id });
     },
+    analyzeFailure: ifCurrent(analyzeFailure),
+    dismissAnalyzeFailure: () => update({ analyzeFailure: null }),
     dryRunning,
     dryRunResult,
     dryRunStale,
     canDryRun,
     sqlReview,
     dryRun: () => {
-      update({ dryRunning: true, dryRunResult: null, rightPanel: 'plan' });
-      dryRunMutation.mutate(sql.trim());
+      update({ dryRunning: true, dryRunResult: null, dryRunFailure: null, rightPanel: 'plan' });
+      dryRunMutation.mutate({ sql: sql.trim(), datasourceId: ds!.id });
     },
+    dryRunFailure: ifCurrent(dryRunFailure),
+    dismissDryRunFailure: () => update({ dryRunFailure: null }),
     rightPanel,
     setRightPanel: (panel) => update({ rightPanel: panel }),
     canFormat: mode.canFormat,

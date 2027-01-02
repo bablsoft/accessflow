@@ -312,7 +312,7 @@ Features:
 - **Datasource selector** — dropdown of datasources the user has access to, loads schema tree on selection
 - **CodeMirror SQL editor** — see SQL Editor section below. `SqlEditor` picks its CodeMirror language from the **engine-mode registry** (`src/utils/engineModes.ts`, AF-418), keyed by `db_type`: relational datasources get the SQL language with a PostgreSQL/MySQL dialect; a `MONGODB` datasource highlights as **JavaScript** (shell syntax) or **JSON** (JSON-command syntax), driven by the generic `syntax` prop. New engines register their syntaxes/highlighting in the registry — no `SqlEditor` edits.
 - **Query tabs** (#1498) — up to ten queries are open at once (`EDITOR_TABS_MAX`). `EditorTabStrip` renders AntD `Tabs` (`editable-card`) with labels only, and the page mounts one `EditorTabPane` below, keyed by the tab's id. Never put the editor in `items[].children`: AntD keeps inactive panels mounted, and a shortcut goes to the editor mounted last, which may be a hidden one.
-  - **Per tab:** datasource, SQL, justification and the resubmission link are in `EditorTab`; the analysis, dry run, syntax, rail, schedule, recurrence, `submission_reason` and a refusal are in `EditorTabMemory`, held by the page. Whether it is being submitted is read from the mutation cache by the tab's id, so it also survives leaving the editor. Nothing is analysed again on a switch. A pane patches its own tab by id, so an answer that arrives after a switch never lands in another tab. Only text-to-query is dropped by a switch: its late answer would replace what was typed since.
+  - **Per tab:** datasource, SQL, justification and the resubmission link are in `EditorTab`; the analysis, dry run, syntax, rail, schedule, recurrence, `submission_reason` and the failures of a submission, an analysis and a dry run are in `EditorTabMemory`, held by the page. Whether it is being submitted is read from the mutation cache by the tab's id, so it also survives leaving the editor. Nothing is analysed again on a switch. A pane patches its own tab by id, so an answer that arrives after a switch never lands in another tab. Only text-to-query is dropped by a switch: its late answer would replace what was typed since.
   - **Strip:** arrow keys move, Enter or Space opens, Delete or Backspace closes, `F2` or a double click renames (`RenameInput` keeps its key events from AntD, which would take Space and Backspace as tab commands). Closing asks only when the tab has content. Closing the last tab leaves an empty one on the same datasource. AntD has one name for all close buttons and adds an English position text, so `nameTabParts` names each button after its tab and gives the position as `aria-posinset` / `aria-setsize`; `EditorTabStrip.test.tsx` fails when an upgrade changes those nodes.
   - **Kept in `sessionStorage`** (`editorTabs.ts`, #1497) under `af-editor-tabs:<userId>` on every change, as `{ version, activeId, tabs }`, and restored on the next visit or a reload with a dismissible notice. Not `localStorage`, and not on the server: SQL can carry literal data, and the tabs end with the browser tab. A draft left by an older build under `af-editor-draft:<userId>` is taken over once as a tab. `EditorTabMemory` is not stored: a schedule, a recurrence and an analysis are lost on a reload and also when the user leaves the editor and comes back.
   - **A query from elsewhere** (dashboard suggestion, **Duplicate**, search, `?resubmit=`) opens in the active tab when that is blank, else in a new one. With ten tabs open it takes another blank tab, and only without one the page asks before it replaces the active one. The preset is then removed from the history entry, so a reload does not open it again. A preset without a datasource takes the active tab's. `replaceTab` gives the tab a new id, because `SqlEditor` ignores an outside change while it has the focus.
@@ -333,7 +333,11 @@ Features:
 - **Justification field** — required text area for the reason behind the query
 - **Scheduled execution picker** (AF-345) — optional Ant Design `DatePicker` with `showTime` that records `scheduled_for` on the submission payload. Past dates are disabled and a "scheduled time must be in the future" hint disables Submit when the user picks an already-elapsed instant. Leave empty for the default immediate-review flow.
 - **Recurrence picker** (#627, `components/editor/RecurrencePicker.tsx`) — a mode `Select` (Does not repeat / Fixed interval / Cron schedule (UTC)) plus the rule input for the chosen mode (interval presets 15m–7d composing ISO-8601 durations, or a free-text 6-field Spring cron with a UTC hint) and a mandatory series-end `DatePicker`. Mutually exclusive with the scheduled-execution picker (setting one clears the other); Submit is gated until the rule is present, the cron has 6 fields, and the end time is in the future — mirroring the backend validation. Records `recurrence_rule` + `recurrence_until` on the submission payload.
-- **Refused submission** (#1450) — a `403 DATASOURCE_ACCESS_DENIED` (#1447) keeps its toast and also renders a warning `Alert` (`data-testid="access-denied-alert"`) in the footer beside the restored notice: the localized `detail` and, **only when the server says `requestable`**, a **Request access** button to the prefilled form (`prefillFromDenial` → `buildRequestAccessUrl`: the datasource, the missing capability, and the refused tables for `TABLE_NOT_ALLOWED`, without `*`, which is not a table: it marks a statement that reaches data it does not name — see [05-backend.md](05-backend.md) → "Functions that reach data without naming it"). When `requestable` is `false` the alert says to ask an administrator and has no button — never decide this client-side. The body is read by `datasourceAccessDenial` (`utils/apiErrors.ts`). The refusal is stored with the SQL it answered (captured in `onMutate`), and the alert is derived from it, so editing the statement or switching datasource hides it without an effect. The query survives the navigation because `editorTabs.ts` already saved it. Break-glass has its own 403 and shows no alert.
+- **Failed submission** (#1450, #1512) — an `ApiErrorNotice` in the footer beside the restored notice (`data-testid="submit-error-notice"`); see [API errors](#api-errors-apierrorsts-showapierror-apierrornotice). `EditorTabMemory` keeps the failure with the request that was sent, so the notice goes away on any edit of it, without an effect, and is still there after a switch to another tab and back.
+  - **Refused:** a `403 DATASOURCE_ACCESS_DENIED` (#1447) is the same notice under `data-testid="access-denied-alert"`, with a **Request access** button to the prefilled form **only when the server says `requestable`**. Otherwise it says to ask an administrator. Never decide this client-side. `datasourceAccessDenial` (`utils/apiErrors.ts`) reads the body.
+  - **The prefill** (`prefillFromDenial` → `buildRequestAccessUrl`) is the datasource, the missing capability, and the refused tables for `TABLE_NOT_ALLOWED`. It leaves out `*`, which is not a table: it marks a statement that reaches data it does not name — see [05-backend.md](05-backend.md) → "Functions that reach data without naming it". The query survives the navigation because `editorTabs.ts` already saved it.
+  - **Break-glass:** the notice is inside the dialog, which stays open. It has no **Retry**, because the confirm button is right below it.
+- **Failed analysis or dry run** (#1512) — `useQueryAuthoring` keeps the failure with its SQL and datasource (`analyzeFailure`, `dryRunFailure`) and brings the *AI analysis* or *Dry run* tab of the right rail forward, where the panel shows the `ApiErrorNotice`. When the answer is a `429` that carries a wait, the notice counts down to the moment **Retry** is allowed.
 - **Schema-tree link** (#1450) — under the tree, *Missing a table? Request access* links to `/access-requests?datasource_id=…&reason=browse`: the tree lists only what the caller's grant covers, so a table outside it is simply absent. `SchemaTree` renders it only when `showRequestAccess` is set, which `QueryAuthoringPanel` does for the `page` variant — the group builder's drawer holds an unsaved draft the link would abandon.
 - **No datasource** — the early `!ds` return renders `EmptyState` with an action. Both variants share the title *No datasource to query*. A `DATASOURCE_MANAGE` holder sees *No datasources yet — add one to get started.* and an **Add datasource** button to `/datasources/new`; everyone else sees `editor.no_datasource_description` and a **Request access** button to `/access-requests` (#1450). A datasource list that **failed to load** is a separate state (*Failed to load datasources* with **Retry**), so a transient error is never shown as "you have no access".
 - **Submit button** — sends `POST /queries`, transitions to status tracking view. When the datasource has AI configured, Submit is disabled until a fresh AI analysis exists for the current SQL. A BLOCK-severity SQL review finding never disables it (#865); the tooltip explains that the query will require human approval.
@@ -2054,18 +2058,55 @@ gets the same from `components/common/ListState.tsx`, with the props below.
 - Some small lists still draw their states themselves: those in drawers, on detail pages and in the
   profile, *My access*, SCIM tokens, knowledge documents and the auditor page.
 
-### API error toasts (`showApiError` + `apiErrors.ts`)
+### API errors (`apiErrors.ts`, `showApiError`, `ApiErrorNotice`)
 
-Every failing-request toast must surface the backend's RFC 9457 `ProblemDetail.detail` rather than a
-static generic string. Route errors through `showApiError(message, err, builder)` (`src/utils/showApiError.tsx`,
-which also renders the trace-id footer). The `builder` is either a domain handler from
-`src/utils/apiErrors.ts` (each maps its specific `error` codes to localized i18n messages, then falls
-back through `detail` → `title` → axios message → a per-domain generic key), or — for call sites with
-no dedicated handler — the shared `apiErrorMessage(err, () => t('...generic'))` extractor, which prefers
-`detail` (backend-localized, occurrence-specific) over `title` (the HTTP reason phrase) and only shows
-the caller's generic fallback when the envelope carries neither. Anti-patterns to avoid:
-`onError: () => message.error(t('...'))` (discards `err`, so `detail` is lost) and passing a static
-`() => t('...')` builder to `showApiError` (same — use `(e) => apiErrorMessage(e, () => t('...'))`).
+**The text.** Every failed request shows the backend's RFC 9457 `ProblemDetail.detail`, which is already
+localized, rather than a static sentence. The text comes from a domain handler in `src/utils/apiErrors.ts`,
+or from `apiErrorMessage(err, () => t('...generic'))` where there is none. A handler maps its own `error`
+codes to i18n texts first. For everything else, all handlers share one order (#1512):
+
+1. no answer from the server → `errors.server_unreachable`
+2. `detail`
+3. a 5xx without a `detail` → `errors.server_unavailable`
+4. `title` (the HTTP reason phrase, e.g. "Conflict")
+5. the generic text of the handler
+
+Never show the `message` of the error object: axios writes it in English and for developers.
+`utils/__tests__/apiErrorFallback.test.ts` runs this order over every `*ErrorMessage` handler, and fails when
+a new one is missing from its table. Only `connectionTestFailure` has an order of its own.
+
+**The place.**
+
+- **A toast** — `showApiError(message, err, builder)` (`src/utils/showApiError.tsx`), for an action whose
+  result is visible elsewhere. It adds the trace id. Do not call `message.error(handler(err))`, which drops
+  the trace id, `onError: () => message.error(t('...'))`, which drops the whole error, or pass a static
+  `() => t('...')` builder, which does the same.
+- **A notice** — `ApiErrorNotice` (`src/components/common/ApiErrorNotice.tsx`), where the user has to change
+  something they wrote before trying again. It is an error `Alert` with the text, the trace id and the next
+  step, and it stays until the input changes, the action runs again, or the user closes it. It is used by
+  the query editor (submit, break-glass, analyze, dry run), by the step drawer of the group builder
+  (analyze, dry run), and for the submit of the API editor and the group builder. Pass the request to
+  `mutate` as its variable, store the failure with it, and show the notice only while it equals what would
+  be sent now, so that an edit hides it without an effect. When the notice is not visible as the answer
+  arrives, because the input was edited meanwhile or the user has left the screen (`useMountedRef`), show
+  a toast instead, so a failure is never silent.
+
+**The next step.** `errorNextSteps(err, { accessRequests })` (`src/utils/errorNextSteps.ts`) says which
+steps help. **Retry** also needs the `onRetry` of the host:
+
+| Error | Step |
+|---|---|
+| `403 DATASOURCE_ACCESS_DENIED` with `requestable: true`, in an organization that takes access requests | **Request access**, prefilled |
+| No answer from the server | **Retry** |
+| `429` with a wait (`retryAfterSeconds`, else the `Retry-After` header) | **Retry**, disabled until the countdown ends |
+| Anything else | none: the text is the instruction |
+
+A dry run answers a refusal with a plain `403 FORBIDDEN`. It does not say whether an access request would
+help, so the notice offers none. Never guess it from the user's permissions.
+
+**Offline.** `createQueryClient` sets `networkMode: 'always'` for mutations. With TanStack Query's default, a
+mutation started offline waits without a word and is sent when the connection is back. Only
+`usePreferenceValue` keeps that default: a preference shows at once and may be stored later.
 
 Every request made with `responseType: 'blob'` (the CSV / PDF exports, the result export, attestation
 evidence, the API-response download) receives their error body as a `Blob`. A response interceptor in

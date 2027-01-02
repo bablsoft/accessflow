@@ -408,6 +408,8 @@
     "email_already_exists": "该邮箱的用户已存在。",
     "setup_generic": "无法完成设置，请重试。",
     "server_unreachable": "无法连接到 AccessFlow 服务器，请重试。",
+    "server_unavailable": "AccessFlow 服务器未能完成该请求，请稍后重试。",
+    "retry_in": "请在 {{seconds}} 秒后重试",
     "review_self_forbidden": "您不能审核自己提交的查询。",
     "reviewer_not_eligible": "您在当前阶段无权审核。",
     "review_query_not_pending": "该查询不再处于待审核状态。",

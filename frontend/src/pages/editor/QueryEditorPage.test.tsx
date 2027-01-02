@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, onTestFinished, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, useLocation, type NavigateOptions } from 'react-router-dom';
 import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
@@ -7,6 +7,7 @@ import { App, ConfigProvider } from 'antd';
 import { useCallback, type ReactNode } from 'react';
 import { AxiosError, type AxiosResponse } from 'axios';
 import type { AiAnalysis, Datasource, PaginatedResponse, QueryDetail } from '@/types/api';
+import { networkError, problemError } from '@/mocks/problemError';
 import '@/i18n';
 import type { AuthUser } from '@/api/auth';
 import type { EditorTab } from './editorTabs';
@@ -976,15 +977,109 @@ describe('QueryEditorPage — refused submission (#1450)', () => {
     expect(screen.getByTestId('access-denied-alert')).toBeInTheDocument();
   });
 
-  it('shows no notice for any other submission error', async () => {
+  it('keeps any other submission error on screen until the statement changes (#1512)', async () => {
     submitQueryMock.mockRejectedValue(
-      refusal({ error: 'DATASOURCE_UNAVAILABLE', detail: 'Datasource is switched off' }),
+      problemError('Failed to parse SQL', 422, { error: 'INVALID_SQL', traceId: 'trace-7' }),
     );
-    await submit();
-
-    // The toast proves the error handler has run before the notice is looked for.
-    expect(await screen.findByText('Datasource is switched off')).toBeInTheDocument();
+    // Before the notice appears, so that a timer of its own would be a fake one too.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const editor = await submit('SELEC 1');
+    const notice = await screen.findByTestId('submit-error-notice');
+    expect(notice).toHaveTextContent('Failed to parse SQL');
+    expect(notice).toHaveTextContent('trace-7');
     expect(screen.queryByTestId('access-denied-alert')).not.toBeInTheDocument();
+    // Said once: no toast beside the notice.
+    expect(screen.getAllByText('Failed to parse SQL')).toHaveLength(1);
+
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(screen.getByTestId('submit-error-notice')).toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: 'SELECT 1' } });
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('says it in a toast when the query was edited before the answer came', async () => {
+    let fail = (_: Error) => {};
+    submitQueryMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    const editor = await submit('SELECT 1');
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    fireEvent.change(editor, { target: { value: 'SELECT 12' } });
+    await act(async () => fail(problemError('Datasource is switched off')));
+
+    expect(await screen.findByText('Datasource is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('clears the notice when the justification changes, which is part of what was sent', async () => {
+    submitQueryMock.mockRejectedValue(problemError('A ticket number is required', 422));
+    await submit('SELECT 1');
+    await screen.findByTestId('submit-error-notice');
+    fireEvent.change(screen.getByPlaceholderText('Why are you running this query?'), {
+      target: { value: 'OPS-1' },
+    });
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('can be dismissed, and sends the same query again after a lost connection', async () => {
+    submitQueryMock.mockRejectedValue(networkError());
+    await submit('SELECT 1');
+    const notice = await screen.findByTestId('submit-error-notice');
+    expect(notice).toHaveTextContent('Could not reach the AccessFlow server');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalledTimes(2));
+
+    const again = await screen.findByTestId('submit-error-notice');
+    fireEvent.click(within(again).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument());
+  });
+
+  it('shows a break-glass failure in the dialog, which stays open', async () => {
+    breakGlassEligibilityMock.mockResolvedValue({
+      eligible_datasources: [{ datasource_id: ds.id, datasource_name: 'Production' }],
+    });
+    breakGlassSubmitMock.mockRejectedValue(problemError('Target refused the connection', 422));
+    render(wrap(<QueryEditorPage />));
+    fireEvent.change(await screen.findByLabelText('sql-editor'), { target: { value: 'select 911' } });
+    fireEvent.click(await screen.findByTestId('break-glass-button'));
+    fireEvent.change(await screen.findByTestId('break-glass-justification'), {
+      target: { value: 'outage' },
+    });
+    fireEvent.click(screen.getByTestId('break-glass-confirm'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByTestId('break-glass-error-notice')).toHaveTextContent(
+      'Target refused the connection',
+    );
+    expect(screen.getAllByText('Target refused the connection')).toHaveLength(1);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByTestId('break-glass-button'));
+    expect(screen.queryByTestId('break-glass-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('never shows a break-glass failure for another statement', async () => {
+    breakGlassEligibilityMock.mockResolvedValue({
+      eligible_datasources: [{ datasource_id: ds.id, datasource_name: 'Production' }],
+    });
+    let fail = (_: Error) => {};
+    breakGlassSubmitMock.mockReset();
+    breakGlassSubmitMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    render(wrap(<QueryEditorPage />));
+    const editor = await screen.findByLabelText('sql-editor');
+    fireEvent.change(editor, { target: { value: 'select 911' } });
+    fireEvent.click(await screen.findByTestId('break-glass-button'));
+    fireEvent.change(await screen.findByTestId('break-glass-justification'), {
+      target: { value: 'outage' },
+    });
+    fireEvent.click(screen.getByTestId('break-glass-confirm'));
+    await waitFor(() => expect(breakGlassSubmitMock).toHaveBeenCalled());
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await act(async () => fail(problemError('Target refused the connection', 422)));
+    expect(await screen.findByText('Target refused the connection')).toBeInTheDocument();
+
+    fireEvent.change(editor, { target: { value: 'select 912' } });
+    fireEvent.click(screen.getByTestId('break-glass-button'));
+    expect(screen.queryByTestId('break-glass-error-notice')).not.toBeInTheDocument();
   });
 });
 
@@ -1528,6 +1623,37 @@ describe('QueryEditorPage — tabs (#1498)', () => {
 
     await act(async () => answer.resolve({ id: 'q-late' }));
     await waitFor(() => expect(recordUseMock).toHaveBeenCalledExactlyOnceWith('ds-plain'));
+  });
+
+  it('tells a user who went on to another tab, and keeps the reason on the tab it is about (#1512)', async () => {
+    let fail = (_: Error) => {};
+    submitQueryMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    keepTabs({ datasourceId: 'ds-plain', sql: 'select a' }, { datasourceId: 'ds-plain', sql: 'select b' });
+    await open();
+    fireEvent.click(findSubmitButton());
+    await waitFor(() => expect(submitQueryMock).toHaveBeenCalled());
+    goToTab('Query 2');
+    await act(async () => fail(problemError('Datasource is switched off')));
+
+    expect(await screen.findByText('Datasource is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+    goToTab('Query 1');
+    expect(screen.getByTestId('submit-error-notice')).toHaveTextContent('Datasource is switched off');
+  });
+
+  it('shows in the AI panel why an analysis failed, and when it can run again (#1512)', async () => {
+    analyzeOnlyMock.mockRejectedValue(
+      problemError('Too many AI requests', 429, { retryAfterSeconds: 30 }),
+    );
+    await open();
+    fireEvent.change(sql(), { target: { value: 'select a' } });
+    fireEvent.click(await findAnalyzeButton());
+    const notice = await screen.findByTestId('analyze-error-notice');
+    expect(notice).toHaveTextContent('Too many AI requests');
+    expect(notice).toHaveTextContent(/Try again in \d+ s/);
+    expect(within(notice).getByRole('button', { name: 'Retry' })).toBeDisabled();
+    fireEvent.change(sql(), { target: { value: 'select b' } });
+    expect(screen.queryByTestId('analyze-error-notice')).not.toBeInTheDocument();
   });
 
   it('can send a refused query again', async () => {

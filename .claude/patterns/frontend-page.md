@@ -113,7 +113,14 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
       arrays — never `{ value: 'EMAIL', label: 'EMAIL' }`.
 - [ ] Error toasts go through `showApiError(message, err, builder)`
       (`src/utils/showApiError.tsx:5`), where the builder is the domain handler from
-      `src/utils/apiErrors.ts` or `apiErrorMessage(e, () => t('…'))`.
+      `src/utils/apiErrors.ts` or `apiErrorMessage(e, () => t('…'))`. A new handler ends in
+      `problemFallback(err, generic)` and gets a row in
+      `src/utils/__tests__/apiErrorFallback.test.ts`.
+- [ ] An error the user must act on in a form or an editor is an `ApiErrorNotice`
+      (`src/components/common/ApiErrorNotice.tsx`), not a toast: stored with the request it is about
+      (the variable of `mutate`) and shown while that equals what would be sent now. A toast when the
+      notice is not visible as the answer arrives: the input was edited meanwhile, or the screen is
+      gone (`useMountedRef`). See `submitMutation` in `src/pages/editor/EditorTabPane.tsx`.
 - [ ] `Skeleton` while loading (not a centred spinner). Route groups lazy-loaded via `React.lazy`.
 - [ ] A list passes `failure`, `emptyTitle` and, if it has filters, `filtered` + `onClearFilters` to
       `DataTable` or `ListState`. Take the failure from `useLoadFailure(query)`
@@ -142,6 +149,11 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
   `detail`, which is already localized by the backend's request-locale resolution. The static
   fallback should only appear when the envelope carries no detail. Passing a *static* builder to
   `showApiError` is the same bug wearing a helper.
+- **`message.error(handler(err))`** → shows the text but drops the trace id. Use `showApiError`.
+- **Showing `err.message`** → axios's English "Network Error" or "Request failed with status code
+  500" in every language. `problemFallback` covers both cases.
+- **Offering *Request access* because the user holds some permission** → a request that cannot lift
+  the refusal. Only the server's `requestable` flag knows; use `errorNextSteps`.
 - **A list that reads only `data` and `isLoading`** → a 500 renders as "No data" or "All caught
   up", which tells the user there is nothing to do.
 - **One empty text for "no rows" and "no match"** → "No datasources yet" after a mistyped search

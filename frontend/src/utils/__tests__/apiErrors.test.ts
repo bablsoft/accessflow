@@ -57,10 +57,6 @@ describe('collaborationErrorMessage', () => {
   it('returns the generic message for a non-axios error without a message', () => {
     expect(collaborationErrorMessage(new Error(''))).toBe('Something went wrong with the comment.');
   });
-
-  it('uses an Error message when available', () => {
-    expect(collaborationErrorMessage(new Error('boom'))).toBe('boom');
-  });
 });
 
 describe('textToSqlErrorMessage', () => {
@@ -89,10 +85,6 @@ describe('textToSqlErrorMessage', () => {
   it('uses the generic message for a non-axios error without a message', () => {
     expect(textToSqlErrorMessage(new Error(''))).toMatch(/could not generate a query/i);
   });
-
-  it('uses an Error message when available', () => {
-    expect(textToSqlErrorMessage(new Error('boom'))).toBe('boom');
-  });
 });
 
 describe('authErrorMessage', () => {
@@ -107,22 +99,13 @@ describe('authErrorMessage', () => {
   });
 
   it('uses ProblemDetail.title when present and not 401', () => {
-    expect(authErrorMessage(buildAxiosError(500, { title: 'Server exploded' })))
+    expect(authErrorMessage(buildAxiosError(400, { title: 'Server exploded' })))
       .toBe('Server exploded');
   });
 
   it('falls back to detail when title is missing', () => {
     expect(authErrorMessage(buildAxiosError(500, { detail: 'Boom' })))
       .toBe('Boom');
-  });
-
-  it('falls back to the axios error message', () => {
-    const err = new AxiosError('Network Error');
-    expect(authErrorMessage(err)).toBe('Network Error');
-  });
-
-  it('handles non-axios errors', () => {
-    expect(authErrorMessage(new Error('boom'))).toBe('boom');
   });
 
   it('returns a generic fallback for unknown values', () => {
@@ -143,7 +126,7 @@ describe('setupErrorMessage', () => {
   });
 
   it('falls back to ProblemDetail.title for unknown errors', () => {
-    expect(setupErrorMessage(buildAxiosError(500, { title: 'Server exploded' })))
+    expect(setupErrorMessage(buildAxiosError(400, { title: 'Server exploded' })))
       .toBe('Server exploded');
   });
 
@@ -169,7 +152,7 @@ describe('reviewErrorMessage', () => {
   });
 
   it('falls back to ProblemDetail.title', () => {
-    expect(reviewErrorMessage(buildAxiosError(500, { title: 'Boom' }))).toBe('Boom');
+    expect(reviewErrorMessage(buildAxiosError(400, { title: 'Boom' }))).toBe('Boom');
   });
 
   it('returns a generic fallback for unknown values', () => {
@@ -246,20 +229,11 @@ describe('adminErrorMessage', () => {
   });
 
   it('falls back to ProblemDetail.title', () => {
-    expect(adminErrorMessage(buildAxiosError(500, { title: 'Boom' }))).toBe('Boom');
+    expect(adminErrorMessage(buildAxiosError(400, { title: 'Boom' }))).toBe('Boom');
   });
 
   it('falls back to ProblemDetail.detail', () => {
     expect(adminErrorMessage(buildAxiosError(500, { detail: 'why' }))).toBe('why');
-  });
-
-  it('falls back to the axios error message', () => {
-    const err = new AxiosError('Network Error');
-    expect(adminErrorMessage(err)).toBe('Network Error');
-  });
-
-  it('handles non-axios errors', () => {
-    expect(adminErrorMessage(new Error('boom'))).toBe('boom');
   });
 
   it('returns a generic fallback for unknown values', () => {
@@ -297,20 +271,11 @@ describe('datasourceGrantErrorMessage', () => {
   });
 
   it('falls back to ProblemDetail.title', () => {
-    expect(datasourceGrantErrorMessage(buildAxiosError(500, { title: 'Boom' }))).toBe('Boom');
+    expect(datasourceGrantErrorMessage(buildAxiosError(400, { title: 'Boom' }))).toBe('Boom');
   });
 
   it('falls back to ProblemDetail.detail', () => {
     expect(datasourceGrantErrorMessage(buildAxiosError(500, { detail: 'why' }))).toBe('why');
-  });
-
-  it('falls back to the axios error message', () => {
-    const err = new AxiosError('Network Error');
-    expect(datasourceGrantErrorMessage(err)).toBe('Network Error');
-  });
-
-  it('handles non-axios errors', () => {
-    expect(datasourceGrantErrorMessage(new Error('boom'))).toBe('boom');
   });
 
   it('returns a generic fallback for unknown values', () => {
@@ -365,14 +330,9 @@ describe('profileErrorMessage', () => {
       .toBe('That verification code is not valid.');
   });
 
-  it('falls back to ProblemDetail.title or .detail or message', () => {
-    expect(profileErrorMessage(buildAxiosError(500, { title: 'T' }))).toBe('T');
+  it('falls back to ProblemDetail.title or .detail', () => {
+    expect(profileErrorMessage(buildAxiosError(400, { title: 'T' }))).toBe('T');
     expect(profileErrorMessage(buildAxiosError(500, { detail: 'D' }))).toBe('D');
-    expect(profileErrorMessage(new AxiosError('Net'))).toBe('Net');
-  });
-
-  it('handles non-axios errors', () => {
-    expect(profileErrorMessage(new Error('boom'))).toBe('boom');
   });
 
   it('returns a generic fallback for unknown values', () => {
@@ -563,10 +523,6 @@ describe('organizationErrorMessage', () => {
       'Could not save the organization. Please try again.',
     );
   });
-
-  it('uses an Error message when available', () => {
-    expect(organizationErrorMessage(new Error('boom'))).toBe('boom');
-  });
 });
 
 describe('apiErrorTraceId', () => {
@@ -575,7 +531,7 @@ describe('apiErrorTraceId', () => {
   });
 
   it('returns undefined when the body has no traceId', () => {
-    expect(apiErrorTraceId(buildAxiosError(500, { title: 'Boom' }))).toBeUndefined();
+    expect(apiErrorTraceId(buildAxiosError(400, { title: 'Boom' }))).toBeUndefined();
   });
 
   it('returns undefined when response is missing', () => {
@@ -627,19 +583,11 @@ describe('queryCancelErrorMessage', () => {
   });
 
   it('falls back to ProblemDetail.title for unknown codes', () => {
-    expect(queryCancelErrorMessage(buildAxiosError(500, { title: 'Boom' }))).toBe('Boom');
+    expect(queryCancelErrorMessage(buildAxiosError(400, { title: 'Boom' }))).toBe('Boom');
   });
 
   it('falls back to ProblemDetail.detail when title is missing', () => {
     expect(queryCancelErrorMessage(buildAxiosError(500, { detail: 'why' }))).toBe('why');
-  });
-
-  it('falls back to the axios error message', () => {
-    expect(queryCancelErrorMessage(new AxiosError('Network Error'))).toBe('Network Error');
-  });
-
-  it('handles non-axios errors', () => {
-    expect(queryCancelErrorMessage(new Error('boom'))).toBe('boom');
   });
 
   it('returns a generic fallback for unknown values', () => {
@@ -725,7 +673,7 @@ describe('resetPasswordErrorMessage', () => {
 
   it('falls back to ProblemDetail.title when no known code is present', () => {
     expect(resetPasswordErrorMessage(
-      buildAxiosError(500, { title: 'Server exploded' }),
+      buildAxiosError(400, { title: 'Server exploded' }),
     )).toBe('Server exploded');
   });
 
@@ -755,7 +703,7 @@ describe('connectorErrorMessage', () => {
   });
 
   it('falls back to the problem title for unknown codes', () => {
-    expect(connectorErrorMessage(buildAxiosError(500, { title: 'Boom' }))).toBe('Boom');
+    expect(connectorErrorMessage(buildAxiosError(400, { title: 'Boom' }))).toBe('Boom');
   });
 
   it('returns a generic fallback for non-axios values', () => {
@@ -782,14 +730,6 @@ describe('apiErrorMessage', () => {
   it('falls back to the title when there is no detail', () => {
     expect(apiErrorMessage(buildAxiosError(400, { title: 'Bad Request' }), fallback))
       .toBe('Bad Request');
-  });
-
-  it('falls back to the axios message when the body is empty', () => {
-    expect(apiErrorMessage(buildAxiosError(500, {}), fallback)).toBe('Request failed');
-  });
-
-  it('uses an Error message for non-axios errors', () => {
-    expect(apiErrorMessage(new Error('boom'), fallback)).toBe('boom');
   });
 
   it('returns the fallback for non-axios values without a message', () => {
@@ -833,14 +773,6 @@ describe('sqlReviewRulesetErrorMessage (#865)', () => {
     expect(sqlReviewRulesetErrorMessage(buildAxiosError(422, { error: 'SQL_REVIEW_RULESET_INVALID' })))
       .toBe('The ruleset configuration is invalid.');
   });
-
-  it('falls through detail, title, axios message and generic', () => {
-    expect(sqlReviewRulesetErrorMessage(buildAxiosError(500, { detail: 'd' }))).toBe('d');
-    expect(sqlReviewRulesetErrorMessage(buildAxiosError(500, { title: 'T' }))).toBe('T');
-    expect(sqlReviewRulesetErrorMessage(buildAxiosError(500, {}))).toBe('Request failed');
-    expect(sqlReviewRulesetErrorMessage(new Error('plain'))).toBe('plain');
-    expect(sqlReviewRulesetErrorMessage('nope')).toBe('Could not save the SQL review ruleset.');
-  });
 });
 
 describe('sqlReviewRuleErrorMessage (#1011)', () => {
@@ -865,13 +797,5 @@ describe('sqlReviewRuleErrorMessage (#1011)', () => {
       .toBe('The test SQL could not be parsed.');
     expect(sqlReviewRuleErrorMessage(buildAxiosError(422, { error: 'INVALID_SQL', detail: 'line 1' })))
       .toBe('line 1');
-  });
-
-  it('falls through detail, title, axios message and generic', () => {
-    expect(sqlReviewRuleErrorMessage(buildAxiosError(500, { detail: 'd' }))).toBe('d');
-    expect(sqlReviewRuleErrorMessage(buildAxiosError(500, { title: 'T' }))).toBe('T');
-    expect(sqlReviewRuleErrorMessage(buildAxiosError(500, {}))).toBe('Request failed');
-    expect(sqlReviewRuleErrorMessage(new Error('plain'))).toBe('plain');
-    expect(sqlReviewRuleErrorMessage('nope')).toBe('Could not save the custom SQL review rule.');
   });
 });

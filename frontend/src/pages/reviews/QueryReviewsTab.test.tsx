@@ -11,6 +11,7 @@ import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import type { PendingReviewsPage, SavedView } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const {
   listPendingReviewsMock,
@@ -456,7 +457,7 @@ describe('QueryReviewsTab — triage', () => {
 
   it('restores the row when the server refuses the decision', async () => {
     listPendingReviewsMock.mockResolvedValue(twoRows());
-    approveQueryMock.mockRejectedValue(new Error('nope'));
+    approveQueryMock.mockRejectedValue(problemError('nope'));
     render(wrap(<QueryReviewsTab />));
     await screen.findByText('aaaaaaaa');
 
@@ -887,7 +888,7 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
 
     it('never claims the queue is empty, and loads it on retry', async () => {
       listPendingReviewsMock
-        .mockRejectedValueOnce(new Error('The replica is down'))
+        .mockRejectedValueOnce(problemError('The replica is down'))
         .mockResolvedValue(rows(3, 0, 3));
       mount();
       const block = await loadError();
@@ -901,7 +902,7 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
     });
 
     it('keeps the error, not a skeleton, while an event reads the queue again', async () => {
-      listPendingReviewsMock.mockRejectedValueOnce(new Error('The replica is down'));
+      listPendingReviewsMock.mockRejectedValueOnce(problemError('The replica is down'));
       const view = mount();
       await loadError();
       listPendingReviewsMock.mockReturnValue(new Promise(() => undefined));
@@ -915,7 +916,7 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
 
     it('keeps the error of a later page while that page is read again', async () => {
       listPendingReviewsMock.mockImplementation(({ page }: { page: number }) =>
-        page === 0 ? Promise.resolve(rows(20, 0, 45)) : Promise.reject(new Error('down')),
+        page === 0 ? Promise.resolve(rows(20, 0, 45)) : Promise.reject(problemError('down')),
       );
       const view = mount();
       await goToPage('2');
@@ -931,7 +932,7 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
       listPendingReviewsMock.mockResolvedValueOnce(rows(3, 0, 3));
       const withRows = mount();
       await screen.findByText('00000000');
-      listPendingReviewsMock.mockRejectedValue(new Error('down'));
+      listPendingReviewsMock.mockRejectedValue(problemError('down'));
       withRows.event();
       await loadError();
       expect(screen.getByText('00000000')).toBeInTheDocument();
@@ -940,7 +941,7 @@ describe('QueryReviewsTab — pagination (#1364)', () => {
       listPendingReviewsMock.mockReset().mockResolvedValueOnce(rows(0, 0, 0));
       const empty = mount();
       await screen.findByText('All caught up');
-      listPendingReviewsMock.mockRejectedValue(new Error('down'));
+      listPendingReviewsMock.mockRejectedValue(problemError('down'));
       empty.event();
       await loadError();
       expect(screen.queryByText('All caught up')).toBeNull();

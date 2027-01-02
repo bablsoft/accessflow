@@ -14,6 +14,7 @@ import type {
 } from '@/types/api';
 import { useAuthStore } from '@/store/authStore';
 import '@/i18n';
+import { networkError, problemError } from '@/mocks/problemError';
 
 const {
   listApiConnectorsMock,
@@ -263,6 +264,43 @@ describe('ApiEditorPage — templates and recurrence (#981)', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['api-requests', 'list'] });
   });
 
+  it('keeps why a submission failed on screen until the call changes (#1512)', async () => {
+    submitApiRequestMock.mockRejectedValue(problemError('The call names another operation', 422));
+    open('/api-editor?template=t-1');
+    fireEvent.click(await submitButton());
+    expect(await screen.findByTestId('submit-error-notice')).toHaveTextContent(
+      'The call names another operation',
+    );
+    expect(screen.getAllByText('The call names another operation')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Path'), { target: { value: '/pets/1' } });
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('says in a toast that a submission failed when the call was edited meanwhile (#1512)', async () => {
+    let fail = (_: Error) => {};
+    submitApiRequestMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    open('/api-editor?template=t-1');
+    fireEvent.click(await submitButton());
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Path'), { target: { value: '/pets/1' } });
+    await act(async () => fail(problemError('Connector is switched off')));
+    expect(await screen.findByText('Connector is switched off')).toBeInTheDocument();
+    expect(screen.queryByTestId('submit-error-notice')).not.toBeInTheDocument();
+  });
+
+  it('says in a toast that a submission failed after the page was left (#1512)', async () => {
+    let fail = (_: Error) => {};
+    submitApiRequestMock.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    const page = (shown: boolean) => wrap(shown ? <ApiEditorPage /> : <p>Elsewhere</p>, '/api-editor?template=t-1', client);
+    const client = newClient();
+    const view = render(page(true));
+    fireEvent.click(await submitButton());
+    await waitFor(() => expect(submitApiRequestMock).toHaveBeenCalled());
+    view.rerender(page(false));
+    await act(async () => fail(problemError('Connector is switched off')));
+    expect(await screen.findByText('Connector is switched off')).toBeInTheDocument();
+  });
+
   it('leaves the connector open when the reader cannot use the pinned one', async () => {
     getApiCallTemplateMock.mockResolvedValue({ ...template, connector_id: 'conn-9' });
     open('/api-editor?template=t-1');
@@ -274,7 +312,7 @@ describe('ApiEditorPage — templates and recurrence (#981)', () => {
   });
 
   it('opens a blank editor with an alert when the template cannot be loaded', async () => {
-    getApiCallTemplateMock.mockRejectedValue(new Error('404'));
+    getApiCallTemplateMock.mockRejectedValue(problemError('404'));
     open('/api-editor?template=t-1');
     expect(await screen.findByText(/The template could not be loaded/)).toBeInTheDocument();
     expect(screen.getByLabelText('Path')).toHaveValue('');
@@ -449,7 +487,7 @@ describe('ApiEditorPage — edit and resubmit (#1458)', () => {
     afterEach(() => onlineManager.setOnline(true));
 
     it('keeps what was typed after a first read that failed', async () => {
-      getApiRequestMock.mockRejectedValueOnce(new Error('Network Error'));
+      getApiRequestMock.mockRejectedValueOnce(networkError());
       const client = newClient();
       open(undefined, client);
       fireEvent.change(await path(), { target: { value: '/typed' } });
@@ -477,8 +515,8 @@ describe('ApiEditorPage — edit and resubmit (#1458)', () => {
       const client = newClient();
       open(undefined, client);
       fireEvent.change(await path(), { target: { value: '/typed' } });
-      getApiRequestMock.mockRejectedValue(new Error('Network Error'));
-      getCompositionMock.mockRejectedValue(new Error('Network Error'));
+      getApiRequestMock.mockRejectedValue(networkError());
+      getCompositionMock.mockRejectedValue(networkError());
       await reconnect(client);
       expect(await path()).toHaveValue('/typed');
       expect(getCompositionMock).toHaveBeenCalledOnce();
@@ -535,7 +573,7 @@ describe('ApiEditorPage — edit and resubmit (#1458)', () => {
     ['the request', getApiRequestMock],
     ['its stored call', getCompositionMock],
   ])('opens a blank editor with the reason when %s cannot be read', async (_name, read) => {
-    read.mockRejectedValue(new Error('API request not found'));
+    read.mockRejectedValue(problemError('API request not found'));
     open();
     expect(await path()).toHaveValue('');
     expect(screen.getByTestId('resubmission-unavailable')).toHaveTextContent(

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button } from 'antd';
 import { CheckOutlined, ThunderboltOutlined, WarningOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,8 @@ interface AiHintPanelProps {
   analysis: AiAnalysis | null;
   stale?: boolean;
   aiEnabled: boolean;
+  /** Why the last run failed, in place of the empty text. */
+  failure?: ReactNode;
   onApplySuggestion?: (sql: string) => void;
   onReanalyze?: () => void;
 }
@@ -29,6 +32,7 @@ export function AiHintPanel({
   analysis,
   stale = false,
   aiEnabled,
+  failure,
   onApplySuggestion,
   onReanalyze,
 }: AiHintPanelProps) {
@@ -71,6 +75,8 @@ export function AiHintPanel({
             <div className="skeleton u-w-full" style={{ height: 60 }} />
             <div className="skeleton u-w-full" style={{ height: 60 }} />
           </div>
+        ) : !analysis && failure ? (
+          failure
         ) : !analysis ? (
           <div className="muted u-text-xs u-text-center u-py-10 u-px-0">
             {aiEnabled ? t('ai_panel.empty_prompt_analyze') : t('ai_panel.empty_disabled')}

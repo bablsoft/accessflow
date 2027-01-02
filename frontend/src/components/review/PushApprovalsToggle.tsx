@@ -3,6 +3,8 @@ import { BellOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { tourAnchor } from '@/components/tour/tourAnchor';
 import { usePushSubscription } from '@/hooks/usePushSubscription';
+import { apiErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 
 /**
  * One-click opt-in to Web Push approvals (AF-444), surfaced on the review queue. Hidden entirely
@@ -32,8 +34,8 @@ export function PushApprovalsToggle() {
           message.warning(t('push.permission_required'));
         }
       }
-    } catch {
-      message.error(t('push.error'));
+    } catch (err) {
+      showApiError(message, err, (e) => apiErrorMessage(e, () => t('push.error')));
     }
   };
 

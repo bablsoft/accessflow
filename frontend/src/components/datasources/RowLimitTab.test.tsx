@@ -4,6 +4,7 @@ import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@/i18n';
 import type { RowLimitPolicy } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const listRowLimitPolicies = vi.fn();
 const createRowLimitPolicy = vi.fn();
@@ -242,7 +243,7 @@ describe('RowLimitTab', () => {
 
   it('surfaces a save failure', async () => {
     listRowLimitPolicies.mockResolvedValue([]);
-    createRowLimitPolicy.mockRejectedValue(new Error('Row limit policy rejected'));
+    createRowLimitPolicy.mockRejectedValue(problemError('Row limit policy rejected'));
     renderTab();
     fireEvent.click(await screen.findByText('Add policy'));
     const modal = await waitFor(() => {
