@@ -2487,7 +2487,7 @@ caller's language.
 #### The simulation
 
 `workflow.internal.DefaultAccessSimulationService` reconstructs the whole journey of a hypothetical
-request as fifteen ordered steps, delegating stages 5–11 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
+request as sixteen ordered steps, delegating stages 6–12 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
 decision hook named but never called — #945) to the
 evaluator wholesale and owning the rest.
 A stage that did not apply is reported as `SKIP`, never omitted, so a client renders a stable checklist
@@ -3159,8 +3159,8 @@ simulator lie, since its synthetic request has a random id. With a non-empty blo
 | Plan `requires_human_approval=false` / `auto_approve_reads` | `APPROVED` | **`PENDING_REVIEW`** (`workflow.decision.plan.suppressed_sql_review`) |
 | Plan requires review / no plan / AI failed | `PENDING_REVIEW` | `PENDING_REVIEW` — nothing to suppress |
 
-The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `EFFECTIVE_PERMISSION` and
-`ROUTING_POLICIES`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
+The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `CHANGE_LEDGER` and
+`BYTES_SCANNED_CAP`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
 suppressed stages report it in their reason keys and a `sql_review_suppressed` detail. When — and
 only when — the block actually changed the outcome, the decision carries a
 `SqlReviewSuppression` (rule ids + the suppressed paths, in evaluation order) and the state machine
@@ -4386,6 +4386,26 @@ affected-row count and the reason, but no values; a savepoint taken before each 
 failed read from failing the transaction (`READ_FAILED`). Some errors end the whole transaction on the
 server, a deadlock for example, and the savepoint with it. Then the execution fails, with that error.
 
+<a id="change-ledger-submission"></a>**Refused at submission (#1683).** What the text already shows is
+refused before a reviewer is asked. `proxy.api.DataChangeSubmissionGuard` reads the datasource's
+settings and asks the same `DataChangePlan` as the capture, so both answer alike, with the same
+message (`DataChangeRefusalMessages`); `DefaultDataChangeSubmissionGuardTest` runs one list of
+statements through both.
+
+- It can answer `UNSUPPORTED_STATEMENT` (except a view), `UPSERT` and `REQUEST_GROUP`. The other
+  reasons need the database and stay with the execution, which checks everything again, because the
+  settings can change in between.
+- It judges the statement that will run. The soft-delete rewrite is applied first: MySQL's
+  `DELETE t FROM t WHERE …` cannot be recorded, but on a soft-delete table it runs as a plain
+  `UPDATE`. Row security only extends the `WHERE` and is left out.
+- `DefaultQuerySubmissionService.submit` (replay, scheduled and recurring queries and MCP included) and
+  `DefaultRequestGroupService.submit` (schema-change promotions included) call it after their
+  permission checks and before they save anything: `422 DATA_CHANGE_UNRECORDABLE`. The access
+  simulator reports it as the `CHANGE_LEDGER` step.
+- Break-glass does not: it runs at once, so the execution answers, and the attempt stays on record.
+- An occurrence of a recurring series is not asked again. It fails when it runs if the settings have
+  changed since.
+
 | `unrecorded_reason` | When |
 |---|---|
 | `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; on MySQL and MariaDB a view, because the storage engine behind it is not known; a statement the ledger cannot parse; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
@@ -4395,7 +4415,7 @@ server, a deadlock for example, and the savepoint with it. Then the execution fa
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
 | `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
-| `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
+| `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group. Members carry their own origin kind already; recording them is a follow-up |
 
 Whether a function can change its result is asked of the database (`DataChangeTableReader`):
 `pg_proc.provolatile` on PostgreSQL, and on MySQL and MariaDB the built-in functions known to vary

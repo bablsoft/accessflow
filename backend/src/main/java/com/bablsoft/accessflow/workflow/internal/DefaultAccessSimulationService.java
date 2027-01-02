@@ -3,6 +3,7 @@ package com.bablsoft.accessflow.workflow.internal;
 import com.bablsoft.accessflow.core.api.BytesScannedCapResolutionService;
 import com.bablsoft.accessflow.core.api.ApproverRule;
 import com.bablsoft.accessflow.core.api.ColumnRefKeys;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourcePermissionContribution;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
@@ -31,6 +32,7 @@ import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UserNotFoundException;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.proxy.api.RowCapResolver;
 import com.bablsoft.accessflow.proxy.api.RowCapSource;
@@ -66,8 +68,8 @@ import java.util.stream.Collectors;
  *
  * <p>Stages 5–7 come straight from {@link QueryDecisionEvaluator}, the same object the live listener
  * uses, so the routing / grant / review-plan verdicts here are not a model of production — they are
- * production. The stages around them are reconstructed: 1–4 are the synchronous submission gate,
- * which has already run by the time the live decision path starts, and 8–11 belong to execution.
+ * production. The stages around them are reconstructed: 1–4 and the change
+ * ledger are the synchronous submission gate, which has already run by the time the live decision path starts, and 8–11 belong to execution.
  *
  * <p><strong>Read-only by construction.</strong> Note what is absent from the constructor: no
  * persistence service, no state service, no event publisher, no AI analyzer, no notification
@@ -85,6 +87,7 @@ class DefaultAccessSimulationService implements AccessSimulationService {
     private final QueryParser queryParser;
     private final DatasourceUserPermissionLookupService permissionLookupService;
     private final RolePermissionHolderLookupService rolePermissionHolderLookupService;
+    private final DataChangeSubmissionGuard dataChangeSubmissionGuard;
     private final QueryDecisionEvaluator queryDecisionEvaluator;
     // The simulation invoker only names the hook that would apply; a simulation never calls out.
     private final DecisionHookGateway decisionHookGateway;
@@ -141,6 +144,9 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         }
         boolean permitted = permissionStep(organizationId, input, datasource, parsed, steps);
         if (!visible || !datasource.active() || !permitted || quotaExceeded(steps)) {
+            return blocked(steps, caveats, aiOutcome);
+        }
+        if (!changeLedgerStep(organizationId, input, parsed, steps)) {
             return blocked(steps, caveats, aiOutcome);
         }
 
@@ -416,6 +422,23 @@ class DefaultAccessSimulationService implements AccessSimulationService {
         entry.put("expires_at", c.expiresAt());
         entry.put("row_limit_override", c.rowLimitOverride());
         return entry;
+    }
+
+    // ── Change ledger, the last check of the submission gate ──────────────────
+
+    /** @return whether the submission would get past the data change ledger (#1683). */
+    private boolean changeLedgerStep(UUID organizationId, AccessSimulationInput input,
+                                     SqlParseResult parsed, List<DecisionTraceStep> steps) {
+        var refusal = dataChangeSubmissionGuard.findRefusal(organizationId, input.datasourceId(),
+                DataChangeOrigin.Kind.QUERY_REQUEST, () -> parsed);
+        steps.add(refusal
+                .map(reason -> DecisionTraceStep.of(QueryDecisionStepKind.CHANGE_LEDGER,
+                        StepOutcome.DENY, "workflow.access_simulation.change_ledger.refused",
+                        Map.of("reason", reason.name())))
+                .orElseGet(() -> DecisionTraceStep.of(QueryDecisionStepKind.CHANGE_LEDGER,
+                        StepOutcome.NO_MATCH,
+                        "workflow.access_simulation.change_ledger.not_refused")));
+        return refusal.isEmpty();
     }
 
     // ── 5–7. The live decision chain, with the full policy list attached ──────

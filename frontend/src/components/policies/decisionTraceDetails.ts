@@ -3,6 +3,7 @@ import type {
   BytesScannedCapOutcome,
   BytesScannedCapSource,
   DataBudgetBreachAction,
+  DataChangeUnrecordedReason,
   DecisionHookFailure,
   DecisionHookOutcome,
   MaskingStrategy,
@@ -21,6 +22,7 @@ import {
   BYTES_SCANNED_CAP_OUTCOMES,
   BYTES_SCANNED_CAP_SOURCES,
   DATA_BUDGET_BREACH_ACTIONS,
+  DATA_CHANGE_UNRECORDED_REASONS,
   DECISION_HOOK_FAILURES,
   DECISION_HOOK_OUTCOMES,
   MASKING_STRATEGIES,
@@ -33,6 +35,7 @@ import {
   bytesScannedCapOutcomeLabel,
   bytesScannedCapSourceLabel,
   dataBudgetBreachActionLabel,
+  dataChangeUnrecordedReasonLabel,
   decisionHookFailureLabel,
   decisionHookOutcomeLabel,
   maskingStrategyLabel,
@@ -232,6 +235,11 @@ function enumValue(key: string, value: unknown, t: TFunction): string | null {
   }
   if (key === 'failure' && includes<DecisionHookFailure>(DECISION_HOOK_FAILURES, value)) {
     return decisionHookFailureLabel(t, value);
+  }
+  // The CHANGE_LEDGER step's. The decision hook's `reason` is free text and stays as it is.
+  if (key === 'reason'
+      && includes<DataChangeUnrecordedReason>(DATA_CHANGE_UNRECORDED_REASONS, value)) {
+    return dataChangeUnrecordedReasonLabel(t, value);
   }
   return null;
 }

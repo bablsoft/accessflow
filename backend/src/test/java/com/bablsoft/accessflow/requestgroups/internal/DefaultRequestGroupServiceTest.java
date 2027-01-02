@@ -11,6 +11,7 @@ import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.UserQueryService;
+import com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewFindingService;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewService;
@@ -50,6 +51,7 @@ class DefaultRequestGroupServiceTest {
     @Mock private RequestGroupStateService stateService;
     @Mock private GroupExecutionService executionService;
     @Mock private QueryParser queryParser;
+    @Mock private DataChangeSubmissionGuard dataChangeSubmissionGuard;
     @Mock private DatasourceLookupService datasourceLookupService;
     @Mock private AiAnalysisLookupService aiAnalysisLookupService;
     @Mock private DatasourceUserPermissionLookupService datasourcePermissionLookupService;
@@ -72,7 +74,7 @@ class DefaultRequestGroupServiceTest {
     private DefaultRequestGroupService newService() {
         return new DefaultRequestGroupService(groupRepository, itemRepository, decisionRepository,
                 groupReviewService, reviewProgressService, stateService,
-                executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
+                executionService, queryParser, dataChangeSubmissionGuard, datasourceLookupService, aiAnalysisLookupService,
                 datasourcePermissionLookupService, apiCallAccessPolicy,
                 apiRequestPathPolicy, apiConnectorLookupService, userQueryService, sqlReviewService,
                 sqlReviewFindingService, auditLogService, eventPublisher, objectMapper);

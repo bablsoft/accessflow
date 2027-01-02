@@ -866,6 +866,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void aStatementTheLedgerCannotRecordReturns422WithItsReason() {
+        var pd = handler.handleDataChangeUnrecordable(
+                new com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException(
+                        com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason.UPSERT, "no upsert"));
+
+        assertThat(pd.getStatus()).isEqualTo(422);
+        assertThat(pd.getProperties()).containsEntry("error", "DATA_CHANGE_UNRECORDABLE")
+                .containsEntry("reason", "UPSERT").containsKey("timestamp");
+        assertThat(pd.getDetail()).isEqualTo("no upsert");
+    }
+
+    @Test
     void unrewritableRowSecurityReturns422() {
         var pd = handler.handleUnrewritableRowSecurity(
                 new com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException("cte"));

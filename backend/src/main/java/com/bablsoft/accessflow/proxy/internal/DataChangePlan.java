@@ -1,5 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
+import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DataChangeOperation;
 import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 import net.sf.jsqlparser.JSQLParserException;
@@ -34,7 +36,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/** What the data change ledger does with one statement (#1656). */
+/**
+ * What the data change ledger does with one statement (#1656). Submission and execution both decide
+ * by it, so that a statement is not approved and then refused for what its text already said (#1683).
+ */
 sealed interface DataChangePlan {
 
     /** It changes no existing row. */
@@ -129,6 +134,25 @@ sealed interface DataChangePlan {
                     new ParenthesedExpressionList<>(Collections.nCopies(rows,
                             composite ? new ParenthesedExpressionList<>(values) : values.getFirst())));
         }
+    }
+
+    /** Whether an execution of this type is looked at by the ledger at all; a batch always is. */
+    static boolean writes(QueryType type, boolean transactional) {
+        return transactional || switch (type) {
+            case INSERT, UPDATE, DELETE, OTHER -> true;
+            case SELECT, DDL -> false;
+        };
+    }
+
+    /** As {@link #of(String)}, for a statement of that kind of request. */
+    static DataChangePlan of(String sql, DataChangeOrigin.Kind kind) {
+        var plan = of(sql);
+        // Planned for from the start, recorded by a later change: until then a member is
+        // unrecordable like any other statement the ledger cannot follow.
+        return kind == DataChangeOrigin.Kind.REQUEST_GROUP_ITEM && plan instanceof Recordable change
+                ? new Unrecordable(change.operation(), change.tableName(),
+                        DataChangeUnrecordedReason.REQUEST_GROUP, false)
+                : plan;
     }
 
     /** Parses as the gate does, which has let it through; what still does not parse may change rows. */

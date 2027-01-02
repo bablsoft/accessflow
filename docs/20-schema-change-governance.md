@@ -288,6 +288,11 @@ a caller learns which check refused first.
     index to the same `409`. The row is flushed *before* the group is created, so a lost race
     never leaves an orphan request group.
 
+The group's own submission can still refuse. A statement that changes rows, such as the `MERGE` the
+authoring gate lets through (§2), is `422 DATA_CHANGE_UNRECORDABLE` on a datasource whose
+[data change ledger](05-backend.md#change-ledger-submission) refuses what it cannot record (#1683). The
+promotion and its group are rolled back together.
+
 ### `can_ddl`, and why the group is created as an admin
 
 Promotion requires an active `can_ddl` grant on the target datasource for the promoting user —

@@ -1894,7 +1894,8 @@ asks for confirmation. How it records is in
 - **Fail closed.** If the settings cannot be read, the statement does not run. If the record cannot be
   stored, the change is rolled back. `reject_unrecordable` (on by default) refuses what cannot be
   recorded, upserts, `REPLACE` and `MERGE` included, and so is every change of a table that cannot roll
-  back (MyISAM, for example): it is refused before it runs. When `reject_unrecordable` is off, such a
+  back (MyISAM, for example): it is refused before it runs. If the text already shows it, the
+  submission is refused and no reviewer is asked (#1683); the execution checks again. When `reject_unrecordable` is off, such a
   statement runs and leaves an entry with the reason instead of values. On a table that cannot roll
   back, that entry is lost, and the change is not, if the record cannot be stored. What the ledger never
   looks at (below) leaves no entry at all.
@@ -1951,7 +1952,8 @@ asks for confirmation. How it records is in
   (above). Choose `retention_days` with that in mind.
 - Plain `INSERT`, `CALL`, DDL including `TRUNCATE`, rows changed by triggers or cascades, and changes
   made outside AccessFlow.
-- Request groups. With `reject_unrecordable` on, an `UPDATE` or `DELETE` in a group is refused.
+- Request groups. With `reject_unrecordable` on, a group with an `UPDATE` or `DELETE` is refused when it
+  is submitted.
 - Every engine other than PostgreSQL, MySQL and MariaDB.
 - The ledger is a record for people, not tamper-evident: rows are not chained like `audit_log`.
 

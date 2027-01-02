@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/configuration/review-workflows/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/review-workflows/",
       "image": "https://accessflow.io/og-image.png",
@@ -280,7 +280,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Review workflows.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -1064,7 +1064,8 @@ APPROVED → FAILED (execution error)</pre>
             submitting a probe query against production to find out. An admin describes one
             hypothetical request (a user, a datasource, the SQL) and AccessFlow replays it through
             the very evaluators that decide real ones: the datasource and quota gates, the merged
-            effective permission with each contributing grant named, every routing policy in
+            effective permission with each contributing grant named, whether the data change ledger
+            would refuse the statement, every routing policy in
             priority order including the ones that nearly matched, the grant-covered fast path, the
             review plan, who could review it, and the row-security and masking policies that would
             apply. The result is an ordered, per-stage trace ending in the status the request would

@@ -296,7 +296,7 @@ names both `application/json` and `text/event-stream`; real MCP clients send bot
   | `permission_denied` | The caller lacks the grant or the role, did not submit the query, or is not allowed to review it (their own query, or not an approver at this stage). Also a list too long to filter by the caller's network zone, and a tool outside the caller's allow-list (the message names the tool). |
   | `not_found` | Unknown id, or the resource is in another organisation or outside the caller's network zone. A caller with no grant at all on a datasource gets this code for it, not `permission_denied`. |
   | `invalid_state` | The request is valid but not possible right now: wrong query status or type, an execution already running, a daily query quota used up. For the tools that read a datasource directly, also an inactive or unreachable datasource, a missing driver, a secret store that does not answer, a timeout, or a data budget used up; `execute_query` reports those as `status: FAILED` instead. |
-  | `validation_failed` | The SQL cannot be parsed or row-filtered, or an argument has an unknown value or the wrong format. |
+  | `validation_failed` | The SQL cannot be parsed or row-filtered, it changes rows in a way the datasource's data change ledger cannot record and the datasource refuses that, or an argument has an unknown value or the wrong format. |
   | `internal_error` | Anything unexpected. The message is always generic; the details are in the server log. |
 
   Three answers look different:

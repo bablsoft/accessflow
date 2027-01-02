@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
+  apiBase,
   createPostgresDatasource,
   createReviewPlanViaApi,
   deleteDatasource,
@@ -11,7 +12,8 @@ import {
   type CreatedDatasource,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
-import { clickTab } from '../helpers/ui';
+import { createQueryGroupViaApi } from '../helpers/requestGroups';
+import { clickTab, openEditorOnDatasource } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -68,6 +70,59 @@ test.describe.serial('data change ledger (#1656)', () => {
 
     await page.reload();
     await expect(page.getByRole('switch', { name: 'Record changed values' })).toBeChecked();
+  });
+
+  // #1683: the submitter hears it before a reviewer is asked, not after the approval.
+  test('a statement the ledger cannot record is refused when it is submitted', async ({ page }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await openEditorOnDatasource(page, datasource.name);
+    await page.locator('.cm-content').click();
+    await page.keyboard.type(`UPDATE ${TABLE} SET balance = 1 FROM pg_class c WHERE c.oid = ${TABLE}.id`, {
+      delay: 10,
+    });
+    await page.keyboard.press('Escape');
+    await page.getByPlaceholder('Why are you running this query?').fill('e2e: #1683 join');
+
+    const responsePromise = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/queries'),
+      { timeout: 15_000 },
+    );
+    await page.getByRole('button', { name: 'Submit for review' }).click();
+    const response = await responsePromise;
+    expect(response.status()).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: 'DATA_CHANGE_UNRECORDABLE',
+      reason: 'UNSUPPORTED_STATEMENT',
+    });
+    await expect(page.getByTestId('submit-error-notice')).toContainText(
+      'cannot be recorded in the data change ledger',
+    );
+    expect(new URL(page.url()).pathname).toBe('/editor');
+  });
+
+  test('a request group that changes rows is refused when it is submitted', async ({ request }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+    const headers = { Authorization: `Bearer ${adminToken}` };
+    const group = await createQueryGroupViaApi(request, adminToken, {
+      name: `E2E ledger group ${randomUUID().slice(0, 8)}`,
+      datasourceId: datasource.id,
+      sql: [`SELECT * FROM ${TABLE}`, `UPDATE ${TABLE} SET balance = 1 WHERE id = 1`],
+    });
+
+    const submitted = await request.post(`${apiBase()}/api/v1/request-groups/${group.id}/submit`, {
+      headers,
+      data: { break_glass: false },
+    });
+    expect(submitted.status()).toBe(422);
+    expect(await submitted.json()).toMatchObject({
+      error: 'DATA_CHANGE_UNRECORDABLE',
+      reason: 'REQUEST_GROUP',
+    });
+
+    const after = await request.get(`${apiBase()}/api/v1/request-groups/${group.id}`, { headers });
+    expect(((await after.json()) as { status: string }).status).toBe('DRAFT');
+    await request.delete(`${apiBase()}/api/v1/request-groups/${group.id}`, { headers });
   });
 
   test('an UPDATE keeps the values before and after', async ({ page, request }) => {

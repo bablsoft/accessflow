@@ -14,7 +14,7 @@ import com.bablsoft.accessflow.core.api.StepOutcome;
  * <p>Only {@link #ROUTING_POLICIES}, {@link #GRANT_FAST_PATH} and {@link #REVIEW_PLAN} are decided
  * on the live asynchronous path, with {@link #BYTES_SCANNED_CAP} decided just before them;
  * {@link #SQL_REVIEW} is evaluated synchronously at submission and
- * read back there. The rest happen elsewhere in production — the first four in the
+ * read back there. The rest happen elsewhere in production — the first five in the
  * synchronous submission gate, {@link #ROW_SECURITY} and {@link #MASKING} at execution time,
  * {@link #ELIGIBLE_REVIEWERS} in notification fan-out, and {@link #BREAK_GLASS} in a separate
  * submission mode — and are reconstructed by the access simulator so one trace covers the whole
@@ -33,6 +33,12 @@ public enum QueryDecisionStepKind implements DecisionStepKind {
 
     /** The most-permissive union of the direct grant and every unexpired group grant. */
     EFFECTIVE_PERMISSION,
+
+    /**
+     * The data change ledger (#1683): {@code DENY} when the datasource refuses a statement it
+     * cannot record and the text alone shows that this is one, else {@code NO_MATCH}.
+     */
+    CHANGE_LEDGER,
 
     /**
      * The deterministic SQL review findings recorded at submission (#864): {@code MATCH} when a
