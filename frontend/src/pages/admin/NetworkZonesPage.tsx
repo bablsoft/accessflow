@@ -7,13 +7,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { LoadError } from '@/components/common/LoadError';
 import {
   getMyNetworkZone,
   getNetworkZoneSettings,
   networkZoneKeys,
   updateNetworkZoneSettings,
 } from '@/api/networkZones';
+import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { DATASOURCE_ENVIRONMENTS, datasourceEnvironmentLabel } from '@/utils/enumLabels';
 import { adminErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
@@ -48,6 +49,7 @@ export function NetworkZonesPage() {
     queryKey: networkZoneKeys.settings(),
     queryFn: getNetworkZoneSettings,
   });
+  const failure = useLoadFailure(settingsQuery);
   const meQuery = useQuery({ queryKey: networkZoneKeys.me(), queryFn: getMyNetworkZone });
 
   // Server data reaches the form only while it holds no unsaved edits. A newer copy that arrives
@@ -92,17 +94,16 @@ export function NetworkZonesPage() {
       void queryClient.invalidateQueries({ queryKey: networkZoneKeys.me() });
       message.success(t('admin.network_zones.save_success'));
     },
-    onError: (err) => {
+    onError: (err, sent) => {
       showApiError(message, err, errorText);
       if (axios.isAxiosError(err) && err.response?.status === 409) {
         // Someone else saved first: reload their version so the next save starts from it, and say
         // so, because the reload replaces what was typed.
-        void queryClient
-          .invalidateQueries({ queryKey: networkZoneKeys.settings() })
-          .then(() => {
-            markClean();
-            message.warning(t('admin.network_zones.reloaded_after_conflict'));
-          });
+        void settingsQuery.refetch().then(({ isSuccess, data }) => {
+          if (!isSuccess || data.version === sent.version) return;
+          markClean();
+          message.warning(t('admin.network_zones.reloaded_after_conflict'));
+        });
       }
     },
   });
@@ -188,18 +189,18 @@ export function NetworkZonesPage() {
     saveMutation.mutate(payload);
   };
 
-  if (settingsQuery.isError) {
-    return (
-      <EmptyState
-        title={t('admin.network_zones.load_error')}
-        description={adminErrorMessage(settingsQuery.error)}
-      />
-    );
-  }
-  if (settingsQuery.isLoading || !settingsQuery.data) {
+  const loadError = failure && (
+    <LoadError
+      title={t('admin.network_zones.load_error')}
+      error={failure.error}
+      onRetry={failure.retry}
+      retrying={failure.retrying}
+    />
+  );
+  if (!settingsQuery.data) {
     return (
       <div className="u-p-gutter">
-        <Skeleton active paragraph={{ rows: 6 }} />
+        {loadError || <Skeleton active paragraph={{ rows: 6 }} />}
       </div>
     );
   }
@@ -269,6 +270,8 @@ export function NetworkZonesPage() {
             )}
           </Section>
         )}
+
+        {loadError && <div className="u-mb-4">{loadError}</div>}
 
         <Form<NetworkZoneSettings>
           form={form}

@@ -132,6 +132,47 @@ describe('ChangeLedgerTab', () => {
     await waitFor(() => expect(screen.getByLabelText('Row limit per query')).toHaveValue('77'));
   });
 
+  it('claims no other version when the reload after a conflict fails, until Retry brings it', async () => {
+    getSettings
+      .mockResolvedValueOnce(on)
+      .mockRejectedValueOnce(problem(503, 'Not reachable.'))
+      .mockResolvedValue({ ...on, max_rows: 77, version: 4 });
+    updateSettings.mockRejectedValue(problem(409, 'Changed by someone else.'));
+    renderTab();
+    fireEvent.change(await screen.findByLabelText('Row limit per query'), { target: { value: '50' } });
+    save();
+
+    expect(await screen.findByText('Changed by someone else.')).toBeInTheDocument();
+    expect(await screen.findByText('Not reachable.')).toBeInTheDocument();
+    expect(screen.queryByText(/Someone else saved these settings first/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Row limit per query')).toHaveValue('50');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Someone else saved these settings first/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Row limit per query')).toHaveValue('77'));
+    expect(screen.queryByText('Not reachable.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('keeps what was typed when Retry brings the version the form already has', async () => {
+    getSettings
+      .mockResolvedValueOnce(on)
+      .mockRejectedValueOnce(problem(503, 'Not reachable.'))
+      .mockResolvedValue(on);
+    updateSettings.mockRejectedValue(problem(409, 'Changed by someone else.'));
+    renderTab();
+    fireEvent.change(await screen.findByLabelText('Row limit per query'), { target: { value: '50' } });
+    save();
+
+    await screen.findByText('Not reachable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('Not reachable.')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Row limit per query')).toHaveValue('50');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.queryByText(/Someone else saved these settings first/)).not.toBeInTheDocument();
+  });
+
   it('keeps what was typed when saving fails for another reason', async () => {
     getSettings.mockResolvedValue(on);
     updateSettings.mockRejectedValue(problem(422, 'Not on this engine.'));
@@ -160,10 +201,13 @@ describe('ChangeLedgerTab', () => {
     expect(await screen.findByText(/No recorded values are kept/)).toBeInTheDocument();
   });
 
-  it('says why the settings could not be loaded', async () => {
-    getSettings.mockRejectedValue(problem(404, 'Datasource not found.'));
+  it('says why the settings could not be loaded, and loads them again on Retry', async () => {
+    getSettings.mockRejectedValueOnce(problem(503, 'Not reachable.'));
     renderTab();
 
-    expect(await screen.findByText('Datasource not found.')).toBeInTheDocument();
+    expect(await screen.findByText('Not reachable.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Record changed values')).toBeInTheDocument();
+    expect(screen.queryByText('Not reachable.')).not.toBeInTheDocument();
   });
 });
