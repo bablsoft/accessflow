@@ -953,7 +953,7 @@ via `ServiceLoader` — see the "MongoDB engine" section above.
 
 **Resolution flow.** On first datasource of a given `db_type`:
 1. Check local cache directory `${ACCESSFLOW_DRIVER_CACHE:-/var/lib/accessflow/drivers}` for a JAR matching `{artifactId}-{version}.jar`.
-2. If absent, download from `${ACCESSFLOW_DRIVERS_REPOSITORY_URL:-https://repo1.maven.org/maven2}` over HTTPS.
+2. If absent, download from `${ACCESSFLOW_DRIVERS_REPOSITORY_URL:-https://repo1.maven.org/maven2}` over HTTPS. A download that receives nothing for 60 seconds fails, and the next use tries again. There is no limit on the whole download, so a slow link still works. While an engine downloads, other engines that are not loaded yet wait for it, and the same goes for drivers, so a dead connection must not hang (`DriverJarCache.fetch`). Downloads use HTTP/1.1: over HTTP/2 the next try would reuse the dead connection.
 3. Verify SHA-256 against the registry entry. Mismatch → discard and fail closed.
 4. Load into a child `URLClassLoader` scoped to that `DbType`.
 5. Register with `DriverManager` via a delegating `Driver` shim so the Hikari-side `getConnection(url, props)` resolves correctly across classloaders.
