@@ -208,6 +208,32 @@ describe('AuditLogPage — list state in the URL and columns (#1506)', () => {
     expect(listAuditEvents).toHaveBeenCalledWith({ page: 0, size: 20, sort: 'createdAt,desc' });
   });
 
+  it.each([
+    'CHANGE_LEDGER_SETTINGS_UPDATED',
+    'CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED',
+    'DATA_CHANGE_VALUES_READ',
+    'DATA_CHANGE_VALUES_PURGED',
+    'DATA_CHANGE_VALUES_PURGE_REVERTED',
+  ])('filters by the change ledger action %s (#1689)', async (action) => {
+    render(wrap(<AuditLogPage />, `/admin/audit-log?action=${action}`));
+    await screen.findByText('CI bot');
+    expect(listAuditEvents).toHaveBeenCalledWith(expect.objectContaining({ action }));
+  });
+
+  it('offers the change ledger settings action in the filter (#1689)', async () => {
+    render(wrap(<AuditLogPage />));
+    await screen.findByText('CI bot');
+    const filter = screen.getByLabelText('Action');
+    fireEvent.mouseDown(filter);
+    fireEvent.change(filter, { target: { value: 'CHANGE_LEDGER_SETTINGS_UPDATED' } });
+    fireEvent.click(await screen.findByTitle('CHANGE_LEDGER_SETTINGS_UPDATED'));
+    await waitFor(() =>
+      expect(listAuditEvents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: 'CHANGE_LEDGER_SETTINGS_UPDATED', page: 0 }),
+      ),
+    );
+  });
+
   it('flags an id that is not one instead of sending it', async () => {
     render(wrap(<AuditLogPage />));
     await screen.findByText('CI bot');

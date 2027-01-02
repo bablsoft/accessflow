@@ -103,6 +103,11 @@ const ACTIONS = [
   'DATA_BUDGET_UPDATED',
   'DATA_BUDGET_DELETED',
   'QUERY_DATA_BUDGET_ENFORCED',
+  'CHANGE_LEDGER_SETTINGS_UPDATED',
+  'CHANGE_LEDGER_SETTINGS_UPDATE_REVERTED',
+  'DATA_CHANGE_VALUES_READ',
+  'DATA_CHANGE_VALUES_PURGED',
+  'DATA_CHANGE_VALUES_PURGE_REVERTED',
   'AUDIT_SINK_CREATED',
   'AUDIT_SINK_UPDATED',
   'AUDIT_SINK_DELETED',
@@ -416,6 +421,8 @@ export function AuditLogPage() {
           value={values.action ?? 'all'}
           onChange={(v) => set({ action: v === 'all' ? null : v })}
           className="u-w-md"
+          // Wide enough to tell CHANGE_LEDGER_SETTINGS_UPDATED from …_UPDATE_REVERTED.
+          popupMatchSelectWidth={400}
           showSearch={{ optionFilterProp: 'label' }}
           options={[
             { value: 'all', label: t('admin.audit.filter_all_actions') },

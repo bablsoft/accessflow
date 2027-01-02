@@ -13,7 +13,7 @@ import {
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
 import { createQueryGroupViaApi, getGroupViaApi } from '../helpers/requestGroups';
-import { clickTab, openEditorOnDatasource } from '../helpers/ui';
+import { clickTab, openEditorOnDatasource, pickSelectOption } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -204,5 +204,21 @@ test.describe.serial('data change ledger (#1656)', () => {
     await expect(card.getByText(TABLE)).toBeVisible();
     await expect(card.getByText(/Values deleted on/)).toBeVisible();
     await expect(card.getByRole('button', { name: 'Show rows' })).toHaveCount(0);
+  });
+
+  // #1689: the earlier tests saved the settings and purged values of this datasource.
+  test('the audit log filters by the change ledger actions', async ({ page }) => {
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/admin/audit-log?resource_id=${datasource?.id}`);
+    const rows = page.locator('tr.ant-table-row');
+    await expect(rows.filter({ hasText: 'DATASOURCE_CREATED' })).toHaveCount(1);
+
+    const filter = page.getByRole('combobox', { name: 'Action', exact: true });
+    for (const action of ['CHANGE_LEDGER_SETTINGS_UPDATED', 'DATA_CHANGE_VALUES_PURGED']) {
+      await pickSelectOption(page, filter, action);
+      // The text first: the previous row stays on screen while the next ones load.
+      await expect(rows.getByText(action, { exact: true })).toBeVisible();
+      await expect(rows).toHaveCount(1);
+    }
   });
 });
