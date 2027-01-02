@@ -5516,6 +5516,7 @@
       "scope_all": "모든 테이블",
       "scope_schemas": "스키마(모든 테이블)",
       "scope_tables": "테이블",
+      "scope_operations": "작업",
       "scope_more": "+{{count}}개 더 보기",
       "scope_less": "간략히 보기"
     },

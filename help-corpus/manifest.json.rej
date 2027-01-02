@@ -1,0 +1,58 @@
+diff a/help-corpus/manifest.json b/help-corpus/manifest.json	(rejected hunks)
+@@ -1,15 +1,10 @@
+ {
+   "schemaVersion": 1,
+-  "corpusVersion": "b38d45b79ce2",
+-  "generatedAt": "2027-01-02T03:23:25.572Z",
+-  "sourceCommit": "9a056a0489aca41c6afdd96844c9c80a9bff6dbb",
+-  "chunkCount": 739,
+-  "sha256": "b38d45b79ce288eb1d1908bd66548853b2ddcb148f31955a5f8798d84833df12",
+-  "corpusVersion": "8a43d0122afd",
+-  "generatedAt": "2027-01-02T17:14:09.563Z",
+-  "sourceCommit": "e0faedb1fb5b12faeb726e66f2cd210b05e86b86",
++  "corpusVersion": "b8b027131037",
++  "generatedAt": "2027-01-02T19:06:05.624Z",
++  "sourceCommit": "f208a2dc09b0951bfe983740ebb000602f33c024",
+   "chunkCount": 740,
+-  "sha256": "8a43d0122afd90902e98c1ee86b2f206f006ac4977e2e08b4ed3e84d872c0f84",
++  "sha256": "b8b0271310377efc3b9360effc349d17560ddc860703f9c6575fe86f3f2d3bd4",
+   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
+   "sources": [
+     {
+@@ -234,7 +229,7 @@
+       "url": "https://accessflow.io/docs/configuration/users-roles/",
+       "section": "Reference",
+       "chunks": 22,
+-      "sha256": "2646d9011b88c1a4669a504e73c2de8c1c2037309857ce92d49b3eb9f4ba2fd4"
++      "sha256": "4ef2716beaa0aeca4337452e0c0f1b3f3dcdb7210f01639f49936c376f35cfc8"
+     },
+     {
+       "path": "website/docs/guides/ai-agents/index.html",
+@@ -338,7 +333,7 @@
+       "url": "https://accessflow.io/docs/guides/temporary-access/",
+       "section": "Guides",
+       "chunks": 11,
+-      "sha256": "2caad19734c91b817faa5ceb5de39e4879a9827e20d0ced343ffeb66f25d2f44"
++      "sha256": "364f248f86ef75fc4020f90ae2e9942f18d2541a0f296c5c9e0188b2f4c84065"
+     },
+     {
+       "path": "website/docs/guides/terraform/index.html",
+@@ -442,7 +437,7 @@
+       "url": "https://accessflow.io/use-cases/",
+       "section": "Use cases",
+       "chunks": 8,
+-      "sha256": "bf477e0bfb9a1d3bb350e0fb22afc5310938cd006f52affbedafe98dd56f3b15"
++      "sha256": "80f77ed98b30e8c04806f0c132a750a02bbddcbe4a3549bfa655f2a8f52f1535"
+     },
+     {
+       "path": "docs/09-deployment.md",
+@@ -458,8 +453,7 @@
+       "url": "https://accessflow.io/docs/",
+       "section": "Navigation",
+       "chunks": 12,
+-      "sha256": "469f09d13523e95b686b76d44eb6030f9055159e55974172bced4d577c98bfbf"
+-      "sha256": "d0d20998ae63fed8cf7837d2950f49119ea5d73ef6c31540cfbf8903e548be7b"
++      "sha256": "8299b1fa7254ffafb7ecf2a4614a467adb52f526031bf67431e46367656d798a"
+     }
+   ]
+ }

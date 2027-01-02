@@ -5478,6 +5478,7 @@
       "scope_all": "Բոլոր աղյուսակները",
       "scope_schemas": "Սխեմաներ (բոլոր աղյուսակները)",
       "scope_tables": "Աղյուսակներ",
+      "scope_operations": "Գործողություններ",
       "scope_more": "ևս {{count}}",
       "scope_less": "Ցույց տալ ավելի քիչ"
     },

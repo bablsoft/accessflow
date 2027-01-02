@@ -8,7 +8,7 @@ import { DataTable, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Avatar } from '@/components/common/Avatar';
-import { RequestedScope } from '@/components/access/RequestedScope';
+import { RequestedScope, ScopeList } from '@/components/access/RequestedScope';
 import { timeAgo } from '@/utils/dateFormat';
 import { showApiError } from '@/utils/showApiError';
 import { reviewErrorMessage } from '@/utils/apiErrors';
@@ -65,13 +65,6 @@ export function AccessRequestsQueuePage() {
           <StatusTag tone="info">{t('access.request.pre_approve_tag')}</StatusTag>
         </Tooltip>
       )}
-      {(r.allowed_operations?.length ?? 0) > 0 && (
-        <Tooltip title={(r.allowed_operations ?? []).join(', ')}>
-          <StatusTag tone="accent">
-            {t('access.request.operations_tag', { count: r.allowed_operations?.length ?? 0 })}
-          </StatusTag>
-        </Tooltip>
-      )}
     </Space>
   );
 
@@ -97,8 +90,15 @@ export function AccessRequestsQueuePage() {
             )}
             <span>{r.connector?.name ?? r.datasource?.name ?? r.connector?.id ?? r.datasource?.id}</span>
           </Space>
-          {r.resource_kind !== 'API_CONNECTOR' && (
+          {r.resource_kind !== 'API_CONNECTOR' ? (
             <RequestedScope schemas={r.allowed_schemas} tables={r.allowed_tables} />
+          ) : (
+            (r.allowed_operations?.length ?? 0) > 0 && (
+              <ScopeList
+                label={t('access.queue.scope_operations')}
+                names={r.allowed_operations ?? []}
+              />
+            )
           )}
         </Space>
       ),

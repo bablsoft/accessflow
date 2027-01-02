@@ -26,13 +26,23 @@ const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
 const REQUESTER_PASSWORD = 'Requester-Pwd!123';
 
-async function submitAccessRequest(page: Page, datasourceName: string): Promise<void> {
+async function submitAccessRequest(
+  page: Page,
+  datasourceName: string,
+  schema?: string,
+): Promise<void> {
   await page.goto('/access-requests');
   // Datasource Select is the first combobox in the request form.
   const dsSelect = page.getByRole('combobox').first();
   await dsSelect.click();
   await page.locator('.ant-select-item-option').filter({ hasText: datasourceName }).click();
   await page.keyboard.press('Escape');
+  if (schema) {
+    // Schemas is the second combobox in the form.
+    await page.getByRole('combobox').nth(1).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: schema }).click();
+    await page.keyboard.press('Escape');
+  }
   // Read capability + 4-hour duration are the form defaults; only justification is required.
   await page.getByPlaceholder('Why do you need this access?').fill('Need temporary read access');
   await page.getByRole('button', { name: 'Submit request' }).click();
@@ -74,7 +84,7 @@ test.describe.serial('access requests (AF-378)', () => {
 
     // 1. Requester submits a scoped access request.
     await login(page, requesterEmail, REQUESTER_PASSWORD);
-    await submitAccessRequest(page, dsName);
+    await submitAccessRequest(page, dsName, 'public');
     // "My access requests" shows the new PENDING row.
     await expect(page.getByText('Pending', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
 
@@ -85,6 +95,9 @@ test.describe.serial('access requests (AF-378)', () => {
     // request pending, so an unscoped `.first()` would approve someone else's request.
     const queueRow = page.getByRole('row').filter({ hasText: requesterEmail });
     await expect(queueRow).toBeVisible({ timeout: 15_000 });
+    // The approver sees what is being asked for on the row itself (#1893).
+    await expect(queueRow.getByText('Schemas (all tables)')).toBeVisible();
+    await expect(queueRow.getByText('public', { exact: true })).toBeVisible();
     await queueRow.getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByText('Access request approved')).toBeVisible({ timeout: 15_000 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -86,7 +87,8 @@ describe('AccessRequestsQueuePage — mixed resource kinds (AF-567)', () => {
     const table = screen.getByRole('table');
     expect(table).toHaveTextContent('API Connection');
     expect(table).toHaveTextContent('Datasource');
-    expect(table).toHaveTextContent('1 operation');
+    expect(table).toHaveTextContent('Operations');
+    expect(screen.getByText('getPets')).toBeInTheDocument();
   });
 
   it('approves a connector request from the queue', async () => {
@@ -166,6 +168,37 @@ describe('AccessRequestsQueuePage — requested schemas and tables', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
     expect(screen.queryByText('t4')).not.toBeInTheDocument();
+  });
+
+  it('keeps focus on the toggle when the list expands and collapses', async () => {
+    const user = userEvent.setup();
+    queueOf(pending({ allowed_tables: ['t1', 't2', 't3', 't4', 't5'] }));
+
+    const toggle = await screen.findByRole('button', { name: '+2 more' });
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Show less' })).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: '+2 more' })).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('names the operations of a connector request behind the same toggle', async () => {
+    const user = userEvent.setup();
+    queueOf(
+      pending({
+        resource_kind: 'API_CONNECTOR',
+        datasource: null,
+        connector: { id: 'conn-1', name: 'billing-api' },
+        allowed_operations: ['listA', 'listB', 'listC', 'listD'],
+      }),
+    );
+
+    expect(await screen.findByText('listA')).toBeInTheDocument();
+    expect(screen.queryByText('listD')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '+1 more' }));
+    expect(screen.getByText('listD')).toBeInTheDocument();
   });
 
   it('shows no table scope for a connector request', async () => {

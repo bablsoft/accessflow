@@ -5478,6 +5478,7 @@
       "scope_all": "所有表",
       "scope_schemas": "模式（所有表）",
       "scope_tables": "表",
+      "scope_operations": "操作",
       "scope_more": "另外 {{count}} 项",
       "scope_less": "收起"
     },

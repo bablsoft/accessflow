@@ -5478,6 +5478,7 @@
       "scope_all": "Toutes les tables",
       "scope_schemas": "Schémas (toutes les tables)",
       "scope_tables": "Tables",
+      "scope_operations": "Opérations",
       "scope_more": "+{{count}} de plus",
       "scope_less": "Afficher moins"
     },

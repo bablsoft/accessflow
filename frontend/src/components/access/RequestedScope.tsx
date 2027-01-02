@@ -7,7 +7,7 @@ const VISIBLE_NAMES = 3;
 /** Table names are long and unbroken; let them wrap instead of spilling into the next column. */
 const WRAPPING_TAG = { whiteSpace: 'normal', overflowWrap: 'anywhere' } as const;
 
-function ScopeList({ label, names }: { label: string; names: string[] }) {
+export function ScopeList({ label, names }: { label: string; names: string[] }) {
   const { t } = useTranslation();
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -24,6 +24,7 @@ function ScopeList({ label, names }: { label: string; names: string[] }) {
         ))}
         {hidden > 0 && (
           <Button
+            key="toggle"
             type="link"
             size="small"
             aria-expanded={expanded}

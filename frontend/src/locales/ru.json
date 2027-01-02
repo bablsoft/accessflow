@@ -5478,6 +5478,7 @@
       "scope_all": "Все таблицы",
       "scope_schemas": "Схемы (все таблицы)",
       "scope_tables": "Таблицы",
+      "scope_operations": "Операции",
       "scope_more": "ещё {{count}}",
       "scope_less": "Свернуть"
     },
