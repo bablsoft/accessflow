@@ -6,7 +6,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Switch,
   Tooltip,
@@ -30,6 +29,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { ListState } from '@/components/common/ListState';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   auditSinkKeys,
   createAuditSink,

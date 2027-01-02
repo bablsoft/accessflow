@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Tooltip, Typography } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Space, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import {
   rotateServiceAccountKey,
   serviceAccountKeys,
 } from '@/api/serviceAccounts';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import type {
   IssuedServiceAccountKey,
   RotatedServiceAccountKey,

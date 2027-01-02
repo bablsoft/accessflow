@@ -1,4 +1,4 @@
-import { Alert, App, Button, Form, Modal, Popconfirm } from 'antd';
+import { Alert, App, Button, Form, Modal } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -6,6 +6,7 @@ import {
   deleteOperationPagination,
   putOperationPagination,
 } from '@/api/apiConnectors';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { useDirtyClose } from '@/components/layout';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';

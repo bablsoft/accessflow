@@ -15,7 +15,7 @@ const API_BASE = process.env.E2E_API_BASE ?? 'http://localhost:8080';
 
 const INVITEE_PASSWORD = 'Invitee-Pwd!123';
 
-// Shared across the three serial tests — provisioned once in beforeAll, torn
+// Shared across the serial tests — provisioned once in beforeAll, torn
 // down in afterAll. Each test submits its own query so they can't contaminate
 // each other (one cancels, one is viewed by a non-submitter, one is left at
 // PENDING_REVIEW so the stubbed-409 path can be exercised).
@@ -142,6 +142,62 @@ test.describe.serial('query detail page — view + submitter cancel (AF-266)', (
     const row = page.locator('tr.ant-table-row').filter({ hasText: submitted.id.slice(0, 8) });
     await expect(row).toBeVisible();
     await expect(row.getByText('Cancelled', { exact: true })).toBeVisible();
+  });
+
+  // ── 1b. The same, without a mouse ─────────────────────────────────────────
+  test('the cancel confirmation can be dismissed, left and confirmed with the keyboard only', async ({
+    page,
+    request,
+  }) => {
+    if (!datasource) throw new Error('datasource not created in beforeAll');
+
+    const submitted = await submitQuery(request, adminAccessToken, datasource.id, 'SELECT 4');
+    await waitForQueryStatus(request, adminAccessToken, submitted.id, 'PENDING_REVIEW');
+
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await page.goto(`/queries/${submitted.id}`);
+    const trigger = page.getByRole('button', { name: 'Cancel query' });
+    const confirmation = page.locator('.ant-popconfirm');
+    const keep = confirmation.getByRole('button', { name: 'Cancel' });
+    const ok = confirmation.getByRole('button', { name: 'OK' });
+    await expect(trigger).toBeVisible({ timeout: 15_000 });
+    await trigger.focus();
+
+    // Opening moves the focus to the button that changes nothing.
+    await page.keyboard.press('Enter');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirmation).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await page.keyboard.press('Space');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(confirmation).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    // Tab past the last button goes on from the trigger, not from the end of the page.
+    await page.keyboard.press('Enter');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(ok).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirmation).toBeHidden();
+    await expect(trigger).not.toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(trigger).toBeFocused();
+
+    // Confirming takes the button away; the focus stays among the buttons beside it.
+    await page.keyboard.press('Enter');
+    await expect(keep).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(ok).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(
+      page.getByRole('heading', { level: 1 }).getByText('Cancelled'),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(trigger).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Duplicate' })).toBeFocused();
   });
 
   // ── 2. Non-submitter (invited ADMIN) viewing the detail page ──────────────

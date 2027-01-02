@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Skeleton, Space, Tag } from 'antd';
+import { Alert, App, Button, Card, Form, Input, Modal, Skeleton, Space, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { EditOutlined, InboxOutlined, DeleteOutlined, SaveOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { PromotionLadder } from '@/components/schemaChange/PromotionLadder';
 import {
   StatementListEditor,

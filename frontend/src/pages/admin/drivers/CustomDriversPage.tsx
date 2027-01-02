@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Popconfirm, Typography, Tag } from 'antd';
+import { App, Button, Typography, Tag } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import {
   customDriverKeys,

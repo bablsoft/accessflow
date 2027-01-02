@@ -7,7 +7,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Switch,
 } from 'antd';
@@ -35,6 +34,7 @@ import { SystemSmtpCard } from '@/components/admin/SystemSmtpCard';
 import { ListState } from '@/components/common/ListState';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   createChannel,
   deleteChannel,
