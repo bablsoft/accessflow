@@ -4271,10 +4271,14 @@ looked at statement by statement, whatever it starts with:
    locked, so nobody else changes them before the commit. Everything the capture has to know about the
    table — its columns, its primary key, its storage engine — is asked before that read
    ([below](#change-ledger-streaming)).
-2. The statement runs, and its affected-row count must match what was read. The locked rows still meet
-   a condition on their own columns, so for such a `WHERE` an equal count means equal rows — unless
-   the statement itself moves what the `WHERE` reads. Two things can make it pick other rows than
-   were read:
+2. The statement runs, and its affected-row count is compared with the rows that were read. A higher
+   count is always `ROWS_DIFFER`: a row appeared in between. A lower one is too, except after an
+   `UPDATE` that ran as written and whose rows can be read again by primary key. There a trigger
+   skipped some of them, and step 3 records such a row with the same values before and after.
+
+   The locked rows still meet a condition on their own columns, so with such a `WHERE` the statement
+   picks all of them again, unless the statement itself moves what the `WHERE` reads. Two things can
+   make it leave out a row that was read and pick another, which an equal count would hide:
    - the `WHERE`: a subquery (another transaction can change what it reads), a sequence, a variable
      assignment, or a function whose result can change;
    - what is computed for each row (`SET`, `RETURNING`, `ORDER BY`): a variable assignment, a
@@ -4424,7 +4428,7 @@ earlier is still there, it is taken for the deleted one, and the statement is `R
 What this cannot notice is a trigger or a cascade that makes the `DELETE` keep a row with such a key.
 
 A row that is still not found after an `UPDATE` makes the statement `ROWS_DIFFER`, so an entry that says
-`RECORDED` has the values after of every row ([one exception](#change-ledger-inherited)). That happens
+`RECORDED` has the values after of every row ([one exception](#change-ledger-moved-key)). That happens
 when a trigger, or `ON UPDATE CURRENT_TIMESTAMP`, changes the key.
 
 <a id="change-ledger-inherited"></a>**Rows that share a key (#1685).** With PostgreSQL's `INHERITS`, a
@@ -4443,10 +4447,17 @@ does not cover those. A parent row and a child row, or two rows of one child, ca
   not allow. An equal row count does not rule that out: a trigger can skip the row that was read.
 - While no two rows share a key, any other statement is recorded as on a table without child tables.
 
-One thing is not noticed, and not only on a table with child tables: the key of an updated row moves, and
-another row has the old key by the time of the read after it. That row's values are then recorded as those
-after. It takes updated rows that exchange their keys, a trigger that inserts a row with the old one, or
-another session that commits such a row to a child table in between.
+Two more things are not noticed, on any table:
+
+- <a id="change-ledger-moved-key"></a>The key of an updated row moves, and another row has the old key
+  by the time of the read after it. That row's values are then recorded as those after. It takes updated rows that exchange their keys, a trigger
+  that inserts a row with the old one, or another session that commits such a row to a child table in
+  between.
+- A row appears between the read and the statement, and a trigger skips one of the rows that were read, so
+  the count is not higher than the rows read. The new row is changed or deleted, and the record does not
+  have it. Without a primary key, or when an `UPDATE` assigns it, the record also lists the skipped row
+  as changed or deleted. Only a `DELETE` on a table with a primary key is safe from this: the skipped row
+  is found again.
 
 The primary key of a partitioned table does cover its partitions. One added with `ALTER TABLE ONLY` is
 not valid until an index of every partition is attached to it (`ALTER INDEX … ATTACH PARTITION`). Until
@@ -4465,7 +4476,7 @@ server, a deadlock for example, and the savepoint with it. Then the execution fa
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows`, each counted once, or more than `max-result-bytes` of values, where those before and after both count. Both limits cover the whole batch, and a statement that is not recorded uses up nothing of either. `TOO_LARGE` is also a single statement with more than 32,767 key values that has to run on its keys |
-| `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys), and a change of one of several rows that [share a key](#change-ledger-inherited) |
+| `ROWS_DIFFER` | the count is higher than the rows read (a row appeared in between), or lower (a trigger skipped one) where step 2 does not accept that. A deleted row is still there, because a trigger skipped or restored it. An updated row is not found again, because a trigger or `ON UPDATE CURRENT_TIMESTAMP` changed its key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys), and a change of one of several rows that [share a key](#change-ledger-inherited) |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
 | `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group whose text would be recordable outside one. Members carry their own origin kind already; recording them is a follow-up |
 
@@ -4513,9 +4524,11 @@ whether it changed is kept. Whether a value changed is
 decided on the real values first and stored as column positions. The values after are missing when the
 table has no primary key (`NO_PRIMARY_KEY`) or the statement assigned it (`PRIMARY_KEY_CHANGED`);
 without a primary key a `DELETE` cannot be checked by reading again either, only by its count. A
-`DELETE` turned into a soft delete is recorded as the `UPDATE` that ran. A statement that changed no
-rows leaves no record, except a change inside another statement: the count is not its own, so it is
-always listed.
+`DELETE` turned into a soft delete is recorded as the `UPDATE` that ran. A statement that matched
+no rows leaves no record, and neither does one that changed none and could not be recorded. A
+change inside another statement is always listed, because the count is not its own. An `UPDATE`
+whose rows were all skipped by a trigger is recorded where step 2 accepts the lower count, with the same
+values before and after.
 
 **Storage.** `DefaultDataChangeRecorder` writes one `data_change_entries` row per statement, and
 `DataChangeRowStore` its rows in encrypted chunks of at most 100 rows or about 256 K characters, so a

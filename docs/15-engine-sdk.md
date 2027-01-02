@@ -77,6 +77,11 @@ reads it to narrow a `SHOW TABLES` listing, and a plugin ignores it. Like the ea
 the record it arrived behind a constructor with the previous shape, so no plugin was rebuilt or
 re-pinned for it.
 
+`QueryExecutionRequest.dataChangeOrigin` and `deniedColumns` (#1656) are host-only too. The in-process
+PostgreSQL / MySQL / MariaDB path reads them to record the rows a statement changes in the
+[data change ledger](05-backend.md#data-change-ledger-1656), and a plugin ignores them: no plugin
+engine can be recorded. They arrived the same way, so no plugin was rebuilt or re-pinned for them.
+
 `SqlParseResult.statementTypes` lists every kind of statement in a submission, for the routing
 `query_type` condition (see [05-backend.md](05-backend.md#routing-a-batch-that-mixes-kinds-of-write)).
 It also arrived behind the previous constructor, which reads the submission as its one `type`. A
