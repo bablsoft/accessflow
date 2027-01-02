@@ -33,7 +33,7 @@ class ShadedJarServiceLoaderIT {
 
     private static final String SERVICE_FILE =
             "META-INF/services/com.bablsoft.accessflow.core.api.QueryEngine";
-    /** Packages the shade filters drop from the driver to stay under GitHub's 100 MiB limit. */
+    /** Packages the shade filters drop from the driver to keep the download small. */
     private static final List<String> DROPPED_PACKAGES = List.of(
             "net/snowflake/client/jdbc/internal/grpc/xds/",
             "net/snowflake/client/jdbc/internal/grpc/googleapis/");

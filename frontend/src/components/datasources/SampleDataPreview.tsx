@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/layout';
 import { useTableSample } from '@/hooks/useTableSample';
 import type { TruncatedReason } from '@/types/api';
+import { apiErrorMessage } from '@/utils/apiErrors';
 
 interface SampleDataPreviewProps {
   datasourceId: string;
@@ -29,7 +30,7 @@ export function SampleDataPreview({ datasourceId, schema, table }: SampleDataPre
         type="info"
         showIcon
         title={t('datasources.settings.sample_error')}
-        description={(error as Error).message}
+        description={apiErrorMessage(error, () => '')}
       />
     );
   }

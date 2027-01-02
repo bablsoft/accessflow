@@ -407,20 +407,21 @@ Implemented in `proxy/internal/`:
     PreparedStatement.setQueryTimeout(effectiveTimeout)
     PreparedStatement.setFetchSize(min(effectiveMaxRows + 1, accessflow.proxy.execution.default-fetch-size))
     if SELECT → setMaxRows(effectiveMaxRows + 1) + executeQuery + materialize
+                (MySQL and MariaDB drivers: see "Streamed reads" below)
     else      → execute, then the update count — or, when the statement hands rows back, the number of rows
     ```
     `autoCommit` is left at the HikariCP default (`true`). On PostgreSQL the pool's `readOnlyMode=always` driver property is what makes `setReadOnly(true)` effective under autocommit. A write may answer with rows — `UPDATE … RETURNING`, SQL Server `OUTPUT`, `EXPLAIN ANALYZE` of a write. It is run with `execute()`, never `executeLargeUpdate()`: the driver refuses a row-returning statement there only *after* the server has run and committed it, which recorded a request `FAILED` for a change that had happened. The rows are counted and dropped — they are never returned, so no mask or row cap has to apply to them — and they are a count of changed rows only for an `INSERT` / `UPDATE` / `DELETE`; a `DDL` or `OTHER` statement that answers with rows (a plan) reports `rowsAffected = 0`. The driver holds the returned rows in memory while they are counted. The `+1` row beyond the cap is read solely to mark the result `truncated=true` and is then discarded.
   - Transactional (DML batch wrapped in `BEGIN; … COMMIT;`): opens a single connection, sets `readOnly=false` and `autoCommit=false`, iterates the parser-supplied inner statements as separate `PreparedStatement`s, sums each statement's changed rows (counted as above, so a member with `RETURNING` works) into the response's `rowsAffected`, and `commit()`s. On any `SQLException`, the connection is rolled back (with any rollback failure attached as a suppressed exception) before the translator turns the original failure into `QueryExecutionFailedException` (preserving `sqlState` / `vendorCode`). Restricted-column filtering does not apply (transactions are DML-only).
 - `JdbcResultRowMapper` — converts `ResultSet` rows into JSON-friendly Java types: `null` for SQL NULL, `OffsetDateTime` for date/time/timestamp, `BigDecimal` for `NUMERIC`/`DECIMAL`, `"base64:<...>"` strings for `BYTEA`/`BLOB`, raw passthrough for PostgreSQL `JSON`/`JSONB`, `String` for PostgreSQL `UUID`, recursive mapping for `ARRAY`. Unknown types fall back to `toString()` with a `WARN` log.
-- `SqlExceptionTranslator` — package-private. Maps `SQLException` → `QueryExecutionException` subclasses. SQLState `57014` (PostgreSQL cancellation), `HY008` (MySQL/ODBC cancellation), and `70100` (MySQL connection killed) become `QueryExecutionTimeoutException`; everything else becomes `QueryExecutionFailedException` with the driver message captured in `detail` (alongside `sqlState` and `vendorCode`) and a generic localized message as `getMessage()`. The lifecycle service prefers `detail` when persisting `error_message` (AF-408). The message is verbatim unless the request carried a column mask, a restricted column or a row-security predicate: then `DefaultQueryExecutor` asks for it without the text the driver quoted — first line only, first quote character to last replaced by `***` — because that text is where a server prints the value a cast failed on. See [docs/07-security.md → Dynamic data masking policies](07-security.md#dynamic-data-masking-policies-af-381).
+- `SqlExceptionTranslator` — package-private. Maps `SQLException` → `QueryExecutionException` subclasses. SQLState `57014` (PostgreSQL cancellation), `HY008` (MySQL/ODBC cancellation), `70100` (MySQL connection killed, MariaDB `max_statement_time` exceeded), and MySQL error 3024 (`max_execution_time` exceeded, SQLState `HY000`) become `QueryExecutionTimeoutException`; everything else becomes `QueryExecutionFailedException` with the driver message captured in `detail` (alongside `sqlState` and `vendorCode`) and a generic localized message as `getMessage()`. The lifecycle service prefers `detail` when persisting `error_message` (AF-408). The message is verbatim unless the request carried a column mask, a restricted column or a row-security predicate: then `DefaultQueryExecutor` asks for it without the text the driver quoted — first line only, first quote character to last replaced by `***` — because that text is where a server prints the value a cast failed on. See [docs/07-security.md → Dynamic data masking policies](07-security.md#dynamic-data-masking-policies-af-381).
 
 Configuration (`accessflow.proxy.execution.*`, see `application.yml` block above):
 
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `max-rows` | `10000` | Global ceiling for SELECT result rows. Per-datasource `maxRowsPerQuery` is clamped to this. |
-| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
-| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. |
+| `statement-timeout` | `30s` | Default JDBC `setQueryTimeout` for every execution; once rows arrive from a MySQL or MariaDB driver, AccessFlow [keeps the limit itself](#streamed-reads); the change ledger's reads on MySQL and MariaDB [give it to the server](#change-ledger-streaming) instead. A connection that stays silent for 30 s longer than this is given up, from the session reset before the statement until the connection goes back to the pool, on an execution and on a dry-run (`setNetworkTimeout`, best effort: a driver that cannot set it still runs the statement). |
+| `default-fetch-size` | `1000` | JDBC `setFetchSize` hint to bound driver-side buffers. A `SELECT` with a MySQL or MariaDB driver does not use it: those [stream](#streamed-reads) one row at a time. The PostgreSQL driver follows it only inside a transaction, and a `SELECT` runs in auto-commit mode, so there the driver holds the whole result, up to the row cap. |
 | `max-result-bytes` | `52428800` (50 MiB) | Per-result byte cap enforced during row materialization (#49). |
 | `max-concurrent` | `32` | Global in-flight execution budget across all datasources (#49). |
 | `acquire-timeout` | `5s` | How long an overflow execution waits for a permit before a 503 (#49). |
@@ -432,12 +433,16 @@ Exception → HTTP mapping is in `security/internal/web/GlobalExceptionHandler.j
 | `QueryExecutionTimeoutException` | 504 Gateway Timeout | `QUERY_EXECUTION_TIMEOUT` |
 | `QueryExecutionFailedException` | 422 Unprocessable Entity | `QUERY_EXECUTION_FAILED` (also exposes `sqlState`, `vendorCode`) |
 | `DatasourceUnavailableException` | 422 Unprocessable Entity | `DATASOURCE_UNAVAILABLE` |
+| `DataChangeUnrecordableException` | 422 Unprocessable Entity | `DATA_CHANGE_UNRECORDABLE` (also exposes `reason`), [at submission](#change-ledger-submission) |
 | `PoolInitializationException` | 503 Service Unavailable | `POOL_INITIALIZATION_FAILED` |
 | `QueryConcurrencyLimitExceededException` | 503 Service Unavailable | `QUERY_CONCURRENCY_LIMIT` |
 
 #### Result byte cap & concurrency budget (#49)
 
-Two heap-protection guards on top of the row cap:
+Two heap-protection guards on top of the row cap. The first limits what AccessFlow keeps. It limits what
+the driver holds only when the driver hands rows over as they arrive, as MySQL's and MariaDB's do (see
+[Streamed reads](#streamed-reads)). PostgreSQL's holds the whole result, up to the row cap, before the
+first row is read.
 
 - **Per-result byte cap** (`max-result-bytes`, default 50 MiB). `JdbcResultRowMapper` accumulates a
   rough per-row size estimate (`ResultByteEstimator`: string length ×2 + overhead, BigDecimal digit
@@ -459,6 +464,49 @@ Two heap-protection guards on top of the row cap:
   `QUERY_CONCURRENCY_LIMIT`. Per-datasource concurrency remains HikariCP's job
   (`connectionPoolSize`) — the budget only bounds JVM-wide heap pressure. A saturation load test
   lives at `backend/load-tests/concurrency-budget.js` (k6, manual — see its README).
+
+<a id="streamed-reads"></a>
+#### Streamed reads on MySQL and MariaDB (#1930)
+
+`StreamedRead` runs every `SELECT` and metadata statement of the JDBC path: query requests, grouped
+members, sample rows, discovery scans and affected-row counts, on the primary and on a read replica. It
+asks the driver for rows one at a time, so the byte cap also limits the driver's memory. Measured with
+a 64 MB result under a 6.5 MB cap, 70 MB stayed on the heap before this change. Now it is at most 9 MB
+with each driver against each server, also while the driver takes in the rows after the cut.
+
+The driver's name decides, not the engine, because an uploaded driver can be used with either server:
+
+| Driver | Fetch size set | With a larger value |
+|---|---|---|
+| MySQL Connector/J | `Integer.MIN_VALUE` | it holds the whole result |
+| MariaDB Connector/J | `1` | it holds that many rows, however wide they are |
+| any other | `default-fetch-size` | |
+
+A streamed result has to be read to its end before its connection can be used again, which leads to
+three rules:
+
+- **Time limit.** Until the first row the driver keeps the statement timeout, as for any other statement.
+  Connector/J stops its timer there, and so does MariaDB's driver on a MySQL server, so from then on
+  AccessFlow keeps the time that is left. The limit is never written into the submitted SQL. It is not a
+  session setting either, because a `MAX_EXECUTION_TIME` hint in the submitted text would override one.
+- **Rows nobody wants.** After a cut at the byte or row cap the driver still has to receive the rest. It
+  gets one second for that, and the result is returned either way. AccessFlow closes the result before
+  the statement: closed through its statement, MariaDB's driver would hold every remaining row, and
+  Connector/J would hide that the connection was lost.
+- **Giving up.** A read that runs out of time, or has too much left to receive, loses its connection: it
+  is aborted and evicted, and the pool opens another one. MySQL notices a closed connection only when it
+  next sends something, so AccessFlow then ends the session with `KILL`. It opens a connection of its own
+  for that, outside the pool, so a busy pool cannot delay it, and sends the `KILL` only if the same server
+  (`@@hostname` and `@@port`) answers. This needs no extra privilege, because a user may end their own
+  sessions. It is best effort: if it cannot be done, a `WARN` says that the read may still run.
+
+MariaDB's driver also sends a `KILL` of its own when a connection is aborted in the middle of a read. It
+does not check which server answers, and a give-up can wait for the driver's `connectTimeout` (30 s by
+default) when the server cannot be reached.
+
+Each streamed read asks for the session's id and its server first, which costs two extra round trips.
+Connector/J adds two more, to raise `net_write_timeout` and to put it back. The recorded duration
+includes reading the rows.
 
 Out of scope for the executor itself (tracked separately): the workflow orchestrator that flips `QueryStatus` and writes execution metadata onto `query_requests`.
 
@@ -695,7 +743,7 @@ Filtering and sorting on a masked field stay allowed, as a SQL `WHERE` on a mask
 - **`core.api.QueryEngine`** — `engineId()` / `initialize(QueryEngineContext)` / `parse` / `execute` / `testConnection` / `introspectSchema` / `evictDatasource` / `shutdown`, defined entirely over the engine-neutral api-pure DTOs (`SqlParseResult`, `QueryExecutionRequest`/`QueryExecutionResult`, `ConnectionTestResult`, `DatabaseSchemaView`, `DatasourceConnectionDescriptor`, `RowSecurityDirective`, `ColumnMaskDirective`) and the pure `core.api.ColumnMasker` helper, all of which now live in `core.api`. Engines throw the existing concrete exception types (`InvalidSqlException`, `QueryExecutionFailedException`/`QueryExecutionTimeoutException`, `DatasourceConnectionTestException`) so host error handling is engine-agnostic.
 - **`core.api.QueryEngineContext`** replaces Spring DI for plugins: the host hands over message resolution (`EngineMessages`, backed by `MessageSource` + the calling thread's locale — the `error.mongo.*` keys stay in the host's `messages.properties` as part of the host↔plugin contract), a narrow `CredentialDecryptor`, the engine's tuning config as a string map, and the host UTC `Clock`.
 - **Resolution** — `proxy.internal.driver.DefaultQueryEngineCatalog` (implements `core.api.QueryEngineCatalog`) looks up the connector manifest with a non-RELATIONAL `category` for the `DbType`, pulls the pinned plugin JAR through the same `DriverJarCache` pipeline as JDBC drivers (download → SHA-256 verify → cache under `ACCESSFLOW_DRIVER_CACHE`; `ACCESSFLOW_DRIVERS_OFFLINE` with no cached JAR fails with `OFFLINE_CACHE_MISS` exactly like a JDBC connector), loads it into an isolated `URLClassLoader` (`accessflow-engine-<id>`), and discovers the implementation via `java.util.ServiceLoader`, matched by `engineId()` against the connector id. The engine is initialized once and cached for the application lifetime.
-- **Packaging** — the plugin (`engines/mongodb/`, artifact `accessflow-engine-mongodb`, its own version line) is a **self-contained shaded JAR** bundling `mongodb-driver-sync` plus a relocated Jackson and micrometer-observation (the catalog classloader does no transitive resolution); it compiles against the backend's plain JAR (`provided` scope) and ships with a reproducible build so the SHA-256 pinned in `connectors/mongodb/connector.json` is stable. CI's `engines` job and the release workflow both fail on pin drift; releases publish the JAR to the `gh-pages` branch under `engines/`. Adding another NoSQL engine is a new plugin project + a connector manifest entry (+ a `DbType` migration and frontend mode-registration data) — no changes to `DefaultQueryEngineCatalog`, the dispatchers, CI, or the release workflow (AF-418). The full engine-author guide and add-an-engine checklist live in [docs/15-engine-sdk.md](15-engine-sdk.md); see also [`engines/mongodb/README.md`](../engines/mongodb/README.md) and [docs/14-connectors.md](14-connectors.md).
+- **Packaging** — the plugin (`engines/mongodb/`, artifact `accessflow-engine-mongodb`, its own version line) is a **self-contained shaded JAR** bundling `mongodb-driver-sync` plus a relocated Jackson and micrometer-observation (the catalog classloader does no transitive resolution); it compiles against the backend's plain JAR (`provided` scope) and ships with a reproducible build so the SHA-256 pinned in `connectors/mongodb/connector.json` is stable. CI's `engines` job and the release workflow both fail on pin drift; releases publish the JAR as the asset of its own GitHub Release, `engine-mongodb-<version>` (#1880). Adding another NoSQL engine is a new plugin project + a connector manifest entry (+ a `DbType` migration and frontend mode-registration data) — no changes to `DefaultQueryEngineCatalog`, the dispatchers, CI, or the release workflow (AF-418). The full engine-author guide and add-an-engine checklist live in [docs/15-engine-sdk.md](15-engine-sdk.md); see also [`engines/mongodb/README.md`](../engines/mongodb/README.md) and [docs/14-connectors.md](14-connectors.md).
 
 ### Couchbase engine
 
@@ -825,7 +873,7 @@ It **fails closed** with `UnrewritableRowSecurityException` → 422 (`error.row_
 
 ### Snowflake engine
 
-`db_type=SNOWFLAKE` datasources (AF-629) are the eighth engine-plugin connector and the first cloud **data-warehouse** (`category=WAREHOUSE`) one — a SQL-dialect engine that is nonetheless engine-managed, because Snowflake's connection and auth model (account host, key-pair JWT, billed warehouse sessions) does not fit the pooled JDBC host/port/username/password lane. Everything Snowflake-specific lives in the **`engines/snowflake/` plugin** (artifact `accessflow-engine-snowflake`, own version line, reproducible shaded JAR whose shade whitelist is just `net.snowflake:snowflake-jdbc` — the driver is itself a self-contained fat jar with internally relocated dependencies; pinned in `connectors/snowflake/connector.json`). The shade trims the driver's gRPC xDS stack and the `google-c2p` resolver built on it (used only by Google Cloud Storage's opt-in gRPC transport — the driver's own GCS stage client uses the HTTP transport) and its Windows/AIX natives, with trimmed copies of the two gRPC provider files, to keep the JAR under GitHub's 100 MiB per-file limit for the `gh-pages` push — see `engines/snowflake/README.md`.
+`db_type=SNOWFLAKE` datasources (AF-629) are the eighth engine-plugin connector and the first cloud **data-warehouse** (`category=WAREHOUSE`) one — a SQL-dialect engine that is nonetheless engine-managed, because Snowflake's connection and auth model (account host, key-pair JWT, billed warehouse sessions) does not fit the pooled JDBC host/port/username/password lane. Everything Snowflake-specific lives in the **`engines/snowflake/` plugin** (artifact `accessflow-engine-snowflake`, own version line, reproducible shaded JAR whose shade whitelist is just `net.snowflake:snowflake-jdbc` — the driver is itself a self-contained fat jar with internally relocated dependencies; pinned in `connectors/snowflake/connector.json`). The shade trims the driver's gRPC xDS stack and the `google-c2p` resolver built on it (used only by Google Cloud Storage's opt-in gRPC transport — the driver's own GCS stage client uses the HTTP transport) and its Windows/AIX natives, with trimmed copies of the two gRPC provider files, to keep the download small — see `engines/snowflake/README.md`.
 
 **Connection model.** `host` is the account host (`<account>.snowflakecomputing.com`), `database_name` the database, `username` the user; the decrypted credential column holds either a **password** or a **PKCS#8 private-key PEM** (detected by the `-----BEGIN` prefix and parsed into a `PrivateKey` for the driver's key-pair JWT auth). A **passphrase-protected** PEM (`-----BEGIN ENCRYPTED PRIVATE KEY-----`) is opened with the passphrase held in the separate `private_key_passphrase_encrypted` column (#632), decrypted through the same `CredentialDecryptor` so it accepts secret references too; a missing and a wrong passphrase are reported as distinct errors. The encrypted form is unwrapped with **Bouncy Castle** rather than `javax.crypto.EncryptedPrivateKeyInfo`, because SunJCE's PBES2 support is AES-only and cannot read a key produced by the command Snowflake's own documentation prints (`openssl pkcs8 -topk8 -v2 des3 …`, PBES2 with DES-EDE3-CBC); Bouncy Castle is already bundled inside the shaded Snowflake driver, so it adds no dependency and no jar growth. An optional `jdbc_url_override` supplies a full `jdbc:snowflake://` URL carrying warehouse / role / schema parameters. The engine instantiates the Snowflake driver **directly** (never `DriverManager`, which is unusable across the plugin's isolated classloader) and opens a **short-lived connection per request — no pool**: warehouse sessions are billed while a warehouse is resumed, governance traffic is sparse, and per-request connections also rule out session-state leakage (`USE` is rejected anyway). Every connection pins the session parameter `JDBC_QUERY_RESULT_FORMAT=JSON`: the driver's default result format, Arrow, cannot initialise its memory allocator unless the JVM was started with `--add-opens=java.base/java.nio=ALL-UNNAMED` — a flag the backend does not set — and fails every statement with `Could not initialize class …arrow.memory.RootAllocator` (#1340); results are row-capped, so Arrow's large-result throughput is not needed. `DatasourceAdminServiceImpl` enforces the shape with a dedicated SNOWFLAKE branch in `validateDriverChoice` (require host + database; port unused; override allowed).
 
@@ -905,7 +953,7 @@ via `ServiceLoader` — see the "MongoDB engine" section above.
 
 **Resolution flow.** On first datasource of a given `db_type`:
 1. Check local cache directory `${ACCESSFLOW_DRIVER_CACHE:-/var/lib/accessflow/drivers}` for a JAR matching `{artifactId}-{version}.jar`.
-2. If absent, download from `${ACCESSFLOW_DRIVERS_REPOSITORY_URL:-https://repo1.maven.org/maven2}` over HTTPS.
+2. If absent, download from `${ACCESSFLOW_DRIVERS_REPOSITORY_URL:-https://repo1.maven.org/maven2}` over HTTPS. A download that receives nothing for 60 seconds fails, and the next use tries again. There is no limit on the whole download, so a slow link still works. While an engine downloads, other engines that are not loaded yet wait for it, and the same goes for drivers, so a dead connection must not hang (`DriverJarCache.fetch`). Downloads use HTTP/1.1: over HTTP/2 the next try would reuse the dead connection.
 3. Verify SHA-256 against the registry entry. Mismatch → discard and fail closed.
 4. Load into a child `URLClassLoader` scoped to that `DbType`.
 5. Register with `DriverManager` via a delegating `Driver` shim so the Hikari-side `getConnection(url, props)` resolves correctly across classloaders.
@@ -919,7 +967,7 @@ Any failure in this flow bubbles as `DriverResolutionException` and surfaces on 
 | Variable | Purpose |
 |----------|---------|
 | `ACCESSFLOW_DRIVER_CACHE` | Filesystem path for cached driver JARs. Default `/var/lib/accessflow/drivers`. Mount this as a persistent volume in production. |
-| `ACCESSFLOW_DRIVERS_REPOSITORY_URL` | Maven repository base URL. Default `https://repo1.maven.org/maven2`. Override for internal Nexus / Artifactory mirrors. |
+| `ACCESSFLOW_DRIVERS_REPOSITORY_URL` | Maven repository base URL for JDBC drivers (engine plugins have absolute URLs). Default `https://repo1.maven.org/maven2`. Override for internal Nexus / Artifactory mirrors. |
 | `ACCESSFLOW_DRIVERS_OFFLINE` | Boolean. When `true`, no network resolution is attempted; only the cache is consulted. For air-gapped installs the operator pre-populates the cache. |
 
 **Security posture.**
@@ -2466,15 +2514,15 @@ not evaluated on a failed analysis, and neither is the grant fast path or the re
 verdict cannot resurrect a fast path that production would never reach on that branch.
 
 **Why the trace is not opt-in.** Because the split is already structural: the evaluator records only
-the three stages it was going to compute anyway, and the eight expensive ones live in the simulator,
+the stages it was going to compute anyway, and the nine expensive ones live in the simulator,
 which no listener touches.
 
-Those three cost three immutable records per query. Set against the three database round-trips and the
+Those cost one immutable record each per query. Set against the three database round-trips and the
 transactional event publish the same listener already performs, that is not a measurable saving to
 reclaim — and a flag to reclaim it would mean two code paths through the decision chain, which is the
 drift the whole refactor exists to prevent.
 
-The other eight are the expensive ones, and the live path never runs them: the first four already ran
+The other nine are the expensive ones, and the live path never runs them: the first five already ran
 synchronously in the submission gate, row security and masking belong to execution, reviewer resolution
 to notification fan-out, and break-glass to a separate submission mode.
 
@@ -2486,7 +2534,7 @@ caller's language.
 #### The simulation
 
 `workflow.internal.DefaultAccessSimulationService` reconstructs the whole journey of a hypothetical
-request as fifteen ordered steps, delegating stages 5–11 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
+request as sixteen ordered steps, delegating stages 6–12 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
 decision hook named but never called — #945) to the
 evaluator wholesale and owning the rest.
 A stage that did not apply is reported as `SKIP`, never omitted, so a client renders a stable checklist
@@ -3158,8 +3206,8 @@ simulator lie, since its synthetic request has a random id. With a non-empty blo
 | Plan `requires_human_approval=false` / `auto_approve_reads` | `APPROVED` | **`PENDING_REVIEW`** (`workflow.decision.plan.suppressed_sql_review`) |
 | Plan requires review / no plan / AI failed | `PENDING_REVIEW` | `PENDING_REVIEW` — nothing to suppress |
 
-The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `EFFECTIVE_PERMISSION` and
-`ROUTING_POLICIES`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
+The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `CHANGE_LEDGER` and
+`BYTES_SCANNED_CAP`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
 suppressed stages report it in their reason keys and a `sql_review_suppressed` detail. When — and
 only when — the block actually changed the outcome, the decision carries a
 `SqlReviewSuppression` (rule ids + the suppressed paths, in evaluation order) and the state machine
@@ -4220,11 +4268,17 @@ looked at statement by statement, whatever it starts with:
    `SELECT * FROM <table> WHERE <the statement's WHERE>` from the statement as rewritten for row
    security and soft delete, with the same binds. It ends in `FOR UPDATE`, or on PostgreSQL in
    `FOR NO KEY UPDATE` where that is enough ([below](#change-ledger-lock)). The rows it returns are
-   locked, so nobody else changes them before the commit.
-2. The statement runs, and its affected-row count must match what was read. The locked rows still meet
-   a condition on their own columns, so for such a `WHERE` an equal count means equal rows — unless
-   the statement itself moves what the `WHERE` reads. Two things can make it pick other rows than
-   were read:
+   locked, so nobody else changes them before the commit. Everything the capture has to know about the
+   table — its columns, its primary key, its storage engine — is asked before that read
+   ([below](#change-ledger-streaming)).
+2. The statement runs, and its affected-row count is compared with the rows that were read. A higher
+   count is always `ROWS_DIFFER`: a row appeared in between. A lower one is too, except after an
+   `UPDATE` that ran as written and whose rows can be read again by primary key. There a trigger
+   skipped some of them, and step 3 records such a row with the same values before and after.
+
+   The locked rows still meet a condition on their own columns, so with such a `WHERE` the statement
+   picks all of them again, unless the statement itself moves what the `WHERE` reads. Two things can
+   make it leave out a row that was read and pick another, which an equal count would hide:
    - the `WHERE`: a subquery (another transaction can change what it reads), a sequence, a variable
      assignment, or a function whose result can change;
    - what is computed for each row (`SET`, `RETURNING`, `ORDER BY`): a variable assignment, a
@@ -4234,8 +4288,11 @@ looked at statement by statement, whatever it starts with:
    There the statement runs with the primary keys that were read in place of its `WHERE`
    (`DataChangePlan.Recordable.onKeys`), so it changes exactly the rows that are recorded. If it does
    not change all of them it is `ROWS_DIFFER`. Without a primary key such a statement is
-   `UNSTABLE_ROWS`.
-3. The same rows are read again by primary key. Rows of a `DELETE` must be gone.
+   `UNSTABLE_ROWS`, and so it is on a PostgreSQL table with child tables made by `INHERITS`
+   ([why](#change-ledger-inherited)).
+3. The same rows are read again by primary key ([how](#change-ledger-read-back)), and each one must be
+   found after an `UPDATE` and none after a `DELETE`. On MariaDB the read after a `DELETE` is sometimes
+   left out ([when](#change-ledger-deleted)).
 4. `prepare` stores the change set in its own AccessFlow transaction as `PENDING`; the customer
    transaction commits; `confirm` marks the set `COMMITTED`.
 
@@ -4267,21 +4324,181 @@ trigger changes a key after the weaker lock was taken, PostgreSQL takes the stro
 does without the ledger. MySQL and MariaDB have no weaker lock to write with, so there it is always
 `FOR UPDATE`.
 
+<a id="change-ledger-streaming"></a>**How much of a read is in memory (#1682).** The capture stops
+when its estimate of the rows read passes `accessflow.proxy.execution.max-result-bytes` (50 MiB by
+default). That limits memory only when the driver hands rows over as they arrive, and each driver has to
+be asked for that in its own way. `DataChangeTableReader.prepareRead` does it for the read before
+the statement and for the one after it:
+
+| Driver | Rows it holds at a time | Fetch size set |
+|---|---|---|
+| PostgreSQL | up to 1,000 | `1000` |
+| MySQL Connector/J | 1 | `Integer.MIN_VALUE`. It ignores a positive value and holds the whole result |
+| MariaDB Connector/J | 1 | `1`. Rows arrive without being asked for, so this costs no round trip |
+
+On MySQL and MariaDB the driver's own name decides, not the engine, because an uploaded driver can be
+either one. Connector/J also follows a positive value when the JDBC URL sets `useCursorFetch=true`, which
+AccessFlow itself does not. Reading this way has three consequences:
+
+- **Nothing else may run while the rows are read.** MySQL's driver refuses another statement, and
+  MariaDB's first loads all remaining rows into memory. So `DataChangeCapture.describe` comes before the
+  read, on every engine: `SELECT * FROM <table> WHERE FALSE FOR UPDATE` returns the columns and no row,
+  and keeps the table's definition unchanged until the transaction ends.
+- **On MySQL and MariaDB only the server keeps the time limit.** The driver's own timeout is turned off
+  for these two reads, because it fails in two ways. After the first row it no longer runs, so a later
+  row locked by someone else would be waited for longer. Before the first row it can make MySQL's
+  driver lose track of the open result: the connection cannot even roll back, and the rows stay locked.
+- **Stopping early does not shorten the transfer.** MySQL's and MariaDB's drivers cannot give up a
+  result, so the rest of it is still received, at most `max_rows` rows, and thrown away row by row.
+
+The server gets the limit from the start of the statement, whichever driver sends it:
+
+```sql
+/*M!100100 SET STATEMENT max_statement_time=30 FOR */ SELECT /*+ MAX_EXECUTION_TIME(30000) */ …
+```
+
+MariaDB runs what is in the first comment, and MySQL follows the second. A server older than MariaDB 10.1
+or MySQL 5.7.8 follows neither, and MySQL drops the limit when the `WHERE` calls a stored function that
+writes data. Then each wait ends at the server's lock timeout or the connection's network timeout.
+
+The read before the statement ends in `LIMIT`, one row above what the policy has left. JDBC's
+`setMaxRows` is not enough: MariaDB's driver sends it in a `SET STATEMENT` of its own, which the one
+above would cancel, and to a MySQL server it sends nothing. The server would then lock every matching row
+of a statement that is refused for having too many.
+
+<a id="change-ledger-read-back"></a>**After an `UPDATE` the second read locks too, on MySQL and MariaDB (#1686).**
+Under `REPEATABLE READ`, their default, a plain `SELECT` shows the transaction's snapshot. An earlier
+read in the same batch takes it, and on MySQL so does a catalog lookup. If another session then
+committed a change before the rows were locked, and the statement left that row as it was, a plain read
+would return the older values and the record would blame the statement for a change it did not make.
+`FOR UPDATE` always returns the current row. `FORCE INDEX (PRIMARY)` keeps it to the rows that are
+already locked: a server that looks at the whole table to find them would lock all of it. After a
+`DELETE` the read takes no lock. A transaction always sees its own deletes, and with the rows gone a lock
+would only hold their neighbours.
+
+<a id="change-ledger-deleted"></a>**When a `DELETE` is checked by its count (#1931).** The read after a
+`DELETE` is there because an equal count does not prove equal rows. But a plain read takes the
+transaction's snapshot, and a MariaDB server with `innodb_snapshot_isolation` (on by default in recent
+versions, 12.2 for one) then fails any later statement of the batch that meets a row someone else has
+changed since (error 1020, *Record has changed since last read*). So with that setting on,
+`DataChangeTableReader.looksForDeletedRows` leaves the read out where the count does prove the rows. The
+rows read are locked, so nobody else can change them. If each of them also still meets the `WHERE` when
+its turn comes, each is deleted, and an equal count leaves room for no other row. That holds when:
+
+- the statement is `DELETE FROM table WHERE …` and nothing more. `DELETE IGNORE` skips a row it cannot
+  delete, and `FOR PORTION OF` puts the rest of the row back;
+- the `WHERE` only compares columns and constants (`PlainCondition`, a list of what is allowed:
+  comparisons, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, `AND`, `OR`, `NOT`). Anything else, a function, a
+  variable, a cast or a calculation, can depend on the clock or a session setting, which a trigger can
+  change while the statement runs;
+- every column it names is one of the table's that keeps its value in the meantime. Those that may not:
+  one in a foreign key with `ON DELETE SET NULL`, or `ON UPDATE CASCADE` or `SET NULL`, because a
+  cascade can come back to the table; a generated column, which can depend on one; a `TIMESTAMP` or a
+  `TIME`, which the server converts with the time zone or the clock.
+
+No trigger can put a row back: MariaDB refuses one that changes the table being deleted from. In every
+other case the read stays, and with the setting on, so does error 1020 for a later statement of the batch:
+the execution fails and is rolled back, and nothing wrong is recorded. An `UPDATE` is not affected, as a
+read that locks takes no snapshot.
+
+<a id="change-ledger-keys"></a>**What a key is compared as (#1931).** The value that is sent must equal the
+stored one, or the row is not found again. `DataChangeTableReader.readKey` therefore does not always use
+the Java type that the driver suggests. On PostgreSQL:
+
+| Key column | Sent as |
+|---|---|
+| most types | its text, without a type, like a literal |
+| a type JDBC does not know (`uuid`, `regclass`, a composite type), except `interval` | the driver's own object, which carries the name of the type |
+
+On MySQL and MariaDB:
+
+| Key column | Sent as |
+|---|---|
+| `FLOAT` | a `DOUBLE`, which both reads select as `` `key` + 0e0 ``. The server prints a `FLOAT` with six digits, so its text neither equals the value nor tells two close ones apart |
+| `BIT` | a number; bytes would be compared as text |
+| `DATE`, `TIME`, `DATETIME`, `TIMESTAMP` | its text. `java.sql.Time` has no microseconds and ends at 24 hours, and `java.sql.Date` skips days in 1582 |
+| anything else | the driver's value |
+
+When the clock is set back, a `TIMESTAMP` in the repeated hour has the same text as the one an hour
+earlier, and the server takes the text for the earlier one. Where rows are changed or recorded by their
+key, in an `UPDATE` or a statement that runs on its keys, the reads ask the server whether the text means
+the stored value. If it does not, the key would stand for another row, and the statement is `ROWS_DIFFER`
+before it runs. Any other `DELETE` only looks for the key afterwards and goes ahead. If the row an hour
+earlier is still there, it is taken for the deleted one, and the statement is `ROWS_DIFFER`.
+What this cannot notice is a trigger or a cascade that makes the `DELETE` keep a row with such a key.
+
+A row that is still not found after an `UPDATE` makes the statement `ROWS_DIFFER`, so an entry that says
+`RECORDED` has the values after of every row ([one exception](#change-ledger-moved-key)). That happens
+when a trigger, or `ON UPDATE CURRENT_TIMESTAMP`, changes the key.
+
+<a id="change-ledger-inherited"></a>**Rows that share a key (#1685).** With PostgreSQL's `INHERITS`, a
+statement on the parent table also changes the rows of its child tables, and the parent's primary key
+does not cover those. A parent row and a child row, or two rows of one child, can have the same key.
+
+- Before an `UPDATE` of a table with child tables runs, the rows are looked for by key. If a key names
+  more than one row, the statement is `ROWS_DIFFER`, even if it would change only one of them. This has to
+  come first: when the statement also moves the key, through a trigger or a generated column, the read
+  after it would find only the other row and record its values.
+- A `DELETE` of one of them is `ROWS_DIFFER` as well, because the other is still found. One that deletes
+  both is recorded.
+- Running such a statement again does not help. Giving the rows keys of their own does.
+- A statement that would have to run on its keys (step 2) is `UNSTABLE_ROWS` before any row is read. The
+  keys replace its whole `WHERE`, row security included, so it could change a row that the `WHERE` does
+  not allow. An equal row count does not rule that out: a trigger can skip the row that was read.
+- While no two rows share a key, any other statement is recorded as on a table without child tables.
+
+Two more things are not noticed, on any table:
+
+- <a id="change-ledger-moved-key"></a>The key of an updated row moves, and another row has the old key
+  by the time of the read after it. That row's values are then recorded as those after. It takes updated rows that exchange their keys, a trigger
+  that inserts a row with the old one, or another session that commits such a row to a child table in
+  between.
+- A row appears between the read and the statement, and a trigger skips one of the rows that were read, so
+  the count is not higher than the rows read. The new row is changed or deleted, and the record does not
+  have it. Without a primary key, or when an `UPDATE` assigns it, the record also lists the skipped row
+  as changed or deleted. Only a `DELETE` on a table with a primary key is safe from this: the skipped row
+  is found again.
+
+The primary key of a partitioned table does cover its partitions. One added with `ALTER TABLE ONLY` is
+not valid until an index of every partition is attached to it (`ALTER INDEX … ATTACH PARTITION`). Until
+then the table counts as one without a primary key.
+
 **What cannot be recorded.** With `reject_unrecordable` (the default) such a statement fails and the
 whole transaction is rolled back. Without it the statement runs and leaves an entry with its table, its
 affected-row count and the reason, but no values; a savepoint taken before each statement keeps a
-failed read from failing the transaction (`READ_FAILED`).
+failed read from failing the transaction (`READ_FAILED`). Some errors end the whole transaction on the
+server, a deadlock for example, and the savepoint with it. Then the execution fails, with that error.
 
 | `unrecorded_reason` | When |
 |---|---|
 | `UNSUPPORTED_STATEMENT` | more than one table (`JOIN`, `FROM`, `USING`), `WITH`, or `LIMIT` on the statement itself; on MySQL and MariaDB a view, because the storage engine behind it is not known; a statement the ledger cannot parse; a change inside another statement (`EXPLAIN ANALYZE`, `WITH … AS (DELETE …) INSERT`) |
-| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the table has no primary key |
+| `UNSTABLE_ROWS` | the statement can pick other rows than the ones that were read (step 2), and the primary key cannot name them: there is none, or it [does not cover the child tables](#change-ledger-inherited) of a PostgreSQL table |
 | `NO_TRANSACTIONS` | on MySQL and MariaDB, a table whose storage engine has no transactions (MyISAM, Aria, MEMORY): a rollback would not undo the change. Decided before the statement runs |
 | `UPSERT` | `INSERT … ON CONFLICT DO UPDATE`, `INSERT … ON DUPLICATE KEY UPDATE`, `REPLACE` and `MERGE`, which may change a row the statement does not name |
-| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
-| `ROWS_DIFFER` | the affected-row count differs from the rows read, or a deleted row is still there: a row that appeared in between, or a trigger that skipped or restored some |
-| `READ_FAILED` | the database refused one of the reads |
-| `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
+| `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows`, each counted once, or more than `max-result-bytes` of values, where those before and after both count. Both limits cover the whole batch, and a statement that is not recorded uses up nothing of either. `TOO_LARGE` is also a single statement with more than 32,767 key values that has to run on its keys |
+| `ROWS_DIFFER` | the count is higher than the rows read (a row appeared in between), or lower (a trigger skipped one) where step 2 does not accept that. A deleted row is still there, because a trigger skipped or restored it. An updated row is not found again, because a trigger or `ON UPDATE CURRENT_TIMESTAMP` changed its key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys), and a change of one of several rows that [share a key](#change-ledger-inherited) |
+| `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
+| `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group whose text would be recordable outside one. Members carry their own origin kind already; recording them is a follow-up |
+
+<a id="change-ledger-submission"></a>**Refused at submission (#1683).** What the text already shows is
+refused before a reviewer is asked. `proxy.api.DataChangeSubmissionGuard` reads the datasource's
+settings and asks the same `DataChangePlan` as the capture, so both answer alike, with the same
+message (`DataChangeRefusalMessages`); `DefaultDataChangeSubmissionGuardTest` runs one list of
+statements through both.
+
+- It can answer `UNSUPPORTED_STATEMENT` (except a view), `UPSERT` and `REQUEST_GROUP`. The other
+  reasons need the database and stay with the execution, which checks everything again, because the
+  settings can change in between.
+- It judges the statement that will run. The soft-delete rewrite is applied first: MySQL's
+  `DELETE t FROM t WHERE …` cannot be recorded, but on a soft-delete table it runs as a plain
+  `UPDATE`. Row security only extends the `WHERE` and is left out.
+- `DefaultQuerySubmissionService.submit` (replay, scheduled and recurring queries and MCP included) and
+  `DefaultRequestGroupService.submit` (schema-change promotions included) call it after their
+  permission checks and before they save anything: `422 DATA_CHANGE_UNRECORDABLE`. The access
+  simulator reports it as the `CHANGE_LEDGER` step.
+- Break-glass does not: it runs at once, so the execution answers, and the attempt stays on record.
+- An occurrence of a recurring series is not asked again. It fails when it runs if the settings have
+  changed since.
 
 Whether a function can change its result is asked of the database (`DataChangeTableReader`):
 `pg_proc.provolatile` on PostgreSQL, and on MySQL and MariaDB the built-in functions known to vary
@@ -4307,9 +4524,11 @@ whether it changed is kept. Whether a value changed is
 decided on the real values first and stored as column positions. The values after are missing when the
 table has no primary key (`NO_PRIMARY_KEY`) or the statement assigned it (`PRIMARY_KEY_CHANGED`);
 without a primary key a `DELETE` cannot be checked by reading again either, only by its count. A
-`DELETE` turned into a soft delete is recorded as the `UPDATE` that ran. A statement that changed no
-rows leaves no record, except a change inside another statement: the count is not its own, so it is
-always listed.
+`DELETE` turned into a soft delete is recorded as the `UPDATE` that ran. A statement that matched
+no rows leaves no record, and neither does one that changed none and could not be recorded. A
+change inside another statement is always listed, because the count is not its own. An `UPDATE`
+whose rows were all skipped by a trigger is recorded where step 2 accepts the lower count, with the same
+values before and after.
 
 **Storage.** `DefaultDataChangeRecorder` writes one `data_change_entries` row per statement, and
 `DataChangeRowStore` its rows in encrypted chunks of at most 100 rows or about 256 K characters, so a
@@ -4320,10 +4539,12 @@ by triggers or foreign-key cascades; changes made outside AccessFlow. A right-to
 from the customer database only: values the ledger already holds stay until they expire or are purged
 (below).
 
-**Cost.** Two extra reads and a row lock taken slightly earlier per recorded statement, a few small
-catalog lookups, and up to `max_rows` rows of text in memory. The database user needs `SELECT` on the
-tables it changes, and on PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement
-is a `DELETE`.
+**Cost.** Per recorded statement: two extra reads of its rows, one statement that returns only the
+table's columns, a few small catalog lookups, and a row lock taken slightly earlier. In memory: the rows
+as text, up to `max_rows` rows before and as many after, both counted in `max-result-bytes`, plus what
+the driver holds ([above](#change-ledger-streaming)). The database user needs `SELECT` on the tables it
+changes, and on PostgreSQL also `UPDATE`, which `FOR UPDATE` asks for even when the statement is a
+`DELETE`.
 
 **Reading.** `DefaultDataChangeLedgerService` shows that something was recorded to whoever may read
 the query (`QueryReadAccessService`), and the values to whoever may read its results: the submitter
@@ -5068,7 +5289,7 @@ the **same `vector_store` table** the AF-336 knowledge base uses. Everything liv
 - **The corpus may be refreshed remotely, and is not by default (AF-907).** With
   `ACCESSFLOW_HELP_CORPUS_REMOTE_REFRESH_ENABLED=true`, `HelpCorpusRemoteRefresher` runs once per
   replica at startup, immediately before the indexing pass and on the same off-startup thread: it
-  fetches `help-corpus-index.json` from `gh-pages`, compares its `corpusVersion` with the one already
+  fetches `help-corpus-index.json` from the GitHub Pages site, compares its `corpusVersion` with the one already
   active, and — only when they differ — streams the archive it names to a `.part` file under a size
   cap, hashes the completed file against the pinned `sha256`, deletes it on any mismatch and
   `ATOMIC_MOVE`s it into place, then hands the three members back through

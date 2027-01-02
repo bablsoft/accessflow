@@ -6,6 +6,7 @@ import { App } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import type { AiConfig, HelpAgentConfig } from '@/types/api';
+import { problemError } from '@/mocks/problemError';
 
 const {
   getHelpAgentConfigMock,
@@ -182,7 +183,7 @@ describe('HelpAgentConfigPage', () => {
   });
 
   it('reports a load failure instead of an empty form', async () => {
-    getHelpAgentConfigMock.mockRejectedValue(new Error('boom'));
+    getHelpAgentConfigMock.mockRejectedValue(problemError('boom'));
     render(wrap(<HelpAgentConfigPage />));
     expect(
       await screen.findByText('The help assistant settings could not be loaded'),

@@ -49,7 +49,7 @@ public final class DriverCacheTestSupport {
         }
     }
 
-    private static Path locateClasspathJar(String driverClassName) {
+    static Path locateClasspathJar(String driverClassName) {
         try {
             var url = Class.forName(driverClassName).getProtectionDomain()
                     .getCodeSource().getLocation();

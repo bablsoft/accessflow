@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { App, Button, Input, Typography, Tag } from 'antd';
-import { DownloadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Page, StatusTag } from '@/components/layout';
@@ -88,8 +88,9 @@ export default function ConnectorsPage() {
       <div
         className="u-border-b u-bg-elev" style={{ padding: '12px var(--gutter)' }}
       >
-        <Input.Search
+        <Input
           allowClear
+          prefix={<SearchOutlined aria-hidden />}
           placeholder={t('connectors.search_placeholder')}
           aria-label={t('connectors.search_placeholder')}
           value={search}

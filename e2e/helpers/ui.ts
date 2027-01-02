@@ -26,6 +26,11 @@ export async function clickTab(page: Page, name: RegExp | string): Promise<void>
   await page.getByRole('tab', { name }).dispatchEvent('click');
 }
 
+/** The top bar's bell. Its name carries the unread count: "Notifications, 3 unread". */
+export function notificationBell(page: Page): Locator {
+  return page.getByRole('button', { name: /^Notifications(,|$)/ });
+}
+
 /**
  * Pick the option labelled `option` in an AntD Select, with the keyboard.
  *
@@ -40,8 +45,11 @@ export async function pickSelectOption(
   page: Page,
   combobox: Locator,
   option: string,
+  /** The key that opens a combobox which already has the focus, for a test without a pointer. */
+  { openWith }: { openWith?: string } = {},
 ): Promise<void> {
-  await combobox.click();
+  if (openWith) await page.keyboard.press(openWith);
+  else await combobox.click();
   await expect(combobox).toHaveAttribute('aria-expanded', 'true');
   const activeLabel = async (): Promise<string | null> => {
     const id = await combobox.getAttribute('aria-activedescendant');
@@ -50,8 +58,9 @@ export async function pickSelectOption(
     // An option defined without a label carries its value as text instead.
     return (await active.getAttribute('aria-label')) ?? (await active.textContent());
   };
-  // 100 is the largest page any of these option lists is loaded with.
-  for (let i = 0; i < 100 && (await activeLabel()) !== option; i += 1) {
+  // Only a stop for an option that is not there. The longest list, the audit log's actions, grows
+  // with the backend enum and has about 270.
+  for (let i = 0; i < 500 && (await activeLabel()) !== option; i += 1) {
     await combobox.press('ArrowDown');
   }
   expect(await activeLabel()).toBe(option);

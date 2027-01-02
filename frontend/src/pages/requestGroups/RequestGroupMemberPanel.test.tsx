@@ -173,9 +173,8 @@ describe('RequestGroupMemberPanel', () => {
         item={item({ target_kind: 'API_CALL', verb: 'GET', request_path: '/big', response_truncated: true })}
       />,
     );
-    // Visible before the step is opened.
-    expect(screen.getByTestId('group-step-0-toggle')).toHaveTextContent('Truncated');
-    expect(screen.getByTestId('group-step-0-toggle')).toHaveAccessibleDescription('Truncated');
+    // Visible in the button that opens the step, and part of its name.
+    expect(screen.getByTestId('group-step-0-toggle')).toHaveAccessibleName(/#1.*Truncated.*GET \/big/);
 
     fireEvent.click(screen.getByTestId('group-step-0-toggle'));
     const response = screen.getByTestId('group-step-0-response');

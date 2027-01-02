@@ -85,3 +85,8 @@
 .af-skip-link:focus {
   transform: none;
 }
+
+/* Takes the focus after a navigation, which is not something to point at. */
+#main-content:focus {
+  outline: none;
+}

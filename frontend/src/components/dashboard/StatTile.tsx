@@ -1,5 +1,4 @@
-import { useId, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import type { ReactNode } from 'react';
 import { DeltaBadge } from '@/components/common/DeltaBadge';
 import { Line, LineChart } from '@/components/charts';
 import { fmtNum } from '@/utils/dateFormat';
@@ -46,21 +45,16 @@ export function StatTile({
   hint,
   children,
 }: StatTileProps) {
-  const { t } = useTranslation();
   const active = tone === 'attention' && value > 0;
-  const detailId = useId();
   return (
     <div
       className={active ? 'af-stat-tile af-stat-tile--attention' : 'af-stat-tile'}
       data-testid={testId}
       // Button (not link) semantics: the tile activates on both Enter and Space, and the
-      // suggestions tile performs an in-page action rather than a navigation.
+      // suggestions tile performs an in-page action rather than a navigation. Its content is its
+      // name: label, count and footer.
       role="button"
       tabIndex={0}
-      aria-label={t('dashboard.stat_open', { label })}
-      // The label names the action; the count and the footer are its description, so a screen
-      // reader still hears the number and what it means.
-      aria-describedby={`${detailId}-value ${detailId}-foot`}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -83,7 +77,7 @@ export function StatTile({
         )}
       </div>
       <div className="af-stat-main">
-        <span className="af-stat-value" id={`${detailId}-value`}>
+        <span className="af-stat-value">
           {fmtNum(value)}
         </span>
         {trend && trend.spark.length > 1 && (
@@ -100,7 +94,7 @@ export function StatTile({
           </div>
         )}
       </div>
-      <div className="af-stat-foot" id={`${detailId}-foot`}>{children ?? <span className="af-stat-hint" title={hint}>{hint}</span>}</div>
+      <div className="af-stat-foot">{children ?? <span className="af-stat-hint" title={hint}>{hint}</span>}</div>
     </div>
   );
 }

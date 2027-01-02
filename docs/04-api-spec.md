@@ -1498,7 +1498,9 @@ Replaces the settings; every field except `version` is required. `version` is th
 omitted or `null` on the first save. `max_rows` 1–100000: the most rows one query may change while
 it is recorded. `retention_days` 1–3650; a change applies to later records only.
 `reject_unrecordable`: an `UPDATE`, `DELETE` or upsert that cannot be recorded — past `max_rows`
-included — fails; when `false` it runs and leaves an entry with the reason but no values. Response 200 mirrors the GET shape.
+included — fails; when `false` it runs and leaves an entry with the reason but no values. What the
+statement's text already shows is refused when it is submitted (`422 DATA_CHANGE_UNRECORDABLE`, see
+[`POST /queries`](#post-queries--response-202-accepted)), the rest when it runs. Response 200 mirrors the GET shape.
 
 | Status | `error` | When |
 |---|---|---|
@@ -2093,6 +2095,7 @@ Identification and audit only — never an authorization input and not a routing
   - unmatched `BEGIN` (no closing `COMMIT`) or unmatched `COMMIT` (no opening `BEGIN`);
   - MongoDB only (#1264) — a read, a DDL operation or `findOneAndUpdate` inside a write batch or transaction; a write carrying an option the engine does not honour (`collation`, `arrayFilters`, `hint`, `writeConcern`, …); an update that is not a non-empty document of `$` operators; a JSON `delete` element whose `limit` is not `0` or `1`, or a JSON `update` / `delete` element with no `q`; unbalanced brackets, an unterminated string or regex literal, a regex with an unescaped `/` inside a character class or spanning a line, or two values with no separator between them. Several MongoDB write statements are otherwise a valid batch, not a multi-statement error.
 - `422 DATASOURCE_UNAVAILABLE` — datasource exists but is inactive.
+- `422 DATA_CHANGE_UNRECORDABLE` — the datasource has the [data change ledger](#data-change-ledger-settings-1656) on with `reject_unrecordable`, and the statement's text shows that it cannot be recorded (#1683). `reason` is `UNSUPPORTED_STATEMENT` (a join, `WITH`, `USING`, `LIMIT`, …) or `UPSERT`; `detail` says what to write instead. Nothing is saved. Checked after the permission. What only the database can tell (too many rows, rows that can no longer be told apart because the table has no primary key or its key does not cover them, a storage engine without transactions, a MySQL or MariaDB view) still fails at execution. The same check runs for a replay.
 
 #### Permission refusal (`403 DATASOURCE_ACCESS_DENIED`)
 
@@ -2776,6 +2779,7 @@ The replay is **distinctly audited**: a `QUERY_SUBMITTED` audit row is written o
 - `404 QUERY_SNAPSHOT_NOT_FOUND` — no execution snapshot exists for the query (it never executed, or it is in another organization), or the caller may not read the query.
 - `404 DATASOURCE_NOT_FOUND` — the target datasource does not exist in the caller's organization, or — for non-admin callers — the caller has no unexpired permission for it, direct or through a group.
 - `422 REPLAY_SCHEMA_INCOMPATIBLE` — the target is a different engine, or is missing tables the query references. The response carries `missing_tables` (when applicable) as an extension property.
+- `422 DATA_CHANGE_UNRECORDABLE` — the target's data change ledger cannot record the statement and refuses what it cannot record; same as [`POST /queries`](#post-queries--response-202-accepted).
 
 ### GET /queries/{id}/results — Response 200
 
@@ -6015,11 +6019,19 @@ uses.
       }
     },
     {
+      "step": "CHANGE_LEDGER",
+      "outcome": "NO_MATCH",
+      "reason": "Nothing in this statement’s text makes the change ledger refuse it",
+      "details": {}
+    },
+    {
       "step": "SQL_REVIEW",
       "outcome": "NO_MATCH",
       "reason": "No blocking SQL review finding",
       "details": {}
     },
+    { "step": "BYTES_SCANNED_CAP", "outcome": "NO_MATCH", "reason": "No bytes-scanned cap applies", "details": {} },
+    { "step": "DATA_BUDGET", "outcome": "NO_MATCH", "reason": "No data budget applies", "details": {} },
     {
       "step": "ROUTING_POLICIES",
       "outcome": "MATCH",
@@ -6089,7 +6101,7 @@ uses.
 
 `resulting_status` is **omitted** when the request would be refused before a status is ever
 assigned — a datasource that is inactive or not visible to the simulated user, an exceeded quota,
-unparseable SQL, or a permission denial. The step carrying `outcome: "DENY"` says which gate stopped
+unparseable SQL, a permission denial, or a change the data change ledger cannot record. The step carrying `outcome: "DENY"` says which gate stopped
 it. Every later step is still present with `outcome: "SKIP"`.
 
 `evaluated_context` is **omitted** whenever routing never ran: on all of those refusal paths, and on
@@ -6097,7 +6109,7 @@ it. Every later step is still present with `outcome: "SKIP"`.
 all. Those are exactly the traces worth reading closely, so treat its absence as information — it means
 no routing condition was evaluated, not that the signals were empty.
 
-**`steps` is always all fifteen, in this fixed order**, so a client can render a stable checklist: a step
+**`steps` is always all sixteen, in this fixed order**, so a client can render a stable checklist: a step
 that did not apply is reported with `outcome: "SKIP"` rather than omitted. `outcome` is one of `ALLOW`,
 `DENY`, `MATCH`, `NO_MATCH`, `SKIP`. `reason` is localized to the request's `Accept-Language`.
 
@@ -6110,6 +6122,7 @@ that did not apply is reported with `outcome: "SKIP"` rather than omitted. `outc
 | `QUOTA` | `quota_type`, `limit`, `current` | `DENY` only; `{}` on `ALLOW` |
 | `SQL_PARSE` | `query_type`, `referenced_tables`, `transactional`, `has_where_clause` (also `true` for an UPDATE / DELETE that names its records in the engine's own way, such as Redis keys — the value the `has_where` routing condition sees), `has_limit_clause`, `query_shapes` (#940 — the statement's shapes in declaration order), `shapes_analyzed` (`false` for every engine plugin — warehouses included, since only the in-process JSqlParser path reads shapes — and for a statement the walker cannot traverse) | whenever the statement parsed; `{}` when it did not |
 | `EFFECTIVE_PERMISSION` | `query_admin_short_circuit`, `contributing_grants[]`, `rejected_tables`, `denied_tables` (#939 — the referenced tables a `denied_schemas` / `denied_tables` entry reaches; checked after the allow-list, a non-empty list denies with `workflow.access_simulation.permission.table_denied`), `rejected_columns` (#935 — the denied entries the query reaches; a non-empty list denies with `workflow.access_simulation.permission.column_denied`), `denied_shapes` (#940 — the grant's denied shapes the query has, in declaration order; checked last, a non-empty list denies with `workflow.access_simulation.permission.shape_denied`), `expires_at`; plus the row cap execution would apply (#946): `effective_row_cap`, `row_cap_source` (`OVERRIDE` / `DATASOURCE_CAP` / `GLOBAL_CEILING`, or `ROW_LIMIT_POLICY` when a per-table row-limit policy on a referenced table is what binds), `row_limit_policy_ids` (sorted ids of the binding policies — only when `row_cap_source` is `ROW_LIMIT_POLICY`, `[]` otherwise; a policy at or above the grant-derived cap is not listed), `datasource_cap`, `global_ceiling` — the merged grant override tightened by those policies and clamped by the executor's own `EffectiveRowCap.of`. Each `contributing_grants[]` entry also carries its `row_limit_override` | always (`expires_at` omitted when the permission is standing or the caller is a `QUERY_ADMIN` holder) |
+| `CHANGE_LEDGER` | `reason` (`UNSUPPORTED_STATEMENT` or `UPSERT`) | `DENY` only — the datasource refuses a change its data change ledger cannot record, as `POST /queries` would (#1683); `{}` on `NO_MATCH` |
 | `SQL_REVIEW` | `blocking_rule_ids[]`, `blocking_count` | `MATCH` only — a deterministic SQL review rule fired at `BLOCK` (#864); `{}` on `NO_MATCH` |
 | `BYTES_SCANNED_CAP` | `bytes_scanned_cap`, `bytes_scanned_cap_source`, `estimated_bytes_scanned`, `bytes_scanned_cap_outcome` | whenever a cap applies (#941); `{}` on `NO_MATCH` (no cap). In a simulation the step is always `SKIP` with no estimate — the cap is named, never compared. On a live trace: `ALLOW` within the cap, `DENY` over it or with no estimate under `REJECT` (the trace then ends `REJECTED` and every later decision stage is `SKIP`), `MATCH` with no estimate under `REQUIRE_REVIEW` — every auto-approve stage below then reports `bytes_cap_suppressed: true` |
 | `DATA_BUDGET` | `data_budget_used_percent`, `data_budget_remaining_rows`, `data_budget_remaining_bytes`, `data_budget_action`, `data_budget_id`, `data_budget_name` | whenever a budget applies to the user on a SELECT (#942); `{}` on `NO_MATCH` (no budget, or not a SELECT). Read live in both a simulation and a real decision — usage is a persisted fact about the user. `ALLOW` while allowance remains; `DENY` when an exhausted budget has `breach_action: REJECT` (the trace then ends `REJECTED` and every later decision stage is `SKIP`); `MATCH` when it has `REQUIRE_REVIEW` — every auto-approve stage below then reports `data_budget_suppressed: true`. `data_budget_id` / `_name` name the exhausted budget that decided |
@@ -11426,7 +11439,7 @@ deleted keeps its `api_connector_id`; its `api_connector_name` is **omitted**.
 | `GET` | `/request-groups/{id}` | Get a group with its ordered items (per-member status and risk; a member's stored result is not returned), its review `decisions` and, while `PENDING_REVIEW`, `review_progress` — see [Review decisions and progress](#get-request-groupsid--review-decisions-and-progress) (#1362). Readable by the submitter, a `QUERY_ADMIN` holder, anyone who already decided on the group and, while it is `PENDING_REVIEW`, its eligible reviewers; anyone else in the organization gets `403 REQUEST_GROUP_PERMISSION_DENIED` (`404` outside it). Each item embeds its full **`aiAnalysis`** object (AF-531) when one was persisted — same shape as the query-detail `aiAnalysis`: `summary`, raw `issues`/`optimizations` JSON arrays, `missingIndexesDetected`, `affectsRowEstimate`, `aiProvider`/`aiModel`, token counts, `failed`/`errorMessage`. Both `QUERY` and `API_CALL` members are analyzed and persisted at submission. Each `API_CALL` item also embeds its full saved **request composition** (#559) — `requestHeaders`, `queryParams`, `bodyType`, `requestContentType`, `requestBody`, `formFields` (same `key`/`type` shape as create), `binaryFilename` — so a `DRAFT` can be re-opened for editing without losing the composed request. Note that `FILE`/`BINARY` payloads ride back as the originally uploaded base64. Each `QUERY` item also carries **`sql_review_findings`** (#864) — the deterministic SQL review findings recorded for that member when the group was submitted, in the rendered per-finding shape of [`GET /queries/{id}`](#get-queriesid--response); empty for `API_CALL` members and for a clean / not-applicable evaluation. A `BLOCK` on any member forced the whole group to `PENDING_REVIEW` (audited once as `SQL_REVIEW_BLOCKED` against the group when it changed the outcome). The **list** endpoint does *not* embed `aiAnalysis`, the composition, or the findings (risk scalars + call shape only). Every item, on the list too, carries `response_truncated`: `true` when an `API_CALL` member's stored response is incomplete, because it was cut at the response size cap or a [paginated fetch](#paginated-fetch-980) stopped early; always `false` for a `QUERY` member. A paginated member also carries `pages_fetched` and `pagination_stop_reason`, with the meaning they have on `GET /api-requests/{id}`; both are absent when the member ran as a single call. |
 | `PUT` | `/request-groups/{id}` | **Submitter only.** Replace a `DRAFT` group's editable fields + items (same body as create). `409` when the group is no longer `DRAFT`. |
 | `DELETE` | `/request-groups/{id}` | **Submitter only.** Delete a `DRAFT` group (`204`). |
-| `POST` | `/request-groups/{id}/submit` | Submit the bundle for governance (`202`): `{breakGlass?, scheduledFor?}`. Transitions `DRAFT → PENDING_AI`; per-member AI runs async + rate-limited + fail-safe; the aggregate group risk = **max** of members. Every `QUERY` member is also evaluated by the deterministic SQL review engine synchronously at submit (#864) and its findings persisted; a member `BLOCK` forces the group to human review even when no member plan requires it (never rejects). A break-glass group requires `can_break_glass` on **every** member target and records the findings without being gated by them. `scheduledFor` defers the ordered run until after approval. |
+| `POST` | `/request-groups/{id}/submit` | Submit the bundle for governance (`202`): `{breakGlass?, scheduledFor?}`. Transitions `DRAFT → PENDING_AI`; per-member AI runs async + rate-limited + fail-safe; the aggregate group risk = **max** of members. Every `QUERY` member is also evaluated by the deterministic SQL review engine synchronously at submit (#864) and its findings persisted; a member `BLOCK` forces the group to human review even when no member plan requires it (never rejects). `422 DATA_CHANGE_UNRECORDABLE` when a `QUERY` member changes rows on a datasource whose data change ledger refuses what it cannot record (#1683): group members are not recorded yet, so every `UPDATE` and `DELETE` is refused. `reason` is `REQUEST_GROUP`, or what would stop it outside a group as well: `UNSUPPORTED_STATEMENT` (a join, `WITH`, `LIMIT`, …) or `UPSERT` (also `MERGE` and `REPLACE`). The group stays a `DRAFT`. A break-glass group skips this check, and such a member fails when it runs; it requires `can_break_glass` on **every** member target and records the findings without being gated by them. `scheduledFor` defers the ordered run until after approval. |
 | `POST` | `/request-groups/{id}/execute` | **Submitter, or a `QUERY_ADMIN` holder.** Run an `APPROVED` group's ordered sequence (`202`). On the first member failure with `continueOnError=false`, the run stops, remaining members are `SKIPPED`, and the group becomes `PARTIALLY_EXECUTED` (or `FAILED` if the first member fails); with `continueOnError=true` all members run and the group becomes `EXECUTED` with mixed item statuses. |
 | `POST` | `/request-groups/{id}/cancel` | **Submitter only.** Cancel a `PENDING_REVIEW` group, or an `APPROVED` group whose deferred (`scheduledFor`) run has not yet fired (`204`). |
 
@@ -12632,6 +12645,10 @@ of them pass:
 | 11 | If the environment requires review, the target datasource's review plan actually requires human approval | `422 SCHEMA_CHANGE_PROMOTION_REVIEW_UNENFORCEABLE` (`environmentId`, `datasourceId`) |
 | 12 | No non-terminal promotion of this set to this environment exists | `409 SCHEMA_CHANGE_PROMOTION_CONFLICT` (`changeSetId`, `environmentId`) |
 
+Submitting the group can still refuse the promotion, and then nothing is saved either:
+`422 DATA_CHANGE_UNRECORDABLE` when the target's data change ledger refuses what it cannot record and a
+statement is such a change (a `MERGE`, for example) or cannot be parsed by the ledger (#1683).
+
 On success the change set moves `DRAFT → ACTIVE`, the promotion row records
 `statements_checksum` recomputed from the statements it sent, and the request group is submitted
 with `scheduled_for = now` so the existing `ScheduledGroupRunJob` runs it as soon as it is
@@ -13083,6 +13100,7 @@ The following codes are returned in addition to the per-endpoint codes documente
 | `QUERY_EXECUTION_TIMEOUT` | 504 | `QueryExecutionTimeoutException` | Query exceeded the configured statement timeout. Body includes `timeoutSeconds`. |
 | `DATASOURCE_ACCESS_DENIED` | 403 | `DatasourceAccessDeniedException` | The submitter's permission on the datasource does not cover the statement (`reason`, `datasource_id`, `capability`, `objects`, `requestable`) (#1447). |
 | `DATASOURCE_UNAVAILABLE` | 422 | `DatasourceUnavailableException` | Datasource is missing or marked inactive. |
+| `DATA_CHANGE_UNRECORDABLE` | 422 | `DataChangeUnrecordableException` | The statement, or a statement of the request group, cannot be recorded in the data change ledger, and the datasource refuses what it cannot record. Nothing was saved. Body includes `reason` (#1683). |
 | `POOL_INITIALIZATION_FAILED` | 503 | `PoolInitializationException` | HikariCP could not open a pool to the customer database (bad credentials, host unreachable, etc.). |
 | `QUERY_CONCURRENCY_LIMIT` | 503 | `QueryConcurrencyLimitExceededException` | The global in-flight execution budget (`ACCESSFLOW_PROXY_EXECUTION_MAX_CONCURRENT`, #49) stayed saturated past the acquire timeout — retry later. |
 | `USER_NOTIFICATION_NOT_FOUND` | 404 | `UserNotificationNotFoundException` | The notification id does not belong to the authenticated caller. |

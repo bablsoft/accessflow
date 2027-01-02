@@ -166,6 +166,11 @@ export interface PreferencesState {
   navPinned: string[];
   /** Ids of the nav destinations visited most recently, newest first (command palette). */
   navRecent: string[];
+  /**
+   * Whether shortcuts of a single character (`J`, `?`, `G` then `Q`) are on. They get in the way of
+   * speech input and are easy to hit by accident, so WCAG 2.1.4 asks for a way to turn them off.
+   */
+  characterShortcuts: boolean;
   setupProgressCollapsed: boolean;
   setupProgressSkipped: SetupStepId[];
   /** Whether the help chat drawer is open (AF-906). UI state — the transcript itself is server state. */
@@ -201,6 +206,7 @@ export interface PreferencesState {
   toggleNavSubgroup: (id: string) => void;
   toggleNavPinned: (id: string) => void;
   recordNavVisit: (id: string) => void;
+  setCharacterShortcuts: (on: boolean) => void;
   toggleSetupProgress: () => void;
   setHelpChatOpen: (open: boolean) => void;
   setActiveHelpSessionId: (id: string | null) => void;
@@ -320,6 +326,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       navExpandedSubgroups: [],
       navPinned: [],
       navRecent: [],
+      characterShortcuts: true,
       setupProgressCollapsed: false,
       setupProgressSkipped: [],
       helpChatOpen: false,
@@ -356,6 +363,7 @@ export const usePreferencesStore = create<PreferencesState>()(
             ? s.navExpandedSubgroups.filter((x) => x !== id)
             : [...s.navExpandedSubgroups, id],
         })),
+      setCharacterShortcuts: (characterShortcuts) => set({ characterShortcuts }),
       toggleSetupProgress: () =>
         set((s) => ({ setupProgressCollapsed: !s.setupProgressCollapsed })),
       setHelpChatOpen: (helpChatOpen) => set({ helpChatOpen }),

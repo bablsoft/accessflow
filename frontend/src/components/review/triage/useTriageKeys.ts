@@ -11,8 +11,8 @@ export interface TriageKeyHandlers {
   enabled?: boolean;
 }
 
-/** Sorts on Enter (#1506). */
-const SORTABLE_HEADER = '.ant-table-column-has-sorters';
+/** Has its own Enter: a sortable header (#1506), a button or link inside a row (#1514). */
+const OWN_ENTER = '.ant-table-column-has-sorters, a[href], button, [role="button"]';
 
 /**
  * Keyboard triage for a review queue: `J`/`K` (or the arrow keys) move, `Enter` opens, `A`
@@ -44,7 +44,7 @@ export function useTriageKeys({
   useShortcut(
     'review.open',
     (event) =>
-      (event.target as HTMLElement | null)?.closest?.(SORTABLE_HEADER) ? false : act(onOpen),
+      (event.target as HTMLElement | null)?.closest?.(OWN_ENTER) ? false : act(onOpen),
     { enabled: enabled && onOpen !== undefined },
   );
   useShortcut('review.approve', () => act(onApprove), {

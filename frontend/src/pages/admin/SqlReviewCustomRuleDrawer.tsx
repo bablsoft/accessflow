@@ -301,7 +301,14 @@ function TestSqlEditor({
   onChange?: (next: string) => void;
   dbType: SqlReviewTestDialect;
 }) {
+  const { t } = useTranslation();
   return (
-    <SqlEditor value={value ?? ''} onChange={(next) => onChange?.(next)} dbType={dbType} height={140} />
+    <SqlEditor
+      ariaLabel={t('admin.sql_review.custom_rules.label_test_sql')}
+      value={value ?? ''}
+      onChange={(next) => onChange?.(next)}
+      dbType={dbType}
+      height={140}
+    />
   );
 }

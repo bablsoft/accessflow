@@ -283,6 +283,54 @@ describe('NetworkZonesPage', () => {
     expect(screen.queryByText('10.0.0.5', { selector: '.ant-select-selection-item-content' })).toBeNull();
   });
 
+  it('claims no other version when the reload after a conflict fails, until Retry brings it', async () => {
+    getSettings
+      .mockResolvedValueOnce(saved)
+      .mockRejectedValueOnce(problem(503, { detail: 'Not reachable.' }))
+      .mockResolvedValue({ ...saved, version: 4, trusted_proxies: ['10.0.0.9'] });
+    getMe.mockResolvedValue(me);
+    updateSettings.mockRejectedValue(
+      problem(409, { error: 'NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE', detail: 'Changed elsewhere.' }),
+    );
+    renderPage();
+
+    fireEvent.change(await screen.findByDisplayValue('prod'), { target: { value: 'production' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findByText('Not reachable.')).toBeInTheDocument();
+    expect(screen.queryByText(/The form now shows their version/)).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue('production')).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Another administrator saved these settings/)).toBeInTheDocument();
+    expect(screen.queryByText('Not reachable.')).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue('production')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(await screen.findByText('10.0.0.9')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('prod')).toBeInTheDocument();
+  });
+
+  it('keeps what was typed when the reload after a conflict brings the version the form already has', async () => {
+    getSettings.mockResolvedValue(saved);
+    getMe.mockResolvedValue(me);
+    updateSettings.mockRejectedValue(
+      problem(409, { error: 'NETWORK_ZONE_SETTINGS_CONCURRENT_UPDATE', detail: 'Changed elsewhere.' }),
+    );
+    const { client } = renderPage();
+
+    fireEvent.change(await screen.findByDisplayValue('prod'), { target: { value: 'production' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+    expect(await screen.findByText('Changed elsewhere.')).toBeInTheDocument();
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByDisplayValue('production')).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.queryByText(/The form now shows their version/)).not.toBeInTheDocument();
+  });
+
   it('adds and removes zones, and requires a name', async () => {
     getSettings.mockResolvedValue({ ...saved, zones: [] });
     getMe.mockResolvedValue(me);
@@ -327,12 +375,15 @@ describe('NetworkZonesPage', () => {
     expect(await screen.findByText('Not a valid IP address or CIDR block: 1.2.3.4/99')).toBeInTheDocument();
   });
 
-  it('shows a load error', async () => {
-    getSettings.mockRejectedValue(new Error('boom'));
+  it('shows a load error, and loads the settings again on Retry', async () => {
+    getSettings.mockRejectedValueOnce(new Error('boom')).mockResolvedValue(saved);
     getMe.mockResolvedValue(me);
     renderPage();
 
     expect(await screen.findByText('Could not load network zone settings')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByDisplayValue('prod')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load network zone settings')).not.toBeInTheDocument();
   });
 
   it('tells the caller what their own address will reach when zones are turned on', async () => {

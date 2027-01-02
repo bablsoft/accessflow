@@ -3,6 +3,7 @@ import { Button, Segmented } from 'antd';
 import { ThunderboltOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { ResizeHandle } from '@/components/layout';
+import { ApiErrorNotice } from '@/components/common/ApiErrorNotice';
 import { RiskPill } from '@/components/common/RiskPill';
 import { DatasourceSelect } from '@/components/datasources/DatasourceSelect';
 import { SqlEditor } from '@/components/editor/SqlEditor';
@@ -154,6 +155,7 @@ export function QueryAuthoringPanel({
               <TextToSqlBar datasourceId={ds.id} onGenerated={authoring.applyGenerated} />
             )}
             <SqlEditor
+              ariaLabel={t('editor.sql_label')}
               value={sql}
               onChange={authoring.handleSqlChange}
               schema={schema}
@@ -193,6 +195,18 @@ export function QueryAuthoringPanel({
             aiEnabled={ds.ai_analysis_enabled && !!ds.ai_config_id}
             onApplySuggestion={authoring.applySuggestion}
             onReanalyze={authoring.canAnalyze ? authoring.analyze : undefined}
+            failure={
+              authoring.analyzeFailure && (
+                <ApiErrorNotice
+                  error={authoring.analyzeFailure.error}
+                  failedAt={authoring.analyzeFailure.at}
+                  fallback={t('editor.analyze_error')}
+                  onRetry={authoring.analyze}
+                  onDismiss={authoring.dismissAnalyzeFailure}
+                  testId="analyze-error-notice"
+                />
+              )
+            }
           />
         )}
         {authoring.rightPanel === 'plan' && (
@@ -201,6 +215,18 @@ export function QueryAuthoringPanel({
             result={authoring.dryRunResult}
             stale={authoring.dryRunStale}
             onRun={authoring.canDryRun ? authoring.dryRun : undefined}
+            failure={
+              authoring.dryRunFailure && (
+                <ApiErrorNotice
+                  error={authoring.dryRunFailure.error}
+                  failedAt={authoring.dryRunFailure.at}
+                  fallback={t('editor.dry_run_error')}
+                  onRetry={authoring.dryRun}
+                  onDismiss={authoring.dismissDryRunFailure}
+                  testId="dry-run-error-notice"
+                />
+              )
+            }
           />
         )}
         {authoring.rightPanel === 'suggestions' && (

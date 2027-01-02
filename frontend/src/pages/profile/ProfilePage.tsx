@@ -5,7 +5,7 @@ import { Page, PageBody } from '@/components/layout';
 import { getCurrentUser, meKeys } from '@/api/me';
 import { PageHeader } from '@/components/common/PageHeader';
 import { TraceIdFooter } from '@/components/common/TraceIdFooter';
-import { apiErrorTraceId } from '@/utils/apiErrors';
+import { apiErrorMessage, apiErrorTraceId } from '@/utils/apiErrors';
 import { DisplayNameForm } from './sections/DisplayNameForm';
 import { ChangePasswordForm } from './sections/ChangePasswordForm';
 import { TwoFactorSection } from './sections/TwoFactorSection';
@@ -49,7 +49,7 @@ export function ProfilePage() {
               return (
                 <Alert
                   type="error"
-                  title={(error as Error).message}
+                  title={apiErrorMessage(error, () => t('route_status.load_error'))}
                   description={traceId ? <TraceIdFooter traceId={traceId} /> : undefined}
                   showIcon
                 />

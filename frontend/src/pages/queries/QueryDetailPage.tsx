@@ -2,7 +2,7 @@ import { dataBudgetKeys } from '@/api/dataBudgets';
 import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hasPermission } from '@/utils/permissions';
-import { Alert, App, Button, Form, Input, Modal, Popconfirm, Select, Skeleton } from 'antd';
+import { Alert, App, Button, Form, Input, Modal, Select, Skeleton } from 'antd';
 import {
   ArrowLeftOutlined,
   CheckOutlined,
@@ -89,6 +89,7 @@ import { buildTimelineStages } from './buildTimelineStages';
 import './query-detail.css';
 import { OnBehalfOfTag } from '@/components/common/OnBehalfOfTag';
 import { ClientApplicationTag } from '@/components/common/ClientApplicationTag';
+import { Popconfirm } from '@/components/common/Popconfirm';
 
 /** A statement with more lines than this is capped, with a toggle, once the query has run. */
 const SQL_CLAMP_LINES = 12;
@@ -554,6 +555,7 @@ export function QueryDetailPage() {
     <Page>
       <PageHeader
         breadcrumbs={[t('queries.detail.breadcrumb_queries'), query.id]}
+        documentTitle={t('queries.detail.document_title', { id: query.id.slice(0, 8) })}
         title={
           <span className="u-inline-flex u-items-center u-gap-3">
             <span className="mono">{query.id}</span>

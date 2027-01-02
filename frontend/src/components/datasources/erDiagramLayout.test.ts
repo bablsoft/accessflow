@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { SchemaNamespace } from '@/types/api';
 import { buildLayout } from './erDiagramLayout';
 
@@ -29,8 +29,7 @@ function fixture(): SchemaNamespace[] {
 
 describe('buildLayout', () => {
   it('produces one node per table and one edge per foreign key', () => {
-    const onSelect = vi.fn();
-    const { nodes, edges } = buildLayout(fixture(), null, onSelect, 'PK', fkLabel);
+    const { nodes, edges } = buildLayout(fixture(), null, 'PK', fkLabel);
 
     expect(nodes).toHaveLength(2);
     expect(nodes.map((n) => n.id).sort()).toEqual(['public.orders', 'public.users']);
@@ -41,7 +40,7 @@ describe('buildLayout', () => {
   });
 
   it('positions every node with non-zero coordinates from dagre', () => {
-    const { nodes } = buildLayout(fixture(), null, vi.fn(), 'PK', fkLabel);
+    const { nodes } = buildLayout(fixture(), null, 'PK', fkLabel);
     for (const n of nodes) {
       expect(typeof n.position.x).toBe('number');
       expect(typeof n.position.y).toBe('number');
@@ -51,8 +50,7 @@ describe('buildLayout', () => {
   });
 
   it('dims edges that do not touch the selected node', () => {
-    const onSelect = vi.fn();
-    const { edges } = buildLayout(fixture(), 'public.users', onSelect, 'PK', fkLabel);
+    const { edges } = buildLayout(fixture(), 'public.users', 'PK', fkLabel);
     const edge = edges[0]!;
     expect(edge.style?.opacity).toBe(1);
 
@@ -81,7 +79,7 @@ describe('buildLayout', () => {
         ],
       },
     ];
-    const dimmed = buildLayout(otherSchemas, 'public.orphan', vi.fn(), 'PK', fkLabel);
+    const dimmed = buildLayout(otherSchemas, 'public.orphan', 'PK', fkLabel);
     expect(dimmed.edges[0]!.style?.opacity).toBeLessThan(1);
   });
 
@@ -101,7 +99,7 @@ describe('buildLayout', () => {
         ],
       },
     ];
-    const { edges } = buildLayout(schemas, null, vi.fn(), 'PK', fkLabel);
+    const { edges } = buildLayout(schemas, null, 'PK', fkLabel);
     expect(edges).toHaveLength(0);
   });
 
@@ -131,7 +129,7 @@ describe('buildLayout', () => {
         ],
       },
     ];
-    const { edges } = buildLayout(schemas, null, vi.fn(), 'PK', fkLabel);
+    const { edges } = buildLayout(schemas, null, 'PK', fkLabel);
     expect(edges).toHaveLength(1);
     expect(edges[0]!.source).toBe('app.orders');
     expect(edges[0]!.target).toBe('auth.users');

@@ -1,7 +1,6 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.ColumnMasker;
-import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
@@ -19,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 
+import java.nio.ByteBuffer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -74,13 +74,20 @@ final class DataChangeCapture {
     }
 
     /**
-     * What was read before the statement ran. {@code kept} are the positions of the columns that
-     * are recorded, {@code keys} is empty without a primary key, and {@code pinned} says that the
-     * statement has to run on them.
+     * What is known before a row is read. {@code kept} are the positions of the columns that are
+     * recorded, {@code exactKey} is what both reads select beside the table's columns,
+     * {@code pinned} says that the statement has to run on the keys that are read,
+     * {@code sharedKeys} that other rows can have the same ones, and {@code readAgain} that the rows
+     * are looked for after it.
      */
-    private record Before(List<String> columns, List<ColumnMaskResolver.AppliedMask> masks,
-                          List<Integer> kept, List<String> primaryKey, List<List<String>> rows,
-                          List<List<Object>> keys, boolean pinned, long bytes) {
+    private record Target(List<String> columns, List<ColumnMaskResolver.AppliedMask> masks,
+                          List<Integer> kept, List<String> primaryKey, List<Integer> keyIndexes,
+                          String exactKey, boolean pinned, boolean sharedKeys, boolean readAgain) {
+    }
+
+    /** What was read before the statement ran; {@code keys} is empty without a primary key. */
+    private record Before(Target target, List<List<String>> rows, List<List<Object>> keys,
+                          long bytes) {
     }
 
     /** The statement cannot be recorded; whether it may run anyway is up to the policy. */
@@ -106,7 +113,7 @@ final class DataChangeCapture {
     /** Runs one statement and returns its affected-row count. */
     long run(Connection connection, RowSecurityRewriter.RewriteResult rewrite, int statementIndex)
             throws SQLException {
-        return switch (DataChangePlan.of(rewrite.sql())) {
+        return switch (DataChangePlan.of(rewrite.sql(), request.dataChangeOrigin().kind())) {
             case DataChangePlan.Untouched ignored -> execute(connection, rewrite);
             case DataChangePlan.Unrecordable plan ->
                     runUnrecorded(connection, rewrite, statementIndex, plan);
@@ -137,7 +144,7 @@ final class DataChangeCapture {
         var savepoint = policy.rejectUnrecordable() ? null : connection.setSavepoint();
         long affected;
         try (PreparedStatement statement = reader.prepareOnKeys(connection, plan,
-                before.primaryKey(), before.keys())) {
+                before.target().primaryKey(), before.keys())) {
             affected = runWrite(statement);
         }
         if (affected != before.rows().size()) {
@@ -170,8 +177,12 @@ final class DataChangeCapture {
         Before before;
         long affected;
         try {
-            before = attempt(connection, () -> readBefore(connection, rewrite, plan));
-            affected = before.pinned() ? executePinned(connection, plan, before)
+            before = attempt(connection, () -> {
+                var read = readRows(connection, rewrite, plan, describe(connection, plan));
+                requireKeysOfTheirOwn(connection, plan, read);
+                return read;
+            });
+            affected = before.target().pinned() ? executePinned(connection, plan, before)
                     : execute(connection, rewrite);
         } catch (NotRecordable cause) {
             failWhenRequired(cause);
@@ -215,8 +226,13 @@ final class DataChangeCapture {
             connection.rollback(savepoint);
             throw ex;
         } catch (SQLException ex) {
-            // Fails as well when the transaction itself is gone, and then so must the execution.
-            connection.rollback(savepoint);
+            try {
+                connection.rollback(savepoint);
+            } catch (SQLException gone) {
+                // So is the transaction: a deadlock, for one, ends it. That is what went wrong.
+                ex.addSuppressed(gone);
+                throw ex;
+            }
             throw new NotRecordable(DataChangeUnrecordedReason.READ_FAILED, ex);
         }
     }
@@ -225,17 +241,7 @@ final class DataChangeCapture {
         if (!policy.rejectUnrecordable()) {
             return;
         }
-        var key = switch (cause.reason) {
-            case UNSUPPORTED_STATEMENT -> "error.data_change.unsupported_statement";
-            case UNSTABLE_ROWS -> "error.data_change.unstable_rows";
-            case UPSERT -> "error.data_change.upsert";
-            case NO_TRANSACTIONS -> "error.data_change.no_transactions";
-            case REQUEST_GROUP -> "error.data_change.request_group";
-            case TOO_MANY_ROWS -> "error.data_change.too_many_rows";
-            case TOO_LARGE -> "error.data_change.too_large";
-            case ROWS_DIFFER -> "error.data_change.rows_differ";
-            case READ_FAILED -> throw new IllegalStateException("Only met without the policy", cause);
-        };
+        var key = DataChangeRefusalMessages.key(cause.reason);
         var message = cause.reason == DataChangeUnrecordedReason.TOO_MANY_ROWS
                 ? msg(key, policy.maxRows()) : msg(key);
         throw new QueryExecutionFailedException(message, null, null, 0, null);
@@ -304,62 +310,102 @@ final class DataChangeCapture {
                 && (state.startsWith("23") || state.startsWith("40"));
     }
 
-    private Before readBefore(Connection connection, RowSecurityRewriter.RewriteResult rewrite,
-                              DataChangePlan.Recordable plan) throws SQLException, NotRecordable {
-        // Planned for from the start, recorded by a later change: until then a member is
-        // unrecordable like any other statement the ledger cannot follow.
-        if (request.dataChangeOrigin().kind() == DataChangeOrigin.Kind.REQUEST_GROUP_ITEM) {
-            throw new NotRecordable(DataChangeUnrecordedReason.REQUEST_GROUP);
-        }
+    /**
+     * Everything that has to be asked before the rows are read: while a MySQL driver streams them,
+     * the connection can run nothing else, and MariaDB's would load the rest into memory first.
+     */
+    private Target describe(Connection connection, DataChangePlan.Recordable plan)
+            throws SQLException, NotRecordable {
         // The WHERE can pick other rows by the time the statement runs, or while it runs: what it
         // computes for one row can change what the WHERE reads for the next.
         boolean pinned = !plan.stableWhere() || !plan.quietValues()
                 || reader.anyVarying(connection, plan.whereFunctions())
                 || reader.anySideEffect(connection, plan.valueFunctions());
-        try (PreparedStatement select = reader.prepareRead(connection,
-                plan.read() + reader.lockClause(connection, plan), rewrite.binds())) {
-            select.setMaxRows(remainingRows + 1);
-            try (ResultSet rs = select.executeQuery()) {
-                var meta = rs.getMetaData();
-                var unrecordable = reader.unrecordableTable(connection, plan, meta);
-                if (unrecordable.isPresent()) {
-                    throw new NotRecordable(unrecordable.get());
+        try (PreparedStatement select = reader.prepareDescribe(connection, plan);
+             ResultSet none = select.executeQuery()) {
+            var meta = none.getMetaData();
+            var unrecordable = reader.unrecordableTable(connection, plan, meta);
+            if (unrecordable.isPresent()) {
+                throw new NotRecordable(unrecordable.get());
+            }
+            var columns = columnNames(meta);
+            var primaryKey = usableKey(columns, reader.primaryKey(connection, plan, meta));
+            boolean sharedKeys = !primaryKey.isEmpty()
+                    && (pinned || plan.operation() == DataChangeOperation.UPDATE)
+                    && reader.hasChildTables(connection, plan);
+            if (pinned && (primaryKey.isEmpty() || sharedKeys)) {
+                throw new NotRecordable(DataChangeUnrecordedReason.UNSTABLE_ROWS);
+            }
+            var keyIndexes = indexesOf(columns, primaryKey);
+            return new Target(columns, masks(meta), keptColumns(meta), primaryKey, keyIndexes,
+                    reader.exactKey(meta, primaryKey, keyIndexes,
+                            pinned || plan.operation() == DataChangeOperation.UPDATE), pinned, sharedKeys,
+                    plan.operation() != DataChangeOperation.DELETE
+                            || reader.looksForDeletedRows(connection, plan, meta));
+        }
+    }
+
+    private Before readRows(Connection connection, RowSecurityRewriter.RewriteResult rewrite,
+                            DataChangePlan.Recordable plan, Target target)
+            throws SQLException, NotRecordable {
+        // Not setMaxRows: where a driver applies that itself, the server still locks every row. A
+        // statement with a LIMIT of its own is not recordable.
+        try (PreparedStatement select = reader.prepareRead(connection, plan.read(target.exactKey())
+                + " LIMIT " + (remainingRows + 1L) + reader.lockClause(connection, plan),
+                rewrite.binds());
+             ResultSet rs = select.executeQuery()) {
+            var meta = rs.getMetaData();
+            var rows = new ArrayList<List<String>>();
+            var keys = new ArrayList<List<Object>>();
+            long bytes = 0;
+            while (rs.next()) {
+                if (rows.size() >= remainingRows) {
+                    throw new NotRecordable(DataChangeUnrecordedReason.TOO_MANY_ROWS);
                 }
-                var columns = columnNames(meta);
-                var primaryKey = usableKey(columns, reader.primaryKey(connection, plan, meta));
-                if (pinned && primaryKey.isEmpty()) {
-                    throw new NotRecordable(DataChangeUnrecordedReason.UNSTABLE_ROWS);
-                }
-                var keyIndexes = indexesOf(columns, primaryKey);
-                var rows = new ArrayList<List<String>>();
-                var keys = new ArrayList<List<Object>>();
-                long bytes = 0;
-                while (rs.next()) {
-                    if (rows.size() >= remainingRows) {
-                        throw new NotRecordable(DataChangeUnrecordedReason.TOO_MANY_ROWS);
-                    }
-                    var row = reader.readRow(rs, meta);
-                    bytes += estimate(row);
-                    if (bytes > remainingBytes) {
-                        throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
-                    }
-                    rows.add(row);
-                    if (!keyIndexes.isEmpty()) {
-                        keys.add(reader.readKey(rs, meta, keyIndexes));
-                    }
-                }
-                if (pinned && (long) rows.size() * primaryKey.size() > MAX_KEY_VALUES) {
+                var row = reader.readRow(rs, meta, target.columns().size());
+                bytes += estimate(row);
+                if (bytes > remainingBytes) {
                     throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
                 }
-                return new Before(columns, masks(meta), keptColumns(meta), primaryKey, rows, keys,
-                        pinned, bytes);
+                rows.add(row);
+                if (!target.primaryKey().isEmpty()) {
+                    var key = reader.readKey(rs, meta, target.keyIndexes(), target.columns().size());
+                    if (key.contains(null)) {
+                        // It would stand for another row.
+                        throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
+                    }
+                    keys.add(key);
+                }
+            }
+            if (target.pinned()
+                    && (long) rows.size() * target.primaryKey().size() > MAX_KEY_VALUES) {
+                throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
+            }
+            return new Before(target, rows, keys, bytes);
+        }
+    }
+
+    /**
+     * Looks for rows that share a key with one that was read, while each still has it: if the
+     * statement moved the key, the read after it would find only the other row.
+     */
+    private void requireKeysOfTheirOwn(Connection connection, DataChangePlan.Recordable plan,
+                                       Before before) throws SQLException, NotRecordable {
+        var target = before.target();
+        if (!target.sharedKeys() || afterState(plan, target) != DataChangeAfterState.RECORDED) {
+            return;
+        }
+        for (var chunk : chunks(before.keys())) {
+            if (reader.anySharedKey(connection, plan, target.primaryKey(), chunk)) {
+                throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
             }
         }
     }
 
     private void readAfter(Connection connection, DataChangePlan.Recordable plan, Before before,
                            long affected, int statementIndex) throws SQLException, NotRecordable {
-        var state = afterState(plan, before);
+        var target = before.target();
+        var state = afterState(plan, target);
         // More rows than were read: one appeared between the read and the statement. Fewer: the
         // database skipped some (a trigger), which only a read-back can show.
         if (affected > before.rows().size()
@@ -369,89 +415,106 @@ final class DataChangeCapture {
         if (before.rows().isEmpty()) {
             return;
         }
-        var after = new HashMap<List<String>, List<String>>();
+        var after = new HashMap<List<Object>, List<String>>();
         long bytes = before.bytes();
-        if (state == DataChangeAfterState.RECORDED || state == DataChangeAfterState.DELETED) {
+        if (state == DataChangeAfterState.RECORDED
+                || (state == DataChangeAfterState.DELETED && target.readAgain())) {
             bytes = readBack(connection, plan, before, after);
         }
         // Equal counts do not prove equal rows: a deleted row that is still there was not deleted.
         if (state == DataChangeAfterState.DELETED && !after.isEmpty()) {
             throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
         }
-        var keyIndexes = indexesOf(before.columns(), before.primaryKey());
-        var rows = before.rows().stream()
-                .map(row -> toRow(row, after.get(pick(row, keyIndexes)), before))
+        var rows = new ArrayList<DataChange.Row>(before.rows().size());
+        for (int i = 0; i < before.rows().size(); i++) {
+            List<String> rowAfter = null;
+            if (state == DataChangeAfterState.RECORDED) {
+                // Removed, as it stands for one row: a second one with its key was not found again.
+                rowAfter = after.remove(comparable(before.keys().get(i)));
+                if (rowAfter == null) {
+                    throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
+                }
+            }
+            rows.add(toRow(before.rows().get(i), rowAfter, target));
+        }
+        var columns = target.kept().stream()
+                .map(i -> new DataChange.Column(target.columns().get(i), target.masks().get(i) != null))
                 .toList();
-        var columns = before.kept().stream()
-                .map(i -> new DataChange.Column(before.columns().get(i), before.masks().get(i) != null))
-                .toList();
-        var recordedKey = keyIndexes.stream().filter(before.kept()::contains)
-                .map(before.columns()::get).toList();
+        var recordedKey = target.keyIndexes().stream().filter(target.kept()::contains)
+                .map(target.columns()::get).toList();
         changes.add(new DataChange(statementIndex, plan.tableName(), plan.operation(),
                 recordedKey, state, columns, rows));
         remainingRows -= rows.size();
         remainingBytes -= bytes;
     }
 
-    private static DataChangeAfterState afterState(DataChangePlan.Recordable plan, Before before) {
+    private static DataChangeAfterState afterState(DataChangePlan.Recordable plan, Target target) {
         if (plan.operation() == DataChangeOperation.DELETE) {
             return DataChangeAfterState.DELETED;
         }
-        if (before.primaryKey().isEmpty()) {
+        if (target.primaryKey().isEmpty()) {
             return DataChangeAfterState.NO_PRIMARY_KEY;
         }
-        boolean keyChanged = before.primaryKey().stream().anyMatch(plan::assigns);
+        boolean keyChanged = target.primaryKey().stream().anyMatch(plan::assigns);
         return keyChanged ? DataChangeAfterState.PRIMARY_KEY_CHANGED : DataChangeAfterState.RECORDED;
     }
 
     /**
      * Reads the captured rows again into {@code after}, by primary key, and returns the bytes of
-     * both reads.
+     * both reads. Two rows with one key cannot be told apart.
      */
     private long readBack(Connection connection, DataChangePlan.Recordable plan, Before before,
-                          Map<List<String>, List<String>> after) throws SQLException, NotRecordable {
-        var keyIndexes = indexesOf(before.columns(), before.primaryKey());
+                          Map<List<Object>, List<String>> after) throws SQLException, NotRecordable {
+        var target = before.target();
         long bytes = before.bytes();
-        for (int from = 0; from < before.keys().size(); from += READ_BACK_CHUNK) {
-            var chunk = before.keys().subList(from,
-                    Math.min(before.keys().size(), from + READ_BACK_CHUNK));
-            try (PreparedStatement select = reader.prepareReadByKey(connection, plan.tableName(),
-                    before.primaryKey(), chunk);
+        for (var chunk : chunks(before.keys())) {
+            try (PreparedStatement select = reader.prepareReadBack(connection, plan,
+                    target.primaryKey(), target.exactKey(), chunk);
                  ResultSet rs = select.executeQuery()) {
                 var meta = rs.getMetaData();
                 while (rs.next()) {
-                    var row = reader.readRow(rs, meta);
+                    var row = reader.readRow(rs, meta, target.columns().size());
                     bytes += estimate(row);
                     if (bytes > remainingBytes) {
                         throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
                     }
-                    after.put(pick(row, keyIndexes), row);
+                    var key = comparable(reader.readKey(rs, meta, target.keyIndexes(),
+                            target.columns().size()));
+                    if (after.put(key, row) != null) {
+                        throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
+                    }
                 }
             }
         }
         return bytes;
     }
 
+    private static List<List<List<Object>>> chunks(List<List<Object>> keys) {
+        return IntStream.iterate(0, from -> from < keys.size(), from -> from + READ_BACK_CHUNK)
+                .mapToObj(from -> keys.subList(from, Math.min(keys.size(), from + READ_BACK_CHUNK)))
+                .toList();
+    }
+
     /** From here on a masked column's real values are gone; what changed was told from them. */
-    private static DataChange.Row toRow(List<String> row, List<String> after, Before before) {
+    private static DataChange.Row toRow(List<String> row, List<String> after, Target target) {
         var changed = new ArrayList<Integer>();
         if (after != null) {
-            for (int i = 0; i < before.kept().size(); i++) {
-                int column = before.kept().get(i);
+            for (int i = 0; i < target.kept().size(); i++) {
+                int column = target.kept().get(i);
                 if (!Objects.equals(row.get(column), after.get(column))) {
                     changed.add(i);
                 }
             }
         }
-        return new DataChange.Row(recorded(row, before),
-                after == null ? null : recorded(after, before), changed);
+        return new DataChange.Row(recorded(row, target),
+                after == null ? null : recorded(after, target), changed);
     }
 
     /** The kept columns of a row, masked. */
-    private static List<String> recorded(List<String> row, Before before) {
-        var out = new ArrayList<String>(before.kept().size());
-        for (int i : before.kept()) {
-            var mask = before.masks().get(i);
+    private static List<String> recorded(List<String> row, Target target) {
+        var out = new ArrayList<String>(target.kept().size());
+        for (int i : target.kept()) {
+            var mask = target.masks().get(i);
             out.add(mask == null ? row.get(i)
                     : ColumnMasker.apply(mask.strategy(), row.get(i), mask.params()));
         }
@@ -506,8 +569,11 @@ final class DataChangeCapture {
         return indexes;
     }
 
-    private static List<String> pick(List<String> row, List<Integer> indexes) {
-        return indexes.stream().map(row::get).toList();
+    /** The key as it was bound, not its text: a server can print two keys alike. */
+    private static List<Object> comparable(List<Object> key) {
+        return key.stream()
+                .<Object>map(value -> value instanceof byte[] bytes ? ByteBuffer.wrap(bytes) : value)
+                .toList();
     }
 
     private static long estimate(List<String> row) {

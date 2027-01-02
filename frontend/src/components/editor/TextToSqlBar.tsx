@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { generateSql } from '@/api/queries';
 import { textToSqlErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 
 interface TextToSqlBarProps {
   datasourceId: string;
@@ -28,7 +29,7 @@ export function TextToSqlBar({ datasourceId, onGenerated }: TextToSqlBarProps) {
         message.success(t('editor.text_to_sql.success'));
       },
       onError: (err) => {
-        message.error(textToSqlErrorMessage(err));
+        showApiError(message, err, textToSqlErrorMessage);
       },
     });
 

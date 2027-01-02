@@ -41,8 +41,9 @@ class SchemaChangePromotionController {
     @ApiResponse(responseCode = "404", description = "Change set or environment not found in this organization")
     @ApiResponse(responseCode = "409", description = "Archived or empty set, ladder not satisfied, freeze window "
             + "in effect, bound datasource missing, or an open promotion already exists")
-    @ApiResponse(responseCode = "422", description = "The environment binds no datasource, or requires a review "
-            + "the target datasource's plan cannot enforce")
+    @ApiResponse(responseCode = "422", description = "The environment binds no datasource, requires a review "
+            + "the target datasource's plan cannot enforce, or the target's data change ledger cannot record a "
+            + "statement (DATA_CHANGE_UNRECORDABLE)")
     SchemaChangePromotionResponse promote(@PathVariable UUID id, @Valid @RequestBody PromoteSchemaChangeSetRequest body,
                                           Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);

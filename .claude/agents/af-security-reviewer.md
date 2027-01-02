@@ -343,7 +343,7 @@ grep -n 'PreAuthorize' backend/src/main/java/com/bablsoft/accessflow/security/in
 any custom role. The real boundary is weaker than the documented one.
 
 **A regression looks like:** `verifyChecksum` on the download path only; a `connector.json` whose
-`url` host is neither `bablsoft.github.io` nor Maven Central; a third `driver.type` value; the
+`url` is neither a `github.com/bablsoft/accessflow` release asset nor on Maven Central; a third `driver.type` value; the
 upload's driver-class probe being skipped; `ServiceLoader.load(...)` against the **parent**
 classloader — that is a plugin escaping its sandbox.
 

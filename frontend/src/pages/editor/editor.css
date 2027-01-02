@@ -169,7 +169,6 @@
   background: transparent;
   border-color: currentColor;
   color: inherit;
-  opacity: 0.8;
 }
 .af-editor-submit-hint {
   font-size: var(--text-xs);

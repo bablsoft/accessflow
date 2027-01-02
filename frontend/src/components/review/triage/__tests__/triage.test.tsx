@@ -72,6 +72,21 @@ describe('useTriageKeys', () => {
     expect(h.onOpen).toHaveBeenCalledWith('a');
   });
 
+  it('leaves Enter to a focused button or link, but not the other keys (#1514)', () => {
+    const h = setup('a');
+    render(
+      <>
+        <button type="button">Reject</button>
+        <a href="/queries/a">Query</a>
+        <div role="button" tabIndex={0}>Tile</div>
+      </>,
+    );
+    for (const name of ['Reject', 'Query', 'Tile']) press('Enter', {}, screen.getByText(name));
+    expect(h.onOpen).not.toHaveBeenCalled();
+    press('a', {}, screen.getByText('Reject'));
+    expect(h.onApprove).toHaveBeenCalledWith('a');
+  });
+
   it('selects the first row when nothing is selected, and nothing in an empty list', () => {
     const h = setup(null);
     press('K');

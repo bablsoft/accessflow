@@ -586,22 +586,26 @@ tagged release, in its `publish` job. It overwrites `Chart.yaml#version` and `ap
 the release semver, runs `helm dependency update` + `helm package`, then pushes the packaged
 `.tgz` and a regenerated `index.yaml` to the `gh-pages` branch with a plain `helm repo index` +
 `git push` from a worktree. (Not [`helm/chart-releaser-action`](https://github.com/helm/chart-releaser-action):
-it couples the chart publish with a GitHub Release **asset** upload, which this repo's
-immutable-releases policy rejects.)
+it couples the chart publish with adding an **asset** to an already published GitHub Release, which
+this repo's immutable-releases policy rejects.)
 
-After the first release lands, enable GitHub Pages once in **Repo Settings → Pages**
-(Source = "Deploy from a branch" → `gh-pages` / root). All subsequent releases just need a
-tag — no further manual steps.
+The site is deployed by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml), which the
+release calls after its push. It serves the `gh-pages` branch plus the engine JARs that v2.11.0-beta.1
+and older still download from it, which it takes from the `engines-archive` release
+(see [14-connectors.md → Engine URLs of older versions](./14-connectors.md#engine-urls-of-older-versions)).
+Two settings are needed once: **Repo Settings → Pages → Source = "GitHub Actions"**, and `main` in
+place of `gh-pages` as the allowed branch of the `github-pages` environment.
 
 The same release also publishes the **connector catalog** (issue #334) to `gh-pages` under
 `connectors/`: a versioned `connectors-bundle-<version>.tar.gz` and a stable `connectors-index.json`
 (served at `https://<owner>.github.io/accessflow/connectors/`), the **help-agent documentation
-bundle** under `help-corpus/` (used only by the opt-in refresh above), plus the **MongoDB engine plugin**
-(issue #414) under `engines/` — `accessflow-engine-mongodb-<pluginVersion>-all.jar`, the artifact
-the MongoDB connector manifest points fresh installs at. GitHub Release asset uploads are
-intentionally not used — they are blocked by the repo's immutable-releases policy. The catalog is
-also bundled inside the backend image, so the bundle is a convenience; the engine-plugin JAR is the
-download source for `db_type=MONGODB` installs. Downloaded drivers land in the driver-cache
+bundle** under `help-corpus/` (used only by the opt-in refresh above). The catalog is also bundled
+inside the backend image, so the published bundle is a convenience.
+
+**Engine plugins** are published separately, each version as the asset of its own GitHub Release
+(#1880). That is where a backend downloads them from, so a network that filters outbound traffic must
+allow `github.com` and `release-assets.githubusercontent.com` (v2.11.0-beta.1 and older use
+`bablsoft.github.io` instead). Downloaded drivers land in the driver-cache
 volume (`ACCESSFLOW_DRIVER_CACHE`), which the Helm chart **always** mounts — a durable PVC when
 `driverCache.persistence.enabled`, otherwise an ephemeral `emptyDir` that re-downloads on restart.
 See [14-connectors.md](./14-connectors.md).
@@ -1320,7 +1324,7 @@ Tuning for approval-outcome prediction: a per-organization logistic model retrai
 | `ACCESSFLOW_PROXY_EXECUTION_MAX_ROWS` | Optional | `10000` | Hard cap on rows returned by a single query execution |
 | `ACCESSFLOW_PROXY_EXECUTION_STATEMENT_TIMEOUT` | Optional | `30s` | Statement-level timeout applied to customer-DB JDBC statements |
 | `ACCESSFLOW_PROXY_ESTIMATE_TIMEOUT` | Optional | `PT5S` | Statement timeout for the automatic pre-flight cost estimate (AF-624) — the async EXPLAIN + affected-row COUNT run after each submission, and the EXPLAIN behind the editor's AI analysis preview, use this tighter bound instead of the full execution statement timeout |
-| `ACCESSFLOW_PROXY_EXECUTION_DEFAULT_FETCH_SIZE` | Optional | `1000` | Default JDBC fetch size |
+| `ACCESSFLOW_PROXY_EXECUTION_DEFAULT_FETCH_SIZE` | Optional | `1000` | Default JDBC fetch size. Not used for a `SELECT` with a MySQL or MariaDB driver, which hands over one row at a time |
 | `ACCESSFLOW_PROXY_EXECUTION_INSERT_BATCH_CHUNK_SIZE` | Optional | `1000` | Rows per JDBC `executeBatch()` flush when a `BEGIN…COMMIT` envelope's homogeneous single-row INSERTs are batched (AF-457) |
 | `ACCESSFLOW_PROXY_EXECUTION_MAX_RESULT_BYTES` | Optional | `52428800` | Per-result byte cap enforced while materializing SELECT rows (#49); when exceeded the result is truncated with `truncated_reason=BYTE_LIMIT`. Relational JDBC path only |
 | `ACCESSFLOW_PROXY_EXECUTION_MAX_CONCURRENT` | Optional | `32` | Global budget of in-flight query executions across all datasources (#49); per-datasource concurrency stays bounded by the HikariCP pool size |
@@ -1371,7 +1375,7 @@ Tuning for approval-outcome prediction: a per-organization logistic model retrai
 | Variable | Required | Default | Description |
 |----------|---------|---------|-------------|
 | `ACCESSFLOW_DRIVER_CACHE` | Optional | `${user.home}/.accessflow/drivers` | Filesystem path for cached customer-DB driver JARs **and** NoSQL engine-plugin JARs (e.g. the MongoDB engine, AF-414). Set to a system path (e.g. `/var/lib/accessflow/drivers`) and mount as a persistent volume in production. |
-| `ACCESSFLOW_DRIVERS_REPOSITORY_URL` | Optional | `https://repo1.maven.org/maven2` | Maven repository base URL for on-demand driver downloads. Override for internal Nexus / Artifactory mirrors. |
+| `ACCESSFLOW_DRIVERS_REPOSITORY_URL` | Optional | `https://repo1.maven.org/maven2` | Maven repository base URL for on-demand JDBC driver downloads. Override for internal Nexus / Artifactory mirrors. It does not apply to engine plugins, which come from GitHub Releases (`github.com`, redirecting to `release-assets.githubusercontent.com`; v2.11.0-beta.1 and older use `bablsoft.github.io`) unless they are already in the cache. |
 | `ACCESSFLOW_DRIVERS_OFFLINE` | Optional | `false` | When `true`, disables network resolution and serves only from the cache (JDBC drivers and engine plugins alike). Required for air-gapped installs — pre-seed the cache, including `accessflow-engine-mongodb-<v>-all.jar` if MongoDB datasources are used and `accessflow-engine-cassandra-<v>-all.jar` if Cassandra or ScyllaDB datasources are used (the same JAR serves both); see [14-connectors.md → Persistence and air-gap](./14-connectors.md#persistence-and-air-gap). |
 
 #### Workflow & Notifications
@@ -2077,12 +2081,16 @@ Maintainers run the **Release** workflow from the Actions tab
 2. Creates a detached commit `chore(release): vX.Y.Z`, tags it as `vX.Y.Z`, and
    pushes only the tag — `main` is never modified, so `main` always reflects
    `1.0.0-SNAPSHOT` for the next development cycle.
-3. Builds and pushes the two Docker images — in two parallel jobs, since they are
+3. Publishes each engine plugin version that is not out yet as a GitHub Release of its
+   own (`engine-<engine>-<version>`).
+4. Builds and pushes the two Docker images — in two parallel jobs, since they are
    independent and each multi-arch build is slow — under `:X.Y.Z` plus a moving tag
    (`:latest` for a GA release, `:beta` for a pre-release).
-4. Publishes a **GitHub Release** with auto-generated changelog notes (PRs and
+5. Publishes a **GitHub Release** with auto-generated changelog notes (PRs and
    commits between the previous tag and this one), flagged pre-release when the
    version carries a `-suffix`.
+6. Publishes the Helm chart and the connector catalog to `gh-pages`, then deploys the
+   GitHub Pages site.
 
 **Order matters for GA releases.** The `prep-gh-release` skill writes the release's
 entry onto the public changelog (`website/changelog/index.html`) and bumps
@@ -2252,9 +2260,9 @@ single `version` input as build-arg, version-bump target, and tag name.
   affected. To find such a run, export the `RETENTION_POLICY_UPDATED` audit rows
   (`GET /api/v1/admin/audit-log/export.csv?action=RETENTION_POLICY_UPDATED`) and keep those whose
   `metadata_json` has `enabled` false. Use the export and not the audit-log query: the query is
-  paged and returns the newest 20 rows unless asked for more, and the audit page's action filter
-  does not offer this action. For each row kept, look in the same export for
-  `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
+  paged and returns the newest 20 rows unless asked for more. The audit page makes the same export:
+  choose the action in its filter, then **Export CSV**. For each row kept, look in the same export
+  for `action=RETENTION_POLICY_EXECUTED` for a row of the same policy (`resource_id`) written after it
   and before the policy was switched on again — normally one, within one execution interval. Its
   `table` and `affected_rows` say what was removed. An export stops at 50,000 rows and then
   answers with the header `X-AccessFlow-Export-Truncated: true`; narrow it with `from` and `to`.
@@ -2325,14 +2333,14 @@ single `version` input as build-arg, version-bump target, and tag name.
   (`failure_reason` `No table in scope`), and its audit row is `DATA_ERASURE_FAILED` with
   `reason` `no_table_in_scope`. It can still be approved; it fails when it is run. To find the
   past ones, export the completed rows
-  (`GET /api/v1/admin/audit-log/export.csv?action=DATA_ERASURE_COMPLETED`, up to 50,000 rows;
-  the list call returns 20 rows a page, and the audit page's action filter does not offer the
-  action) and keep those whose `metadata_json` has an empty `tables` list. `resource_id` is the
-  request and `subject_identifier`, in the metadata, the subject; the `DATA_ERASURE_REQUESTED`
-  row with the same `resource_id` names the datasource and who asked. An audit row is written
-  best-effort, so a missing one proves nothing: in the database, the `lifecycle_runs` row of
-  such a request is `COMPLETED` with `matched_tables = '[]'`. Past requests and rows are not
-  rewritten, and no request is run again. To erase the subject's data, submit a new request for
+  (`GET /api/v1/admin/audit-log/export.csv?action=DATA_ERASURE_COMPLETED`, or **Export CSV** on
+  the audit page with that action chosen in the filter; up to 50,000 rows, while the list call
+  returns 20 rows a page) and keep those whose `metadata_json` has an empty `tables` list.
+  `resource_id` is the request and `subject_identifier`, in the metadata, the subject; the
+  `DATA_ERASURE_REQUESTED` row with the same `resource_id` names the datasource and who asked. An
+  audit row is written best-effort, so a missing one proves nothing: in the database, the
+  `lifecycle_runs` row of such a request is `COMPLETED` with `matched_tables = '[]'`. Past requests
+  and rows are not rewritten, and no request is run again. To erase the subject's data, submit a new request for
   each table that holds it, naming the table as `target_table`. No migration. See
   [05-backend.md → A request with no table in scope fails](05-backend.md#erasure-no-table-in-scope).
 - **Erasure: a run with a failed delete is no longer audited as completed.** Every run of an

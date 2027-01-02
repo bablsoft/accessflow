@@ -32,13 +32,11 @@ describe('StatTile', () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
-  it('is keyboard-focusable with a localized aria-label', () => {
-    render(<StatTile label="Pending" value={1} testId="t" onOpen={() => {}} />);
+  it('is keyboard-focusable and named by everything it shows', () => {
+    render(<StatTile label="Pending" value={1} hint="Waiting" testId="t" onOpen={() => {}} />);
     const tile = screen.getByTestId('t');
     expect(tile).toHaveAttribute('tabindex', '0');
-    expect(tile).toHaveAttribute('aria-label', 'Open Pending');
-    // The count and footer are the button's description, so they are still announced.
-    expect(tile).toHaveAccessibleDescription(expect.stringContaining('1'));
+    expect(tile).toHaveAccessibleName(/Pending\s*1\s*Waiting/);
   });
 
   it('renders the sparkline and delta chip when a trend is provided', () => {

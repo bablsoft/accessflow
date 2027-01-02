@@ -154,7 +154,12 @@ export function ResultGridTitle({
         </Tooltip>
       ) : null}
       {/* React events of the popover and the menu pass through here as well. */}
-      <span className="af-result-grid-controls" onClick={stopClick} onKeyDown={stopEnter}>
+      <span
+        role="presentation"
+        className="af-result-grid-controls"
+        onClick={stopClick}
+        onKeyDown={stopEnter}
+      >
         <ColumnFilter column={column.name} value={filter} onChange={onFilter} />
         <Dropdown
           trigger={['click']}
@@ -224,6 +229,7 @@ export function GridHeaderCell({ grid, children, ...rest }: GridHeaderCellProps)
     <th {...rest} ref={cell} aria-label={grid.name}>
       {children}
       <span
+        role="presentation"
         className="af-result-grid-resize"
         onFocus={() => setMeasured(cell.current?.offsetWidth ?? MIN_COLUMN_WIDTH)}
         onClick={stopClick}

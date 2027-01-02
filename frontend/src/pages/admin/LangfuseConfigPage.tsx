@@ -3,6 +3,7 @@ import { App, Button, Form, Input, Skeleton, Switch } from 'antd';
 import { ApiOutlined, CheckOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { FormActions, Page, PageBody, Section, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -29,6 +30,8 @@ interface LangfuseFormValues {
 
 export function LangfuseConfigPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.langfuse.title'));
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<LangfuseFormValues>();

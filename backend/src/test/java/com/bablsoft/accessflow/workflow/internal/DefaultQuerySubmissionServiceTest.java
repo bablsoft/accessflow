@@ -18,6 +18,10 @@ import com.bablsoft.accessflow.core.api.SslMode;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.SubmitQueryCommand;
 import com.bablsoft.accessflow.core.events.QuerySubmittedEvent;
+import com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
@@ -61,6 +65,7 @@ class DefaultQuerySubmissionServiceTest {
     @Mock QueryParser queryParser;
     @Mock DatasourceAdminService datasourceAdminService;
     @Mock DatasourceUserPermissionLookupService permissionLookupService;
+    @Mock DataChangeSubmissionGuard dataChangeSubmissionGuard;
     @Mock QueryRequestPersistenceService queryRequestPersistenceService;
     @Mock QueryRequestLookupService queryRequestLookupService;
     @Mock com.bablsoft.accessflow.core.api.QuotaService quotaService;
@@ -87,6 +92,7 @@ class DefaultQuerySubmissionServiceTest {
                 datasourceAdminService,
                 new DatasourcePermissionVerifier(permissionLookupService, messageSource,
                         fixedClock),
+                dataChangeSubmissionGuard,
                 queryRequestPersistenceService,
                 queryRequestLookupService,
                 quotaService,
@@ -156,6 +162,34 @@ class DefaultQuerySubmissionServiceTest {
 
         assertThat(result.id()).isEqualTo(queryId);
         verify(eventPublisher).publishEvent(any(QuerySubmittedEvent.class));
+    }
+
+    @Test
+    void aStatementTheLedgerCannotRecordIsRefusedBeforeAnythingIsSaved() {
+        stubParse("UPDATE t SET x = 1", QueryType.UPDATE);
+        stubActiveDatasourceForUser();
+        stubPermission(false, true, false, null);
+        var refusal = new DataChangeUnrecordableException(
+                DataChangeUnrecordedReason.UNSUPPORTED_STATEMENT, "no");
+        org.mockito.Mockito.doThrow(refusal).when(dataChangeSubmissionGuard).requireRecordable(
+                eq(organizationId), eq(datasourceId), eq(DataChangeOrigin.Kind.QUERY_REQUEST), any());
+
+        assertThatThrownBy(() -> service.submit(input("UPDATE t SET x = 1", false))).isSameAs(refusal);
+
+        org.mockito.Mockito.verifyNoInteractions(queryRequestPersistenceService, sqlReviewFindingService,
+                eventPublisher);
+    }
+
+    @Test
+    void aMissingPermissionIsAnsweredBeforeTheLedgerIsAsked() {
+        stubParse("UPDATE t SET x = 1", QueryType.UPDATE);
+        stubActiveDatasourceForUser();
+        stubPermission(true, false, false, null);
+
+        assertThatThrownBy(() -> service.submit(input("UPDATE t SET x = 1", false)))
+                .isInstanceOf(AccessDeniedException.class);
+
+        org.mockito.Mockito.verifyNoInteractions(dataChangeSubmissionGuard);
     }
 
     @Test

@@ -26,6 +26,7 @@ import { ShortcutProvider } from '@/shortcuts/ShortcutProvider';
 import { useShortcut, useShortcutSheet } from '@/shortcuts/useShortcut';
 import '@/components/common/common.css';
 import { useSwitchedOffSurfaceWork } from '@/hooks/useSwitchedOffSurfaceWork';
+import { RouteAnnouncer } from './RouteAnnouncer';
 import './app-layout.css';
 
 /** One `g …` shortcut, in use while its destination is in the user's menu. */
@@ -138,6 +139,7 @@ function AppShell() {
               </CommandPaletteContext>
             </ErrorBoundary>
           </main>
+          <RouteAnnouncer target={pageRef} />
         </div>
       </div>
       {/* Authenticated-only by construction: AppLayout never renders on /login or /setup. */}

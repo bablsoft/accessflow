@@ -24,6 +24,8 @@ class SqlExceptionTranslator {
             "HY008", // ODBC / MySQL: operation cancelled
             "70100"  // MySQL: connection was killed
     );
+    /** MySQL: max_execution_time exceeded, which it reports with the catch-all state HY000. */
+    private static final int MYSQL_QUERY_TIMEOUT = 3024;
 
     /** Stands for text a driver quoted; language-neutral, like a masked cell. */
     static final String REDACTED = "***";
@@ -45,8 +47,7 @@ class SqlExceptionTranslator {
      */
     QueryExecutionException translate(SQLException ex, Duration configuredTimeout, Locale locale,
                                       boolean hidesValues) {
-        if (ex instanceof SQLTimeoutException
-                || (ex.getSQLState() != null && TIMEOUT_SQL_STATES.contains(ex.getSQLState()))) {
+        if (isTimeout(ex)) {
             return new QueryExecutionTimeoutException(
                     messageSource.getMessage("error.query_execution_timeout",
                             new Object[]{configuredTimeout.toSeconds()}, locale),
@@ -58,6 +59,12 @@ class SqlExceptionTranslator {
                 ex.getSQLState(),
                 ex.getErrorCode(),
                 ex);
+    }
+
+    private static boolean isTimeout(SQLException ex) {
+        return ex instanceof SQLTimeoutException
+                || (ex.getSQLState() != null && TIMEOUT_SQL_STATES.contains(ex.getSQLState()))
+                || ("HY000".equals(ex.getSQLState()) && ex.getErrorCode() == MYSQL_QUERY_TIMEOUT);
     }
 
     /**

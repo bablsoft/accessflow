@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, App, Button, Popconfirm, Skeleton, Space, Typography } from 'antd';
+import { Alert, App, Button, Skeleton, Space, Typography } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { StatusTag } from '@/components/layout';
@@ -10,8 +10,10 @@ import {
   unlinkSlack,
 } from '@/api/slack';
 import { notificationPreferenceKeys } from '@/api/notificationPreferences';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import type { SlackLinkCode } from '@/types/api';
 import { profileErrorMessage } from '@/utils/apiErrors';
+import { showApiError } from '@/utils/showApiError';
 
 export function SlackLinkSection() {
   const { t } = useTranslation();
@@ -27,7 +29,7 @@ export function SlackLinkSection() {
   const generateMutation = useMutation({
     mutationFn: createSlackLinkCode,
     onSuccess: (code) => setIssued(code),
-    onError: (err) => message.error(profileErrorMessage(err)),
+    onError: (err) => showApiError(message, err, profileErrorMessage),
   });
 
   const unlinkMutation = useMutation({
@@ -39,7 +41,7 @@ export function SlackLinkSection() {
       void queryClient.invalidateQueries({ queryKey: notificationPreferenceKeys.all });
       message.success(t('profile.slack.unlink_success'));
     },
-    onError: (err) => message.error(profileErrorMessage(err)),
+    onError: (err) => showApiError(message, err, profileErrorMessage),
   });
 
   if (statusQuery.isLoading) {

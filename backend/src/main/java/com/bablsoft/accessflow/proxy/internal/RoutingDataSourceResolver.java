@@ -10,6 +10,7 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DatasourceConnectionPoolManager;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.proxy.api.ReplicaEndpointRef;
+import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -56,6 +58,43 @@ class RoutingDataSourceResolver {
      */
     private static final Duration NETWORK_TIMEOUT_GRACE = Duration.ofSeconds(30);
 
+    /** A borrowed connection, which closing gives back, and the pool it is from. */
+    static final class Lease implements AutoCloseable {
+
+        private final Connection connection;
+        private final DataSource pool;
+        private boolean discarded;
+
+        Lease(Connection connection, DataSource pool) {
+            this.connection = connection;
+            this.pool = pool;
+        }
+
+        Connection connection() {
+            return connection;
+        }
+
+        DataSource pool() {
+            return pool;
+        }
+
+        /** Takes the connection out of the pool, which opens another one when it needs it. */
+        void discard() {
+            if (pool instanceof HikariDataSource hikari) {
+                hikari.evictConnection(connection);
+                discarded = true;
+            }
+        }
+
+        /** Not after {@link #discard}: the pool has closed it, and would fail to reset it. */
+        @Override
+        public void close() throws SQLException {
+            if (!discarded) {
+                connection.close();
+            }
+        }
+    }
+
     private final DatasourceConnectionPoolManager poolManager;
     private final ReplicaHealthRegistry healthRegistry;
     private final DatasourceLookupService datasourceLookupService;
@@ -78,14 +117,20 @@ class RoutingDataSourceResolver {
      */
     Connection acquire(UUID datasourceId, QueryType queryType, DbType dbType, int timeoutSeconds)
             throws SQLException {
+        return lease(datasourceId, queryType, dbType, timeoutSeconds).connection();
+    }
+
+    /** As {@link #acquire}, for a caller that may have to give the connection up for good. */
+    Lease lease(UUID datasourceId, QueryType queryType, DbType dbType, int timeoutSeconds)
+            throws SQLException {
         Observation observation = Observation.createNotStarted("accessflow.datasource.acquire", observationRegistry)
                 .lowCardinalityKeyValue("query_type", queryType.name())
                 .start();
         try (Observation.Scope ignored = observation.openScope()) {
-            Connection connection = doAcquire(datasourceId, queryType);
-            prepareOrClose(connection, dbType, timeoutSeconds);
+            Lease lease = doAcquire(datasourceId, queryType);
+            prepareOrClose(lease.connection(), dbType, timeoutSeconds);
             observation.lowCardinalityKeyValue("outcome", "success");
-            return connection;
+            return lease;
         } catch (SQLException | RuntimeException ex) {
             observation.lowCardinalityKeyValue("outcome", "failure");
             observation.error(ex);
@@ -137,21 +182,25 @@ class RoutingDataSourceResolver {
         }
     }
 
-    private Connection doAcquire(UUID datasourceId, QueryType queryType) throws SQLException {
+    private Lease doAcquire(UUID datasourceId, QueryType queryType) throws SQLException {
         if (queryType == QueryType.SELECT) {
             var replica = tryReplicas(datasourceId);
             if (replica != null) {
                 return replica;
             }
         }
-        return poolManager.resolve(datasourceId).getConnection();
+        return leaseFrom(poolManager.resolve(datasourceId));
+    }
+
+    private static Lease leaseFrom(DataSource pool) throws SQLException {
+        return new Lease(pool.getConnection(), pool);
     }
 
     /**
      * Round-robin over the healthy replica endpoints; {@code null} when the datasource has no
      * replicas or none could serve the read (the caller then uses the primary).
      */
-    private Connection tryReplicas(UUID datasourceId) {
+    private Lease tryReplicas(UUID datasourceId) {
         List<ReplicaEndpointRef> endpoints = poolManager.replicaEndpoints(datasourceId);
         if (endpoints.isEmpty()) {
             return null;
@@ -170,11 +219,10 @@ class RoutingDataSourceResolver {
             }
             triedLabels.add(endpoint.label());
             try {
-                Connection connection = poolManager
-                        .resolveReplica(datasourceId, endpoint.endpointId())
-                        .getConnection();
+                Lease lease = leaseFrom(
+                        poolManager.resolveReplica(datasourceId, endpoint.endpointId()));
                 healthRegistry.recordSuccess(datasourceId, endpoint.endpointId());
-                return connection;
+                return lease;
             } catch (SQLException | RuntimeException ex) {
                 healthRegistry.recordFailure(datasourceId, endpoint.endpointId());
                 log.warn("Read-replica {} failed for datasource {}; trying next candidate: {}",

@@ -1,6 +1,7 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { App } from 'antd';
 import { expect, it, vi } from 'vitest';
+import { problemError } from '@/mocks/problemError';
 import '@/i18n';
 
 const subscription = {
@@ -22,4 +23,15 @@ it.each([
   subscription.supported = supported;
   const { container } = render(<App><PushApprovalsToggle /></App>);
   expect(container.querySelectorAll('button[data-tour="reviews-push"]')).toHaveLength(count);
+});
+
+it.each([
+  ['the reason of the server', problemError('Push is not configured', 503), 'Push is not configured'],
+  ['its own text when the browser refuses', new DOMException('aborted'), "Couldn't update push approvals"],
+])('says why push could not be enabled: %s (#1512)', async (_case, error, text) => {
+  subscription.supported = true;
+  subscription.enable.mockRejectedValueOnce(error);
+  render(<App><PushApprovalsToggle /></App>);
+  fireEvent.click(screen.getByRole('button'));
+  expect(await screen.findByText(new RegExp(text))).toBeInTheDocument();
 });

@@ -54,7 +54,12 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
 
   // The page it was opened on. Done while rendering, so that Back closes it and never reopens it.
   const [openOn, setOpenOn] = useState<string | null>(null);
-  if (openOn !== null && openOn !== pathname) setOpenOn(null);
+  // Closed by going to another page, which gets the focus (`RouteAnnouncer`), not the opener.
+  const [left, setLeft] = useState(false);
+  if (openOn !== null && openOn !== pathname) {
+    setOpenOn(null);
+    setLeft(true);
+  }
 
   const isOpen = openOn !== null;
   // Opened before the preferences were read: the list and what is stored come later.
@@ -64,6 +69,7 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
     // A tour may still be waiting for its page, and would open over the panel.
     closeTour();
     setOpenOn(pathname);
+    setLeft(false);
     early.current = !ready;
     markSeen();
   }, [closeTour, pathname, ready, markSeen]);
@@ -76,6 +82,7 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
 
   const openPage = (to: string) => {
     setOpenOn(null);
+    setLeft(true);
     void navigate(to);
   };
 
@@ -98,6 +105,7 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
         open={isOpen}
         onClose={() => setOpenOn(null)}
         afterOpenChange={onOpenChange}
+        focusable={{ focusTriggerAfterClose: !left }}
         placement="right"
         title={t('whats_new.drawer_title')}
         destroyOnHidden

@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.proxy.internal.driver;
 
+import com.bablsoft.accessflow.CapturedLogs;
 import com.bablsoft.accessflow.core.api.ConnectorCategory;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DriverResolutionException;
@@ -16,11 +17,17 @@ import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class DriverJarCacheTest {
 
@@ -48,6 +55,12 @@ class DriverJarCacheTest {
         return new DriverJarCache(
                 new DriverProperties(cacheDir, "https://example.com/maven2", offline),
                 messageSource);
+    }
+
+    private DriverJarCache cacheWithStallLimit(Duration stallLimit) {
+        return new DriverJarCache(
+                new DriverProperties(cacheDir, "https://example.com/maven2", false),
+                messageSource, stallLimit);
     }
 
     private static ConnectorManifest manifest(String sha256) {
@@ -104,6 +117,48 @@ class DriverJarCacheTest {
     }
 
     @Test
+    void ensureCachedJarFollowsARedirectToTheJar() throws Exception {
+        // A GitHub Release asset URL, where engine plugins are published, answers 302.
+        var bytes = "jar-bytes".getBytes();
+        var server = serve("/storage/asset", bytes, 200);
+        server.createContext("/fake-engine.jar", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://localhost:"
+                    + server.getAddress().getPort() + "/storage/asset?sig=abc");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try {
+            var path = cache(false).ensureCachedJar(urlManifest(server, sha256(bytes)));
+
+            assertThat(path).isEqualTo(cacheDir.resolve("fake-engine.jar"));
+            assertThat(Files.readAllBytes(path)).isEqualTo(bytes);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarLogsTheHostThatRefusedARedirectedDownload() throws Exception {
+        var server = serve("/storage/asset", new byte[0], 403);
+        server.createContext("/fake-engine.jar", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:"
+                    + server.getAddress().getPort() + "/storage/asset?sig=secret");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try (var logs = CapturedLogs.start()) {
+            assertThatThrownBy(() -> cache(false).ensureCachedJar(
+                    urlManifest(server, "a".repeat(64))))
+                    .isInstanceOf(DriverResolutionException.class);
+
+            assertThat(logs.text()).contains("fake-engine failed: HTTP 403 from 127.0.0.1")
+                    .doesNotContain("sig=secret");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void ensureCachedJarNonOkResponseThrowsDownloadFailed() throws Exception {
         var server = serve("/fake-engine.jar", new byte[0], 404);
         try {
@@ -113,6 +168,157 @@ class DriverJarCacheTest {
                     .satisfies(ex -> assertThat(((DriverResolutionException) ex).reason())
                             .isEqualTo(DriverResolutionException.Reason.DOWNLOAD_FAILED));
         } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarGivesUpOnAStalledBodyAndTheNextTryWorks() throws Exception {
+        var bytes = "jar-bytes".getBytes();
+        var calls = new AtomicInteger();
+        var release = new CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/fake-engine.jar", exchange -> {
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var os = exchange.getResponseBody()) {
+                if (calls.incrementAndGet() == 1) {
+                    os.write(bytes, 0, 1);
+                    os.flush();
+                    await(release);
+                    return;
+                }
+                os.write(bytes);
+            }
+        });
+        server.start();
+        var cache = cacheWithStallLimit(Duration.ofSeconds(2));
+        var manifest = urlManifest(server, sha256(bytes));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(20), () ->
+                    assertThatThrownBy(() -> cache.ensureCachedJar(manifest))
+                            .isInstanceOf(DriverResolutionException.class)
+                            .hasRootCauseMessage("No data received for PT2S")
+                            .satisfies(ex -> assertThat(((DriverResolutionException) ex).reason())
+                                    .isEqualTo(DriverResolutionException.Reason.DOWNLOAD_FAILED)));
+            assertThat(cacheDir).isEmptyDirectory();
+
+            assertThat(Files.readAllBytes(cache.ensureCachedJar(manifest))).isEqualTo(bytes);
+        } finally {
+            release.countDown();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarDoesNotOfferHttp2() throws Exception {
+        // Over HTTP/2 a stalled download keeps its dead connection, and the next try stalls on it.
+        var bytes = "jar-bytes".getBytes();
+        var upgrade = new AtomicReference<String>();
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/fake-engine.jar", exchange -> {
+            upgrade.set(exchange.getRequestHeaders().getFirst("Upgrade"));
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            cache(false).ensureCachedJar(urlManifest(server, sha256(bytes)));
+
+            assertThat(upgrade.get()).isNull();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarGivesUpWhenTheSourceNeverAnswers() throws Exception {
+        var release = new CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/fake-engine.jar", exchange -> {
+            await(release);
+            exchange.close();
+        });
+        server.start();
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(20), () ->
+                    assertThatThrownBy(() -> cacheWithStallLimit(Duration.ofMillis(500))
+                            .ensureCachedJar(urlManifest(server, "a".repeat(64))))
+                            .isInstanceOf(DriverResolutionException.class)
+                            .hasRootCauseMessage("No data received for PT0.5S"));
+        } finally {
+            release.countDown();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarLetsASlowDownloadRunPastTheStallLimit() throws Exception {
+        var bytes = "0123456789".getBytes();
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/fake-engine.jar", exchange -> {
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var os = exchange.getResponseBody()) {
+                for (var b : bytes) {
+                    pause(Duration.ofMillis(300));
+                    os.write(b);
+                    os.flush();
+                }
+            }
+        });
+        server.start();
+        try {
+            var started = System.nanoTime();
+            var path = cacheWithStallLimit(Duration.ofSeconds(2))
+                    .ensureCachedJar(urlManifest(server, sha256(bytes)));
+
+            assertThat(Files.readAllBytes(path)).isEqualTo(bytes);
+            assertThat(Duration.ofNanos(System.nanoTime() - started))
+                    .isGreaterThan(Duration.ofSeconds(2));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarFailsAtOnceWhenTheFileCannotBeWritten() throws Exception {
+        var bytes = "jar-bytes".getBytes();
+        var server = serve("/fake-engine.jar", bytes, 200);
+        Files.createDirectory(cacheDir.resolve("fake-engine.jar.part"));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(20), () ->
+                    assertThatThrownBy(() -> cache(false).ensureCachedJar(
+                            urlManifest(server, sha256(bytes))))
+                            .isInstanceOf(DriverResolutionException.class)
+                            .hasMessageContaining("download-failed"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarKeepsTheInterruptOfACancelledDownload() throws Exception {
+        var release = new CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/fake-engine.jar", exchange -> {
+            await(release);
+            exchange.close();
+        });
+        server.start();
+        try {
+            Thread.currentThread().interrupt();
+            assertThatThrownBy(() -> cache(false).ensureCachedJar(
+                    urlManifest(server, "a".repeat(64))))
+                    .isInstanceOf(DriverResolutionException.class)
+                    .hasCauseInstanceOf(InterruptedException.class);
+            assertThat(Thread.interrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+            release.countDown();
             server.stop(0);
         }
     }
@@ -205,6 +411,22 @@ class DriverJarCacheTest {
                 new ConnectorManifest.DriverArtifact("url", null, null, null, null,
                         "http://localhost:" + server.getAddress().getPort() + "/fake-engine.jar",
                         "fake-engine.jar", sha256));
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void pause(Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static HttpServer serve(String path, byte[] bytes, int status) throws IOException {

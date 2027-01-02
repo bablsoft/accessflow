@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Descriptions, Drawer, List, Popconfirm, Select, Space, Tabs, Tag } from 'antd';
+import { App, Button, Descriptions, Drawer, List, Select, Space, Tabs, Tag } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { StatusTag, type StatusTone } from '@/components/layout';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   listTemplateVersions,
   queryTemplateKeys,
@@ -140,7 +141,14 @@ export function TemplateDetailDrawer({
           </Descriptions.Item>
         ) : null}
       </Descriptions>
-      <SqlEditor value={template.body} onChange={() => {}} dbType={dbType} readOnly height={260} />
+      <SqlEditor
+        ariaLabel={t('editor.sql_label')}
+        value={template.body}
+        onChange={() => {}}
+        dbType={dbType}
+        readOnly
+        height={260}
+      />
     </Space>
   );
 

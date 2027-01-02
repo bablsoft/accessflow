@@ -1,12 +1,14 @@
 import { useEffect, useMemo } from 'react';
-import { Alert, App, Button, Form, Input, Popconfirm, Select, Skeleton, Space, Switch, Tabs, Tooltip } from 'antd';
+import { Alert, App, Button, Form, Input, Select, Skeleton, Space, Switch, Tabs, Tooltip } from 'antd';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { Page, PageBody, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   deleteOAuth2Config,
   listOAuth2Configs,
@@ -53,6 +55,8 @@ const PROVIDER_KEYS = PROVIDERS.map((p) => p.provider);
 
 export function OAuth2ConfigPage() {
   const { t } = useTranslation();
+  // Also while there is nothing but a message to show, and so no `PageHeader`.
+  useDocumentTitle(t('admin.oauth2.title'));
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useUrlTab(PROVIDER_KEYS, 'GOOGLE');
 

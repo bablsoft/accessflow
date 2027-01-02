@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Switch } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Switch } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import {
   updateApiRoutingPolicy,
 } from '@/api/apiRoutingPolicies';
 import { apiConnectorKeys, listApiOperations } from '@/api/apiConnectors';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   RISK_LEVELS,
   ROUTING_ACTIONS,

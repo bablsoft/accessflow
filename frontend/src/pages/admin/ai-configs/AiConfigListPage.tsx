@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Modal, Popconfirm, Tag } from 'antd';
+import { App, Button, Modal, Tag } from 'antd';
 import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, Page, PageBody, StatusTag } from '@/components/layout';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PageHeader } from '@/components/common/PageHeader';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   aiConfigKeys,
   deleteAiConfig,

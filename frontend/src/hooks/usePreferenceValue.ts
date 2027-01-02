@@ -89,6 +89,9 @@ export function usePreferenceValue<T>(
     },
     // One at a time, so that an older value never arrives after a newer one.
     scope: { id: key },
+    // Unlike the app's other mutations, waits for the connection: it shows at once, and most callers
+    // have no way to say that it failed.
+    networkMode: 'online',
     onError,
   });
 

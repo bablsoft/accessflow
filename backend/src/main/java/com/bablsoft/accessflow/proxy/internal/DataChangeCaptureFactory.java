@@ -25,7 +25,8 @@ class DataChangeCaptureFactory {
      */
     Optional<DataChangeCapture> open(QueryExecutionRequest request, DbType dbType,
                                      int timeoutSeconds, long maxBytes) {
-        if (request.dataChangeOrigin() == null || !writes(request)) {
+        if (request.dataChangeOrigin() == null
+                || !DataChangePlan.writes(request.queryType(), request.transactional())) {
             return Optional.empty();
         }
         // The policy first: with the ledger off, nothing here may stand in a statement's way.
@@ -33,13 +34,6 @@ class DataChangeCaptureFactory {
                 .filter(policy -> canChangeRows(request))
                 .map(policy -> new DataChangeCapture(recorder, messageSource, request, dbType,
                         policy, timeoutSeconds, maxBytes));
-    }
-
-    private static boolean writes(QueryExecutionRequest request) {
-        return request.transactional() || switch (request.queryType()) {
-            case INSERT, UPDATE, DELETE, OTHER -> true;
-            case SELECT, DDL -> false;
-        };
     }
 
     private static boolean canChangeRows(QueryExecutionRequest request) {

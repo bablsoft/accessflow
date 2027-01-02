@@ -11,11 +11,13 @@ export interface Palette {
   bgSidebar: string;
   border: string;
   borderStrong: string;
+  borderControl: string;
   fg: string;
   fgMuted: string;
   fgSubtle: string;
   fgFaint: string;
   accent: string;
+  accentHover: string;
   accentFg: string;
   info: string;
   success: string;
@@ -45,11 +47,13 @@ export const PALETTE_CSS_VARS: Record<keyof Palette, string> = {
   bgSidebar: '--bg-sidebar',
   border: '--border',
   borderStrong: '--border-strong',
+  borderControl: '--border-control',
   fg: '--fg',
   fgMuted: '--fg-muted',
   fgSubtle: '--fg-subtle',
   fgFaint: '--fg-faint',
   accent: '--accent',
+  accentHover: '--accent-hover',
   accentFg: '--accent-fg',
   info: '--status-info',
   success: '--risk-low',
@@ -78,15 +82,17 @@ export const lightPalette: Palette = {
   bgSidebar: '#ffffff',
   border: '#e7e7ea',
   borderStrong: '#d4d4d8',
+  borderControl: '#8b8b94',
   fg: '#18181b',
   fgMuted: '#52525b',
   fgSubtle: '#5f5f69',
-  fgFaint: '#71717a',
+  fgFaint: '#696972',
   accent: '#255ce8',
+  accentHover: '#174bd7',
   accentFg: '#ffffff',
   info: '#255ce8',
-  success: '#15803d',
-  warning: '#b45309',
+  success: '#147a3a',
+  warning: '#a94e08',
   danger: '#b91c1c',
   infoBg: '#f0f5ff',
   infoBorder: '#c7dbff',
@@ -111,11 +117,13 @@ export const darkPalette: Palette = {
   bgSidebar: '#0c0c0e',
   border: '#232328',
   borderStrong: '#2e2e35',
+  borderControl: '#66666f',
   fg: '#fafafa',
   fgMuted: '#d4d4d8',
   fgSubtle: '#a1a1aa',
   fgFaint: '#8b8b94',
   accent: '#74acff',
+  accentHover: '#9cc6ff',
   accentFg: '#0a0a0c',
   info: '#74acff',
   success: '#4ade80',

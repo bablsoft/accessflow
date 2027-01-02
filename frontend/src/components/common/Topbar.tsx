@@ -38,6 +38,7 @@ interface TopbarProps {
 export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
+  const userName = user?.display_name ?? user?.email;
   const logout = useAuthStore((s) => s.logout);
   const theme = usePreferencesStore((s) => s.theme);
   const setTheme = usePreferencesStore((s) => s.setTheme);
@@ -149,12 +150,12 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
       <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
         <button
           className="af-user-menu-trigger"
-          aria-label={t('user_menu.open')}
+          aria-label={userName ? t('user_menu.open_named', { name: userName }) : t('user_menu.open')}
           type="button"
         >
           <UserOutlined />
-          <span className="af-user-menu-name" title={user?.display_name ?? user?.email ?? undefined}>
-            {user?.display_name ?? user?.email ?? ''}
+          <span className="af-user-menu-name" title={userName}>
+            {userName}
           </span>
           <DownOutlined className="u-text-2xs" />
         </button>

@@ -18,6 +18,7 @@ describe('AuthLayout', () => {
     );
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(document.title).toBe('Sign in · AccessFlow');
     expect(screen.getByText('Welcome back')).toBeInTheDocument();
     expect(screen.getByText(`v${APP_VERSION}`)).toBeInTheDocument();
     expect(container.querySelector('.af-card')).toContainElement(screen.getByLabelText('form'));

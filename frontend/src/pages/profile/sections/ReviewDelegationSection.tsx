@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, App, Button, DatePicker, Form, Input, Popconfirm, Select, Space } from 'antd';
+import { Alert, App, Button, DatePicker, Form, Input, Select, Space } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +21,7 @@ import {
   delegationStatusLabel,
 } from '@/utils/enumLabels';
 import { apiErrorMessage, apiErrorTraceId } from '@/utils/apiErrors';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { TraceIdFooter } from '@/components/common/TraceIdFooter';
 import { fmtDate } from '@/utils/dateFormat';
 

@@ -125,7 +125,7 @@ function TypeGroup({
                 aria-checked={selected}
                 onClick={() => onSelect(option)}
                 key={key}
-                className="u-flex u-col u-gap-3 u-p-4 u-rounded-md u-pointer" style={{ all: 'unset', border: `1px solid ${selected ? 'var(--accent)' : 'var(--border)'}`, background: selected ? 'var(--accent-bg)' : 'var(--bg-elev)', transition: 'border-color 0.15s, background 0.15s' }}
+                className="af-disclosure u-flex u-col u-gap-3 u-p-4 u-rounded-md u-pointer" style={{ border: `1px solid ${selected ? 'var(--accent)' : 'var(--border)'}`, background: selected ? 'var(--accent-bg)' : 'var(--bg-elev)', transition: 'border-color 0.15s, background 0.15s' }}
               >
                 <div className="u-flex u-items-center u-gap-3">
                   <img

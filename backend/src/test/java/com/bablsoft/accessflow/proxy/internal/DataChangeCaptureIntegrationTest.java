@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.MaskingStrategy;
 import com.bablsoft.accessflow.core.api.QueryExecutionFailedException;
 import com.bablsoft.accessflow.core.api.QueryExecutionRequest;
+import com.bablsoft.accessflow.core.api.QueryExecutionTimeoutException;
 import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.proxy.api.DataChange;
 import com.bablsoft.accessflow.proxy.api.DataChangeAfterState;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.StaticMessageSource;
@@ -28,20 +30,32 @@ import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -61,7 +75,8 @@ class DataChangeCaptureIntegrationTest {
     private static final long MAX_BYTES = 1_000_000;
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0");
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0")
+            .withCommand("--log-bin-trust-function-creators=1");
     static final MySQLContainer MARIADB = new MySQLContainer(
             DockerImageName.parse("mariadb:11.4").asCompatibleSubstituteFor("mysql"));
 
@@ -113,15 +128,37 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** With the driver AccessFlow ships for the engine. */
     private Connection connect(DbType type) throws SQLException {
+        return connect(type, type == DbType.MARIADB ? "jdbc:mariadb:" : null);
+    }
+
+    /** With the driver of another scheme, as an uploaded one may be. */
+    private Connection connect(DbType type, String scheme) throws SQLException {
+        return connect(type, scheme, null);
+    }
+
+    private Connection connect(DbType type, String scheme, Relay relay) throws SQLException {
         dbType = type;
-        JdbcDatabaseContainer<?> container = switch (type) {
+        var container = container(type);
+        var url = container.getJdbcUrl();
+        if (scheme != null) {
+            url = scheme + url.substring("jdbc:mysql:".length())
+                    + (url.contains("?") ? "&" : "?") + "allowPublicKeyRetrieval=true";
+        }
+        if (relay != null) {
+            url = url.replace(container.getHost() + ":" + container.getFirstMappedPort(),
+                    "127.0.0.1:" + relay.server.getLocalPort());
+        }
+        return DriverManager.getConnection(url, container.getUsername(), container.getPassword());
+    }
+
+    private static JdbcDatabaseContainer<?> container(DbType type) {
+        return switch (type) {
             case POSTGRESQL -> POSTGRES;
             case MYSQL -> MYSQL;
             default -> MARIADB;
         };
-        return DriverManager.getConnection(container.getJdbcUrl(), container.getUsername(),
-                container.getPassword());
     }
 
     private Connection connectWithUsers(DbType type) throws SQLException {
@@ -148,17 +185,113 @@ class DataChangeCaptureIntegrationTest {
 
     /** The connection, calling {@code hook} with each statement before it is prepared. */
     private static Connection onPrepare(Connection connection, PrepareHook hook) {
-        return (Connection) Proxy.newProxyInstance(DataChangeCaptureIntegrationTest.class.getClassLoader(),
-                new Class<?>[] {Connection.class}, (proxy, method, args) -> {
-                    if (method.getName().equals("prepareStatement")) {
-                        hook.before(args[0].toString());
+        return around(Connection.class, connection, (method, args, call) -> {
+            if (method.equals("prepareStatement")) {
+                hook.before(args[0].toString());
+            }
+            return call.call();
+        });
+    }
+
+    @FunctionalInterface
+    private interface Around {
+        Object invoke(String method, Object[] args, Callable<Object> call) throws Exception;
+    }
+
+    private static <T> T around(Class<T> type, T target, Around around) {
+        return type.cast(Proxy.newProxyInstance(DataChangeCaptureIntegrationTest.class.getClassLoader(),
+                new Class<?>[] {type}, (proxy, method, args) ->
+                        around.invoke(method.getName(), args, () -> {
+                            try {
+                                return method.invoke(target, args);
+                            } catch (InvocationTargetException ex) {
+                                throw ex.getCause() instanceof Exception cause ? cause : ex;
+                            }
+                        })));
+    }
+
+    /**
+     * Stands between a driver and its server, and counts what the driver took. The heap would not
+     * tell: it is shared with every other test of the run.
+     */
+    private static final class Relay implements AutoCloseable {
+
+        private final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        private final AtomicLong taken = new AtomicLong();
+
+        Relay(DbType type) throws IOException {
+            var container = container(type);
+            Thread.ofVirtual().start(() -> {
+                try {
+                    while (true) {
+                        var driver = server.accept();
+                        driver.setSendBufferSize(64 * 1024);
+                        var database = new Socket(container.getHost(), container.getFirstMappedPort());
+                        Thread.ofVirtual().start(() -> copy(driver, database, new AtomicLong()));
+                        Thread.ofVirtual().start(() -> copy(database, driver, taken));
                     }
-                    try {
-                        return method.invoke(connection, args);
-                    } catch (InvocationTargetException ex) {
-                        throw ex.getCause();
-                    }
-                });
+                } catch (IOException ex) {
+                    // Closed.
+                }
+            });
+        }
+
+        private static void copy(Socket from, Socket to, AtomicLong copied) {
+            try (from; to) {
+                var buffer = new byte[64 * 1024];
+                for (int n; (n = from.getInputStream().read(buffer)) >= 0; ) {
+                    to.getOutputStream().write(buffer, 0, n);
+                    copied.addAndGet(n);
+                }
+            } catch (IOException ex) {
+                // The other direction closed both.
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            server.close();
+        }
+    }
+
+    /** Counts the rows taken from every read of the table, and what the driver had read by then. */
+    private static final class ReadWatch {
+
+        private final Relay relay;
+        private int rows;
+        private long takenBytes;
+        private int driverTimeout;
+
+        ReadWatch(Relay relay) {
+            this.relay = relay;
+        }
+
+        Connection on(Connection connection) {
+            return around(Connection.class, connection, (method, args, call) ->
+                    method.equals("prepareStatement") && args[0].toString().contains("* FROM wide")
+                            ? watch((PreparedStatement) call.call()) : call.call());
+        }
+
+        private PreparedStatement watch(PreparedStatement statement) {
+            return around(PreparedStatement.class, statement, (method, args, call) -> {
+                if (!method.equals("executeQuery")) {
+                    return call.call();
+                }
+                driverTimeout = statement.getQueryTimeout();
+                return watch((ResultSet) call.call());
+            });
+        }
+
+        private ResultSet watch(ResultSet result) {
+            return around(ResultSet.class, result, (method, args, call) -> {
+                var answer = call.call();
+                if (method.equals("next") && Boolean.TRUE.equals(answer)) {
+                    rows++;
+                    takenBytes = relay.taken.get();
+                }
+                return answer;
+            });
+        }
     }
 
     private static long count(Connection connection, String from) throws SQLException {
@@ -172,13 +305,20 @@ class DataChangeCaptureIntegrationTest {
     private DataChangeCapture capture(DataChangePolicy policy, long maxBytes,
                                       DataChangeOrigin.Kind kind, List<String> restricted,
                                       List<ColumnMaskDirective> masks, List<String> denied) {
+        return capture(policy, maxBytes, 30, kind, restricted, masks, denied);
+    }
+
+    private DataChangeCapture capture(DataChangePolicy policy, long maxBytes, int timeoutSeconds,
+                                      DataChangeOrigin.Kind kind, List<String> restricted,
+                                      List<ColumnMaskDirective> masks, List<String> denied) {
         var messages = new StaticMessageSource();
         messages.setUseCodeAsDefaultMessage(true);
         var request = new QueryExecutionRequest(UUID.randomUUID(), "UPDATE x SET y = 1", QueryType.UPDATE,
                 null, null, restricted, masks, List.of(), false, null, List.of())
                 .withDataChangeOrigin(new DataChangeOrigin(UUID.randomUUID(), kind, UUID.randomUUID()),
                         denied);
-        return new DataChangeCapture(recorder, messages, request, dbType, policy, 30, maxBytes);
+        return new DataChangeCapture(recorder, messages, request, dbType, policy,
+                timeoutSeconds, maxBytes);
     }
 
     private DataChangeCapture capture(int maxRows, boolean rejectUnrecordable) {
@@ -352,6 +492,909 @@ class DataChangeCaptureIntegrationTest {
                     List.of(), List.of(), List.of());
             assertThatThrownBy(() -> after.run(connection, sql("UPDATE users SET age = 1"), 0))
                     .hasMessage("error.data_change.too_large");
+        }
+    }
+
+    /** The first statement fits when its rows are read, and no longer when they are read back. */
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aStatementThatIsNotRecordedUsesUpNothingOfTheBatch(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type)) {
+            var capture = capture(new DataChangePolicy(3, false), 520, DataChangeOrigin.Kind.QUERY_REQUEST,
+                    List.of(), List.of(), List.of());
+            assertThat(capture.run(connection, sql("UPDATE users SET age = 1"), 0)).isEqualTo(3);
+            assertThat(capture.run(connection, sql("UPDATE users SET age = 2 WHERE id = 1"), 1)).isEqualTo(1);
+            // What was recorded does count, both reads of it: this one would fit if only one did.
+            assertThat(capture.run(connection, sql("UPDATE users SET age = 3 WHERE id = 2"), 2)).isEqualTo(1);
+            capture.commit(connection);
+
+            assertThat(recorded().statementIndex()).isEqualTo(1);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "ann@example.com", "1"),
+                    List.of("1", "ann@example.com", "2"), 2));
+            assertThat(recorder.prepared.getFirst().unrecorded())
+                    .extracting(UnrecordedDataChange::statementIndex, UnrecordedDataChange::reason)
+                    .containsExactly(tuple(0, DataChangeUnrecordedReason.TOO_LARGE),
+                            tuple(2, DataChangeUnrecordedReason.TOO_LARGE));
+            assertThat(count(connection, "users WHERE age = 1")).isEqualTo(1);
+            assertThat(count(connection, "users WHERE id = 2 AND age = 3")).isEqualTo(1);
+        }
+    }
+
+    private static final int WIDE_ROWS = 64;
+    /** A value of a megabyte, which the capture counts as two. */
+    private static final String WIDE_VALUE = "REPEAT('x', 1048576)";
+    private static final long WIDE_CAP = 6_500_000;
+    /** Far below the 64 MB of the whole result, and above the rows under the cap and a full socket. */
+    private static final long MOST_TAKEN = 24_000_000;
+
+    private Connection connectWithWideTable(DbType type, String scheme, int rows, String body)
+            throws SQLException {
+        var connection = connect(type, scheme);
+        execute(connection, "DROP TABLE IF EXISTS wide",
+                "CREATE TABLE wide (id INT PRIMARY KEY, n INT, body LONGTEXT)",
+                "INSERT INTO wide VALUES " + IntStream.rangeClosed(1, rows)
+                        .mapToObj(i -> "(" + i + ", 0, '')").collect(Collectors.joining(", ")),
+                "UPDATE wide SET body = " + body);
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    private DataChangeCapture wideCapture(boolean rejectUnrecordable, int timeoutSeconds) {
+        return capture(new DataChangePolicy(1_000, rejectUnrecordable), WIDE_CAP, timeoutSeconds,
+                DataChangeOrigin.Kind.QUERY_REQUEST, List.of(), List.of(), List.of());
+    }
+
+    /** Both shipped drivers, and each against the other's server. */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aReadPastTheByteCapStopsBeforeTheDriverHoldsTheRest(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, WIDE_ROWS, WIDE_VALUE);
+             var relay = new Relay(type); var connection = connect(type, scheme, relay)) {
+            connection.setAutoCommit(false);
+            var watch = new ReadWatch(relay);
+            assertThatThrownBy(() -> wideCapture(true, 30)
+                    .run(watch.on(connection), sql("UPDATE wide SET n = 1"), 0))
+                    .hasMessage("error.data_change.too_large");
+            assertThat(watch.rows).isEqualTo(4);
+            assertThat(watch.takenBytes).isBetween(4_000_000L, MOST_TAKEN);
+            assertThat(watch.driverTimeout).as("only the server keeps the time limit").isZero();
+            connection.rollback();
+
+            var lenient = wideCapture(false, 30);
+            assertThat(lenient.run(connection, sql("UPDATE wide SET n = 1"), 0)).isEqualTo(WIDE_ROWS);
+            lenient.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.TOO_LARGE);
+            assertThat(count(connection, "wide WHERE n = 1")).isEqualTo(WIDE_ROWS);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aReadBackPastTheByteCapStopsTheSameWay(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, WIDE_ROWS, "''");
+             var relay = new Relay(type); var connection = connect(type, scheme, relay)) {
+            connection.setAutoCommit(false);
+            var watch = new ReadWatch(relay);
+            assertThatThrownBy(() -> wideCapture(true, 30)
+                    .run(watch.on(connection), sql("UPDATE wide SET body = " + WIDE_VALUE), 0))
+                    .hasMessage("error.data_change.too_large");
+            assertThat(watch.rows).as("every narrow row, then the wide ones up to the cap")
+                    .isEqualTo(WIDE_ROWS + 4);
+            assertThat(watch.takenBytes).isBetween(4_000_000L, MOST_TAKEN);
+        }
+    }
+
+    /** The driver already has the first row by then, which is where its own timeout may end. */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aLockedRowFurtherOnStillEndsTheReadAtTheTimeout(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, 2, WIDE_VALUE); var other = connect(type);
+             var relay = new Relay(type); var connection = connect(type, scheme, relay)) {
+            connection.setAutoCommit(false);
+            other.setAutoCommit(false);
+            execute(other, "UPDATE wide SET n = 9 WHERE id = 2");
+            var watch = new ReadWatch(relay);
+            var start = System.nanoTime();
+
+            assertTimesOut(watch.on(connection), 2);
+
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(20));
+            assertThat(watch.rows).as("the first row was read before the wait").isEqualTo(1);
+            other.rollback();
+            connection.rollback();
+            assertThat(count(connection, "wide WHERE n = 0")).isEqualTo(2);
+        }
+    }
+
+    /**
+     * Nothing has arrived when the time is up, as the rows are short. Several sessions at once,
+     * because a limit kept in two places ends differently from one time to the next.
+     */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aTimeoutBeforeTheFirstRowLeavesTheConnectionUsable(DbType type, String scheme) throws Exception {
+        try (var setup = connectWithWideTable(type, scheme, 3, "''"); var other = connect(type);
+             var sessions = Executors.newVirtualThreadPerTaskExecutor()) {
+            other.setAutoCommit(false);
+            execute(other, "UPDATE wide SET n = 9 WHERE id = 3");
+            var attempts = new ArrayList<Future<?>>();
+            for (int i = 0; i < 12; i++) {
+                attempts.add(sessions.submit(() -> {
+                    try (var connection = connect(type, scheme)) {
+                        connection.setAutoCommit(false);
+                        assertTimesOut(connection, 1);
+                        connection.rollback();
+                        assertThat(count(connection, "wide WHERE n = 0")).isEqualTo(3);
+                    }
+                    return null;
+                }));
+            }
+            for (var attempt : attempts) {
+                attempt.get();
+            }
+            other.rollback();
+            execute(setup, "SET SESSION innodb_lock_wait_timeout = 1", "UPDATE wide SET n = 2");
+        }
+    }
+
+    private void assertTimesOut(Connection connection, int seconds) {
+        var messages = new StaticMessageSource();
+        messages.setUseCodeAsDefaultMessage(true);
+        assertThatThrownBy(() -> wideCapture(true, seconds).run(connection, sql("UPDATE wide SET n = 1"), 0))
+                .isInstanceOfSatisfying(SQLException.class, ex ->
+                        assertThat(new SqlExceptionTranslator(messages)
+                                .translate(ex, Duration.ofSeconds(seconds), Locale.ENGLISH))
+                                .isInstanceOf(QueryExecutionTimeoutException.class));
+    }
+
+    /** Each tenth of the rows is a group, which an index finds. */
+    private Connection connectWithGroups(DbType type, String scheme, int rows) throws SQLException {
+        var connection = connect(type, scheme);
+        execute(connection, "DROP TABLE IF EXISTS grouped",
+                "CREATE TABLE grouped (id INT PRIMARY KEY, grp INT, n INT, pad VARCHAR(50))",
+                "CREATE INDEX grouped_grp ON grouped (grp)",
+                "INSERT INTO grouped VALUES " + IntStream.rangeClosed(1, rows)
+                        .mapToObj(i -> "(" + i + ", " + i % 10 + ", 0, 'x')").collect(Collectors.joining(", ")));
+        try (var statement = connection.createStatement()) {
+            statement.execute(type == DbType.POSTGRESQL ? "ANALYZE grouped" : "ANALYZE TABLE grouped");
+        }
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    /** How many of the rows another session could not lock now. */
+    private int lockedRows(DbType type, int rows) throws SQLException {
+        try (var other = connect(type)) {
+            other.setAutoCommit(false);
+            int free = 0;
+            try (var statement = other.createStatement();
+                 var rs = statement.executeQuery("SELECT id FROM grouped FOR UPDATE SKIP LOCKED")) {
+                while (rs.next()) {
+                    free++;
+                }
+            }
+            other.rollback();
+            return rows - free;
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL,", "MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:",
+            "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aStatementRefusedForTooManyRowsDoesNotLockTheRest(DbType type, String scheme) throws SQLException {
+        try (var connection = connectWithGroups(type, scheme, 5_000)) {
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE grouped SET n = 1"), 0))
+                    .hasMessage("error.data_change.too_many_rows");
+
+            assertThat(lockedRows(type, 5_000)).isBetween(1, 20);
+            connection.rollback();
+        }
+    }
+
+    /** A server that finds the rows to read back by looking at all of them would lock all of them. */
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL, UPDATE grouped SET n = 1", "POSTGRESQL, DELETE FROM grouped",
+            "MYSQL, UPDATE grouped SET n = 1", "MYSQL, DELETE FROM grouped",
+            "MARIADB, UPDATE grouped SET n = 1", "MARIADB, DELETE FROM grouped"})
+    void aRecordedStatementLocksNoMoreRowsThanItChanges(DbType type, String statement) throws SQLException {
+        for (int rows : List.of(20, 300, 1_000)) {
+            for (var groups : List.of("grp = 0", "grp < 2", "grp < 8", "id <= " + rows * 3 / 4)) {
+                var changing = statement + " WHERE " + groups;
+                // A new table each time: MySQL plans by statistics that a rolled-back delete skews.
+                int alone = lockedAfter(type, rows, connection -> execute(connection, changing));
+                int recorded = lockedAfter(type, rows, connection ->
+                        capture(1_000, true).run(connection, sql(changing), 0));
+                assertThat(recorded).as("%s of %s rows", changing, rows).isEqualTo(alone);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface Work {
+        void on(Connection connection) throws SQLException;
+    }
+
+    private int lockedAfter(DbType type, int rows, Work work) throws SQLException {
+        try (var connection = connectWithGroups(type, null, rows)) {
+            work.on(connection);
+            int locked = lockedRows(type, rows);
+            connection.rollback();
+            return locked;
+        }
+    }
+
+    /** What another session commits before the rows are locked is what both reads have to show. */
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aChangeCommittedJustBeforeTheReadIsNotTakenForTheStatementsOwn(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type); var other = connect(type)) {
+            var capture = capture(10, true);
+            capture.run(onPrepare(connection, prepared -> {
+                if (readsRows(prepared)) {
+                    execute(other, "UPDATE users SET age = 99 WHERE id = 1");
+                }
+            }), sql("UPDATE users SET email = 'ann@example.com' WHERE id = 1"), 0);
+            capture.commit(connection);
+
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "ann@example.com", "99"),
+                    List.of("1", "ann@example.com", "99")));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aChangeCommittedDuringABatchIsNotTakenForALaterStatementsOwn(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type); var other = connect(type)) {
+            var capture = capture(10, true);
+            capture.run(connection, sql("UPDATE users SET age = 41 WHERE id = 2"), 0);
+            execute(other, "UPDATE users SET age = 99 WHERE id = 1");
+            capture.run(connection, sql("UPDATE users SET email = 'ann@example.com' WHERE id = 1"), 1);
+            capture.commit(connection);
+
+            assertThat(recorder.prepared.getFirst().changes().getLast().rows())
+                    .containsExactly(row(List.of("1", "ann@example.com", "99"),
+                            List.of("1", "ann@example.com", "99")));
+        }
+    }
+
+    /** MariaDB 12 has the setting on by default: it refuses a row that changed after the snapshot. */
+    private static void refuseRowsNewerThanTheSnapshot(DbType type, Connection connection) throws SQLException {
+        if (type == DbType.MARIADB) {
+            execute(connection, "SET SESSION innodb_snapshot_isolation = ON");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL, true", "MYSQL, true", "MARIADB, true", "POSTGRESQL, false", "MYSQL, false",
+            "MARIADB, false"})
+    void aRowSomeoneElseChangesAfterARecordedDeleteCanStillBeUpdated(DbType type, boolean rejectUnrecordable)
+            throws SQLException {
+        try (var connection = connectWithUsers(type); var other = connect(type)) {
+            refuseRowsNewerThanTheSnapshot(type, connection);
+            var capture = capture(10, rejectUnrecordable);
+            capture.run(connection, sql("DELETE FROM users WHERE id = 1"), 0);
+            execute(other, "UPDATE users SET age = 99 WHERE id = 2");
+            capture.run(connection, sql("UPDATE users SET email = 'bo@example.com' WHERE id = 2"), 1);
+            capture.commit(connection);
+
+            var changes = recorder.prepared.getFirst().changes();
+            assertThat(changes).extracting(DataChange::afterState)
+                    .containsExactly(DataChangeAfterState.DELETED, DataChangeAfterState.RECORDED);
+            assertThat(changes.getLast().rows()).containsExactly(
+                    row(Arrays.asList("2", null, "99"), List.of("2", "bo@example.com", "99"), 1));
+        }
+    }
+
+    /**
+     * A DELETE that removes as many rows as it picked at first, and keeps one of those: row 2. What a
+     * trigger or a cascade does to one row changes what the WHERE picks next.
+     */
+    private enum MovingDelete {
+        ITS_OWN_FOREIGN_KEY("id = 1 OR parent = 1 AND kind = 'a' OR parent IS NULL AND kind = 'b'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "FOREIGN KEY (parent) REFERENCES moving (id) ON DELETE SET NULL)",
+                "INSERT INTO moving VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')"),
+        A_GENERATED_COLUMN("id = 1 OR doubled = 2 AND kind = 'a' OR doubled IS NULL AND kind = 'b'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "doubled INT AS (parent * 2) VIRTUAL, "
+                        + "FOREIGN KEY (parent) REFERENCES moving (id) ON DELETE SET NULL)",
+                "INSERT INTO moving (id, parent, kind) VALUES (1, NULL, 'x'), (2, 1, 'a'), (3, 1, 'b')"),
+        A_TRIGGER_ON_THE_PARENT("id > 0 AND parent = 1 AND kind = 'a' OR parent = 2 AND kind = 'b'",
+                "CREATE TABLE parents (id INT PRIMARY KEY)", "INSERT INTO parents VALUES (1)",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT, kind CHAR(1), "
+                        + "FOREIGN KEY (parent) REFERENCES parents (id) ON UPDATE CASCADE)",
+                "INSERT INTO moving VALUES (1, 1, 'a'), (2, 1, 'a'), (3, 1, 'b')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW UPDATE parents SET id = 2 WHERE id = 1"),
+        A_TRIGGER_AND_A_VARIABLE("parent = @moving",
+                "CREATE TABLE moving (id INT PRIMARY KEY, parent INT)",
+                "INSERT INTO moving VALUES (1, 1), (2, 1), (3, 2)",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET @moving = 2",
+                "SET @moving = 1"),
+        A_TRIGGER_AND_THE_TIME_ZONE("seen BETWEEN '2026-01-01 12:00:00' AND '2026-01-01 12:30:00'",
+                "SET SESSION time_zone = '+00:00'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIMESTAMP NULL)",
+                "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
+                        + "(3, '2026-01-01 07:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'"),
+        A_TRIGGER_AND_THE_CLOCK("due = seen",
+                "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen TIME, due DATETIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00', '2026-01-01 10:00:00'), "
+                        + "(2, '10:00:00', '2026-01-01 10:00:00'), (3, '10:00:00', '2026-01-02 10:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000"),
+        A_TRIGGER_AND_A_CAST("due = CAST(seen AS TIME)",
+                "SET SESSION time_zone = '+00:00'", "SET SESSION timestamp = 1767225600",
+                "CREATE TABLE moving (id INT PRIMARY KEY, seen VARCHAR(10), due DATETIME)",
+                "INSERT INTO moving VALUES (1, '10:00:00', '2026-01-01 10:00:00'), "
+                        + "(2, '10:00:00', '2026-01-01 10:00:00'), (3, '10:00:00', '2026-01-02 10:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION timestamp = 1767312000"),
+        A_COLUMN_IN_ANOTHER_CASE("`χσ` BETWEEN '2026-01-01 12:00:00' AND '2026-01-01 12:30:00'",
+                "SET SESSION time_zone = '+00:00'",
+                "CREATE TABLE moving (id INT PRIMARY KEY, `ΧΣ` TIMESTAMP NULL)",
+                "INSERT INTO moving VALUES (1, '2026-01-01 12:00:00'), (2, '2026-01-01 12:00:00'), "
+                        + "(3, '2026-01-01 07:00:00')",
+                "CREATE TRIGGER move_on AFTER DELETE ON moving FOR EACH ROW SET SESSION time_zone = '+05:00'");
+
+        private final String where;
+        private final String[] setup;
+
+        MovingDelete(String where, String... setup) {
+            this.where = where;
+            this.setup = setup;
+        }
+
+        void prepare(Connection connection) throws SQLException {
+            execute(connection, "SET FOREIGN_KEY_CHECKS = 0", "DROP TABLE IF EXISTS moving, parents",
+                    "SET FOREIGN_KEY_CHECKS = 1");
+            execute(connection, setup);
+            connection.setAutoCommit(false);
+        }
+    }
+
+    /** The count is that of the rows read, so only looking for them shows it. */
+    @ParameterizedTest
+    @EnumSource(MovingDelete.class)
+    void aDeleteThatMovesItsOwnWhereIsNotRecordedWithARowItKept(MovingDelete moving) throws SQLException {
+        for (var type : List.of(DbType.MYSQL, DbType.MARIADB)) {
+            try (var connection = connect(type)) {
+                moving.prepare(connection);
+                refuseRowsNewerThanTheSnapshot(type, connection);
+                recorder.prepared.clear();
+                var capture = capture(10, false);
+                assertThat(capture.run(connection, sql("DELETE FROM moving WHERE " + moving.where), 0))
+                        .as("%s", type).isEqualTo(2);
+                capture.commit(connection);
+
+                assertThat(count(connection, "moving WHERE id = 2")).as("the row it kept, %s", type).isEqualTo(1);
+                assertThat(unrecorded().reason()).as("%s", type).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            }
+        }
+    }
+
+    /** MariaDB cuts the period out of the row and puts the rest back. */
+    @Test
+    void aDeleteOfPartOfARowIsNotRecordedAsDeletingIt() throws SQLException {
+        try (var connection = connect(DbType.MARIADB)) {
+            execute(connection, "DROP TABLE IF EXISTS booked",
+                    "CREATE TABLE booked (id INT PRIMARY KEY, since DATE, until DATE, PERIOD FOR span (since, until))",
+                    "INSERT INTO booked VALUES (1, '2026-01-01', '2026-12-31')");
+            connection.setAutoCommit(false);
+            refuseRowsNewerThanTheSnapshot(DbType.MARIADB, connection);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("DELETE FROM booked "
+                    + "FOR PORTION OF span FROM '2026-03-01' TO '2027-01-01' WHERE id = 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    /** What the catalog shows such a user of a foreign key is less: the referenced table has no name. */
+    @Test
+    void aUserWithoutRightsOnTheParentTableCanDelete() throws SQLException {
+        try (var admin = connect(DbType.MARIADB);
+             var root = DriverManager.getConnection("jdbc:mariadb:"
+                     + MARIADB.getJdbcUrl().substring("jdbc:mysql:".length()), "root", MARIADB.getPassword())) {
+            execute(admin, "DROP TABLE IF EXISTS orders, customers", "CREATE TABLE customers (id INT PRIMARY KEY)",
+                    "CREATE TABLE orders (id INT PRIMARY KEY, customer INT, "
+                            + "FOREIGN KEY (customer) REFERENCES customers (id) ON DELETE SET NULL)",
+                    "INSERT INTO customers VALUES (1)", "INSERT INTO orders VALUES (1, 1), (2, 1), (3, 1)");
+            execute(root, "CREATE OR REPLACE USER clerk IDENTIFIED BY 'clerk'",
+                    "GRANT SELECT, DELETE, UPDATE ON " + MARIADB.getDatabaseName() + ".orders TO clerk");
+            var reads = new ArrayList<String>();
+            try (var clerk = DriverManager.getConnection("jdbc:mariadb:"
+                    + MARIADB.getJdbcUrl().substring("jdbc:mysql:".length()), "clerk", "clerk")) {
+                clerk.setAutoCommit(false);
+                refuseRowsNewerThanTheSnapshot(DbType.MARIADB, clerk);
+                var capture = capture(10, true);
+                var watched = onPrepare(clerk, prepared -> {
+                    if (prepared.contains(" = ?)")) {
+                        reads.add(prepared);
+                    }
+                });
+                capture.run(watched, sql("DELETE FROM orders WHERE id = 1"), 0);
+                assertThat(reads).as("the count proves it").isEmpty();
+                capture.run(watched, sql("DELETE FROM orders WHERE customer = 1 AND id = 2"), 1);
+                assertThat(reads).as("a cascade can change what this reads").hasSize(1);
+                capture.commit(clerk);
+            }
+            assertThat(recorder.prepared.getFirst().changes()).hasSize(2);
+            assertThat(count(admin, "orders")).isEqualTo(1);
+        }
+    }
+
+    /** When the clock is set back, two instants have the same text, and the server takes the first. */
+    @ParameterizedTest
+    @CsvSource({"MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:", "MYSQL, jdbc:mariadb:"})
+    void aTimestampKeyThatLooksLikeAnotherIsNotTakenForIt(DbType type, String scheme) throws SQLException {
+        try (var connection = connect(type, scheme)) {
+            execute(connection, "DROP TABLE IF EXISTS events", "SET time_zone = '+00:00'",
+                    "CREATE TABLE events (at TIMESTAMP PRIMARY KEY, n INT, note INT)",
+                    "INSERT INTO events VALUES ('2026-10-25 00:30:00', 10, 0), ('2026-10-25 01:30:00', 20, 0)",
+                    "SET time_zone = 'Europe/Berlin'");
+            connection.setAutoCommit(false);
+            for (var statement : List.of("UPDATE events SET note = 1 WHERE n = 20",
+                    "UPDATE events SET note = 1 WHERE n IN (SELECT 20 FROM (SELECT 1) x)",
+                    "DELETE FROM events WHERE n IN (SELECT 20 FROM (SELECT 1) x)")) {
+                assertThatThrownBy(() -> capture(10, true).run(connection, sql(statement), 0))
+                        .as(statement).hasMessage("error.data_change.rows_differ");
+                connection.rollback();
+            }
+            var capture = capture(10, true);
+            capture.run(connection, sql("UPDATE events SET note = 1 WHERE n = 10"), 0);
+            capture.commit(connection);
+            assertThat(recorded().rows()).containsExactly(row(List.of("2026-10-25 02:30:00", "10", "0"),
+                    List.of("2026-10-25 02:30:00", "10", "1"), 2));
+
+            // Both are gone, whichever of them the text stands for.
+            var purge = capture(10, true);
+            purge.run(connection, sql("DELETE FROM events WHERE at < '2026-12-01'"), 0);
+            purge.commit(connection);
+            assertThat(recorder.prepared.getLast().changes().getFirst().rows()).hasSize(2);
+        }
+    }
+
+    /** One row is kept and one that was not read is deleted, so the count is the same. */
+    @ParameterizedTest
+    @EnumSource(names = {"MYSQL", "MARIADB"})
+    void aDeleteThatSkipsARowItCannotDeleteIsNotRecorded(DbType type) throws SQLException {
+        try (var connection = connect(type); var other = connect(type)) {
+            execute(connection, "DROP TABLE IF EXISTS held, holder", "CREATE TABLE holder (id INT PRIMARY KEY)",
+                    "CREATE TABLE held (holder_id INT, FOREIGN KEY (holder_id) REFERENCES holder (id))",
+                    "INSERT INTO holder VALUES (1), (2)", "INSERT INTO held VALUES (1)");
+            connection.setAutoCommit(false);
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            var anotherAppears = onPrepare(connection, prepared -> {
+                if (prepared.startsWith("DELETE")) {
+                    execute(other, "INSERT INTO holder VALUES (3)");
+                }
+            });
+
+            assertThatThrownBy(() -> capture(10, true).run(anotherAppears, sql("DELETE IGNORE FROM holder"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, sql("DELETE IGNORE FROM holder"), 0)).isEqualTo(2);
+            capture.commit(connection);
+            assertThat(count(connection, "holder")).isEqualTo(1);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+        }
+    }
+
+    private static final String MYSQL_KEYS = """
+            FLOAT | 0.1, 2, 16777216, 16777200, 1e30
+            FLOAT(10, 3) | 0.1, 2.125
+            DOUBLE | 0.1, 0.30000000000000004, 1e300
+            BIT(1) | b'0', b'1'
+            BIT(8) | b'0', b'1100001'
+            BIT(16) | 1, 257, 65535
+            BIT(64) | 5, 18446744073709551615
+            TIME(6) | '12:00:00', '12:00:00.123456', '-01:00:00', '100:00:00'
+            DATE | '2026-01-02', '1582-10-10'
+            DATETIME(6) | '2026-01-02 03:04:05.123456', '2026-03-29 02:30:00'
+            TIMESTAMP(6) | '2026-01-02 03:04:05.123456', '2026-07-01 00:00:00'
+            YEAR | 2024
+            TINYINT(1) | 5, -1
+            BIGINT UNSIGNED | 18446744073709551615, 18446744073709551614
+            DECIMAL(40, 10) | 12345678901234567890.1234567891
+            BINARY(4) | x'DEADBEEF', x'00'
+            VARCHAR(20) | 'a', 'x''y'
+            ENUM('a', 'b') | 'a', 'b'
+            """;
+    private static final String POSTGRES_KEYS = """
+            real | 0.1, 16777216, 16777218, 'NaN'
+            float8 | 0.1, 0.30000000000000004, 'Infinity'
+            bit(1) | B'0', B'1'
+            bit(3) | B'101'
+            varbit | B'1011'
+            time | '12:00:00', '12:00:00.123456', '24:00:00'
+            timetz | '12:00:00.123456+02', '12:00:00+05:30'
+            timestamp | '2026-01-02 03:04:05.123456', 'infinity', '0044-03-15 BC'
+            timestamptz | '2026-01-02 03:04:05.123456+00'
+            date | '2026-01-02', 'infinity', '1582-10-10'
+            interval | '1 mon 2 days 00:00:00.123456', '1 mon -1 day', 'infinity'
+            numeric | 1.10, 'NaN'
+            bytea | '\\xdead'
+            uuid | '11111111-1111-1111-1111-111111111111'
+            bpchar(5) | 'a'
+            int4range | '[1,5)'
+            inet | '10.0.0.1/8'
+            int[] | '{1,2}'
+            boolean | true, false
+            jsonb | '{"a": 1}'
+            bigint | 9223372036854775807, 9223372036854775806
+            regclass | 'pg_class', 'pg_type'
+            spot_key | '(a,1)', '(b,2)'
+            """;
+
+    /** Two parts to each key, and each row with a number of its own, so that none can be mixed up. */
+    @ParameterizedTest
+    @CsvSource({"POSTGRESQL,", "MYSQL, jdbc:mysql:", "MARIADB, jdbc:mariadb:", "MARIADB, jdbc:mysql:",
+            "MYSQL, jdbc:mariadb:"})
+    void everyRowIsFoundAgainWhateverTheTypeOfItsKey(DbType type, String scheme) throws SQLException {
+        var everyRow = List.of("n > 0", "n IN (SELECT n FROM (SELECT n FROM typed) t)");
+        for (var line : (type == DbType.POSTGRESQL ? POSTGRES_KEYS : MYSQL_KEYS).lines().toList()) {
+            var keyType = line.substring(0, line.indexOf(" | "));
+            var keys = List.of(line.substring(keyType.length() + 3).split(", "));
+            try (var connection = connect(type, scheme)) {
+                execute(connection, "DROP TABLE IF EXISTS typed");
+                if (type == DbType.POSTGRESQL) {
+                    execute(connection, "DROP TYPE IF EXISTS spot_key", "CREATE TYPE spot_key AS (a TEXT, b INT)");
+                }
+                execute(connection,
+                        "CREATE TABLE typed (id " + keyType + ", part INT, n INT, PRIMARY KEY (id, part))",
+                        "INSERT INTO typed VALUES " + IntStream.range(0, keys.size())
+                                .mapToObj(i -> "(" + keys.get(i) + ", 7, " + (i + 1) * 10 + ")")
+                                .collect(Collectors.joining(", ")));
+                connection.setAutoCommit(false);
+                for (var where : everyRow) {
+                    recorder.prepared.clear();
+                    var update = capture(10, true);
+                    assertThat(update.run(connection, sql("UPDATE typed SET n = n + 1 WHERE " + where), 0))
+                            .as("%s, %s", keyType, where).isEqualTo(keys.size());
+                    update.commit(connection);
+                    assertThat(recorded().rows()).as("%s, %s", keyType, where).hasSize(keys.size())
+                            .allSatisfy(row -> {
+                                assertThat(row.changed()).containsExactly(2);
+                                assertThat(Integer.parseInt(row.after().getLast()))
+                                        .isEqualTo(Integer.parseInt(row.before().getLast()) + 1);
+                            });
+                }
+                var delete = capture(10, true);
+                assertThat(delete.run(connection, sql("DELETE FROM typed WHERE " + everyRow.getLast()), 0))
+                        .as(keyType).isEqualTo(keys.size());
+                delete.commit(connection);
+                assertThat(count(connection, "typed")).isZero();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void aRowWhoseKeyATriggerChangesIsNotRecordedWithoutItsValuesAfter(DbType type) throws SQLException {
+        try (var connection = connect(type)) {
+            execute(connection, "DROP TABLE IF EXISTS renumbered",
+                    "CREATE TABLE renumbered (id INT PRIMARY KEY, n INT)",
+                    "INSERT INTO renumbered VALUES (1, 0), (2, 0)");
+            if (type == DbType.POSTGRESQL) {
+                execute(connection, """
+                        CREATE OR REPLACE FUNCTION renumber() RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN IF OLD.id = 1 THEN NEW.id = 101; END IF; RETURN NEW; END $$""",
+                        "CREATE TRIGGER renumber BEFORE UPDATE ON renumbered FOR EACH ROW EXECUTE FUNCTION renumber()");
+            } else {
+                execute(connection, "CREATE TRIGGER renumber BEFORE UPDATE ON renumbered FOR EACH ROW "
+                        + "SET NEW.id = IF(OLD.id = 1, 101, OLD.id)");
+            }
+            connection.setAutoCommit(false);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE renumbered SET n = 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, sql("UPDATE renumbered SET n = 1"), 0)).isEqualTo(2);
+            capture.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            assertThat(count(connection, "renumbered WHERE n = 1")).isEqualTo(2);
+        }
+    }
+
+    /** The primary key of the parent does not cover its child, so one key stands for two rows. */
+    @Test
+    void twoRowsWithTheSameKeyAreNotRecordedAsOne() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                    "CREATE TABLE base (id INT PRIMARY KEY, n INT)", "CREATE TABLE derived_base () INHERITS (base)",
+                    "INSERT INTO base VALUES (1, 10)", "INSERT INTO derived_base VALUES (1, 20)");
+            connection.setAutoCommit(false);
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE base SET n = n + 1"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    private Connection connectWithInherited(String... rows) throws SQLException {
+        var connection = connect(DbType.POSTGRESQL);
+        execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                "CREATE TABLE base (id INT PRIMARY KEY, n INT)", "CREATE TABLE derived_base () INHERITS (base)");
+        execute(connection, rows);
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    private Connection connectWithSharedId() throws SQLException {
+        return connectWithInherited("INSERT INTO base VALUES (1, 10)", "INSERT INTO derived_base VALUES (1, 20)");
+    }
+
+    /** The read by key finds the other row as well, whose values are not those of the change. */
+    @ParameterizedTest
+    @CsvSource({"10, 11, 20", "20, 10, 21"})
+    void aRowThatSharesItsKeyWithAnUnchangedOneIsNotRecorded(int changed, int parentAfter, int childAfter)
+            throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            var update = sql("UPDATE base SET n = n + 1 WHERE n = " + changed);
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded()).isEqualTo(new UnrecordedDataChange(0, "base",
+                    DataChangeOperation.UPDATE, 1, DataChangeUnrecordedReason.ROWS_DIFFER));
+            assertThat(count(connection, "ONLY base WHERE n = " + parentAfter)).isEqualTo(1);
+            assertThat(count(connection, "derived_base WHERE n = " + childAfter)).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10, 0, 1", "20, 1, 0"})
+    void aDeletedRowThatSharesItsKeyWithAKeptOneIsNotRecorded(int deleted, int parents, int children)
+            throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            var delete = sql("DELETE FROM base WHERE n = " + deleted);
+            assertThatThrownBy(() -> capture(10, true).run(connection, delete, 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, delete, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            assertThat(count(connection, "ONLY base")).isEqualTo(parents);
+            assertThat(count(connection, "derived_base")).isEqualTo(children);
+        }
+    }
+
+    @Test
+    void anInheritedTableWhoseRowsHaveKeysOfTheirOwnIsRecorded() throws SQLException {
+        try (var connection = connectWithInherited("INSERT INTO base VALUES (1, 10)",
+                "INSERT INTO derived_base VALUES (2, 20)")) {
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE base SET n = n + 1"), 0)).isEqualTo(2);
+            capture.commit(connection);
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.RECORDED);
+            assertThat(recorded().rows()).containsExactlyInAnyOrder(
+                    row(List.of("1", "10"), List.of("1", "11"), 1),
+                    row(List.of("2", "20"), List.of("2", "21"), 1));
+        }
+    }
+
+    /** Once its key has moved, only the other row with the old one is left to be found by it. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aRowWhoseKeyMovesIsNotRecordedWithTheValuesOfAnotherThatHadIt(boolean generated) throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                    "CREATE TABLE base (a INT, note TEXT, id INT "
+                            + (generated ? "GENERATED ALWAYS AS (a * 10) STORED " : "DEFAULT 10 ") + "PRIMARY KEY)",
+                    "CREATE TABLE derived_base () INHERITS (base)",
+                    "INSERT INTO base (a, note) VALUES (1, 'parent')",
+                    "INSERT INTO derived_base (a, note) VALUES (1, 'child')");
+            if (!generated) {
+                execute(connection, """
+                        CREATE OR REPLACE FUNCTION move_key() RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN NEW.id = NEW.a * 10; RETURN NEW; END $$""",
+                        "CREATE TRIGGER move_key BEFORE UPDATE ON base FOR EACH ROW EXECUTE FUNCTION move_key()");
+            }
+            connection.setAutoCommit(false);
+            var update = sql("UPDATE base SET a = 2 WHERE note = 'parent'");
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            assertThat(count(connection, "ONLY base WHERE id = 20")).isEqualTo(1);
+        }
+    }
+
+    /** Not there before the statement, so only the read after it can tell. */
+    @Test
+    void aRowATriggerAddsWithTheSameKeyIsNotTakenForTheUpdatedOne() throws SQLException {
+        try (var connection = connectWithInherited("INSERT INTO base VALUES (1, 10)",
+                """
+                CREATE OR REPLACE FUNCTION keep_old() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN INSERT INTO derived_base VALUES (OLD.id, OLD.n); RETURN NEW; END $$""",
+                "CREATE TRIGGER keep_old AFTER UPDATE ON base FOR EACH ROW EXECUTE FUNCTION keep_old()")) {
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE base SET n = 11"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    @Test
+    void lookingForSharedKeysDoesNotCountTowardsTheByteCap() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                    "CREATE TABLE base (id INT PRIMARY KEY, note TEXT)",
+                    "CREATE TABLE derived_base () INHERITS (base)",
+                    "INSERT INTO derived_base SELECT i, repeat('x', 1000) FROM generate_series(1, 300) i");
+            connection.setAutoCommit(false);
+            long bytes = ResultByteEstimator.estimateRow(List.of("300", "x".repeat(1000))) * 300;
+            var capture = capture(new DataChangePolicy(500, true), bytes * 3 / 2,
+                    DataChangeOrigin.Kind.QUERY_REQUEST, List.of(), List.of(), List.of());
+            assertThat(capture.run(connection, sql("UPDATE base SET note = NULL"), 0)).isEqualTo(300);
+            capture.commit(connection);
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.RECORDED);
+        }
+    }
+
+    /** On its keys it would change the child's row as well, which its own WHERE does not allow. */
+    @Test
+    void aStatementOnAnInheritedTableDoesNotRunOnItsKeys() throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            var update = sql("UPDATE base SET n = n + 1 WHERE id IN (SELECT id FROM base) AND n = ?", 10);
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded()).isEqualTo(new UnrecordedDataChange(0, "base",
+                    DataChangeOperation.UPDATE, 1, DataChangeUnrecordedReason.UNSTABLE_ROWS));
+            assertThat(count(connection, "ONLY base WHERE n = 11")).isEqualTo(1);
+            assertThat(count(connection, "derived_base WHERE n = 20")).isEqualTo(1);
+        }
+    }
+
+    /** The trigger skips the row that was read, so one row is changed on the keys: the wrong one. */
+    @Test
+    void anEqualCountDoesNotLetAnInheritedRowBeChangedInPlaceOfTheOneRead() throws SQLException {
+        try (var connection = connectWithSharedId()) {
+            execute(connection, """
+                    CREATE OR REPLACE FUNCTION skip_row() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN RETURN NULL; END $$""",
+                    "CREATE TRIGGER skip_row BEFORE UPDATE ON base FOR EACH ROW EXECUTE FUNCTION skip_row()");
+            connection.commit();
+            var update = sql("UPDATE base SET n = n + 1 WHERE id IN (SELECT id FROM base) AND n = ?", 10);
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isZero();
+            capture.commit(connection);
+            assertThat(recorder.prepared).isEmpty();
+            assertThat(count(connection, "derived_base WHERE n = 20")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void theKeyOfAPartitionedTableCoversItsPartitions() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS parted",
+                    "CREATE TABLE parted (id INT PRIMARY KEY, n INT) PARTITION BY LIST (id)",
+                    "CREATE TABLE parted_one PARTITION OF parted FOR VALUES IN (1)",
+                    "CREATE TABLE parted_two PARTITION OF parted FOR VALUES IN (2)",
+                    "INSERT INTO parted VALUES (1, 10), (2, 20)");
+            connection.setAutoCommit(false);
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE parted SET n = n + 1 WHERE id IN (SELECT 1 FROM parted)"), 0))
+                    .isEqualTo(1);
+            capture.commit(connection);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "10"), List.of("1", "11"), 1));
+        }
+    }
+
+    /** Added with ONLY, it stays invalid until each partition has one, and two rows can share it. */
+    @Test
+    void aKeyThatThePartitionsDoNotHaveIsNotUsed() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS parted",
+                    "CREATE TABLE parted (id INT NOT NULL, n INT) PARTITION BY LIST (id)",
+                    "CREATE TABLE parted_one PARTITION OF parted FOR VALUES IN (1)",
+                    "ALTER TABLE ONLY parted ADD PRIMARY KEY (id)",
+                    "INSERT INTO parted VALUES (1, 10), (1, 20)");
+            connection.setAutoCommit(false);
+            assertThatThrownBy(() -> capture(10, true).run(connection,
+                    sql("UPDATE parted SET n = n + 1 WHERE id IN (SELECT 1 FROM parted) AND n = 10"), 0))
+                    .hasMessage("error.data_change.unstable_rows");
+            connection.rollback();
+
+            var capture = capture(10, true);
+            assertThat(capture.run(connection, sql("UPDATE parted SET n = n + 1 WHERE n = 10"), 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.NO_PRIMARY_KEY);
+            assertThat(recorded().rows()).containsExactly(row(List.of("1", "10"), null));
+        }
+    }
+
+    /** The server has rolled the whole transaction back by then, and the savepoint with it. */
+    @ParameterizedTest
+    @EnumSource(names = {"MYSQL", "MARIADB"})
+    void aDeadlockInAReadIsReportedAsOne(DbType type) throws Exception {
+        try (var connection = connectWithGroups(type, null, 200); var other = connect(type);
+             var sessions = Executors.newVirtualThreadPerTaskExecutor()) {
+            other.setAutoCommit(false);
+            var capture = capture(300, false);
+            capture.run(connection, sql("UPDATE grouped SET n = 1 WHERE id = 1"), 0);
+            // It has changed more, so the server gives up the other transaction.
+            execute(other, "UPDATE grouped SET n = 2 WHERE id > 100");
+            var waiting = sessions.submit(() -> {
+                execute(other, "UPDATE grouped SET n = 2 WHERE id = 1");
+                return null;
+            });
+            awaitLockWait(type);
+
+            assertThatThrownBy(() -> capture.run(connection, sql("UPDATE grouped SET n = 1 WHERE id = 150"), 1))
+                    .isInstanceOfSatisfying(SQLException.class, ex -> {
+                        assertThat(ex.getErrorCode()).isEqualTo(1213);
+                        assertThat(ex.getSuppressed()).as("the rollback that failed").hasSize(1);
+                    });
+            waiting.get();
+            other.rollback();
+            connection.rollback();
+            assertThat(count(connection, "grouped WHERE n = 0")).isEqualTo(200);
+        }
+    }
+
+    private void awaitLockWait(DbType type) throws Exception {
+        try (var watcher = connect(type)) {
+            for (int i = 0; i < 200; i++) {
+                if (count(watcher, "information_schema.processlist WHERE info LIKE 'UPDATE grouped%' "
+                        + "AND time > 0") > 0) {
+                    return;
+                }
+                Thread.sleep(50);
+            }
+        }
+        throw new AssertionError("The other session is not waiting");
+    }
+
+    @Test
+    void aRowNewerThanTheSnapshotIsReportedAsOne() throws SQLException {
+        try (var connection = connectWithUsers(DbType.MARIADB); var other = connect(DbType.MARIADB)) {
+            refuseRowsNewerThanTheSnapshot(DbType.MARIADB, connection);
+            count(connection, "users");
+            execute(other, "UPDATE users SET age = 99 WHERE id = 2");
+
+            assertThatThrownBy(() -> capture(10, false)
+                    .run(connection, sql("UPDATE users SET age = 1 WHERE id = 2"), 0))
+                    .isInstanceOfSatisfying(SQLException.class,
+                            ex -> assertThat(ex.getErrorCode()).isEqualTo(1020));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
+    void theTableKeepsItsDefinitionBetweenTheLookupsAndTheRead(DbType type) throws SQLException {
+        try (var connection = connectWithUsers(type); var other = connect(type)) {
+            execute(other, type == DbType.POSTGRESQL ? "SET lock_timeout = '500ms'"
+                    : "SET SESSION lock_wait_timeout = 1");
+            var refused = new ArrayList<SQLException>();
+            var capture = capture(10, true);
+            capture.run(onPrepare(connection, prepared -> {
+                if (readsRows(prepared)) {
+                    try {
+                        execute(other, "ALTER TABLE users ADD COLUMN extra INT");
+                    } catch (SQLException ex) {
+                        refused.add(ex);
+                    }
+                }
+            }), sql("UPDATE users SET age = 1 WHERE id = 1"), 0);
+            capture.commit(connection);
+
+            assertThat(refused).hasSize(1);
+            assertThat(recorded().columns()).hasSize(3);
         }
     }
 
@@ -542,17 +1585,23 @@ class DataChangeCaptureIntegrationTest {
         return connection;
     }
 
+    /** The first read: not the one before it, which only asks for the columns, nor the one by key. */
+    private static boolean readsRows(String prepared) {
+        return prepared.contains("* FROM ") && prepared.contains(" FOR ")
+                && !prepared.contains("WHERE FALSE") && !prepared.contains(" = ?)");
+    }
+
     /** What the read of the rows ends in. */
     private String lockTaken(Connection connection, String statement) throws SQLException {
         var reads = new ArrayList<String>();
         capture(10, true).run(onPrepare(connection, prepared -> {
-            if (prepared.startsWith("SELECT * FROM") && prepared.contains(" FOR ")) {
+            if (readsRows(prepared)) {
                 reads.add(prepared);
             }
         }), sql(statement), 0);
         connection.rollback();
         assertThat(reads).hasSize(1);
-        return reads.getFirst().substring(reads.getFirst().indexOf(" FOR ") + 1);
+        return reads.getFirst().substring(reads.getFirst().lastIndexOf(" FOR ") + 1);
     }
 
     @Test
@@ -768,19 +1817,15 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB"})
-    void aPinnedStatementThatSkipsARowIsUndoneAndRunsAsWritten(DbType type) throws SQLException {
-        try (var connection = connect(type)) {
-            execute(connection, "DROP TABLE IF EXISTS kept", "CREATE TABLE kept (id "
-                    + (type == DbType.POSTGRESQL ? "INT" : "FLOAT") + " PRIMARY KEY, n INT)",
-                    "INSERT INTO kept VALUES (" + (type == DbType.POSTGRESQL ? "1" : "0.1") + ", 0), (2, 0)");
-            if (type == DbType.POSTGRESQL) {
-                execute(connection, """
-                        CREATE OR REPLACE FUNCTION skip_first() RETURNS trigger LANGUAGE plpgsql AS $$
-                        BEGIN IF OLD.id = 1 THEN RETURN NULL; END IF; RETURN NEW; END $$""",
-                        "CREATE TRIGGER skip_first BEFORE UPDATE ON kept FOR EACH ROW EXECUTE FUNCTION skip_first()");
-            }
+    @Test
+    void aPinnedStatementThatSkipsARowIsUndoneAndRunsAsWritten() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS kept", "CREATE TABLE kept (id INT PRIMARY KEY, n INT)",
+                    "INSERT INTO kept VALUES (1, 0), (2, 0)",
+                    """
+                    CREATE OR REPLACE FUNCTION skip_first() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN IF OLD.id = 1 THEN RETURN NULL; END IF; RETURN NEW; END $$""",
+                    "CREATE TRIGGER skip_first BEFORE UPDATE ON kept FOR EACH ROW EXECUTE FUNCTION skip_first()");
             connection.setAutoCommit(false);
             var update = "UPDATE kept SET n = n + 1 WHERE id IN (SELECT id FROM (SELECT id FROM kept) k)";
             assertThatThrownBy(() -> capture(10, true).run(connection, sql(update), 0))
@@ -788,10 +1833,9 @@ class DataChangeCaptureIntegrationTest {
             connection.rollback();
 
             var capture = capture(10, false);
-            long affected = capture.run(connection, sql(update), 0);
+            assertThat(capture.run(connection, sql(update), 0)).isEqualTo(1);
             capture.commit(connection);
-            assertThat(affected).isEqualTo(type == DbType.POSTGRESQL ? 1 : 2);
-            assertThat(count(connection, "kept WHERE n = 1")).isEqualTo(affected);
+            assertThat(count(connection, "kept WHERE n = 1")).isEqualTo(1);
             assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
         }
     }

@@ -36,6 +36,7 @@ import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { useDefaultView } from '@/hooks/useSavedViews';
 import { adminErrorMessage, apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from '@/utils/auditCatalog';
 import { createdSortColumn, onCreatedSort } from '@/utils/createdSort';
 import { fmtDate, timeAgo } from '@/utils/dateFormat';
 import {
@@ -53,93 +54,10 @@ import { downloadBlob } from '@/utils/downloadBlob';
 
 const PAGE_SIZE = 20;
 
-const RESOURCE_TYPES = [
-  'query_request',
-  'datasource',
-  'user',
-  'permission',
-  'review_plan',
-  'notification_channel',
-  'audit_sink',
-  'api_connector',
-  'deployment_pipeline',
-  'deployment_request',
-  'break_glass_event',
-  'service_account',
-];
-
-const ACTIONS = [
-  'QUERY_SUBMITTED',
-  'QUERY_AI_ANALYZED',
-  'QUERY_AI_FAILED',
-  'QUERY_REVIEW_REQUESTED',
-  'QUERY_APPROVED',
-  'QUERY_REJECTED',
-  'QUERY_EXECUTED',
-  'QUERY_FAILED',
-  'QUERY_CANCELLED',
-  'QUERY_REVIEW_NUDGED',
-  'DATASOURCE_CREATED',
-  'DATASOURCE_UPDATED',
-  'PERMISSION_GRANTED',
-  'PERMISSION_REVOKED',
-  'PERMISSION_GROUP_GRANTED',
-  'PERMISSION_GROUP_REVOKED',
-  'REVIEW_PLAN_CREATED',
-  'REVIEW_PLAN_UPDATED',
-  'REVIEW_PLAN_DELETED',
-  'USER_LOGIN',
-  'USER_LOGIN_FAILED',
-  'USER_CREATED',
-  'USER_DEACTIVATED',
-  'RESULT_EXPORTED',
-  'EXPORT_POLICY_CREATED',
-  'EXPORT_POLICY_UPDATED',
-  'EXPORT_POLICY_DELETED',
-  'ROW_LIMIT_POLICY_CREATED',
-  'ROW_LIMIT_POLICY_UPDATED',
-  'ROW_LIMIT_POLICY_DELETED',
-  'DATA_BUDGET_CREATED',
-  'DATA_BUDGET_UPDATED',
-  'DATA_BUDGET_DELETED',
-  'QUERY_DATA_BUDGET_ENFORCED',
-  'AUDIT_SINK_CREATED',
-  'AUDIT_SINK_UPDATED',
-  'AUDIT_SINK_DELETED',
-  // #695 — deployment governance lifecycle (epic AF-682).
-  'DEPLOYMENT_SUBMITTED',
-  'DEPLOYMENT_APPROVED',
-  'DEPLOYMENT_REJECTED',
-  'DEPLOYMENT_TIMED_OUT',
-  'DEPLOYMENT_REVIEW_ESCALATED',
-  'DEPLOYMENT_REVIEW_NUDGED',
-  'DEPLOYMENT_CANCELLED',
-  'DEPLOYMENT_EXECUTED',
-  'DEPLOYMENT_LINKED_QUERY_FAILED',
-  'DEPLOYMENT_OUTCOME_REPORTED',
-  'DEPLOYMENT_VERIFICATION_FAILED',
-  'DEPLOYMENT_BREAK_GLASS_EXECUTED',
-  'DEPLOYMENT_BREAK_GLASS_REVIEWED',
-  'DEPLOYMENT_ROLLBACK_REVIEWED',
-  'API_REQUEST_REVIEW_NUDGED',
-  'API_BREAK_GLASS_REVIEWED',
-  'ACCESS_SIMULATION_RUN',
-  'PRIVILEGED_ACCESS_REPORT_VIEWED',
-  'EFFECTIVE_PERMISSION_VIEWED',
-  'SERVICE_ACCOUNT_CREATED',
-  'SERVICE_ACCOUNT_UPDATED',
-  'SERVICE_ACCOUNT_DEACTIVATED',
-  'SERVICE_ACCOUNT_KEY_ISSUED',
-  'SERVICE_ACCOUNT_KEY_ROTATED',
-  'SERVICE_ACCOUNT_KEY_REVOKED',
-  'SERVICE_ACCOUNT_DELEGATION_GRANTED',
-  'SERVICE_ACCOUNT_DELEGATION_REVOKED',
-];
-
 // A service account's Activity tab opens ?actor_id=<agent> (#875): keep these names.
 const URL_PARAMS = {
-  action: enumParam(ACTIONS),
-  resource_type: enumParam(RESOURCE_TYPES),
+  action: enumParam(AUDIT_ACTIONS),
+  resource_type: enumParam(AUDIT_RESOURCE_TYPES),
   actor_id: uuidParam(),
   on_behalf_of_user_id: uuidParam(),
   application_name: textParam(),
@@ -416,10 +334,12 @@ export function AuditLogPage() {
           value={values.action ?? 'all'}
           onChange={(v) => set({ action: v === 'all' ? null : v })}
           className="u-w-md"
+          // Wide enough for the longest action, SCHEMA_CHANGE_PROMOTION_PARTIALLY_APPLIED.
+          popupMatchSelectWidth={400}
           showSearch={{ optionFilterProp: 'label' }}
           options={[
             { value: 'all', label: t('admin.audit.filter_all_actions') },
-            ...ACTIONS.map((a) => ({ value: a, label: a })),
+            ...AUDIT_ACTIONS.map((a) => ({ value: a, label: a })),
           ]}
         />
         <Select
@@ -427,10 +347,12 @@ export function AuditLogPage() {
           value={values.resource_type ?? 'all'}
           onChange={(v) => set({ resource_type: v === 'all' ? null : v })}
           className="u-w-md"
+          // Wide enough for the longest type, deployment_rollback_review.
+          popupMatchSelectWidth={240}
           showSearch={{ optionFilterProp: 'label' }}
           options={[
             { value: 'all', label: t('admin.audit.filter_all_resources') },
-            ...RESOURCE_TYPES.map((r) => ({ value: r, label: r })),
+            ...AUDIT_RESOURCE_TYPES.map((r) => ({ value: r, label: r })),
           ]}
         />
         <FilterInput

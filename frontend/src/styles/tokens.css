@@ -80,12 +80,14 @@
 
   --border: #e7e7ea;
   --border-strong: #d4d4d8;
+  /* The outline of a form control: at least 3:1 (WCAG 1.4.11). Cards and dividers use --border. */
+  --border-control: #8b8b94;
   --border-focus: #255ce8;
 
   --fg: #18181b;
   --fg-muted: #52525b;
   --fg-subtle: #5f5f69;
-  --fg-faint: #71717a;
+  --fg-faint: #696972;
   --fg-inverse: #fafafa;
 
   --accent: #255ce8;
@@ -96,17 +98,17 @@
   --accent-bg-hover: #dfecff;
   --accent-border: #b6d2ff;
 
-  --risk-low: #15803d;
+  --risk-low: #147a3a;
   --risk-low-bg: #f0fdf4;
   --risk-low-border: #bbf7d0;
   --risk-low-text: #14532d;
 
-  --risk-med: #b45309;
+  --risk-med: #a94e08;
   --risk-med-bg: #fffbeb;
   --risk-med-border: #fde68a;
   --risk-med-text: #78350f;
 
-  --risk-high: #c2410c;
+  --risk-high: #ba3e0c;
   --risk-high-bg: #fff7ed;
   --risk-high-border: #fed7aa;
   --risk-high-text: #7c2d12;
@@ -121,7 +123,7 @@
   --status-info-border: #c7dbff;
   --status-info-text: #1e3a8a;
 
-  --status-warn: #b45309;
+  --status-warn: #a94e08;
   --status-warn-bg: #fffbeb;
   --status-warn-border: #fde68a;
   --status-warn-text: #78350f;
@@ -137,11 +139,11 @@
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.1);
 
   --sql-keyword: #7c3aed;
-  --sql-string: #16a34a;
-  --sql-number: #ea580c;
-  --sql-comment: #71717a;
+  --sql-string: #15803d;
+  --sql-number: #c2410c;
+  --sql-comment: #696972;
   --sql-fn: #2563eb;
-  --sql-table: #db2777;
+  --sql-table: #be185d;
   --sql-op: #52525b;
 }
 
@@ -161,6 +163,7 @@
 
   --border: #232328;
   --border-strong: #2e2e35;
+  --border-control: #66666f;
   --border-focus: #74acff;
 
   --fg: #fafafa;

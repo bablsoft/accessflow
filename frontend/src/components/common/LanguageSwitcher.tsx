@@ -78,7 +78,7 @@ export function LanguageSwitcher({ mode = 'authenticated' }: LanguageSwitcherPro
       <button
         type="button"
         className="af-language-switcher"
-        aria-label={t('common.language')}
+        aria-label={t('common.language_current', { language: current })}
         title={current}
       >
         <GlobalOutlined />

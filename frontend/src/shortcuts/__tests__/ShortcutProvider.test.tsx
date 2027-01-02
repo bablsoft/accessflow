@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
+import { usePreferencesStore } from '@/store/preferencesStore';
 import type { ShortcutId } from '../definitions';
 import type { ShortcutHandler } from '../shortcutStore';
 import { ShortcutProvider } from '../ShortcutProvider';
@@ -29,6 +30,7 @@ function addModal() {
 
 afterEach(() => {
   vi.useRealTimers();
+  usePreferencesStore.setState({ characterShortcuts: true });
   document.querySelectorAll('.ant-modal-wrap').forEach((el) => el.remove());
 });
 
@@ -65,6 +67,33 @@ describe('ShortcutProvider', () => {
     }
     expect(next).toHaveBeenCalledTimes(2);
     expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves every single-character key alone once they are switched off (#1513)', () => {
+    const character = vi.fn();
+    const other = vi.fn();
+    render(
+      <ShortcutProvider>
+        <Use id="review.approve" run={character} />
+        <Use id="help.shortcuts" run={character} />
+        <Use id="palette.open_slash" run={character} />
+        <Use id="nav.queries" run={character} />
+        <Use id="review.next" run={other} />
+        <Use id="review.open" run={other} />
+        <Use id="editor.submit" run={other} />
+      </ShortcutProvider>,
+    );
+    usePreferencesStore.setState({ characterShortcuts: false });
+    for (const key of ['a', 'A', '?', '/', 'j', 'g', 'q']) expect(press(key), key).toBe(false);
+    expect(character).not.toHaveBeenCalled();
+    expect(other).not.toHaveBeenCalled();
+    expect(press('ArrowDown')).toBe(true);
+    expect(press('Enter')).toBe(true);
+    expect(press('Enter', { ctrlKey: true })).toBe(true);
+    expect(other).toHaveBeenCalledTimes(3);
+
+    usePreferencesStore.setState({ characterShortcuts: true });
+    expect(press('a')).toBe(true);
   });
 
   it('ignores plain keys, but not chords, while typing', () => {

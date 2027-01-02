@@ -29,6 +29,7 @@ import {
   type RoleSummary,
 } from '../helpers/datasources';
 import { login } from '../helpers/login';
+import { notificationBell } from '../helpers/ui';
 
 const ADMIN_EMAIL = 'e2e@accessflow.test';
 const ADMIN_PASSWORD = 'E2ePassword!123';
@@ -137,7 +138,7 @@ test.describe.serial('notification bell — delete all (#611)', () => {
 
     await login(page, reviewerEmail, REVIEWER_PASSWORD);
 
-    const bell = page.getByLabel('Notifications', { exact: true });
+    const bell = notificationBell(page);
     // The badge is the unread count. The inbox is isolated (see beforeAll), so
     // it is exactly the two seeds — not merely "non-zero".
     await expect(page.locator('.ant-badge-count')).toHaveText('2', { timeout: 15_000 });
@@ -171,7 +172,7 @@ test.describe.serial('notification bell — delete all (#611)', () => {
 
     // The clear is durable, not just an optimistic cache edit.
     await page.reload();
-    await page.getByLabel('Notifications', { exact: true }).click();
+    await notificationBell(page).click();
     await expect(page.getByText('No notifications yet.')).toBeVisible({ timeout: 15_000 });
   });
 });
@@ -222,7 +223,7 @@ test.describe('notification bell — behavioural anomaly entry (AF-383)', () => 
     });
 
     await login(page);
-    await page.getByLabel('Notifications', { exact: true }).click();
+    await notificationBell(page).click();
 
     const rows = page.locator('.af-notif-row');
     await expect(rows).toHaveCount(1, { timeout: 15_000 });
@@ -334,7 +335,7 @@ test.describe('notification bell — entries raised through the API', () => {
       adminAccessToken,
       (n) => n.event_type === 'BREAK_GLASS_EXECUTED' && n.payload.datasource === datasource.name,
     );
-    await page.getByLabel('Notifications', { exact: true }).click();
+    await notificationBell(page).click();
 
     const row = page.locator('.af-notif-row').filter({ hasText: datasource.name });
     await expect(row).toHaveCount(1, { timeout: 15_000 });
@@ -391,7 +392,7 @@ test.describe('notification bell — entries raised through the API', () => {
     );
 
     await login(page, reviewer.email, REVIEWER_PASSWORD);
-    await page.getByLabel('Notifications', { exact: true }).click();
+    await notificationBell(page).click();
 
     // The inbox is this reviewer's alone, so the campaign row is the only one in it.
     const rows = page.locator('.af-notif-row');
@@ -442,7 +443,7 @@ test.describe('notification bell — entries raised through the API', () => {
     );
 
     await login(page, submitter.email, SUBMITTER_PASSWORD);
-    await page.getByLabel('Notifications', { exact: true }).click();
+    await notificationBell(page).click();
 
     const rows = page.locator('.af-notif-row');
     await expect(rows).toHaveCount(1, { timeout: 15_000 });
@@ -517,7 +518,7 @@ test.describe('notification bell — keyboard', () => {
     });
 
     await login(page);
-    const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+    const bell = notificationBell(page);
     const rows = page.locator('.af-notif-row');
     const executed = page.getByRole('button', {
       name: /A recurring query run completed on billing-prod/,
@@ -543,12 +544,11 @@ test.describe('notification bell — keyboard', () => {
     const deleteAll = page.locator('.af-notif-actions > button', { hasText: 'Delete all' });
     await expect(deleteAll).toBeFocused();
 
-    // The confirmation opens right after its button: Cancel is the next stop, and cancelling
-    // returns the focus to "Delete all" with the panel still open.
+    // The confirmation takes the focus to its Cancel button, and cancelling returns it to
+    // "Delete all" with the panel still open.
     await page.keyboard.press('Enter');
     const confirmation = page.locator('.ant-popconfirm');
     await expect(confirmation).toBeVisible();
-    await page.keyboard.press('Tab');
     await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(confirmation).toBeHidden();
@@ -590,10 +590,12 @@ test.describe('notification bell — keyboard', () => {
       timeout: 15_000,
     });
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
-    await expect(bell).toBeFocused();
+    // Opening a row goes to another page, and the focus goes with it (#1513).
+    await expect(page.locator('#main-content')).toBeFocused();
 
     // Space opens a row as well. Tabbing back out past the bell would have closed the panel;
     // Shift+Tab from the first control returns to the bell and leaves it open.
+    await bell.focus();
     await page.keyboard.press('Enter');
     await expect(bell).toHaveAttribute('aria-expanded', 'true');
     await expect(rows.first()).toBeVisible();

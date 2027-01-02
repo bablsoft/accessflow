@@ -93,11 +93,6 @@ describe('queryReplayErrorMessage', () => {
     const msg = queryReplayErrorMessage(axiosError(422, { error: 'REPLAY_SCHEMA_INCOMPATIBLE' }));
     expect(msg).toMatch(/not compatible/i);
   });
-
-  it('returns a generic message for non-axios errors', () => {
-    const msg = queryReplayErrorMessage(new Error('boom'));
-    expect(msg).toBe('boom');
-  });
 });
 
 describe('auditSinkErrorMessage (#628)', () => {
@@ -147,10 +142,9 @@ describe('auditSinkErrorMessage (#628)', () => {
     expect(msg).toMatch(/test/i);
   });
 
-  it('falls through to detail, title, and generic fallback', () => {
+  it('falls through to detail, then title', () => {
     expect(auditSinkErrorMessage(axiosError(500, { detail: 'boom detail' }))).toBe('boom detail');
-    expect(auditSinkErrorMessage(axiosError(500, { title: 'Server Error' }))).toBe('Server Error');
-    expect(auditSinkErrorMessage(new Error('plain boom'))).toBe('plain boom');
+    expect(auditSinkErrorMessage(axiosError(400, { title: 'Server Error' }))).toBe('Server Error');
   });
 });
 
@@ -267,11 +261,6 @@ describe('serviceAccountErrorMessage (#875)', () => {
       'Bad Request',
     );
   });
-
-  it('falls back to the generic message for unknown errors', () => {
-    expect(serviceAccountErrorMessage({})).toMatch(/service account/i);
-    expect(serviceAccountErrorMessage(new Error('boom'))).toBe('boom');
-  });
 });
 
 describe('decisionHookErrorMessage (#945)', () => {
@@ -307,11 +296,6 @@ describe('decisionHookErrorMessage (#945)', () => {
       'Bad Request',
     );
   });
-
-  it('falls back to the generic message for unknown errors', () => {
-    expect(decisionHookErrorMessage({})).toMatch(/decision hook/i);
-    expect(decisionHookErrorMessage(new Error('boom'))).toBe('boom');
-  });
 });
 
 describe('apiReplayErrorMessage', () => {
@@ -337,14 +321,8 @@ describe('apiReplayErrorMessage', () => {
     expect(msg).toBe('path is too long');
   });
 
-  it('falls back to the title, then the axios message', () => {
-    expect(apiReplayErrorMessage(axiosError(500, { title: 'Server error' }))).toBe('Server error');
-    expect(apiReplayErrorMessage(axiosError(500, {}))).toBe('Request failed');
-  });
-
-  it('uses the error message, then the generic message, for non-axios errors', () => {
-    expect(apiReplayErrorMessage(new Error('boom'))).toBe('boom');
-    expect(apiReplayErrorMessage('nope')).toMatch(/could not replay the api request/i);
+  it('falls back to the title', () => {
+    expect(apiReplayErrorMessage(axiosError(400, { title: 'Bad Request' }))).toBe('Bad Request');
   });
 });
 

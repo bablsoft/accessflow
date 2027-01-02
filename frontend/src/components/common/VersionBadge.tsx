@@ -46,7 +46,7 @@ export function VersionBadge() {
         href={data.changelog_url ?? CHANGELOG_URL}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={label}
+        aria-label={`v${APP_VERSION} · ${label}`}
         className="u-inline-flex u-mt-1"
       >
         <Pill fg={color.fg} bg={color.bg} border={color.border} withDot size="sm">

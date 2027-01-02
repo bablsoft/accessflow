@@ -6,7 +6,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Switch,
@@ -30,6 +29,7 @@ import { deploymentVersionKeys } from '@/api/deploymentVersions';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { nextSortOrder } from './environmentLadder';
 import { listReviewPlans, reviewPlanKeys } from '@/api/reviewPlans';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { apiErrorMessage } from '@/utils/apiErrors';
 import { showApiError } from '@/utils/showApiError';
 import {

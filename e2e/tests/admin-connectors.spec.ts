@@ -71,7 +71,7 @@ test.describe.serial('/admin/connectors — connector catalog', () => {
     await page.goto('/admin/connectors');
     await waitForConnectorsReady(page);
 
-    await page.getByRole('searchbox', { name: 'Search connectors' }).fill('click');
+    await page.getByRole('textbox', { name: 'Search connectors' }).fill('click');
     await expect(page.getByText('ClickHouse', { exact: true })).toBeVisible();
     await expect(page.getByText('PostgreSQL', { exact: true })).toHaveCount(0);
   });

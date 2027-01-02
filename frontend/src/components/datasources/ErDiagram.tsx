@@ -6,6 +6,7 @@ import {
   Handle,
   Position,
   ReactFlow,
+  useReactFlow,
   type Node,
   type NodeProps,
   type NodeTypes,
@@ -25,24 +26,40 @@ interface ErDiagramProps {
   helpText?: string;
 }
 
-function TableNode({ id, data }: NodeProps<Node<TableNodeData>>) {
+function TableNode({
+  id,
+  data,
+  height = HEADER_HEIGHT,
+  positionAbsoluteX,
+  positionAbsoluteY,
+}: NodeProps<Node<TableNodeData>>) {
   const isSelected = data.selectedNodeId === id;
+  const { getZoom, setCenter } = useReactFlow();
   return (
     <div
-      onClick={() => data.onSelect(id)}
       className="u-text-xs u-rounded u-bg u-overflow-hidden u-pointer" style={{ width: NODE_WIDTH, border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`, boxShadow: isSelected
           ? '0 0 0 2px var(--accent-bg-hover)'
           : '0 1px 2px rgba(0,0,0,0.04)' }}
     >
       <Handle type="target" position={Position.Left} style={{ background: 'var(--border)' }} />
       <Handle type="source" position={Position.Right} style={{ background: 'var(--border)' }} />
-      <div
-        className="u-fw-600 u-mono u-text-xs u-py-2 u-px-3 u-bg-sunken u-border-b u-nowrap u-overflow-hidden u-ellipsis"
+      {/* No handler of its own: its click reaches `onNodeClick`, as one anywhere on the table does. */}
+      <button
+        type="button"
+        aria-pressed={isSelected}
+        onFocus={(event) => {
+          // Tab can reach a table that is outside the visible part of the diagram.
+          if (!event.currentTarget.matches(':focus-visible')) return;
+          void setCenter(positionAbsoluteX + NODE_WIDTH / 2, positionAbsoluteY + height / 2, {
+            zoom: getZoom(),
+          });
+        }}
+        className="af-disclosure u-block u-fw-600 u-mono u-text-xs u-py-2 u-px-3 u-bg-sunken u-border-b u-nowrap u-overflow-hidden u-ellipsis"
         title={`${data.schema}.${data.table}`}
       >
         <span className="muted u-fw-400">{data.schema}.</span>
         {data.table}
-      </div>
+      </button>
       <div style={{ maxHeight: MAX_NODE_HEIGHT - HEADER_HEIGHT, overflowY: 'auto' }}>
         {data.columns.map((c) => (
           <div
@@ -82,7 +99,7 @@ export function ErDiagram({ schemas, helpText }: ErDiagramProps) {
   );
 
   const { nodes, edges } = useMemo(
-    () => buildLayout(schemas, selectedNodeId, setSelectedNodeId, pkLabel, fkLabelTemplate),
+    () => buildLayout(schemas, selectedNodeId, pkLabel, fkLabelTemplate),
     [schemas, selectedNodeId, pkLabel, fkLabelTemplate],
   );
 
@@ -96,10 +113,15 @@ export function ErDiagram({ schemas, helpText }: ErDiagramProps) {
         nodeTypes={nodeTypes}
         nodesDraggable={false}
         nodesConnectable={false}
+        // The button in each table takes the focus; the node around it would be a second stop.
+        nodesFocusable={false}
         edgesFocusable={false}
         elementsSelectable
         fitView
         proOptions={{ hideAttribution: true }}
+        onNodeClick={(_, node) =>
+          setSelectedNodeId((current) => (current === node.id ? null : node.id))
+        }
         onPaneClick={() => setSelectedNodeId(null)}
       >
         <Background gap={16} />

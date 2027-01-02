@@ -113,6 +113,21 @@ test.describe('datasource ER diagram tab', () => {
       timeout: 15_000,
     });
 
+    // #1513: Tab walks the tables, and brings one that is outside the diagram into view.
+    const tables = page.locator('.react-flow__node button');
+    await tables.first().focus();
+    for (let i = 1; i < Math.min(await tables.count(), 6); i += 1) {
+      await page.keyboard.press('Tab');
+      // A long list of columns scrolls, so it is a stop of its own after the table's name.
+      if (!(await tables.nth(i).evaluate((el) => el === document.activeElement))) {
+        await page.keyboard.press('Tab');
+      }
+      await expect(tables.nth(i)).toBeFocused();
+      await expect(tables.nth(i)).toBeInViewport();
+    }
+    await page.keyboard.press('Space');
+    await expect(page.locator('.react-flow__node button[aria-pressed="true"]')).toBeFocused();
+
     // Empty-state guard — if backend FK introspection silently fails, the
     // tab falls back to EmptyState with this title. Assert it is absent so
     // a regression in the introspection wire-through is loud.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Form, Modal, Popconfirm, Select, Skeleton, Space, Tag } from 'antd';
+import { App, Button, Form, Modal, Select, Skeleton, Space, Tag } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/Det
 import { LoadError } from '@/components/common/LoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { EmptyState } from '@/components/common/EmptyState';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   addGroupMember,
   getGroup,
@@ -164,6 +165,7 @@ export function GroupDetailPage() {
     <>
       <PageHeader
         docsAnchor="cfg-groups"
+        documentTitle={groupQuery.data?.name ?? t('admin.groups.title')}
         title={
           groupQuery.data?.default_for_new_users ? (
             <span className="u-inline-flex u-items-center u-gap-3">

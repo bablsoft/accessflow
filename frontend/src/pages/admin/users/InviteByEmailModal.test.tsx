@@ -218,7 +218,7 @@ describe('InviteByEmailModal', () => {
   });
 
   it('has words for a group list that fails without a reason', async () => {
-    listAllGroups.mockRejectedValue(Object.assign(refusal(500, {}), { message: '' }));
+    listAllGroups.mockRejectedValue(refusal(400, {}));
     open();
     expect(
       await screen.findByText(/could not be loaded.*Could not complete the request/),

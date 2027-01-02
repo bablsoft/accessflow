@@ -91,6 +91,11 @@ test.describe.serial('attestation campaigns (AF-384)', () => {
       the same commit set.
 - [ ] A new route, auth path, or user-driven mutation → add a spec, or state in the PR description
       why it isn't worth covering. The default is "add a spec".
+- [ ] A button selector for the page's content is scoped to `#main-content` when the signed-in user's
+      name or email could contain the same word: the user menu is named after the user.
+- [ ] A new route or dialog → add a row to `SCREENS` in `e2e/tests/a11y.spec.ts`, which scans it with
+      axe in both themes. Fix what it finds; the exclusion policy is in `e2e/README.md` →
+      "Accessibility checks".
 
 ## Anti-patterns
 

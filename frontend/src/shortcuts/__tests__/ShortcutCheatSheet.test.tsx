@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { usePreferencesStore } from '@/store/preferencesStore';
 import type { ShortcutId } from '../definitions';
 import { ShortcutCheatSheet } from '../ShortcutCheatSheet';
 import { ShortcutProvider } from '../ShortcutProvider';
@@ -26,6 +27,8 @@ const show = (children?: ReactNode) =>
 const rowOf = (label: string) => screen.getByText(label).closest('div') as HTMLElement;
 
 describe('ShortcutCheatSheet', () => {
+  afterEach(() => usePreferencesStore.setState({ characterShortcuts: true }));
+
   it('opens on ? and closes on Escape', async () => {
     show();
     expect(screen.queryByText('Keyboard shortcuts')).toBeNull();
@@ -47,5 +50,23 @@ describe('ShortcutCheatSheet', () => {
     expect(screen.queryByText('Go to datasources')).toBeNull();
     expect(screen.queryByText('Approve')).toBeNull();
     expect(screen.queryByText('Query editor')).toBeNull();
+  });
+
+  it('turns the single-key shortcuts off, and then lists only the keys that still work', async () => {
+    show(<><Use id="nav.queries" /><Use id="review.next" /><Use id="review.approve" /><Use id="palette.open" /></>);
+    fireEvent.keyDown(window, { key: '?' });
+    const toggle = await screen.findByRole('switch', { name: 'Single-key shortcuts' });
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/speech input/);
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(usePreferencesStore.getState().characterShortcuts).toBe(false);
+    expect(rowOf('Next request')).toHaveTextContent(/↓$/);
+    expect(rowOf('Next request')).not.toHaveTextContent('or');
+    expect(screen.getByText('Open or close search')).toBeInTheDocument();
+    for (const gone of ['Approve', 'Show this list', 'Go to the query history']) {
+      expect(screen.queryByText(gone)).toBeNull();
+    }
   });
 });

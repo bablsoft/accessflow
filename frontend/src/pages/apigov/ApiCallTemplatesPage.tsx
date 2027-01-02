@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Popconfirm, Segmented, Select, Tag } from 'antd';
+import { App, Button, Segmented, Select, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { DataTable, FilterBar, Page, PageBody, StatusTag } from '@/components/la
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { PageHeader } from '@/components/common/PageHeader';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   ApiCallTemplateDetailDrawer,
   type ApiCallTemplateDrawerTab,
@@ -151,7 +152,7 @@ export default function ApiCallTemplatesPage() {
       width: 260,
       render: (_v, row) => (
         // React bubbles a click inside the confirmation popup up to the row, which would open it.
-        <span className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
+        <span role="presentation" className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
           <Button
             size="small"
             type="primary"

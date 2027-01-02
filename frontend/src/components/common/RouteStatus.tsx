@@ -5,11 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useOpenCommandPalette } from '@/components/command/CommandPaletteContext';
 import { Page, PageBody } from '@/components/layout';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuthStore } from '@/store/authStore';
 import { homePathForUser } from '@/utils/homePath';
 import { EmptyState } from './EmptyState';
 
-function RouteStatusPage({ children }: { children: ReactNode }) {
+function RouteStatusPage({ title, children }: { title: string; children: ReactNode }) {
+  useDocumentTitle(title);
   return (
     <Page>
       <PageBody width="reading">
@@ -39,7 +41,7 @@ export function NotFoundPage() {
   const { t } = useTranslation();
   const openSearch = useOpenCommandPalette();
   return (
-    <RouteStatusPage>
+    <RouteStatusPage title={t('route_status.not_found.title')}>
       <EmptyState
         titleAs="h1"
         icon={<FileSearchOutlined />}
@@ -66,7 +68,7 @@ export function ForbiddenPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   return (
-    <RouteStatusPage>
+    <RouteStatusPage title={t('route_status.forbidden.title')}>
       <EmptyState
         titleAs="h1"
         icon={<LockOutlined />}

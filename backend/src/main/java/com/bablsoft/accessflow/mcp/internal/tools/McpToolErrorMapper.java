@@ -18,6 +18,7 @@ import com.bablsoft.accessflow.core.api.TableNotFoundException;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.mcp.internal.tools.dto.McpToolError;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException;
 import com.bablsoft.accessflow.proxy.api.DatasourcePoolException;
 import com.bablsoft.accessflow.proxy.api.QueryConcurrencyLimitExceededException;
 import com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException;
@@ -96,6 +97,8 @@ public class McpToolErrorMapper {
             case QueryConcurrencyLimitExceededException ex -> invalidState(ex);
             case DataBudgetExhaustedException ex -> invalidState(ex);
             case SqlParsingException ex ->
+                    written(McpToolError.VALIDATION_FAILED, ex, "error.mcp.validation_failed");
+            case DataChangeUnrecordableException ex ->
                     written(McpToolError.VALIDATION_FAILED, ex, "error.mcp.validation_failed");
             case UnrewritableRowSecurityException ex ->
                     written(McpToolError.VALIDATION_FAILED, ex, "error.mcp.validation_failed");

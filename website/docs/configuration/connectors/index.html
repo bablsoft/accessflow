@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/configuration/connectors/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/connectors/",
       "image": "https://accessflow.io/og-image.png",
@@ -273,7 +273,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Connectors.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -376,9 +376,9 @@
             if you want to contribute one.
           </p>
           <ol>
-            <li><strong>Install.</strong> Click <em>Install</em> on a connector card. The driver is fetched from the configured Maven repository (<code>ACCESSFLOW_DRIVERS_REPOSITORY_URL</code>), SHA-256-verified, and cached to <code>ACCESSFLOW_DRIVER_CACHE</code>.</li>
+            <li><strong>Install.</strong> Click <em>Install</em> on a connector card. JDBC drivers are fetched from the configured Maven repository (<code>ACCESSFLOW_DRIVERS_REPOSITORY_URL</code>); AccessFlow engines are fetched from this project's GitHub releases. Either way the file is SHA-256-verified and cached to <code>ACCESSFLOW_DRIVER_CACHE</code>. If your network filters outbound traffic, allow <code>github.com</code> and <code>release-assets.githubusercontent.com</code> for the engines. AccessFlow 2.10 and earlier, and 2.11.0-beta.1, download them from <code>bablsoft.github.io</code> instead.</li>
             <li><strong>Use it.</strong> Installed connectors appear in the datasource create wizard. The five core engines are first-class database types; additional engines (e.g. ClickHouse) are created as a <em>Custom</em> datasource backed by the connector — you fill in host / port / database and AccessFlow builds the JDBC URL from the connector's template.</li>
-            <li><strong>Air-gapped.</strong> Pre-seed the driver cache and set <code>ACCESSFLOW_DRIVERS_OFFLINE=true</code>; connectors whose JAR isn't cached then report <em>Unavailable</em>.</li>
+            <li><strong>Air-gapped.</strong> Pre-seed the driver cache and set <code>ACCESSFLOW_DRIVERS_OFFLINE=true</code>; connectors whose JAR isn't cached then report <em>Unavailable</em>. The error message on a failed install names the exact file you need. Engine JARs are on the <a href="https://github.com/bablsoft/accessflow/releases">releases page</a>, one release per engine version. For AccessFlow 2.10 and earlier, and 2.11.0-beta.1, take the file from the <a href="https://github.com/bablsoft/accessflow/releases/tag/engines-archive">engine archive release</a>.</li>
           </ol>
         </section>
 

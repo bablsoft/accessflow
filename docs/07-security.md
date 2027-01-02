@@ -1893,9 +1893,10 @@ asks for confirmation. How it records is in
   every page spends their data budget, which also cuts a page it does not cover in full.
 - **Fail closed.** If the settings cannot be read, the statement does not run. If the record cannot be
   stored, the change is rolled back. `reject_unrecordable` (on by default) refuses what cannot be
-  recorded, upserts, `REPLACE` and `MERGE` included, and so is every change of a table that cannot roll
-  back (MyISAM, for example): it is refused before it runs. When `reject_unrecordable` is off, such a
-  statement runs and leaves an entry with the reason instead of values. On a table that cannot roll
+  recorded, upserts, `REPLACE` and `MERGE` included. What the statement's text already shows is refused
+  at submission, so no reviewer is asked (#1683); the execution checks again. Every change of a table
+  that cannot roll back (MyISAM, for example) is refused too, before it runs. When
+  `reject_unrecordable` is off, a change that cannot be recorded runs and leaves an entry with the reason instead of values. On a table that cannot roll
   back, that entry is lost, and the change is not, if the record cannot be stored. What the ledger never
   looks at (below) leaves no entry at all.
 - **Audit.** `CHANGE_LEDGER_SETTINGS_UPDATED` carries the old and new settings.
@@ -1951,7 +1952,8 @@ asks for confirmation. How it records is in
   (above). Choose `retention_days` with that in mind.
 - Plain `INSERT`, `CALL`, DDL including `TRUNCATE`, rows changed by triggers or cascades, and changes
   made outside AccessFlow.
-- Request groups. With `reject_unrecordable` on, an `UPDATE` or `DELETE` in a group is refused.
+- Request groups. With `reject_unrecordable` on, a group with an `UPDATE` or `DELETE` is refused when it
+  is submitted; in a break-glass group, that member fails when it runs.
 - Every engine other than PostgreSQL, MySQL and MariaDB.
 - The ledger is a record for people, not tamper-evident: rows are not chained like `audit_log`.
 
@@ -2819,9 +2821,9 @@ AccessFlow uses defense-in-depth against injection attacks:
 
 4. **DDL blocked by default** — `can_ddl=false` (the default) prevents CREATE/ALTER/DROP from being executed even if submitted by an ANALYST or REVIEWER.
 
-5. **Row cap enforcement** — `max_rows_per_query` is enforced via JDBC `setMaxRows()`, not by appending LIMIT to the query string. The executor reads one extra row beyond the cap to set a `truncated=true` flag on the result, then discards it.
+5. **Row cap enforcement** — `max_rows_per_query` is enforced via JDBC `setMaxRows()`, not by appending LIMIT to the query string. The executor reads one extra row beyond the cap to set a `truncated=true` flag on the result, then discards it. MariaDB's driver does not pass the cap on to a MySQL server; there reading stops at the cap and the connection is [given up](05-backend.md#streamed-reads) if much is left.
 
-6. **Statement timeout** — `accessflow.proxy.execution.statement-timeout` (default 30s) is applied via `PreparedStatement.setQueryTimeout()`. Driver-level cancellation paths (PostgreSQL SQLState `57014`, MySQL `HY008`/`70100`) are mapped to `QueryExecutionTimeoutException` → HTTP 504, distinct from generic execution failures (HTTP 422). That limit works by asking the server to cancel, so it cannot end a wait for a server that is out of reach: `RoutingDataSourceResolver` also sets a network timeout of the statement timeout plus 30 s before it hands the connection over, after which the connection counts as lost. It is set before the session reset in (8), so it covers the reset, the statement and a dry-run; the reset has the statement timeout as well. It is best effort: a driver that cannot set it still runs the statement.
+6. **Statement timeout** — `accessflow.proxy.execution.statement-timeout` (default 30s) is applied via `PreparedStatement.setQueryTimeout()`. Driver-level cancellation paths (PostgreSQL SQLState `57014`, MySQL `HY008`/`70100`) are mapped to `QueryExecutionTimeoutException` → HTTP 504, distinct from generic execution failures (HTTP 422). So is MySQL's own execution time limit (error 3024), which the [data change ledger](05-backend.md#change-ledger-streaming) uses for its reads on MySQL and MariaDB in place of `setQueryTimeout()`. On a `SELECT` with a MySQL or MariaDB driver, AccessFlow [keeps the limit itself](05-backend.md#streamed-reads) once rows arrive, by aborting the connection and ending its session with `KILL`. The submitted text is not changed for it, and a `MAX_EXECUTION_TIME` hint in that text does not extend the limit. The statement timeout works by asking the server to cancel, so it cannot end a wait for a server that is out of reach: `RoutingDataSourceResolver` also sets a network timeout of the statement timeout plus 30 s before it hands the connection over, after which the connection counts as lost. It is set before the session reset in (8), so it covers the reset, the statement and a dry-run; the reset has the statement timeout as well. It is best effort: a driver that cannot set it still runs the statement.
 
 7. **Read-only connection for SELECT** — `Connection.setReadOnly(true)` is set for `SELECT` queries before execution, as a backstop if a misclassified statement ever reaches the executor (for example a `SELECT` approved before the check in (1) existed). The proxy runs with `autoCommit=true`, and pgjdbc's default `readOnlyMode=transaction` **ignores** `setReadOnly(true)` under autocommit, so every PostgreSQL pool (primary and read replicas, bundled or uploaded driver) is built with the driver property `readOnlyMode=always`: the session is then genuinely read-only and a write on the `SELECT` path fails with SQLSTATE `25006`. Side effects of that: on the `SELECT` path, PostgreSQL also refuses `SELECT … FOR UPDATE / FOR SHARE` and functions that write (`nextval`, `setval`, user functions that modify data). A `jdbc_url_override` that sets its own `readOnlyMode` query parameter wins over the pool property — do not set one. `DefaultQueryExecutorPostgresIntegrationTest` pins the behaviour against a real PostgreSQL. pgjdbc applies it with a separate `SET SESSION CHARACTERISTICS` round trip, so **behind a transaction-mode pooler (PgBouncer `pool_mode=transaction`, RDS Proxy) it is not guaranteed** — the next statement may run on a different server connection; point AccessFlow at the database directly or at a session-mode pool if you rely on this layer. On other engines the read-only flag is only as strong as the driver makes it (MySQL Connector/J propagates it to the server session by default; other drivers may treat it as a hint), so there the parser checks in (1) and (3) are the control.
 

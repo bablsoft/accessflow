@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/layout/useConfirm';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RouteFallback } from '@/components/layout/RouteFallback';
 import { useAuthStore } from '@/store/authStore';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useGovernanceDomains } from '@/hooks/useGovernanceDomains';
 import { usePresetKey } from '@/hooks/usePresetKey';
 import { datasourceKeys, getDatasource, listDatasources } from '@/api/datasources';
@@ -72,6 +73,8 @@ const without = (memory: TabsMemory, id: string): TabsMemory =>
  */
 export function QueryEditorPage() {
   const { t } = useTranslation();
+  // Also while there is no editor to show, and so no `PageHeader`.
+  useDocumentTitle(t('editor.title'));
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();

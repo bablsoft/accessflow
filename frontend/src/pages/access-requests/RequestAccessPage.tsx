@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { Alert, App, Button, Card, Checkbox, Form, Input, Popconfirm, Segmented, Select, Skeleton, Space, Tag } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Form, Input, Segmented, Select, Skeleton, Space, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams, type Location } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { CheckboxGroup } from '@/components/common/CheckboxGroup';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { AccessStatusPill } from '@/components/common/AccessStatusPill';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import { usePresetKey } from '@/hooks/usePresetKey';
 import { formatDurationCompact, remainingTtlMs } from '@/utils/accessTtl';
 import { showApiError } from '@/utils/showApiError';
@@ -584,7 +586,7 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
               label={t('access.request.capabilities')}
               rules={[{ required: true, message: t('access.request.validation.capability_required') }]}
             >
-              <Checkbox.Group
+              <CheckboxGroup
                 options={
                   isConnector
                     ? [

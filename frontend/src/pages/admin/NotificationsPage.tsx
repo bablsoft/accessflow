@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   App,
   Button,
-  Checkbox,
   Form,
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Switch,
 } from 'antd';
@@ -29,12 +27,14 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { CheckboxGroup } from '@/components/common/CheckboxGroup';
 import { Page, PageBody, useDirtyClose } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SystemSmtpCard } from '@/components/admin/SystemSmtpCard';
 import { ListState } from '@/components/common/ListState';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Pill } from '@/components/common/Pill';
+import { Popconfirm } from '@/components/common/Popconfirm';
 import {
   createChannel,
   deleteChannel,
@@ -838,7 +838,7 @@ function ChannelFormModal({
               label={t('admin.notifications.label_pagerduty_triggers')}
               rules={[{ required: true, type: 'array', min: 1 }]}
             >
-              <Checkbox.Group
+              <CheckboxGroup
                 options={[
                   {
                     value: 'CRITICAL_RISK',
@@ -960,7 +960,7 @@ function ChannelFormModal({
               label={t('admin.notifications.label_ticketing_triggers')}
               rules={[{ required: true, type: 'array', min: 1 }]}
             >
-              <Checkbox.Group
+              <CheckboxGroup
                 options={[
                   {
                     value: 'QUERY_REJECTED',

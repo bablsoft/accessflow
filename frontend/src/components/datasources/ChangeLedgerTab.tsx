@@ -1,11 +1,16 @@
 import { Alert, App, Button, Form, InputNumber, Skeleton, Switch } from 'antd';
 import { CheckOutlined } from '@ant-design/icons';
 import axios from 'axios';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FormActions, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { LoadError } from '@/components/common/LoadError';
-import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useLoadFailure, type LoadFailure } from '@/hooks/useLoadFailure';
 import { ChangeLedgerPurgeSection } from './ChangeLedgerPurgeSection';
 import {
   changeLedgerKeys,
@@ -55,19 +60,43 @@ export function ChangeLedgerTab({ dsId }: { dsId: string }) {
         <Alert type="info" showIcon title={t('datasources.settings.change_ledger.unsupported')} />
       ) : (
         // Keyed by version, so a saved or reloaded copy starts a fresh, clean form.
-        <SettingsForm key={settings.version ?? 'new'} dsId={dsId} settings={settings} />
+        <SettingsForm
+          key={settings.version ?? 'new'}
+          dsId={dsId}
+          settings={settings}
+          failure={failure}
+          refetch={settingsQuery.refetch}
+        />
       )}
       {(settings?.supported || settings?.enabled) && <ChangeLedgerPurgeSection dsId={dsId} />}
     </div>
   );
 }
 
-function SettingsForm({ dsId, settings }: { dsId: string; settings: ChangeLedgerSettings }) {
+function SettingsForm({
+  dsId,
+  settings,
+  failure,
+  refetch,
+}: {
+  dsId: string;
+  settings: ChangeLedgerSettings;
+  failure: LoadFailure | null;
+  refetch: UseQueryResult<ChangeLedgerSettings>['refetch'];
+}) {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<FormValues>();
   const { dirty, markDirty, markClean } = useDirtyState();
+
+  /** Their version replaces what was typed, so say so. When the read fails, what was typed stays. */
+  const reload = async () => {
+    const latest = await refetch();
+    if (!latest.isSuccess || latest.data.version === settings.version) return;
+    markClean();
+    message.warning(t('datasources.settings.change_ledger.reloaded_after_conflict'));
+  };
 
   const saveMutation = useMutation({
     mutationFn: (input: UpdateChangeLedgerSettingsInput) => updateChangeLedgerSettings(dsId, input),
@@ -81,13 +110,8 @@ function SettingsForm({ dsId, settings }: { dsId: string; settings: ChangeLedger
         apiErrorMessage(e, () => t('datasources.settings.change_ledger.save_error')),
       );
       if (axios.isAxiosError(err) && err.response?.status === 409) {
-        // Someone else saved first: their version replaces what was typed, so say so.
-        void queryClient
-          .invalidateQueries({ queryKey: changeLedgerKeys.settings(dsId) })
-          .then(() => {
-            markClean();
-            message.warning(t('datasources.settings.change_ledger.reloaded_after_conflict'));
-          });
+        // Someone else saved first.
+        void reload();
       }
     },
   });
@@ -125,6 +149,16 @@ function SettingsForm({ dsId, settings }: { dsId: string; settings: ChangeLedger
       className="u-max-w-text"
     >
       <UnsavedChangesGuard when={dirty} tabs />
+      {failure && (
+        <div className="u-mb-4">
+          <LoadError
+            title={t('datasources.settings.change_ledger.load_error')}
+            error={failure.error}
+            onRetry={() => void reload()}
+            retrying={failure.retrying}
+          />
+        </div>
+      )}
       <Form.Item
         name="enabled"
         valuePropName="checked"

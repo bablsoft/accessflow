@@ -34,6 +34,7 @@ updates:
         patterns:
           - "org.postgresql:*"
           - "com.mysql:*"
+          - "org.mariadb.jdbc:*"
           - "com.microsoft.sqlserver:*"
       build-plugins:
         patterns:

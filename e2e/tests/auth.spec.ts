@@ -81,7 +81,7 @@ test('login, transparent token refresh on 401, and logout', async ({ page }) => 
   expect(afterRefresh.accessToken).not.toBe('broken.invalid.jwt');
 
   // ── 3. Logout clears auth state and redirects to /login ──────────────────────────
-  // Topbar user-menu trigger carries aria-label "Open user menu" (user_menu.open).
+  // Topbar user-menu trigger is named "Open user menu: <name>" (user_menu.open_named).
   await page.getByRole('button', { name: 'Open user menu' }).click();
   // Dropdown menuitem with text "Sign out" (user_menu.sign_out).
   await page.getByRole('menuitem', { name: 'Sign out' }).click();

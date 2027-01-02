@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { lintGutter, linter, setDiagnostics } from '@codemirror/lint';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { sql, PostgreSQL, MySQL, StandardSQL, type SQLConfig } from '@codemirror/lang-sql';
 import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
@@ -14,6 +14,9 @@ import type { DatasourceSchema, DbType, AiIssue, SqlReviewFinding } from '@/type
 import { formatSql } from '@/utils/sqlFormat';
 import { activeSyntax, engineMode } from '@/utils/engineModes';
 import { accessflowHighlight, editorTheme } from './codemirrorTheme';
+import { editorLabel } from './editorLabel';
+import { EditorTabHint } from './EditorTabHint';
+import { tabKey } from './tabKey';
 import { toDiagnostics } from './sqlReviewDiagnostics';
 
 // Stable defaults so the diagnostics effect does not re-dispatch on every parent render.
@@ -21,6 +24,8 @@ const NO_ISSUES: readonly AiIssue[] = [];
 const NO_FINDINGS: readonly SqlReviewFinding[] = [];
 
 interface SqlEditorProps {
+  /** The accessible name of the editor. */
+  ariaLabel: string;
   value: string;
   onChange: (next: string) => void;
   schema?: DatasourceSchema;
@@ -40,6 +45,7 @@ interface SqlEditorProps {
 }
 
 export function SqlEditor({
+  ariaLabel,
   value,
   onChange,
   schema,
@@ -53,6 +59,10 @@ export function SqlEditor({
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const hintId = useId();
+  const describedBy = readOnly ? undefined : hintId;
+  // Swapped in place, so a new label or language does not rebuild the view.
+  const labelSlot = useRef(new Compartment());
   // Doc + focus carried across view rebuilds (schema arrival, syntax toggle) so an in-progress
   // edit is never reset — the parent's `value` can lag the live doc by a render (#559).
   const restoreRef = useRef<{ doc: string; focus: boolean } | null>(null);
@@ -136,13 +146,14 @@ export function SqlEditor({
       languageExtension,
       syntaxHighlighting(accessflowHighlight),
       editorTheme,
+      labelSlot.current.of(editorLabel(ariaLabel, describedBy)),
+      readOnly ? [] : tabKey(),
       keymap.of([
         ...defaultKeymap,
         ...historyKeymap,
         ...completionKeymap,
         ...closeBracketsKeymap,
         ...searchKeymap,
-        indentWithTab,
         {
           key: 'Mod-Shift-f',
           run: (view) => {
@@ -184,6 +195,12 @@ export function SqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schema, dbType, syntax, readOnly]);
 
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: labelSlot.current.reconfigure(editorLabel(ariaLabel, describedBy)),
+    });
+  }, [ariaLabel, describedBy]);
+
   // Declared after the rebuild effect so that, on a commit that changes both, the new view exists
   // before the diagnostics land on it.
   useEffect(() => {
@@ -207,9 +224,13 @@ export function SqlEditor({
   }, [value]);
 
   return (
-    <div
-      ref={containerRef}
-      className="u-border u-rounded u-overflow-hidden" style={{ height }}
-    />
+    <div>
+      <div
+        ref={containerRef}
+        className={`${readOnly ? 'u-border' : 'u-border-control'} u-rounded u-overflow-hidden`}
+        style={{ height }}
+      />
+      {!readOnly && <EditorTabHint id={hintId} />}
+    </div>
   );
 }

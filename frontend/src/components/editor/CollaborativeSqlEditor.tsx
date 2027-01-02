@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { type Extension } from '@codemirror/state';
+import { useEffect, useId, useRef } from 'react';
+import { Compartment, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
-import { defaultKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap } from '@codemirror/commands';
 import { sql, PostgreSQL, MySQL, StandardSQL } from '@codemirror/lang-sql';
 import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
@@ -13,8 +13,13 @@ import { formatSql } from '@/utils/sqlFormat';
 import { activeSyntax, engineMode } from '@/utils/engineModes';
 import type { QueryCollabProvider } from '@/realtime/collabProvider';
 import { accessflowHighlight, editorTheme } from './codemirrorTheme';
+import { editorLabel } from './editorLabel';
+import { EditorTabHint } from './EditorTabHint';
+import { tabKey } from './tabKey';
 
 interface CollaborativeSqlEditorProps {
+  /** The accessible name of the editor. */
+  ariaLabel: string;
   provider: QueryCollabProvider;
   dbType?: DbType;
   syntax?: string;
@@ -29,6 +34,7 @@ interface CollaborativeSqlEditorProps {
  * not take a controlled value/onChange. Used for live co-authoring of a query that is in review.
  */
 export function CollaborativeSqlEditor({
+  ariaLabel,
   provider,
   dbType = 'POSTGRESQL',
   syntax,
@@ -37,6 +43,9 @@ export function CollaborativeSqlEditor({
 }: CollaborativeSqlEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const hintId = useId();
+  // Swapped in place: rebuilding the view would drop the cursor and the remote selections.
+  const labelSlot = useRef(new Compartment());
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -67,14 +76,15 @@ export function CollaborativeSqlEditor({
       languageExtension,
       syntaxHighlighting(accessflowHighlight),
       editorTheme,
+      labelSlot.current.of(editorLabel(ariaLabel, hintId)),
       // yCollab brings the shared content, awareness cursors, and its own undo manager.
       provider.extension(),
+      tabKey(),
       keymap.of([
         ...defaultKeymap,
         ...completionKeymap,
         ...closeBracketsKeymap,
         ...searchKeymap,
-        indentWithTab,
         {
           key: 'Mod-Shift-f',
           run: (view) => {
@@ -104,11 +114,20 @@ export function CollaborativeSqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, dbType, syntax]);
 
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: labelSlot.current.reconfigure(editorLabel(ariaLabel, hintId)),
+    });
+  }, [ariaLabel, hintId]);
+
   return (
-    <div
-      ref={containerRef}
-      data-testid="collaborative-sql-editor"
-      className="u-border u-rounded u-overflow-hidden" style={{ height }}
-    />
+    <div>
+      <div
+        ref={containerRef}
+        data-testid="collaborative-sql-editor"
+        className="u-border-control u-rounded u-overflow-hidden" style={{ height }}
+      />
+      <EditorTabHint id={hintId} />
+    </div>
   );
 }
