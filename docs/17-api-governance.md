@@ -366,14 +366,15 @@ connector access through the shared access-request flow (`POST /access-requests`
 [docs/05-backend.md → JIT time-bound access requests](05-backend.md)). Reviewer eligibility resolves
 through the connector's `review_plan_id`; on final approval the request materialises as an
 `api_connector_user_permissions` row (`expires_at = now + requested_duration`, `can_read`/`can_write`
-and the requested `allowed_operations` only — never break-glass or response-field restrictions),
-visible on the connector's permissions tab alongside admin-granted rows and revoked automatically by
+and the requested `allowed_operations` only — never break-glass; a request cannot set or change
+response-field restrictions), visible on the connector's permissions tab alongside admin-granted
+rows and revoked automatically by
 `AccessGrantExpiryJob` (or early via `POST /admin/access-requests/{id}/revoke`). A standing
 (non-expiring) direct grant is never clobbered — approval fails 409; an existing time-boxed direct
-grant is replaced in place by the `(connector_id, user_id)` upsert (its `restricted_response_fields`
-are cleared — the same JIT-replaces-JIT semantics as datasource grants). Group grants are never
-considered or touched. `EffectiveApiConnectorPermissionResolver` treats JIT rows exactly like
-admin-granted expiring rows (excluded once past `expires_at`).
+grant is replaced in place by the `(connector_id, user_id)` upsert, and its
+`restricted_response_fields` carry over, as a replaced datasource grant's masks and denials do.
+Group grants are never considered or touched. `EffectiveApiConnectorPermissionResolver` treats JIT
+rows exactly like admin-granted expiring rows (excluded once past `expires_at`).
 
 **Recertification (#1328).** Standing user grants are attestable: a `CONNECTOR` (one connector) or
 `ORGANIZATION_CONNECTORS` (every active connector) attestation campaign snapshots them into items

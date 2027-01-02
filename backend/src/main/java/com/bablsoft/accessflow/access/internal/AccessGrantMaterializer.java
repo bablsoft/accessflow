@@ -6,6 +6,7 @@ import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantReq
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService.ApiConnectorDirectPermissionView;
 import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.core.api.CreatePermissionCommand;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
@@ -30,8 +31,10 @@ import java.util.UUID;
  * <p>Pre-existing-permission policy (both kinds): a JIT grant never silently deletes a standing/admin
  * permission (one with no {@code expires_at}) — that raises {@link AccessGrantAlreadyExistsException}.
  * When the requester already holds another time-boxed (JIT) permission, that row is revoked/replaced
- * so the new grant's capabilities/expiry take effect (extend/widen). Only the <em>direct</em> row is
- * considered — group grants are never touched.
+ * so the new grant's capabilities/expiry take effect (extend/widen). The restrictions an admin set on
+ * the replaced row — denials, masks, row and bytes-scanned caps — carry over: a requester cannot ask
+ * for them, so a reviewer never sees that an approval would lift them. Only the <em>direct</em> row
+ * is considered — group grants are never touched.
  */
 @Component
 @RequiredArgsConstructor
@@ -53,9 +56,10 @@ class AccessGrantMaterializer {
             materializeConnectorGrant(entity, approvedByUserId, expiresAt);
             return;
         }
-        // A replaced row's denials carry over (#939): a JIT approval widens capabilities and expiry,
-        // never lifts a denial an admin set — JIT requests cannot even ask for deny-lists. The
-        // bytes-scanned cap carries over for the same reason (#941): a JIT approval never widens cost.
+        // A JIT approval widens capabilities and expiry, never lifts a restriction an admin set: the
+        // replaced row's denials (#939), masked columns, row cap and bytes-scanned cap (#941) carry
+        // over. Dropping the masks would also undo a group grant's, because masks merge by
+        // intersection across grants.
         var replaced = replaceExistingTimeBoxedPermission(entity);
         var command = new CreatePermissionCommand(
                 entity.getRequesterId(),
@@ -63,11 +67,11 @@ class AccessGrantMaterializer {
                 entity.isCanWrite(),
                 entity.isCanDdl(),
                 false,
-                null,
+                replaced.map(DatasourceUserPermissionView::rowLimitOverride).orElse(null),
                 replaced.map(DatasourceUserPermissionView::bytesScannedLimitOverride).orElse(null),
                 toList(entity.getAllowedSchemas()),
                 toList(entity.getAllowedTables()),
-                null,
+                replaced.map(DatasourceUserPermissionView::restrictedColumns).orElse(null),
                 replaced.map(DatasourceUserPermissionView::deniedColumns).orElse(null),
                 replaced.map(DatasourceUserPermissionView::deniedSchemas).orElse(null),
                 replaced.map(DatasourceUserPermissionView::deniedTables).orElse(null),
@@ -81,10 +85,11 @@ class AccessGrantMaterializer {
 
     private void materializeConnectorGrant(AccessGrantRequestEntity entity, UUID approvedByUserId,
                                            Instant expiresAt) {
-        requireNoStandingConnectorPermission(entity);
+        var replaced = findReplaceableConnectorPermission(entity);
         // grantPermission upserts on (connector_id, user_id), so an existing time-boxed row is
-        // replaced in place. Break-glass, variable overrides (AF-613) and response-field
-        // restrictions are never JIT-grantable — each is an explicit admin decision per connector.
+        // replaced in place. Break-glass and variable overrides (AF-613) are never JIT-grantable —
+        // each is an explicit admin decision per connector. So are response-field restrictions: a
+        // request cannot change them, and the upsert would clear them unless they are passed on.
         var command = new GrantApiConnectorPermissionCommand(
                 entity.getRequesterId(),
                 entity.isCanRead(),
@@ -93,27 +98,30 @@ class AccessGrantMaterializer {
                 false,
                 expiresAt,
                 toList(entity.getAllowedOperations()),
-                null);
+                replaced.map(ApiConnectorDirectPermissionView::restrictedResponseFields)
+                        .orElse(null));
         var granted = apiConnectorAdminService.grantPermission(entity.getConnectorId(),
                 entity.getOrganizationId(), approvedByUserId, command);
         stateService.attachGrant(entity.getId(), granted.id(), expiresAt);
     }
 
-    private void requireNoStandingConnectorPermission(AccessGrantRequestEntity entity) {
+    private Optional<ApiConnectorDirectPermissionView> findReplaceableConnectorPermission(
+            AccessGrantRequestEntity entity) {
         // Direct grant only — a standing group grant must never block (or be clobbered by) a JIT
         // materialisation; the upsert touches the user's own row exclusively.
-        connectorPermissionLookupService
-                .findDirectFor(entity.getConnectorId(), entity.getRequesterId())
-                .ifPresent(permission -> {
-                    if (permission.expiresAt() == null) {
-                        throw AccessGrantAlreadyExistsException.forConnector(
-                                entity.getRequesterId(), entity.getConnectorId());
-                    }
-                    log.info("Replacing existing time-boxed permission {} for user {} on API "
-                                    + "connector {} to materialise access request {}",
-                            permission.id(), entity.getRequesterId(), entity.getConnectorId(),
-                            entity.getId());
-                });
+        var existing = connectorPermissionLookupService
+                .findDirectFor(entity.getConnectorId(), entity.getRequesterId());
+        existing.ifPresent(permission -> {
+            if (permission.expiresAt() == null) {
+                throw AccessGrantAlreadyExistsException.forConnector(
+                        entity.getRequesterId(), entity.getConnectorId());
+            }
+            log.info("Replacing existing time-boxed permission {} for user {} on API "
+                            + "connector {} to materialise access request {}",
+                    permission.id(), entity.getRequesterId(), entity.getConnectorId(),
+                    entity.getId());
+        });
+        return existing;
     }
 
     private Optional<DatasourceUserPermissionView> replaceExistingTimeBoxedPermission(

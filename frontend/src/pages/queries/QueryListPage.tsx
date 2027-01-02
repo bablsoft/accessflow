@@ -26,6 +26,7 @@ import { QueryTypePill } from '@/components/common/QueryTypePill';
 import { Avatar } from '@/components/common/Avatar';
 import { datasourceKeys, listDatasources } from '@/api/datasources';
 import { exportQueriesCsv, listQueries, queryKeys } from '@/api/queries';
+import { useCompactTable } from '@/hooks/useCompactTable';
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useListUrlState } from '@/hooks/useListUrlState';
@@ -85,6 +86,7 @@ export function QueryListPage() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const canSubmit = usePermission('QUERY_SUBMIT_DML');
+  const compact = useCompactTable();
 
   const listState = useListUrlState(URL_PARAMS);
   const ready = useDefaultView('queries', listState);
@@ -105,9 +107,10 @@ export function QueryListPage() {
     [status, type, datasource, values.application_name, from, to, page],
   );
 
-  const isFiltered = !!(
-    status || type || risk || datasource || values.application_name || q || from || to
-  );
+  const activeCount = [
+    status, type, risk, datasource, values.application_name, from || to,
+  ].filter(Boolean).length;
+  const isFiltered = activeCount > 0 || !!q;
 
   const listQuery = useQuery({
     queryKey: queryKeys.list(filters),
@@ -184,7 +187,7 @@ export function QueryListPage() {
       title: t('queries.list.col_id'),
       key: 'id',
       dataIndex: 'id',
-      width: 130,
+      width: compact ? undefined : 130,
       render: (v: string, r) => (
         <span className="u-inline-flex u-items-center u-gap-2">
           <span className="mono muted u-text-xs">{v.slice(0, 8)}</span>
@@ -213,6 +216,7 @@ export function QueryListPage() {
       title: t('queries.list.col_type'),
       key: 'query_type',
       dataIndex: 'query_type',
+      responsive: ['md'],
       width: 80,
       render: (v: QueryType) => <QueryTypePill type={v} />,
     },
@@ -220,12 +224,13 @@ export function QueryListPage() {
       title: t('queries.list.col_status'),
       key: 'status',
       dataIndex: 'status',
-      width: 130,
+      width: compact ? undefined : 130,
       render: (v: QueryStatus) => <StatusPill status={v} />,
     },
     {
       title: t('queries.list.col_risk'),
       key: 'risk',
+      responsive: ['md'],
       width: 130,
       render: (_v, r) => {
         if (r.ai_failed) {
@@ -240,14 +245,22 @@ export function QueryListPage() {
     {
       title: t('queries.list.col_datasource'),
       key: 'datasource',
-      width: 200,
-      render: (_v, r) => (
-        <span className="mono u-text-xs">{r.datasource.name}</span>
-      ),
+      width: compact ? undefined : 200,
+      render: (_v, r) => {
+        const name = <span className="mono u-text-xs">{r.datasource.name}</span>;
+        if (!compact) return name;
+        return (
+          <div className="u-break-word">
+            {name}
+            <div className="muted u-text-2xs">{timeAgo(r.created_at)}</div>
+          </div>
+        );
+      },
     },
     {
       title: t('queries.list.col_submitter'),
       key: 'submitter',
+      responsive: ['md'],
       width: 180,
       render: (_v, r) => {
         const label = userDisplay(r.submitted_by.display_name, r.submitted_by.email);
@@ -263,10 +276,11 @@ export function QueryListPage() {
       title: t('queries.list.col_created'),
       key: 'created_at',
       dataIndex: 'created_at',
+      responsive: ['md'],
       width: 110,
       render: (v: string) => <span className="muted u-text-xs">{timeAgo(v)}</span>,
     },
-  ], [t]);
+  ], [t, compact]);
   const { visible, options: columnOptions } = useColumnVisibility('queries', cols, LOCKED_COLUMNS);
 
   return (
@@ -284,7 +298,7 @@ export function QueryListPage() {
           </Button>
         }
       />
-      <FilterBar>
+      <FilterBar activeCount={activeCount}>
         <SavedViewsPicker listKey="queries" listState={listState} columns={columnOptions} />
         <FilterInput
           search
@@ -376,7 +390,7 @@ export function QueryListPage() {
               </Button>
             )
           }
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: compact || 'max-content' }}
           dataSource={filtered}
           columns={visible}
           page={page}

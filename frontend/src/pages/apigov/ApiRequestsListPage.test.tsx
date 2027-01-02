@@ -7,6 +7,7 @@ import { App as AntdApp } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import type { ApiRequest } from '@/types/api';
+import { matchMediaAt } from '@/mocks/matchMedia';
 import { problemError } from '@/mocks/problemError';
 
 const { listApiRequests, listApiConnectors, executeApiRequest } = vi.hoisted(() => ({
@@ -133,5 +134,33 @@ describe('ApiRequestsListPage — throttled requests (#974)', () => {
     expect(await screen.findByText('/v1/run')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Recurring')).toHaveLength(1);
     expect(screen.queryByText('Execute')).toBeNull();
+  });
+});
+
+describe('ApiRequestsListPage on a phone (#1515)', () => {
+  it('keeps ID, connector with the age, and status, and folds the filters', async () => {
+    listApiConnectors.mockResolvedValue({ content: [], page: 0, size: 100, total_elements: 0, total_pages: 0 });
+    listApiRequests.mockResolvedValue({
+      content: [request({})], page: 0, size: 20, total_elements: 1, total_pages: 1,
+    });
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      const { container } = render(wrap(<ApiRequestsListPage />));
+      const row = (await screen.findByText('Payments API')).closest('tr')!;
+      expect(container.querySelectorAll('thead th')).toHaveLength(3);
+      expect(row.querySelectorAll('td')[1]).toHaveTextContent(/^Payments API.+/);
+      expect(screen.queryByText('Execute')).toBeNull();
+      const traceId = screen.getByLabelText('Trace ID');
+      expect(traceId).not.toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: /Filters$/ }));
+      fireEvent.change(traceId, { target: { value: 'abc' } });
+      expect(screen.getByRole('button', { name: /Filters \(1\)/ })).toBeInTheDocument();
+      expect(traceId).toBeVisible();
+      await waitFor(() => expect(listApiRequests).toHaveBeenLastCalledWith(
+        expect.objectContaining({ trace_id: 'abc' }),
+      ));
+    } finally {
+      media.mockRestore();
+    }
   });
 });
