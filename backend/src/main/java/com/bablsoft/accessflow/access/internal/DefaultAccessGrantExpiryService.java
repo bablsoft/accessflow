@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.access.internal;
 
 import com.bablsoft.accessflow.access.api.AccessGrantExpiryService;
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.audit.api.AuditAction;
 import com.bablsoft.accessflow.audit.api.AuditEntry;
@@ -34,19 +35,20 @@ class DefaultAccessGrantExpiryService implements AccessGrantExpiryService {
 
     @Override
     public boolean expireAndRevoke(UUID accessRequestId) {
-        // Delegates to the state primitive, which locks the row, revokes the materialised
-        // permission, flips APPROVED → EXPIRED, and publishes the status + expiry events — all in
-        // one transaction. Idempotent: returns false if the row is no longer APPROVED.
-        boolean expired = stateService.expire(accessRequestId);
-        if (expired) {
-            recordExpiryAudit(accessRequestId);
+        // Delegates to the state primitive, which locks the row, revokes the materialised permission
+        // (unless another request or an admin holds it), flips APPROVED → EXPIRED, and publishes the
+        // status + expiry events — all in one transaction. Idempotent: not ended if the row is no
+        // longer APPROVED.
+        var result = stateService.expire(accessRequestId);
+        if (result.ended()) {
+            recordExpiryAudit(accessRequestId, result.permission());
         }
-        return expired;
+        return result.ended();
     }
 
     // System-driven audit is written here (not in the audit module's event listener) so the access
     // module does not need a reverse audit → access dependency, which would create a module cycle.
-    private void recordExpiryAudit(UUID accessRequestId) {
+    private void recordExpiryAudit(UUID accessRequestId, AccessPermissionOutcome permission) {
         try {
             requestRepository.findById(accessRequestId).ifPresent(entity -> {
                 var metadata = new HashMap<String, Object>();
@@ -61,6 +63,8 @@ class DefaultAccessGrantExpiryService implements AccessGrantExpiryService {
                     metadata.put("granted_permission_id",
                             entity.getGrantedPermissionId().toString());
                 }
+                metadata.put("permission_retained", permission.isRetained());
+                metadata.put("permission_outcome", permission.name());
                 auditLogService.record(new AuditEntry(
                         AuditAction.ACCESS_GRANT_EXPIRED,
                         AuditResourceType.ACCESS_GRANT_REQUEST,

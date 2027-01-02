@@ -330,6 +330,25 @@ class NetworkZoneEnforcementIntegrationTest {
                 .doesNotContain(prodRequest.toString()).contains("\"total_elements\":2");
     }
 
+    /** Taking access away works from any network, and so does learning that some of it stays. */
+    @Test
+    void anAccessRequestForAnOutOfZoneDatasourceCanStillBeRevoked() {
+        var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);
+        grantRead(analyst, prodDatasource);
+        var requestId = savePendingAccessRequest(analyst, prodDatasource.getId(), null);
+        jdbcTemplate.update("""
+                UPDATE access_grant_request SET status = 'APPROVED'::access_grant_status,
+                    expires_at = now() + interval '1 hour', granted_permission_id = ? WHERE id = ?
+                """, UUID.randomUUID(), requestId);
+        enableZones(true);
+
+        var revoked = post("/api/v1/admin/access-requests/" + requestId + "/revoke", DEV_IP, "{}");
+
+        assertThat(revoked).hasStatus(200);
+        assertThat(contentOf(revoked)).contains("\"resulting_status\":\"REVOKED\"",
+                "\"permission_retained\":true", "\"permission_outcome\":\"KEPT_AS_ADMIN_GRANT\"");
+    }
+
     @Test
     void aNonAdminIsRestrictedEvenWhenAdminsAreExempt() {
         var analyst = saveUser("analyst@example.com", UserRoleType.ANALYST);

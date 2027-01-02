@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.core.internal;
 
 import com.bablsoft.accessflow.core.api.DatasourcePermissionContribution;
 import com.bablsoft.accessflow.core.api.DatasourcePermissionSourceKind;
+import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService.DirectPermissionRef;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionView;
 import com.bablsoft.accessflow.core.api.QueryShape;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
@@ -368,6 +369,20 @@ class DefaultDatasourceUserPermissionLookupServiceTest {
         assertThat(view.deniedSchemas()).isEmpty();
         assertThat(view.deniedTables()).isEmpty();
         assertThat(view.deniedShapes()).isEmpty();
+    }
+
+    @Test
+    void findDirectRefForNamesTheRowAndItsEndWithoutJudgingTheExpiry() {
+        var userId = UUID.randomUUID();
+        var datasourceId = UUID.randomUUID();
+        var direct = newPermission(UUID.randomUUID(), userId, datasourceId);
+        direct.setExpiresAt(Instant.parse("2020-01-01T00:00:00Z"));
+        when(permissionRepository.findByUser_IdAndDatasource_Id(userId, datasourceId))
+                .thenReturn(Optional.of(direct));
+
+        assertThat(service.findDirectRefFor(userId, datasourceId))
+                .contains(new DirectPermissionRef(direct.getId(), direct.getExpiresAt()));
+        assertThat(service.findDirectRefFor(userId, UUID.randomUUID())).isEmpty();
     }
 
     @Test

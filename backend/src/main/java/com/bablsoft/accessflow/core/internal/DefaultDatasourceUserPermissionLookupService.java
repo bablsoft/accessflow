@@ -167,6 +167,13 @@ class DefaultDatasourceUserPermissionLookupService implements DatasourceUserPerm
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<DirectPermissionRef> findDirectRefFor(UUID userId, UUID datasourceId) {
+        return permissionRepository.findByUser_IdAndDatasource_Id(userId, datasourceId)
+                .map(row -> new DirectPermissionRef(row.getId(), row.getExpiresAt()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<DatasourceUserPermissionView> findBreakGlassEligible(UUID userId) {
         var now = Instant.now();
         // One bucket of contributions per datasource, merged into a single effective view.

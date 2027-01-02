@@ -1594,10 +1594,19 @@ export interface AccessDecisionResult {
   idempotent_replay: boolean;
 }
 
+export type AccessPermissionOutcome =
+  | 'REMOVED'
+  | 'ALREADY_GONE'
+  | 'KEPT_FOR_ANOTHER_REQUEST'
+  | 'KEPT_AS_ADMIN_GRANT';
+
 export interface AccessRevocationResult {
   access_request_id: string;
   resulting_status: AccessGrantStatus;
   no_op: boolean;
+  /** The requester still has direct access to the resource; `permission_outcome` says why. */
+  permission_retained: boolean;
+  permission_outcome: AccessPermissionOutcome;
 }
 
 export interface AiIssue {
@@ -3345,6 +3354,8 @@ export interface UserNotificationPayload {
   reviewer?: string;
   reviewer_comment?: string;
   access_request_id?: string;
+  /** On ACCESS_GRANT_EXPIRED / _REVOKED, when the requester still has direct access. */
+  permission_retained?: boolean;
   requester?: string;
   requested_duration?: string;
   status?: AccessGrantStatus;

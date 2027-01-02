@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.access.internal.web;
 
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.api.AccessRequestService.ConnectorOperationOption;
 import com.bablsoft.accessflow.access.api.AccessRequestService.ConnectorOption;
 import com.bablsoft.accessflow.access.api.AccessRequestService.DatasourceOption;
@@ -120,9 +121,12 @@ class AccessWebResponseMappersTest {
     @Test
     void revocationResponseFromCopiesOutcome() {
         var response = AccessRevocationResponse.from(id,
-                new RevocationOutcome(AccessGrantStatus.REVOKED, false));
+                new RevocationOutcome(AccessGrantStatus.REVOKED, false,
+                        AccessPermissionOutcome.KEPT_AS_ADMIN_GRANT));
         assertThat(response.resultingStatus()).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(response.noOp()).isFalse();
+        assertThat(response.permissionRetained()).isTrue();
+        assertThat(response.permissionOutcome()).isEqualTo(AccessPermissionOutcome.KEPT_AS_ADMIN_GRANT);
     }
 
     @Test

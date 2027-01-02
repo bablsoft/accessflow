@@ -87,7 +87,8 @@ class AdminAccessRequestController {
     @PostMapping("/{id}/revoke")
     @PreAuthorize("hasAuthority('PERM_ACCESS_GRANT_REVOKE')")
     @Operation(summary = "Revoke an active grant early, before its natural expiry")
-    @ApiResponse(responseCode = "200", description = "Grant revoked (or no-op when already inactive)")
+    @ApiResponse(responseCode = "200", description = "Grant revoked (or no-op when already inactive); "
+            + "permission_retained tells whether the requester still has direct access")
     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT")
     @ApiResponse(responseCode = "403", description = "Caller is not an admin")
     @ApiResponse(responseCode = "404", description = "Access request not found")
@@ -102,6 +103,8 @@ class AdminAccessRequestController {
             if (body.comment() != null && !body.comment().isBlank()) {
                 metadata.put("comment", body.comment());
             }
+            metadata.put("permission_retained", outcome.permissionRetained());
+            metadata.put("permission_outcome", outcome.permissionOutcome().name());
             auditWriter.record(AuditAction.ACCESS_GRANT_REVOKED, id, caller, metadata, auditContext);
         }
         return AccessRevocationResponse.from(id, outcome);

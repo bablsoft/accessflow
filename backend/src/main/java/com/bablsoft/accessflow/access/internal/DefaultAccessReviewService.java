@@ -118,14 +118,14 @@ class DefaultAccessReviewService implements AccessReviewService {
         if (!entity.getOrganizationId().equals(context.organizationId())) {
             throw new AccessRequestNotFoundException(accessRequestId);
         }
-        var revoked = stateService.revoke(accessRequestId, context.userId());
-        if (revoked) {
-            return new RevocationOutcome(AccessGrantStatus.REVOKED, false);
+        var result = stateService.revoke(accessRequestId, context.userId());
+        if (result.ended()) {
+            return new RevocationOutcome(AccessGrantStatus.REVOKED, false, result.permission());
         }
         var current = requestRepository.findById(accessRequestId)
                 .map(AccessGrantRequestEntity::getStatus)
                 .orElse(entity.getStatus());
-        return new RevocationOutcome(current, true);
+        return new RevocationOutcome(current, true, result.permission());
     }
 
     private DecisionPreparation prepareDecision(UUID accessRequestId, ReviewerContext context) {

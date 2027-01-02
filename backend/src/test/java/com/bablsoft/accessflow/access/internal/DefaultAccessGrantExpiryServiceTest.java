@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.access.internal;
 
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantRequestEntity;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.audit.api.AuditAction;
@@ -44,7 +45,8 @@ class DefaultAccessGrantExpiryServiceTest {
 
     @Test
     void expireAndRevokeRecordsAuditWhenExpired() {
-        when(stateService.expire(requestId)).thenReturn(true);
+        when(stateService.expire(requestId)).thenReturn(
+                new GrantEndResult(true, AccessPermissionOutcome.REMOVED));
         var datasourceId = UUID.randomUUID();
         var entity = new AccessGrantRequestEntity();
         entity.setId(requestId);
@@ -62,12 +64,15 @@ class DefaultAccessGrantExpiryServiceTest {
         assertThat(captor.getValue().metadata())
                 .containsEntry("resource_kind", "DATASOURCE")
                 .containsEntry("datasource_id", datasourceId.toString())
+                .containsEntry("permission_retained", false)
+                .containsEntry("permission_outcome", "REMOVED")
                 .doesNotContainKey("connector_id");
     }
 
     @Test
     void expireAndRevokeRecordsConnectorMetadataForConnectorRequest() {
-        when(stateService.expire(requestId)).thenReturn(true);
+        when(stateService.expire(requestId)).thenReturn(
+                new GrantEndResult(true, AccessPermissionOutcome.KEPT_AS_ADMIN_GRANT));
         var connectorId = UUID.randomUUID();
         var entity = new AccessGrantRequestEntity();
         entity.setId(requestId);
@@ -83,19 +88,22 @@ class DefaultAccessGrantExpiryServiceTest {
         assertThat(captor.getValue().metadata())
                 .containsEntry("resource_kind", "API_CONNECTOR")
                 .containsEntry("connector_id", connectorId.toString())
+                .containsEntry("permission_retained", true)
+                .containsEntry("permission_outcome", "KEPT_AS_ADMIN_GRANT")
                 .doesNotContainKey("datasource_id");
     }
 
     @Test
     void expireAndRevokeSkipsAuditWhenNotExpired() {
-        when(stateService.expire(requestId)).thenReturn(false);
+        when(stateService.expire(requestId)).thenReturn(new GrantEndResult(false, AccessPermissionOutcome.ALREADY_GONE));
         assertThat(service.expireAndRevoke(requestId)).isFalse();
         verify(auditLogService, never()).record(any());
     }
 
     @Test
     void expireAndRevokeSwallowsAuditFailure() {
-        when(stateService.expire(requestId)).thenReturn(true);
+        when(stateService.expire(requestId)).thenReturn(
+                new GrantEndResult(true, AccessPermissionOutcome.REMOVED));
         when(requestRepository.findById(requestId)).thenThrow(new RuntimeException("db down"));
         // Audit failure must not propagate.
         assertThat(service.expireAndRevoke(requestId)).isTrue();

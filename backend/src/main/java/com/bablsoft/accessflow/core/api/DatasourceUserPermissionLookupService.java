@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.core.api;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,6 +41,17 @@ public interface DatasourceUserPermissionLookupService {
      * {@code datasource_user_permissions} row specifically and must not act on a group grant.
      */
     Optional<DatasourceUserPermissionView> findDirectFor(UUID userId, UUID datasourceId);
+
+    /**
+     * Only which row {@link #findDirectFor} would return, and when it ends. Ending an access request
+     * asks this to report what the user keeps, which has to work from any network, so unlike the
+     * other lookups it is not limited by network zones.
+     */
+    Optional<DirectPermissionRef> findDirectRefFor(UUID userId, UUID datasourceId);
+
+    /** {@code expiresAt} is {@code null} for a permission that does not end. */
+    record DirectPermissionRef(UUID id, Instant expiresAt) {
+    }
 
     /**
      * The unexpired grants that <em>feed</em> {@link #findFor}, before they are merged (AF-859).

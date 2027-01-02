@@ -76,6 +76,19 @@ public interface ApiConnectorAdminService {
     boolean revokePermissionGrantedUntil(UUID connectorId, UUID organizationId, UUID permissionId,
                                          Instant grantedUntil, Collection<Instant> requestEnds);
 
+    /**
+     * The rule {@link #revokePermissionGrantedUntil} keeps a permission by: whether one that now ends
+     * at {@code expiresAt} ({@code null} = never) is an admin's rather than the request's.
+     */
+    static boolean outlastsRequest(Instant expiresAt, Instant grantedUntil,
+                                   Collection<Instant> requestEnds) {
+        if (grantedUntil == null) {
+            return false;
+        }
+        return expiresAt == null
+                || (expiresAt.isAfter(grantedUntil) && !requestEnds.contains(expiresAt));
+    }
+
     List<ApiConnectorGroupPermissionView> listGroupPermissions(UUID connectorId, UUID organizationId);
 
     ApiConnectorGroupPermissionView grantGroupPermission(UUID connectorId, UUID organizationId,

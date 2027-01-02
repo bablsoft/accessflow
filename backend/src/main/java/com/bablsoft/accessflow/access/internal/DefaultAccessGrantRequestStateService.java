@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.access.internal;
 
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.api.AccessRequestNotCancellableException;
 import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
 import com.bablsoft.accessflow.access.api.AccessRequestNotPendingException;
@@ -12,7 +13,9 @@ import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantReq
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantDecisionRepository;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
+import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +36,8 @@ class DefaultAccessGrantRequestStateService implements AccessGrantRequestStateSe
     private final AccessGrantDecisionRepository decisionRepository;
     private final DatasourceAdminService datasourceAdminService;
     private final ApiConnectorAdminService apiConnectorAdminService;
+    private final DatasourceUserPermissionLookupService datasourcePermissionLookupService;
+    private final ApiConnectorPermissionLookupService connectorPermissionLookupService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -103,63 +108,103 @@ class DefaultAccessGrantRequestStateService implements AccessGrantRequestStateSe
 
     @Override
     @Transactional
-    public boolean expire(UUID accessRequestId) {
+    public GrantEndResult expire(UUID accessRequestId) {
         var entity = lockOrThrow(accessRequestId);
         if (entity.getStatus() != AccessGrantStatus.APPROVED) {
-            return false;
+            return new GrantEndResult(false, currentPermission(entity));
         }
-        var permissionId = entity.getGrantedPermissionId();
-        revokeGrantedPermission(entity);
+        var outcome = revokeGrantedPermission(entity);
         transition(entity, AccessGrantStatus.EXPIRED);
-        eventPublisher.publishEvent(new AccessGrantExpiredEvent(
-                entity.getId(), entity.getRequesterId(), permissionId));
-        return true;
+        eventPublisher.publishEvent(new AccessGrantExpiredEvent(entity.getId(),
+                entity.getRequesterId(), entity.getGrantedPermissionId(), outcome.isRetained()));
+        return new GrantEndResult(true, outcome);
     }
 
     @Override
     @Transactional
-    public boolean revoke(UUID accessRequestId, UUID revokedByUserId) {
+    public GrantEndResult revoke(UUID accessRequestId, UUID revokedByUserId) {
         var entity = lockOrThrow(accessRequestId);
         if (entity.getStatus() != AccessGrantStatus.APPROVED) {
-            return false;
+            return new GrantEndResult(false, currentPermission(entity));
         }
-        var permissionId = entity.getGrantedPermissionId();
-        revokeGrantedPermission(entity);
+        var outcome = revokeGrantedPermission(entity);
         transition(entity, AccessGrantStatus.REVOKED);
-        eventPublisher.publishEvent(new AccessGrantRevokedEvent(
-                entity.getId(), entity.getRequesterId(), permissionId, revokedByUserId));
-        return true;
+        eventPublisher.publishEvent(new AccessGrantRevokedEvent(entity.getId(),
+                entity.getRequesterId(), entity.getGrantedPermissionId(), revokedByUserId,
+                outcome.isRetained()));
+        return new GrantEndResult(true, outcome);
     }
 
-    private void revokeGrantedPermission(AccessGrantRequestEntity entity) {
-        var permissionId = entity.getGrantedPermissionId();
-        if (permissionId == null) {
-            return;
+    private AccessPermissionOutcome revokeGrantedPermission(AccessGrantRequestEntity entity) {
+        if (removeGrantedPermission(entity)) {
+            return AccessPermissionOutcome.REMOVED;
         }
+        var outcome = currentPermission(entity);
+        log.info("Access request {} ended without removing permission {}: {}", entity.getId(),
+                entity.getGrantedPermissionId(), outcome);
+        return outcome;
+    }
+
+    private boolean removeGrantedPermission(AccessGrantRequestEntity entity) {
+        var permissionId = entity.getGrantedPermissionId();
         // A connector keeps one row per user, so a newer approved request reuses the older one's
         // row. From then on the row is the newer request's; the older one only changes status.
-        if (requestRepository.existsNewerRequestWithPermission(entity.getId(), permissionId)) {
-            log.info("Keeping permission {}: access request {} was superseded by a newer grant",
-                    permissionId, entity.getId());
-            return;
+        if (permissionId == null
+                || requestRepository.existsNewerRequestWithPermission(entity.getId(), permissionId)) {
+            return false;
         }
         // The approval gave the connector row this request's expiry. An admin's grant reuses the row
         // too, so a row that lasts longer than the request is the admin's and stays. The other
         // requests' expiries rule out that it is one of theirs: approvals that ran at the same moment,
         // or on replicas with different clocks, may have written the row in another order than they
         // were decided, and the row must not stay once all of them have ended.
-        var removed = entity.isConnectorRequest()
+        return entity.isConnectorRequest()
                 ? apiConnectorAdminService.revokePermissionGrantedUntil(entity.getConnectorId(),
                         entity.getOrganizationId(), permissionId, entity.getExpiresAt(),
                         requestRepository.findExpiriesByGrantedPermissionId(permissionId))
                 : datasourceAdminService.revokePermissionIfPresent(entity.getDatasourceId(),
                         entity.getOrganizationId(), permissionId);
-        if (!removed) {
-            // Gone (an admin removed it, a newer datasource grant replaced it, or the connector was
-            // deleted) or an admin's by now, which apigov logs. The request's own access has ended
-            // either way.
-            log.info("Access request {} ended without removing permission {}", entity.getId(),
-                    permissionId);
+    }
+
+    /**
+     * What a request that removes nothing (any more) leaves the requester with. It looks at the row
+     * they hold now rather than at the request's own: a newer datasource grant is a row of its own, a
+     * newer connector request may have ended and taken the shared row along, and a request that was
+     * never approved has none.
+     */
+    private AccessPermissionOutcome currentPermission(AccessGrantRequestEntity entity) {
+        var held = (entity.isConnectorRequest()
+                ? connectorPermissionLookupService
+                        .findDirectFor(entity.getConnectorId(), entity.getRequesterId())
+                        .map(row -> new HeldPermission(row.id(), row.expiresAt()))
+                : datasourcePermissionLookupService
+                        .findDirectRefFor(entity.getRequesterId(), entity.getDatasourceId())
+                        .map(row -> new HeldPermission(row.id(), row.expiresAt())))
+                .filter(HeldPermission::isInForce);
+        if (held.isEmpty()) {
+            return AccessPermissionOutcome.ALREADY_GONE;
+        }
+        return endsWithAnotherRequest(held.get(), entity.getId())
+                ? AccessPermissionOutcome.KEPT_FOR_ANOTHER_REQUEST
+                : AccessPermissionOutcome.KEPT_AS_ADMIN_GRANT;
+    }
+
+    /** Whether revoking another active request would remove the row, by the rule above. */
+    private boolean endsWithAnotherRequest(HeldPermission held, UUID endedRequestId) {
+        var requestEnds = requestRepository.findExpiriesByGrantedPermissionId(held.id());
+        return requestRepository.findAllByGrantedPermissionIdAndStatus(held.id(),
+                        AccessGrantStatus.APPROVED).stream()
+                .filter(other -> !other.getId().equals(endedRequestId))
+                .filter(other -> !ApiConnectorAdminService.outlastsRequest(held.expiresAt(),
+                        other.getExpiresAt(), requestEnds))
+                .anyMatch(other -> !requestRepository.existsNewerRequestWithPermission(
+                        other.getId(), held.id()));
+    }
+
+    private record HeldPermission(UUID id, Instant expiresAt) {
+
+        boolean isInForce() {
+            return expiresAt == null || expiresAt.isAfter(Instant.now());
         }
     }
 

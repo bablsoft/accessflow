@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.access.internal.web;
 
 import com.bablsoft.accessflow.TestcontainersConfig;
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.api.AccessRequestNotCancellableException;
 import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
 import com.bablsoft.accessflow.access.api.AccessRequestNotPendingException;
@@ -16,6 +17,8 @@ import com.bablsoft.accessflow.access.api.AccessRequestService.ConnectorOperatio
 import com.bablsoft.accessflow.access.api.AccessRequestService.ConnectorOption;
 import com.bablsoft.accessflow.access.api.InvalidAccessDurationException;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
+import com.bablsoft.accessflow.audit.api.AuditAction;
+import com.bablsoft.accessflow.audit.api.AuditEntry;
 import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.core.api.AuthProviderType;
 import com.bablsoft.accessflow.core.api.DatabaseSchemaView;
@@ -32,6 +35,7 @@ import com.bablsoft.accessflow.security.internal.jwt.JwtService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -51,6 +55,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
@@ -448,13 +454,39 @@ class AccessRequestControllerIntegrationTest {
     void revokeNoOpSkipsAuditAndReturns200() {
         var id = UUID.randomUUID();
         when(accessReviewService.revoke(eq(id), any(), any()))
-                .thenReturn(new RevocationOutcome(AccessGrantStatus.EXPIRED, true));
+                .thenReturn(new RevocationOutcome(AccessGrantStatus.EXPIRED, true,
+                        AccessPermissionOutcome.ALREADY_GONE));
         var response = mvc.post().uri("/api/v1/admin/access-requests/{id}/revoke", id)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{}")
                 .exchange();
         assertThat(response).hasStatus(200);
         assertThat(response).bodyJson().extractingPath("$.no_op").isEqualTo(true);
+        verify(auditLogService, never()).record(any());
+    }
+
+    @Test
+    void revokeReportsAndAuditsAPermissionThatStays() {
+        var id = UUID.randomUUID();
+        when(accessReviewService.revoke(eq(id), any(), any()))
+                .thenReturn(new RevocationOutcome(AccessGrantStatus.REVOKED, false,
+                        AccessPermissionOutcome.KEPT_AS_ADMIN_GRANT));
+        var response = mvc.post().uri("/api/v1/admin/access-requests/{id}/revoke", id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"comment\":\"incident\"}")
+                .exchange();
+        assertThat(response).hasStatus(200);
+        assertThat(response).bodyJson().extractingPath("$.permission_retained").isEqualTo(true);
+        assertThat(response).bodyJson().extractingPath("$.permission_outcome")
+                .isEqualTo("KEPT_AS_ADMIN_GRANT");
+
+        var captor = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLogService).record(captor.capture());
+        assertThat(captor.getValue().action()).isEqualTo(AuditAction.ACCESS_GRANT_REVOKED);
+        assertThat(captor.getValue().metadata())
+                .containsEntry("comment", "incident")
+                .containsEntry("permission_retained", true)
+                .containsEntry("permission_outcome", "KEPT_AS_ADMIN_GRANT");
     }
 
     @Test
@@ -485,7 +517,8 @@ class AccessRequestControllerIntegrationTest {
     void revokeReturns200ForAdminAnd403ForReviewer() {
         var id = UUID.randomUUID();
         when(accessReviewService.revoke(eq(id), any(), any()))
-                .thenReturn(new RevocationOutcome(AccessGrantStatus.REVOKED, false));
+                .thenReturn(new RevocationOutcome(AccessGrantStatus.REVOKED, false,
+                        AccessPermissionOutcome.REMOVED));
         assertThat(mvc.post().uri("/api/v1/admin/access-requests/{id}/revoke", id)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{}").exchange())

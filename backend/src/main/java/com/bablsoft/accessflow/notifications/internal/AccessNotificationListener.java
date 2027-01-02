@@ -67,14 +67,14 @@ class AccessNotificationListener {
     @TransactionalEventListener
     void onAccessGrantExpired(AccessGrantExpiredEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_GRANT_EXPIRED,
-                requesterRecipient());
+                requesterRecipient(), event.permissionRetained());
     }
 
     @Async
     @TransactionalEventListener
     void onAccessGrantRevoked(AccessGrantRevokedEvent event) {
         dispatch(event.accessRequestId(), NotificationEventType.ACCESS_GRANT_REVOKED,
-                requesterRecipient());
+                requesterRecipient(), event.permissionRetained());
     }
 
     private static Function<AccessRequestView, Set<UUID>> requesterRecipient() {
@@ -83,6 +83,12 @@ class AccessNotificationListener {
 
     private void dispatch(UUID accessRequestId, NotificationEventType type,
                           Function<AccessRequestView, Set<UUID>> recipientResolver) {
+        dispatch(accessRequestId, type, recipientResolver, false);
+    }
+
+    private void dispatch(UUID accessRequestId, NotificationEventType type,
+                          Function<AccessRequestView, Set<UUID>> recipientResolver,
+                          boolean permissionRetained) {
         try {
             var view = accessRequestLookupService.findById(accessRequestId).orElse(null);
             if (view == null) {
@@ -98,13 +104,13 @@ class AccessNotificationListener {
                 return;
             }
             userNotificationService.recordForUsers(type, inApp, view.organizationId(), null, null,
-                    null, buildPayload(view));
+                    null, buildPayload(view, permissionRetained));
         } catch (RuntimeException ex) {
             log.error("Access notification {} failed for request {}", type, accessRequestId, ex);
         }
     }
 
-    private String buildPayload(AccessRequestView view) {
+    private String buildPayload(AccessRequestView view, boolean permissionRetained) {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("access_request_id", view.id().toString());
         payload.put("resource_kind", view.resourceKind().name());
@@ -121,6 +127,9 @@ class AccessNotificationListener {
         payload.put("status", view.status().name());
         if (view.expiresAt() != null) {
             payload.put("expires_at", view.expiresAt().toString());
+        }
+        if (permissionRetained) {
+            payload.put("permission_retained", true);
         }
         return payload.toString();
     }

@@ -51,6 +51,9 @@ public interface AccessGrantRequestRepository
             + "where a.grantedPermissionId = :permissionId and a.expiresAt is not null")
     List<Instant> findExpiriesByGrantedPermissionId(@Param("permissionId") UUID permissionId);
 
+    List<AccessGrantRequestEntity> findAllByGrantedPermissionIdAndStatus(UUID grantedPermissionId,
+                                                                         AccessGrantStatus status);
+
     Page<AccessGrantRequestEntity> findAllByRequesterIdAndOrganizationId(
             UUID requesterId, UUID organizationId, Pageable pageable);
 

@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.access.internal;
 
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
+import com.bablsoft.accessflow.access.api.AccessPermissionOutcome;
 import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
 import com.bablsoft.accessflow.access.api.AccessRequestNotPendingException;
 import com.bablsoft.accessflow.access.api.AccessReviewService.ReviewerContext;
@@ -212,12 +213,16 @@ class DefaultAccessReviewServiceTest {
     @Test
     void revokeReturnsRevokedWhenStateFlips() {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approved()));
-        when(stateService.revoke(requestId, reviewerId)).thenReturn(true);
+        when(stateService.revoke(requestId, reviewerId)).thenReturn(
+                new GrantEndResult(true, AccessPermissionOutcome.KEPT_FOR_ANOTHER_REQUEST));
 
         var outcome = service.revoke(requestId, reviewer(UserRoleType.ADMIN), "cleanup");
 
         assertThat(outcome.resultingStatus()).isEqualTo(AccessGrantStatus.REVOKED);
         assertThat(outcome.wasNoOp()).isFalse();
+        assertThat(outcome.permissionOutcome())
+                .isEqualTo(AccessPermissionOutcome.KEPT_FOR_ANOTHER_REQUEST);
+        assertThat(outcome.permissionRetained()).isTrue();
     }
 
     @Test
@@ -225,11 +230,14 @@ class DefaultAccessReviewServiceTest {
         var e = approved();
         e.setStatus(AccessGrantStatus.EXPIRED);
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(e));
-        when(stateService.revoke(requestId, reviewerId)).thenReturn(false);
+        when(stateService.revoke(requestId, reviewerId)).thenReturn(
+                new GrantEndResult(false, AccessPermissionOutcome.ALREADY_GONE));
 
         var outcome = service.revoke(requestId, reviewer(UserRoleType.ADMIN), null);
 
         assertThat(outcome.wasNoOp()).isTrue();
+        assertThat(outcome.permissionOutcome()).isEqualTo(AccessPermissionOutcome.ALREADY_GONE);
+        assertThat(outcome.permissionRetained()).isFalse();
         assertThat(outcome.resultingStatus()).isEqualTo(AccessGrantStatus.EXPIRED);
     }
 
