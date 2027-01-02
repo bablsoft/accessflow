@@ -753,6 +753,72 @@
             <code>ACCESSFLOW_SECURITY_STEP_UP_TTL</code> (default <code>PT5M</code>).
           </p>
 
+          <h3 id="flow-accessibility">Keyboard and accessibility</h3>
+          <p>
+            AccessFlow targets level AA of the
+            <a href="https://www.w3.org/TR/WCAG22/">Web Content Accessibility Guidelines (WCAG) 2.2</a>.
+            This is a self-assessment backed by automated checks, not a third-party audit. Every change
+            to the app is checked on the main screens, in the light and the dark theme: signing in, the
+            dashboard, the SQL editor, the query history and a query&rsquo;s own page, the review queue,
+            the access-request form, the first two steps of adding a datasource, and your profile. If
+            your system is set to reduce motion, AccessFlow does too.
+          </p>
+          <p>
+            <strong>Keyboard.</strong> You can write and submit a query, approve or reject one, and add a
+            datasource without a mouse:
+          </p>
+          <ul>
+            <li>Right after AccessFlow loads, the first <kbd class="kbd">Tab</kbd> reaches <em>Skip to content</em>, which jumps past the menu. When you then open another page, the focus moves to its content for you.</li>
+            <li><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">K</kbd> (<kbd class="kbd">&#8984;</kbd><kbd class="kbd">K</kbd> on a Mac) opens the search.</li>
+            <li>In the SQL editor, <kbd class="kbd">Tab</kbd> indents. Press <kbd class="kbd">Esc</kbd>, then <kbd class="kbd">Tab</kbd>, to leave it. The editor has <a href="#flow-submit">shortcuts for its main actions</a> too.</li>
+            <li>In the query history, and in the lists of API requests and deployments, move to a row with <kbd class="kbd">Tab</kbd> and press <kbd class="kbd">Enter</kbd> to open it.</li>
+            <li>In the <a href="#flow-review">review queue</a>, move between rows with the arrow keys instead, then press <kbd class="kbd">Enter</kbd>. The queue also has single-key shortcuts. You can <a href="#single-key-shortcuts">switch all single-key shortcuts off</a>.</li>
+          </ul>
+          <p>
+            <strong>Small screens.</strong> On a phone you can use the dashboard, look up a query and open
+            it, go through the lists of API requests and deployments, request access, and
+            <a href="#flow-mobile">approve from a push notification</a>. The SQL editor, adding a
+            datasource and the administration pages are designed for a larger screen.
+          </p>
+          <p>
+            <strong>When something goes wrong.</strong> If a page does not exist, or your role does not
+            include it, AccessFlow says so and offers a way back. Most lists that could not be loaded say
+            why and have a <strong>Retry</strong> button. When an action fails, the message usually
+            includes a <em>Trace ID</em>. Copy it with the button next to it, because a long one is
+            shortened on screen, and send it to an administrator: it lets them find that exact request in
+            the server logs.
+          </p>
+          <p>
+            <strong>Not checked yet:</strong>
+          </p>
+          <ul>
+            <li>AccessFlow has not been tested with a screen reader.</li>
+            <li>The automated checks run in Chromium, the engine behind Chrome and Edge. They do not cover Firefox or Safari.</li>
+            <li>They do not open every screen. They leave out the administration pages and the later steps of adding a datasource, for example.</li>
+            <li>The review queue has not been checked on a phone. A query&rsquo;s own page has, and you can approve or reject there.</li>
+          </ul>
+          <p>
+            <strong>Known gaps.</strong> These do not work as well as they should yet:
+          </p>
+          <ul>
+            <li>On the query editor page, the list of tables comes before the editor and takes two presses of <kbd class="kbd">Tab</kbd> per table. Type in the filter above it to shorten the list.</li>
+            <li>If you press <kbd class="kbd">Tab</kbd> while the query editor is still loading, the focus can go back to the top of the page.</li>
+            <li>The query editor is announced as <em>SQL query</em> for every database, also for one that does not use SQL, such as MongoDB.</li>
+            <li>In the list of API requests, the status, connector, verb and risk filters have no name that a screen reader can announce.</li>
+            <li>The trend charts and the activity heatmap on the dashboard, and the daily chart on the deployment metrics page, show their daily numbers only when you point at them with a mouse. A screen reader cannot read them.</li>
+            <li>A few lists look empty when they could not be loaded, for example the review delegations in your profile.</li>
+            <li>When you press <strong>Retry</strong> on an error message, or close it, the keyboard focus goes back to the page instead of to the next control.</li>
+            <li>If another page opens while you are typing in the help chat, the focus moves out of the chat.</li>
+            <li>When you add a datasource, the database types are announced as radio buttons, but the arrow keys do not move between them. Use <kbd class="kbd">Tab</kbd>.</li>
+            <li>A group of checkboxes that needs at least one choice is not announced as required until you submit the form.</li>
+          </ul>
+          <p>
+            <strong>Report a barrier.</strong> If something keeps you from using AccessFlow,
+            <a href="https://github.com/bablsoft/accessflow/issues/new">open an issue on GitHub</a>. Say
+            which page it was, what you were trying to do, and which browser and assistive technology
+            you use.
+          </p>
+
           <h3 id="flow-diff">Comparing repeated runs</h3>
           <p>
             When the same submitter re-runs the same query against the same datasource,

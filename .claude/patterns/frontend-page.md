@@ -107,8 +107,8 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
 
 - [ ] A `<domain>Keys` factory in `src/api/<domain>.ts`; hierarchical, `as const`, domain-prefixed.
 - [ ] **TanStack Query for all server data.** No `useEffect` fetching. **No server data in
-      Zustand** — the only legitimate stores are `authStore`, `notificationStore`,
-      `preferencesStore`.
+      Zustand** — the only legitimate stores are `authStore`, `preferencesStore`,
+      `setupStore`.
 - [ ] Mutations invalidate the record key *and* the list key, plus any derived domain the server
       touched.
 - [ ] Every user-visible string via `t()`. Enum labels via `src/utils/enumLabels.ts` helpers
@@ -124,6 +124,12 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
       (the variable of `mutate`) and shown while that equals what would be sent now. A toast when the
       notice is not visible as the answer arrives: the input was edited meanwhile, or the screen is
       gone (`useMountedRef`). See `submitMutation` in `src/pages/editor/EditorTabPane.tsx`.
+- [ ] The page is built on `PageHeader` (signed out: `AuthLayout`), which renders its `h1` and sets the
+      document title. A title that is not a plain string needs `documentTitle`; a page that can render
+      without its header calls `useDocumentTitle` itself, ahead of its first `return`.
+- [ ] An interactive element is a `<button>` or an `<a href>`, never a bare `<div onClick>`. Markup that
+      cannot be one needs a role, a tab stop, a key handler and a name
+      ([frontend-a11y.md](frontend-a11y.md)).
 - [ ] `Skeleton` while loading (not a centred spinner). Route groups lazy-loaded via `React.lazy`.
 - [ ] A list passes `failure`, `emptyTitle` and, if it has filters, `filtered` + `onClearFilters` to
       `DataTable` or `ListState`. Take the failure from `useLoadFailure(query)`
