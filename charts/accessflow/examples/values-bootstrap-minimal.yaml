@@ -2,10 +2,12 @@
 # in-values, then operate everything else through the admin UI. Skips the
 # "first run" signup flow that ships with a fresh install.
 #
-# Bootstrap reconciles on every backend start — declared fields are upserted;
-# fields you later edit via the UI get overwritten back to what's declared
-# here. Everything NOT declared (datasources, review plans, AI configs,
-# notification channels, OAuth2, SAML, SMTP) is left untouched by bootstrap.
+# Bootstrap runs on every backend start, but these two are only created, not
+# overwritten: an organization (matched by slug) or an admin user (matched by
+# email) that already exists keeps your later UI edits, except that the admin
+# is always made a platform admin.
+# Everything NOT declared (datasources, review plans, AI configs, notification
+# channels, OAuth2, SAML, SMTP) is left untouched by bootstrap.
 #
 # Pre-create this Secret in the release namespace:
 #   accessflow-bootstrap-secrets   key: admin-password

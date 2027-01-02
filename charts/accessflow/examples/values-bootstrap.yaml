@@ -1,9 +1,11 @@
 # GitOps-friendly AccessFlow deployment: the entire admin configuration
 # (organization, admin user, datasources, AI provider, review plan,
-# notification channel, OAuth2) is declared here and reconciled on every
-# backend startup by the bootstrap module. Resources declared in this file
-# are upserted on every restart and overwrite admin-UI edits to the same
-# keys; resources NOT declared here are left untouched.
+# notification channel, OAuth2) is declared here and reconciled at backend
+# startup by the bootstrap module. A resource is written only when it does
+# not exist yet or its declared values have changed since they were last
+# applied, so an admin-UI edit survives a restart and is overwritten once
+# you change that resource's values here. Resources NOT declared here are
+# left untouched.
 #
 # See docs/09-deployment.md → "Bootstrap configuration" for full semantics.
 #

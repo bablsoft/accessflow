@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Installation",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-24",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/install/",
       "mainEntityOfPage": "https://accessflow.io/docs/install/",
       "image": "https://accessflow.io/og-image.png",
@@ -273,7 +273,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Install AccessFlow.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-24">24 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section id="running" class="docs-section">
@@ -747,9 +747,10 @@
             Set <code>ACCESSFLOW_BOOTSTRAP_ENABLED=true</code> and supply
             <code>ACCESSFLOW_BOOTSTRAP_*</code> properties for the organization, admin user,
             review plans, AI configs, datasources, SAML, OAuth2, Langfuse, notification channels, and
-            system SMTP. On every startup the bootstrap module reconciles the declared
-            configuration into the database — declared rows are upserted, omitted rows are left
-            alone.
+            system SMTP. On startup the bootstrap module creates what you declared. On later
+            starts it updates only the items whose declared values have changed, so an edit you
+            make in the admin UI survives a restart until you change that item's declared values.
+            Anything you did not declare is left alone.
           </p>
           <div class="docs-callout info">
             <strong>Reconciliation order.</strong> Organization → admin user → notification
