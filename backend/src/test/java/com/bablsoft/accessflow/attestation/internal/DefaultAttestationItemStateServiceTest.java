@@ -161,7 +161,7 @@ class DefaultAttestationItemStateServiceTest {
     private void liveGrant(UUID id) {
         when(apiConnectorPermissionLookupService.findDirectFor(connectorId, subjectId))
                 .thenReturn(Optional.of(new ApiConnectorDirectPermissionView(id, connectorId,
-                        subjectId, null)));
+                        subjectId, List.of(), null)));
     }
 
     @Test
