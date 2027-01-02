@@ -1,0 +1,62 @@
+# Deploys https://bablsoft.github.io/accessflow (issue #1880): the gh-pages branch — Helm index,
+# connector catalog, help corpus — plus the engine jars that already-released backends still
+# download from /engines/. Those jars live in the engines-archive release, not in git, so a clone
+# never fetches them. Newer engine versions are release assets and are not served here.
+#
+# release.yml calls this after it pushes to gh-pages: a push made with GITHUB_TOKEN does not
+# trigger workflows. Run it by hand after any other change to the branch.
+name: Deploy Pages
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check out the published site
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+
+      - name: Add the site root and the legacy engine jars
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIST: .github/scripts/legacy-engine-jars.json
+        run: |
+          set -euo pipefail
+          # An Actions deployment does not run Jekyll, so README.md no longer becomes the root page.
+          cp .github/pages/index.html site/index.html
+          rm -rf site/engines
+          mkdir site/engines
+          patterns=()
+          while IFS= read -r jar; do patterns+=(--pattern "$jar"); done < <(jq -r '.jars[].fileName' "$LIST")
+          gh release download "$(jq -r '.archiveRelease' "$LIST")" --repo "$GITHUB_REPOSITORY" \
+            --dir site/engines "${patterns[@]}"
+          # sha256sum -c also fails on a jar that was not downloaded.
+          jq -r '.jars[] | "\(.sha256)  site/engines/\(.fileName)"' "$LIST" | sha256sum --check --strict
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

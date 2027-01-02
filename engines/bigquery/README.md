@@ -76,8 +76,8 @@ fixed), so the shaded JAR's SHA-256 is stable for a given source tree and JDK li
 
 - CI (the `engines` job) rebuilds the JAR and **fails on pin drift** (it checks the JAR against
   `connectors/bigquery/connector.json`, whose folder name matches the `engines/bigquery/` dir).
-- The release workflow re-verifies the pin and publishes the JAR to the `gh-pages` branch under
-  `engines/`, where fresh installs download it from.
+- The release workflow re-verifies the pin and publishes the JAR as the asset of its own GitHub
+  Release, `engine-bigquery-<version>`, where fresh installs download it from.
 
 When you change the engine — or a `core.api` type it compiles against changes its bytecode — the
 shaded JAR's hash changes. The loop is:

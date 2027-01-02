@@ -104,14 +104,16 @@ jobs:
           EXPLICIT: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          # Engine plugins have releases of their own (engine-<id>-<version>), so the newest
+          # release is not always an application release: only v* tags count.
           if [ -n "$EXPLICIT" ]; then
             TAG="$EXPLICIT"
           elif [ "$CHANNEL" = "beta" ]; then
-            TAG=$(gh release list --limit 30 --json tagName,isPrerelease \
-              --jq 'map(select(.isPrerelease)) | .[0].tagName // empty')
+            TAG=$(gh release list --limit 200 --json tagName,isPrerelease \
+              --jq 'map(select(.isPrerelease and (.tagName | test("^v[0-9]")))) | .[0].tagName // empty')
           else
-            TAG=$(gh release list --exclude-pre-releases --limit 1 --json tagName \
-              --jq '.[0].tagName // empty')
+            TAG=$(gh release list --exclude-pre-releases --limit 200 --json tagName \
+              --jq 'map(select(.tagName | test("^v[0-9]"))) | .[0].tagName // empty')
           fi
           if [ -z "$TAG" ]; then
             echo "::error::No ${CHANNEL} release found — publish one with the release workflow first."

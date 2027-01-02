@@ -81,6 +81,10 @@ from `ACCESSFLOW_DRIVERS_REPOSITORY_URL` (default `https://repo1.maven.org/maven
 }
 ```
 
+An AccessFlow engine plugin must use its GitHub Release asset as the `url`
+(`https://github.com/bablsoft/accessflow/releases/download/engine-<engine>-<version>/<fileName>`).
+`validate-connectors.mjs` rejects anything else.
+
 ## Authoring a new connector
 
 1. `mkdir connectors/<id>` and add `connector.json` + `logo.svg`.

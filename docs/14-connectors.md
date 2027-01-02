@@ -77,8 +77,9 @@ connector `id`, which must equal the `engines/<id>/` folder name). The engine-au
 The JAR must be **self-contained** — it is loaded into an isolated `URLClassLoader` with no
 transitive resolution, so pin a shaded JAR (use the `all` classifier) when one exists. Maven JARs
 are fetched from `ACCESSFLOW_DRIVERS_REPOSITORY_URL` (default Maven Central); `url`-type artifacts
-(such as the MongoDB engine plugin, served from this repo's `gh-pages` branch) are fetched from
-their absolute URL — for air-gapped installs, pre-seed the cache instead.
+(the engine plugins, which are GitHub Release assets of this repo) are fetched from their absolute
+URL — for air-gapped installs, pre-seed the cache instead. `validate-connectors.mjs` rejects an engine
+`url` that is not the release asset the release workflow publishes for that `fileName`.
 
 The served copy of each logo also lives at `frontend/public/db-icons/<id>.svg` (the frontend serves
 it statically). Keep the two copies in sync. See [`connectors/README.md`](../connectors/README.md)
@@ -114,7 +115,7 @@ the proxy builds the JDBC URL from the connector's `jdbcUrlTemplate` + host/port
 
 **MongoDB** is the NoSQL document connector. Since AF-414 it is **not** bundled: its engine ships
 as the shaded plugin JAR built from [`engines/mongodb/`](../engines/mongodb/) (pinned by URL +
-SHA-256 in the manifest, published to `gh-pages` under `engines/` on release) and is resolved on
+SHA-256 in the manifest, published as a GitHub Release asset on release) and is resolved on
 demand exactly like a JDBC driver JAR. It carries no JDBC URL/driver class; the loaded engine opens
 a per-datasource `MongoClient` from the standard host/port/database/credentials/SSL fields. The
 plugin build is reproducible and CI fails when the built JAR's SHA-256 drifts from the manifest pin
@@ -123,7 +124,7 @@ See [05-backend.md → MongoDB engine](./05-backend.md#mongodb-engine).
 
 **Couchbase** is the second NoSQL document connector (AF-412), delivered the same way: the shaded
 plugin JAR built from [`engines/couchbase/`](../engines/couchbase/) (own version line, reproducible
-build, URL + SHA-256 pin in the manifest, published to `gh-pages` under `engines/` on release). It
+build, URL + SHA-256 pin in the manifest, published as a GitHub Release asset on release). It
 speaks **SQL++ (N1QL)**. The datasource's `database_name` is the **bucket**; every statement runs
 through the bucket's default-scope query context, so a bare `FROM users` resolves to
 `<bucket>._default.users` and carries `users` in `referencedTables` (matching a collection-level
@@ -135,7 +136,7 @@ set the matching port or a verbatim URL override. See
 
 **Redis** is the NoSQL **key-value** connector (AF-419, `category=KEY_VALUE`), delivered the same
 way: the shaded plugin JAR built from [`engines/redis/`](../engines/redis/) (own version line,
-reproducible build, URL + SHA-256 pin in the manifest, published to `gh-pages` under `engines/` on
+reproducible build, URL + SHA-256 pin in the manifest, published as a GitHub Release asset on
 release), bundling the native [Jedis](https://github.com/redis/jedis) driver. Users submit redis-cli
 commands (`GET user:42`, `HGETALL session:abc`, `SCAN 0 MATCH orders:* COUNT 100`) that classify
 onto the standard `QueryType` model; server-side scripting and blast-radius commands
@@ -149,7 +150,7 @@ The datasource's `database_name` is the numeric DB index (default `0`); connecti
 
 **Cassandra** is the NoSQL **wide-column** connector (AF-421, `category=WIDE_COLUMN`), delivered the
 same way: the shaded plugin JAR built from [`engines/cassandra/`](../engines/cassandra/) (own version
-line, reproducible build, URL + SHA-256 pin in the manifest, published to `gh-pages` under `engines/`
+line, reproducible build, URL + SHA-256 pin in the manifest, published as a GitHub Release asset
 on release), bundling the native [DataStax Java driver](https://github.com/apache/cassandra-java-driver)
 (with a relocated Netty / Typesafe Config / HdrHistogram). Users submit **CQL**; SELECT/INSERT/UPDATE/
 DELETE and `CREATE`/`ALTER`/`DROP` of a table/keyspace/index/type/materialized view + `TRUNCATE`
@@ -169,7 +170,7 @@ connector per non-`CUSTOM` dialect; behaviour is identical to Cassandra.
 
 **Amazon DynamoDB** is the NoSQL **key-value** connector (AF-422, `category=KEY_VALUE`), delivered the
 same way: the shaded plugin JAR built from [`engines/dynamodb/`](../engines/dynamodb/) (own version
-line, reproducible build, URL + SHA-256 pin in the manifest, published to `gh-pages` under `engines/`
+line, reproducible build, URL + SHA-256 pin in the manifest, published as a GitHub Release asset
 on release), bundling the native [AWS SDK for Java v2](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/home.html)
 DynamoDB client over the url-connection HTTP client (no Netty). Users submit **PartiQL**;
 SELECT/INSERT/UPDATE/DELETE classify onto the standard `QueryType` model, and table management
@@ -184,7 +185,7 @@ Local; AWS uses the SDK regional endpoint). See [05-backend.md → DynamoDB engi
 
 **Neo4j** is the NoSQL **graph** connector (AF-423, `category=GRAPH`), delivered the same way: the
 shaded plugin JAR built from [`engines/neo4j/`](../engines/neo4j/) (own version line, reproducible
-build, URL + SHA-256 pin in the manifest, published to `gh-pages` under `engines/` on release),
+build, URL + SHA-256 pin in the manifest, published as a GitHub Release asset on release),
 bundling the native [Neo4j Java driver](https://neo4j.com/docs/java-manual/current/) and its
 Bolt-connection stack with a relocated Netty / Project Reactor / reactive-streams. Users submit
 **Cypher** over Bolt; the query type is the strongest write clause present at any nesting depth
@@ -248,19 +249,47 @@ the five dialects as `source=bundled`, catalog `CUSTOM` connectors as `source=co
 
 ## Release artifacts
 
-On release, the catalog is published to the `gh-pages` branch alongside the Helm chart (GitHub
-Release asset uploads are blocked by the repo's immutable-releases policy):
+On release, the catalog is published to the `gh-pages` branch alongside the Helm chart, and served
+from `https://<owner>.github.io/accessflow/connectors/`:
 
 - `connectors/connectors-bundle-<version>.tar.gz` — the full `connectors/` folder.
 - `connectors/connectors-index.json` — a generated summary (`{version, connectors:[{id, name,
   dbType, vendor, bundled, driver:{type, sha256}}]}`), overwritten each release.
-- `engines/accessflow-engine-mongodb-<pluginVersion>-all.jar` — the MongoDB engine plugin
-  (AF-414). The plugin version is independent of the release version; the upload is idempotent
-  because the build is reproducible. The release fails if the built JAR's SHA-256 does not match
-  the manifest pin.
 
-Served from `https://<owner>.github.io/accessflow/connectors/` and
-`https://<owner>.github.io/accessflow/engines/`.
+Engine plugin JARs are **not** on that branch. Each engine version is the asset of its own GitHub
+Release (#1880), so cloning the repo does not download them:
+
+```
+https://github.com/bablsoft/accessflow/releases/download/engine-<engine>-<version>/accessflow-engine-<engine>-<version>-all.jar
+```
+
+- The plugin version is independent of the application version. A release publishes only the engine
+  versions that are not published yet, and fails if a JAR does not match its manifest pin.
+- The repo's releases are **immutable**: once an engine version is published, its bytes cannot change.
+- The download is a redirect, so a network that filters outbound traffic must allow **both**
+  `github.com` and `release-assets.githubusercontent.com`. Relational drivers come from
+  `ACCESSFLOW_DRIVERS_REPOSITORY_URL` instead.
+
+### Engine URLs of older versions
+
+AccessFlow v2.0.0 to v2.11.0-beta.1 look for engines under
+`https://bablsoft.github.io/accessflow/engines/`, because the manifests are built into the backend. A
+network that filters outbound traffic must allow `bablsoft.github.io` for these versions, not the two
+GitHub hosts above. [`pages.yml`](../.github/workflows/pages.yml) adds the 27 JARs listed in
+[`legacy-engine-jars.json`](../.github/scripts/legacy-engine-jars.json) to the site when it deploys;
+the list is frozen and can only shrink.
+
+| Version | Engines it can still download |
+|---|---|
+| v2.8.0 to v2.11.0-beta.1 | All |
+| v2.6.0, v2.7.0 | BigQuery, Cassandra, ScyllaDB, DynamoDB, Neo4j, Redis |
+| v2.0.0 to v2.5.0 | None |
+
+An engine that is already in the driver cache keeps working in every version. Every JAR published
+before this change, for all of these versions, is in the
+[`engines-archive`](https://github.com/bablsoft/accessflow/releases/tag/engines-archive) release:
+download the exact file named in the error message and put it in the driver cache. Never delete that
+release — every Pages deploy reads it.
 
 ## Persistence and air-gap
 
@@ -274,6 +303,6 @@ outbound call on its own behalf: set `ACCESSFLOW_UPDATES_ENABLED=false` for the 
 (#907 — already off by default, so this only pins it shut). With all three set, nothing leaves the
 process. The help agent keeps working from the corpus bundled in the jar, exactly as bundled
 connectors keep working from theirs; see
-[09-deployment.md → Remote corpus refresh, and why it is off](./09-deployment.md#remote-corpus-refresh-and-why-it-is-off). To pre-seed the MongoDB engine, drop `accessflow-engine-mongodb-<v>-all.jar` (from the
-gh-pages `engines/` folder, or built locally with `mvn -f engines/mongodb/pom.xml package` after a
+[09-deployment.md → Remote corpus refresh, and why it is off](./09-deployment.md#remote-corpus-refresh-and-why-it-is-off). To pre-seed the MongoDB engine, drop `accessflow-engine-mongodb-<v>-all.jar` (from its
+`engine-mongodb-<v>` GitHub Release, from `engines-archive` for AccessFlow v2.11.0-beta.1 and older, or built locally with `mvn -f engines/mongodb/pom.xml package` after a
 backend `install` — the reproducible build matches the pinned SHA-256) into the cache directory.

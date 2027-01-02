@@ -66,6 +66,7 @@ jobs:
               - '.github/workflows/ci.yml'
             connectors:
               - 'connectors/**'
+              - '.github/scripts/**'
               - '.github/workflows/ci.yml'
             # The in-app help corpus (#900) is generated from the public documentation and
             # committed, so any edit to a source page must be accompanied by a regeneration.
@@ -504,6 +505,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate connector manifests
         run: node .github/scripts/validate-connectors.mjs
+      - name: Engine release script tests
+        run: node --test '.github/scripts/tests/*.test.mjs'
 
   help-corpus:
     name: Help corpus

@@ -94,7 +94,8 @@ node .github/scripts/validate-connectors.mjs
 node .github/scripts/check-engine-pins.mjs <id>
 ```
 
-The `url` points at the eventual `gh-pages` release path; publishing is `release.yml`'s job, and
+The `url` is the eventual GitHub Release asset
+(`…/releases/download/engine-<id>-<version>/<fileName>`); publishing is `release.yml`'s job, and
 CI verifies the SHA against the locally built jar. Say so rather than trying to upload anything.
 
 ### 7. Backend wiring
@@ -174,7 +175,7 @@ explicitly with reasoning, and carry surviving Concerns into the PR description 
 
 ## Out of scope
 
-- **Publishing the JAR.** `release.yml` uploads it to `gh-pages`; the manifest's `url` is the
+- **Publishing the JAR.** `release.yml` publishes it as a GitHub Release; the manifest's `url` is the
   eventual location and CI verifies the SHA locally.
 - **Bumping the plugin version in `release.yml`.** Engine version lines are independent and
   `versions:set` never touches them.

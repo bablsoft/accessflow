@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.proxy.internal.driver;
 
+import com.bablsoft.accessflow.CapturedLogs;
 import com.bablsoft.accessflow.core.api.ConnectorCategory;
 import com.bablsoft.accessflow.core.api.DbType;
 import com.bablsoft.accessflow.core.api.DriverResolutionException;
@@ -98,6 +99,48 @@ class DriverJarCacheTest {
             var path = cache(false).ensureCachedJar(manifest);
 
             assertThat(Files.readAllBytes(path)).isEqualTo(bytes);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarFollowsARedirectToTheJar() throws Exception {
+        // A GitHub Release asset URL, where engine plugins are published, answers 302.
+        var bytes = "jar-bytes".getBytes();
+        var server = serve("/storage/asset", bytes, 200);
+        server.createContext("/fake-engine.jar", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://localhost:"
+                    + server.getAddress().getPort() + "/storage/asset?sig=abc");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try {
+            var path = cache(false).ensureCachedJar(urlManifest(server, sha256(bytes)));
+
+            assertThat(path).isEqualTo(cacheDir.resolve("fake-engine.jar"));
+            assertThat(Files.readAllBytes(path)).isEqualTo(bytes);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void ensureCachedJarLogsTheHostThatRefusedARedirectedDownload() throws Exception {
+        var server = serve("/storage/asset", new byte[0], 403);
+        server.createContext("/fake-engine.jar", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:"
+                    + server.getAddress().getPort() + "/storage/asset?sig=secret");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try (var logs = CapturedLogs.start()) {
+            assertThatThrownBy(() -> cache(false).ensureCachedJar(
+                    urlManifest(server, "a".repeat(64))))
+                    .isInstanceOf(DriverResolutionException.class);
+
+            assertThat(logs.text()).contains("fake-engine failed: HTTP 403 from 127.0.0.1")
+                    .doesNotContain("sig=secret");
         } finally {
             server.stop(0);
         }

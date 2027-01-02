@@ -149,6 +149,9 @@ class DriverJarCache {
                     .build();
             var response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() != HttpURLConnection.HTTP_OK) {
+                // Host only: the URI a release asset redirects to carries a signature.
+                log.warn("Download for connector {} failed: HTTP {} from {}", manifest.id(),
+                        response.statusCode(), response.uri().getHost());
                 throw new DriverResolutionException(
                         manifest.dbType(),
                         DriverResolutionException.Reason.DOWNLOAD_FAILED,
@@ -161,6 +164,8 @@ class DriverJarCache {
             Files.move(tempPath, jarPath, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException | InterruptedException e) {
+            log.warn("Download for connector {} from {} failed. The source may redirect to another "
+                    + "host, which the network must allow too", manifest.id(), sourceUrl, e);
             try {
                 Files.deleteIfExists(tempPath);
             } catch (IOException ignored) {

@@ -718,9 +718,12 @@ fix/AF-{n}-description        → from main   (bug fix, tied to issue #n)
 chore/AF-{n}-description      → from main   (tooling, docs, release prep)
 ```
 
-`gh-pages` is release output only (Helm index, connector bundle, engine jars, help-agent
-corpus bundle) — never
-hand-edited. `dependabot/*` branches are machine-generated and exempt from the naming rule.
+`gh-pages` is release output only (Helm index, connector bundle, help-agent corpus bundle) — never
+hand-edited, and **never engine jars**: every clone downloads the branch. Each engine version is a
+GitHub Release of its own (`engine-<id>-<version>`, immutable), and `pages.yml` deploys the site,
+adding the frozen `legacy-engine-jars.json` set that older backends still fetch from it (#1880). So
+the newest GitHub Release is not always the app's — filter on `v*` tags. `dependabot/*` branches are
+machine-generated and exempt from the naming rule.
 
 Where no issue exists, a descriptive slug replaces the number
 (`fix/AF-security-txt-expiry-guard`) — but the numbered form is strongly preferred, and
@@ -739,7 +742,7 @@ so branch protection requires exactly **one** check.
 
 - Area jobs: `backend`, `frontend` (includes the `website/` guards), `helm`, `e2e` (3-variant
   matrix), `connectors`, `help-corpus` (regenerates the bundle, fails on drift), `engines`
-  (10-engine matrix, fails on SHA pin drift or a jar over 95 MiB), `terraform`, `actions`. Each runs only when its
+  (10-engine matrix, fails on SHA pin drift), `terraform`, `actions`. Each runs only when its
   paths changed.
 - **`CI / CI Gate` is the only check to mark required.** It `needs` every area job with
   `if: always()` and passes when each is `success` or `skipped`. Never require an individual
@@ -750,7 +753,7 @@ input. A `-suffix` (e.g. `1.2.3-beta.1`) makes it a pre-release: moving tag `:be
 `:latest`, GitHub "Pre-release" badge, and the stable connectors-index pointer on `gh-pages` is
 left untouched. It bumps `backend/pom.xml` + `frontend/package.json` on a **detached** commit and
 pushes only the tag, so `main` always reads `1.0.0-SNAPSHOT`. It publishes multi-arch GHCR images,
-the reproducible engine jars, and the Helm chart (whose `version`/`appVersion` track the app
+new engine plugin versions, and the Helm chart (whose `version`/`appVersion` track the app
 version 1:1 — the committed `0.1.0` is a placeholder).
 
 `.github/workflows/release-terraform-provider.yml` is separate, fires on
