@@ -454,7 +454,7 @@ What the signed-in user can do on each datasource, where that access comes from,
 
 ### AccessRequestsQueuePage (`/admin/access-requests`)
 
-Available to `REVIEWER` / `ADMIN` (AF-378, AF-567). Mirrors the review hub's `QueryReviewsTab`: a TanStack Query list of pending access requests (`GET /api/v1/admin/access-requests`) — both datasource and connector kinds in one queue, each row carrying a kind tag plus the resource name and (for connector requests) an operations-count tag with the allow-list in its tooltip — per-row Approve and Reject (the reject modal requires a comment, mirroring the backend `@NotBlank`), with optimistic cache invalidation on decision. Status/colour go through `accessGrantStatusColor` / `accessGrantStatusLabel` (single source of truth in `utils/`).
+Available to `REVIEWER` / `ADMIN` (AF-378, AF-567). Mirrors the review hub's `QueryReviewsTab`: a TanStack Query list of pending access requests (`GET /api/v1/admin/access-requests`) — both datasource and connector kinds in one queue, each row carrying a kind tag plus the resource name and (for connector requests) an operations-count tag with the allow-list in its tooltip. Datasource rows also show the requested scope under the resource name (`components/access/RequestedScope.tsx`, #1893): *All tables* when both allow-lists are empty, otherwise the listed schemas and tables, with three names of each shown before a *+N more* button — per-row Approve and Reject (the reject modal requires a comment, mirroring the backend `@NotBlank`), with optimistic cache invalidation on decision. Status/colour go through `accessGrantStatusColor` / `accessGrantStatusLabel` (single source of truth in `utils/`).
 
 ### QueryDetailPage
 

@@ -5463,7 +5463,12 @@
       "load_error": "Impossible de charger les demandes d'accès",
       "empty_description": "Les demandes d'accès temporaire qui attendent votre décision apparaissent ici.",
       "pre_approve_tooltip": "Approuver cette demande permet aux requêtes couvertes de s’exécuter sans revue supplémentaire tant que l’octroi est actif.",
-      "resource": "Ressource"
+      "resource": "Ressource",
+      "scope_all": "Toutes les tables",
+      "scope_schemas": "Schémas (toutes les tables)",
+      "scope_tables": "Tables",
+      "scope_more": "+{{count}} de plus",
+      "scope_less": "Afficher moins"
     },
     "ttl": {
       "remaining": "{{value}} restant",

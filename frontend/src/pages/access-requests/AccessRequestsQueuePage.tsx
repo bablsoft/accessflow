@@ -8,6 +8,7 @@ import { DataTable, StatusTag } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
 import { Avatar } from '@/components/common/Avatar';
+import { RequestedScope } from '@/components/access/RequestedScope';
 import { timeAgo } from '@/utils/dateFormat';
 import { showApiError } from '@/utils/showApiError';
 import { reviewErrorMessage } from '@/utils/apiErrors';
@@ -87,13 +88,18 @@ export function AccessRequestsQueuePage() {
     {
       title: t('access.queue.resource'),
       render: (_v, r) => (
-        <Space size={6} wrap>
-          {r.resource_kind === 'API_CONNECTOR' ? (
-            <StatusTag tone="info">{t('access.kind.api_connector')}</StatusTag>
-          ) : (
-            <Tag>{t('access.kind.datasource')}</Tag>
+        <Space orientation="vertical" size={4}>
+          <Space size={6} wrap>
+            {r.resource_kind === 'API_CONNECTOR' ? (
+              <StatusTag tone="info">{t('access.kind.api_connector')}</StatusTag>
+            ) : (
+              <Tag>{t('access.kind.datasource')}</Tag>
+            )}
+            <span>{r.connector?.name ?? r.datasource?.name ?? r.connector?.id ?? r.datasource?.id}</span>
+          </Space>
+          {r.resource_kind !== 'API_CONNECTOR' && (
+            <RequestedScope schemas={r.allowed_schemas} tables={r.allowed_tables} />
           )}
-          <span>{r.connector?.name ?? r.datasource?.name ?? r.connector?.id ?? r.datasource?.id}</span>
         </Space>
       ),
     },

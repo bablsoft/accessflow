@@ -108,3 +108,76 @@ describe('AccessRequestsQueuePage — mixed resource kinds (AF-567)', () => {
     expect(approveAccessRequest.mock.calls[0]?.[0]).toBe('req-2');
   });
 });
+
+describe('AccessRequestsQueuePage — requested schemas and tables', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function queueOf(...items: PendingAccessRequestItem[]) {
+    listPendingAccessRequests.mockResolvedValue({
+      content: items,
+      page: 0,
+      size: 50,
+      total_elements: items.length,
+      total_pages: 1,
+    });
+    render(wrap(<AccessRequestsQueuePage />));
+  }
+
+  it.each([
+    ['null', null],
+    ['empty', []],
+    ['missing', undefined],
+  ])('says the whole database is requested when both lists are %s', async (_label, value) => {
+    const scope = value as string[] | null;
+    queueOf(pending({ allowed_schemas: scope, allowed_tables: scope }));
+
+    expect(await screen.findByText('All tables')).toBeInTheDocument();
+    expect(screen.queryByText('Tables')).not.toBeInTheDocument();
+  });
+
+  it('names a single requested table', async () => {
+    queueOf(pending({ allowed_tables: ['public.users'] }));
+
+    expect(await screen.findByText('public.users')).toBeInTheDocument();
+    expect(screen.getByText('Tables')).toBeInTheDocument();
+    expect(screen.queryByText('All tables')).not.toBeInTheDocument();
+    expect(screen.queryByText('Schemas (all tables)')).not.toBeInTheDocument();
+  });
+
+  it('lists schemas and tables separately when both are requested', async () => {
+    queueOf(pending({ allowed_schemas: ['sales'], allowed_tables: ['public.users'] }));
+
+    expect(await screen.findByText('Schemas (all tables)')).toBeInTheDocument();
+    expect(screen.getByText('sales')).toBeInTheDocument();
+    expect(screen.getByText('public.users')).toBeInTheDocument();
+  });
+
+  it('expands and collapses a long list', async () => {
+    queueOf(pending({ allowed_tables: ['t1', 't2', 't3', 't4', 't5'] }));
+
+    const more = await screen.findByRole('button', { name: '+2 more' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('t4')).not.toBeInTheDocument();
+
+    fireEvent.click(more);
+    expect(screen.getByText('t5')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.queryByText('t4')).not.toBeInTheDocument();
+  });
+
+  it('shows no table scope for a connector request', async () => {
+    queueOf(
+      pending({
+        resource_kind: 'API_CONNECTOR',
+        datasource: null,
+        connector: { id: 'conn-1', name: 'billing-api' },
+      }),
+    );
+
+    expect(await screen.findByText('billing-api')).toBeInTheDocument();
+    expect(screen.queryByText('All tables')).not.toBeInTheDocument();
+  });
+});
