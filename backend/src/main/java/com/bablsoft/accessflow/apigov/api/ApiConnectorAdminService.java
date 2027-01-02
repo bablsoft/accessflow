@@ -60,6 +60,14 @@ public interface ApiConnectorAdminService {
 
     void revokePermission(UUID connectorId, UUID organizationId, UUID permissionId);
 
+    /**
+     * Like {@link #revokePermission}, for a caller whose own transaction must survive a permission
+     * or connector that is already gone: it answers {@code false} instead of throwing, because an
+     * exception that leaves this method marks the caller's transaction rollback-only even when it
+     * is caught.
+     */
+    boolean revokePermissionIfPresent(UUID connectorId, UUID organizationId, UUID permissionId);
+
     List<ApiConnectorGroupPermissionView> listGroupPermissions(UUID connectorId, UUID organizationId);
 
     ApiConnectorGroupPermissionView grantGroupPermission(UUID connectorId, UUID organizationId,

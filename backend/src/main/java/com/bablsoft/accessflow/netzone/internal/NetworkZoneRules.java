@@ -97,7 +97,7 @@ final class NetworkZoneRules {
                         "introspectSchemaForSystem", "listPermissions", "grantPermission",
                         "listGroupPermissions", "grantGroupPermission"),
                 // Taking access away must work from any network.
-                exempt("revokePermission", "revokeGroupPermission"));
+                exempt("revokePermission", "revokePermissionIfPresent", "revokeGroupPermission"));
         guard(DatasourceLookupService.class, Map.of(), Map.of(),
                 // A replica's own id and org-level configuration on the connection descriptor.
                 ignore(Set.of(),

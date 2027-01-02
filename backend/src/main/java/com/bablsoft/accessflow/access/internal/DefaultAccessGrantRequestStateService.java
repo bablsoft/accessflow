@@ -12,10 +12,7 @@ import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantReq
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantDecisionRepository;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
-import com.bablsoft.accessflow.core.api.DatasourcePermissionNotFoundException;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -139,19 +136,21 @@ class DefaultAccessGrantRequestStateService implements AccessGrantRequestStateSe
         if (permissionId == null) {
             return;
         }
-        try {
-            if (entity.isConnectorRequest()) {
-                apiConnectorAdminService.revokePermission(entity.getConnectorId(),
+        // A connector keeps one row per user, so a newer approved request reuses the older one's
+        // row. From then on the row is the newer request's; the older one only changes status.
+        if (requestRepository.existsNewerRequestWithPermission(entity.getId(), permissionId)) {
+            log.info("Keeping permission {}: access request {} was superseded by a newer grant",
+                    permissionId, entity.getId());
+            return;
+        }
+        var removed = entity.isConnectorRequest()
+                ? apiConnectorAdminService.revokePermissionIfPresent(entity.getConnectorId(),
+                        entity.getOrganizationId(), permissionId)
+                : datasourceAdminService.revokePermissionIfPresent(entity.getDatasourceId(),
                         entity.getOrganizationId(), permissionId);
-            } else {
-                datasourceAdminService.revokePermission(entity.getDatasourceId(),
-                        entity.getOrganizationId(), permissionId);
-            }
-        } catch (DatasourcePermissionNotFoundException | ApiConnectorPermissionNotFoundException
-                 | ApiConnectorNotFoundException ex) {
-            // Permission already gone (admin revoked it directly, a prior partial run, or the
-            // connector itself was hard-deleted — cascading its permission rows away) — the grant
-            // is effectively revoked; proceed with the status transition.
+        if (!removed) {
+            // Already gone: an admin removed it, a newer datasource grant replaced it, or the
+            // connector was deleted. The access has ended, so the status still moves on.
             log.warn("Granted permission {} for access request {} already absent during revoke",
                     permissionId, entity.getId());
         }

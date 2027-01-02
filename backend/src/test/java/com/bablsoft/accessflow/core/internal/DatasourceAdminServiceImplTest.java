@@ -2066,6 +2066,44 @@ class DatasourceAdminServiceImplTest {
     }
 
     @Test
+    void revokePermissionIfPresentDeletesWhenFound() {
+        var permission = new DatasourceUserPermissionEntity();
+        permission.setId(UUID.randomUUID());
+        permission.setDatasource(buildDatasource(datasourceId, orgId, "Prod"));
+        when(permissionRepository.findById(permission.getId())).thenReturn(Optional.of(permission));
+
+        assertThat(service.revokePermissionIfPresent(datasourceId, orgId, permission.getId()))
+                .isTrue();
+
+        verify(permissionRepository).delete(permission);
+    }
+
+    @Test
+    void revokePermissionIfPresentAnswersFalseWhenMissing() {
+        var permId = UUID.randomUUID();
+        when(permissionRepository.findById(permId)).thenReturn(Optional.empty());
+
+        assertThat(service.revokePermissionIfPresent(datasourceId, orgId, permId)).isFalse();
+
+        verify(permissionRepository, never()).delete(any());
+    }
+
+    @Test
+    void revokePermissionIfPresentIgnoresAnotherDatasourceOrOrganization() {
+        var permission = new DatasourceUserPermissionEntity();
+        permission.setId(UUID.randomUUID());
+        permission.setDatasource(buildDatasource(datasourceId, orgId, "Prod"));
+        when(permissionRepository.findById(permission.getId())).thenReturn(Optional.of(permission));
+
+        assertThat(service.revokePermissionIfPresent(UUID.randomUUID(), orgId, permission.getId()))
+                .isFalse();
+        assertThat(service.revokePermissionIfPresent(datasourceId, UUID.randomUUID(),
+                permission.getId())).isFalse();
+
+        verify(permissionRepository, never()).delete(any());
+    }
+
+    @Test
     void revokePermissionThrowsWhenPermissionBelongsToOtherDatasource() {
         var entity = buildDatasource(datasourceId, orgId, "Prod");
         when(datasourceRepository.findById(datasourceId)).thenReturn(Optional.of(entity));

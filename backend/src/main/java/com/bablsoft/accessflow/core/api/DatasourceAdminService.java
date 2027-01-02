@@ -75,6 +75,13 @@ public interface DatasourceAdminService {
 
     void revokePermission(UUID datasourceId, UUID organizationId, UUID permissionId);
 
+    /**
+     * Like {@link #revokePermission}, for a caller whose own transaction must survive a permission
+     * that is already gone: it answers {@code false} instead of throwing, because an exception that
+     * leaves this method marks the caller's transaction rollback-only even when it is caught.
+     */
+    boolean revokePermissionIfPresent(UUID datasourceId, UUID organizationId, UUID permissionId);
+
     List<DatasourceGroupPermissionView> listGroupPermissions(UUID datasourceId, UUID organizationId);
 
     DatasourceGroupPermissionView grantGroupPermission(UUID datasourceId, UUID organizationId,

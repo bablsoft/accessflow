@@ -39,12 +39,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ImportTestcontainers(TestcontainersConfig.class)
@@ -64,6 +70,7 @@ class AccessGrantLifecycleIntegrationTest {
     @Autowired AccessReviewService accessReviewService;
     @Autowired AccessGrantExpiryService accessGrantExpiryService;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired PlatformTransactionManager transactionManager;
 
     private OrganizationEntity organization;
     private UserEntity requester;
@@ -246,6 +253,174 @@ class AccessGrantLifecycleIntegrationTest {
                         + "AND metadata ->> 'connector_id' = ?", Integer.class,
                 connector.getId().toString());
         assertThat(auditCount).isEqualTo(1);
+    }
+
+    @Test
+    void expiringASupersededConnectorGrantKeepsTheNewerGrant() {
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = approve(submitConnectorRequest(connector, true));
+
+        expireNow(older);
+
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(auditRows("ACCESS_GRANT_EXPIRED", older)).isEqualTo(1);
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
+        assertThat(connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId()))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+
+        expireNow(newer);
+
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(auditRows("ACCESS_GRANT_EXPIRED", newer)).isEqualTo(1);
+        assertThat(connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId())).isEmpty();
+    }
+
+    @Test
+    void revokingASupersededConnectorGrantKeepsTheNewerGrant() {
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = approve(submitConnectorRequest(connector, true));
+
+        accessReviewService.revoke(older, adminContext(), "no longer needed");
+
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
+        assertThat(connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId()))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+
+        accessReviewService.revoke(newer, adminContext(), "incident");
+
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId())).isEmpty();
+    }
+
+    @Test
+    void aSupersededConnectorGrantStillExpiresAfterTheNewerOneIsGone() {
+        // The newer grant may be the shorter one, so the older request can outlive the shared row.
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = approve(submitConnectorRequest(connector, true));
+
+        expireNow(newer);
+        assertThat(connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId())).isEmpty();
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.APPROVED);
+
+        expireNow(older);
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(auditRows("ACCESS_GRANT_EXPIRED", older)).isEqualTo(1);
+    }
+
+    @Test
+    void anExpiryRacingTheNewerApprovalKeepsTheNewerGrant() throws Exception {
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = submitConnectorRequest(connector, true);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var expiry = new TransactionTemplate(transactionManager).execute(tx -> {
+                approve(newer);
+                var running = executor.submit(
+                        () -> accessGrantExpiryService.expireAndRevoke(older));
+                // It waits for this approval to commit instead of deciding on what it sees now.
+                assertThatThrownBy(() -> running.get(1, TimeUnit.SECONDS))
+                        .isInstanceOf(TimeoutException.class);
+                return running;
+            });
+            assertThat(expiry.get(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
+        assertThat(connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId()))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+    }
+
+    @Test
+    void expiringASupersededDatasourceGrantKeepsTheNewerGrant() {
+        var older = approve(submitDatasourceRequest(false));
+        var newer = approve(submitDatasourceRequest(true));
+
+        expireNow(older);
+
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(auditRows("ACCESS_GRANT_EXPIRED", older)).isEqualTo(1);
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
+        assertThat(permissionRepository
+                .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId()))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+
+        expireNow(newer);
+
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(permissionRepository
+                .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId())).isEmpty();
+    }
+
+    @Test
+    void revokingASupersededDatasourceGrantKeepsTheNewerGrant() {
+        var older = approve(submitDatasourceRequest(false));
+        var newer = approve(submitDatasourceRequest(true));
+
+        accessReviewService.revoke(older, adminContext(), "no longer needed");
+
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
+        assertThat(permissionRepository
+                .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId()))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+
+        accessReviewService.revoke(newer, adminContext(), "incident");
+
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(permissionRepository
+                .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId())).isEmpty();
+    }
+
+    private UUID submitConnectorRequest(ApiConnectorEntity connector, boolean canWrite) {
+        return accessRequestService.submit(new SubmitCommand(organization.getId(),
+                requester.getId(), null, connector.getId(), true, canWrite, false, null, null, null,
+                "PT4H", "call billing API", false)).id();
+    }
+
+    private UUID submitDatasourceRequest(boolean canWrite) {
+        return accessRequestService.submit(new SubmitCommand(organization.getId(),
+                requester.getId(), datasource.getId(), null, true, canWrite, false, null, null,
+                null, "PT4H", "deploy hotfix", false)).id();
+    }
+
+    private UUID approve(UUID requestId) {
+        var outcome = accessReviewService.approve(requestId, adminContext(), "ok");
+        assertThat(outcome.resultingStatus()).isEqualTo(AccessGrantStatus.APPROVED);
+        return requestId;
+    }
+
+    private ReviewerContext adminContext() {
+        return new ReviewerContext(reviewer.getId(), organization.getId(), "ADMIN",
+                SystemRolePermissions.of(UserRoleType.ADMIN));
+    }
+
+    private void expireNow(UUID requestId) {
+        jdbcTemplate.update("UPDATE access_grant_request SET expires_at = now() - interval '1 hour' "
+                + "WHERE id = ?", requestId);
+        assertThat(accessGrantExpiryService.findExpiredGrantedIds(Instant.now())).contains(requestId);
+        assertThat(accessGrantExpiryService.expireAndRevoke(requestId)).isTrue();
+    }
+
+    private AccessGrantStatus status(UUID requestId) {
+        return requestRepository.findById(requestId).orElseThrow().getStatus();
+    }
+
+    private Integer auditRows(String action, UUID requestId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE action = ? AND resource_id = ?",
+                Integer.class, action, requestId);
     }
 
     @Test

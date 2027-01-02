@@ -77,6 +77,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -1003,6 +1004,48 @@ class DefaultApiConnectorAdminServiceTest {
 
         assertThatThrownBy(() -> service.revokePermission(entity.getId(), orgId, permId))
                 .isInstanceOf(ApiConnectorPermissionNotFoundException.class);
+    }
+
+    @Test
+    void revokePermissionIfPresentDeletesWhenFound() {
+        var entity = persistedConnector();
+        var permission = new ApiConnectorUserPermissionEntity();
+        permission.setId(UUID.randomUUID());
+        permission.setConnectorId(entity.getId());
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(permissionRepository.findById(permission.getId())).thenReturn(Optional.of(permission));
+
+        assertThat(service.revokePermissionIfPresent(entity.getId(), orgId, permission.getId()))
+                .isTrue();
+
+        verify(permissionRepository).delete(permission);
+    }
+
+    @Test
+    void revokePermissionIfPresentAnswersFalseForAMissingOrForeignPermission() {
+        var entity = persistedConnector();
+        var missing = UUID.randomUUID();
+        var foreign = new ApiConnectorUserPermissionEntity();
+        foreign.setId(UUID.randomUUID());
+        foreign.setConnectorId(UUID.randomUUID());
+        when(connectorRepository.findByIdAndOrganizationId(entity.getId(), orgId)).thenReturn(Optional.of(entity));
+        when(permissionRepository.findById(missing)).thenReturn(Optional.empty());
+        when(permissionRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+
+        assertThat(service.revokePermissionIfPresent(entity.getId(), orgId, missing)).isFalse();
+        assertThat(service.revokePermissionIfPresent(entity.getId(), orgId, foreign.getId())).isFalse();
+
+        verify(permissionRepository, never()).delete(any());
+    }
+
+    @Test
+    void revokePermissionIfPresentAnswersFalseWhenTheConnectorIsGone() {
+        var connectorId = UUID.randomUUID();
+        when(connectorRepository.findByIdAndOrganizationId(connectorId, orgId)).thenReturn(Optional.empty());
+
+        assertThat(service.revokePermissionIfPresent(connectorId, orgId, UUID.randomUUID())).isFalse();
+
+        verifyNoInteractions(permissionRepository);
     }
 
     @Test
