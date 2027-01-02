@@ -6,6 +6,7 @@ import { App as AntdApp } from 'antd';
 import type { ReactNode } from 'react';
 import '@/i18n';
 import { useAuthStore } from '@/store/authStore';
+import { matchMediaAt } from '@/mocks/matchMedia';
 import type {
   DeploymentEnvironmentVersion,
   DeploymentRequest,
@@ -356,5 +357,27 @@ describe('DeploymentListPage', () => {
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     expect(navigateMock).toHaveBeenCalledWith('/deployment-metrics/pipe-1');
+  });
+
+  it('keeps pipeline with the age, environment and status on a phone, and folds the filters (#1515)', async () => {
+    listDeploymentRequestsMock.mockResolvedValue(pageOf([baseRequest]));
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      const { container } = render(wrap(<DeploymentListPage />));
+      const row = (await screen.findByText('Checkout Service')).closest('tr')!;
+      expect([...container.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual([
+        'Pipeline',
+        'Environment',
+        'Status',
+      ]);
+      expect(row.querySelector('td')).toHaveTextContent(/^Checkout Service.+/);
+      expect(screen.getByLabelText('Environment')).toBeVisible();
+      const version = screen.getByLabelText('Version');
+      expect(version).not.toBeVisible();
+      fireEvent.change(version, { target: { value: '2.4' } });
+      expect(screen.getByRole('button', { name: /Filters \(1\)/ })).toBeInTheDocument();
+    } finally {
+      media.mockRestore();
+    }
   });
 });
