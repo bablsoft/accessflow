@@ -4810,7 +4810,7 @@ Rotation must not kill a running agent: it issues a **replacement** key and sets
 
 Revokes the key immediately (`revoked_at = now`). Idempotent for an already-revoked key.
 
-A **bootstrap-declared** key is refused rather than silently un-revoked later: `DefaultApiKeyService.importOrUpdate` clears `revoked_at` on every changed reconcile, so a revoke here would only appear to succeed until the next restart. The `detail` names the real remediation — rotate the secret in the bootstrap source (the YAML / Secret feeding `accessflow.bootstrap.service-accounts[].api-key`), then restart. The same guard applies to the account revoking its own declared key through `DELETE /me/api-keys/{id}` (`409 API_KEY_BOOTSTRAP_DECLARED`).
+A **bootstrap-declared** key is refused rather than silently un-revoked later: `DefaultApiKeyService.importOrUpdate` clears `revoked_at` on every changed reconcile, so a revoke here would only appear to succeed until the declared spec next changes. The `detail` names the real remediation — rotate the secret in the bootstrap source (the YAML / Secret feeding `accessflow.bootstrap.service-accounts[].api-key`), then restart. The same guard applies to the account revoking its own declared key through `DELETE /me/api-keys/{id}` (`409 API_KEY_BOOTSTRAP_DECLARED`).
 
 **Response 204:** No content. **Response 404:** `SERVICE_ACCOUNT_NOT_FOUND` / `SERVICE_ACCOUNT_KEY_NOT_FOUND`. **Response 409:** `SERVICE_ACCOUNT_KEY_BOOTSTRAP_DECLARED`.
 

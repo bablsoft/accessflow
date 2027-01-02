@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "8a43d0122afd",
-  "generatedAt": "2027-01-02T17:14:09.563Z",
-  "sourceCommit": "e0faedb1fb5b12faeb726e66f2cd210b05e86b86",
+  "corpusVersion": "b25f90b7bf98",
+  "generatedAt": "2027-01-02T18:04:11.665Z",
+  "sourceCommit": "e9873a699088b81459c434d3e8c59a18cf055381",
   "chunkCount": 740,
-  "sha256": "8a43d0122afd90902e98c1ee86b2f206f006ac4977e2e08b4ed3e84d872c0f84",
+  "sha256": "b25f90b7bf98164bbe2b9db29cf7a3f3e9c8e4a316bbbd1a03e186544e4b8ad2",
   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
   "sources": [
     {
@@ -365,7 +365,7 @@
       "url": "https://accessflow.io/docs/install/",
       "section": "Documentation",
       "chunks": 13,
-      "sha256": "0ae2dd31c77651df96e126d9be38723f39be40476628586c680079f554b1dfb5"
+      "sha256": "852a5793752151d67dd5be683bcdfb34421b2cb88ea3ca6a9fbf5a00094f4fab"
     },
     {
       "path": "website/docs/integrations/index.html",
@@ -445,7 +445,7 @@
       "url": "https://github.com/bablsoft/accessflow/blob/main/docs/09-deployment.md",
       "section": "Deployment",
       "chunks": 132,
-      "sha256": "001660fecabb95fde84a19b4edb907f24e19abddaf9260aa619bebf5b3f386f6"
+      "sha256": "7cccdea9d8c8dbbc9602561453871d3c7e0753995df62a1f606b7a1e6d462399"
     },
     {
       "path": "frontend/src/components/common/Sidebar.tsx",

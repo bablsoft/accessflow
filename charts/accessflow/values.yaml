@@ -519,11 +519,12 @@ dashboards:
   annotations: {}
 
 # --- Startup bootstrap of admin config (env-var driven; GitOps-friendly)
-# When enabled, the backend reconciles the resources declared below into the
-# database on every startup. See docs/09-deployment.md → "Bootstrap configuration"
-# for full semantics. Authoritative mode: declared resources are upserted on
-# every restart and overwrite admin-UI edits. Resources NOT declared here are
-# left untouched.
+# When enabled, the backend checks the resources declared below on every startup
+# and writes a resource only when it does not exist yet or its declared values
+# have changed since they were last applied. An admin-UI edit therefore survives
+# a restart, and is overwritten once you change that resource's declared values.
+# Resources NOT declared here are left untouched. See docs/09-deployment.md →
+# "Bootstrap configuration" for full semantics.
 #
 # Sensitive fields use *SecretRef ({ name, key }) sub-objects that reference a
 # pre-existing Kubernetes Secret. The chart does not create Secret objects.

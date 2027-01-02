@@ -3794,8 +3794,9 @@ To add a new job: place the `@Component` under `<module>/internal/scheduled/`, a
 ## Data Lifecycle Manager (AF-499)
 
 The `lifecycle` module (`com.bablsoft.accessflow.lifecycle`) governs **data lifecycle** — retention and
-right-to-erasure — atop the existing access-governance primitives. It depends only on `core.api`,
-`audit.api`, `scheduling.api`, and `proxy.api` exposed interfaces.
+right-to-erasure — atop the existing access-governance primitives. It depends only on the `core.api`,
+`audit.api`, `proxy.api`, and `security.api` exposed interfaces; its scheduled jobs take their cluster
+lock through ShedLock's `@SchedulerLock`, not through `scheduling.api`.
 
 **Retention policies.** An admin declares a per-datasource `retention_policies` row targeting a
 table / column-set / classification tag, a retention window (ISO-8601 period/duration) measured
@@ -4110,7 +4111,7 @@ The `access` module (`com.bablsoft.accessflow.access`) lets users self-request t
 
 **Expiry & revoke.** `AccessGrantExpiryJob` (see "Scheduled jobs" above) revokes grants past `expires_at` → `EXPIRED`. An admin may early-revoke an active grant (`POST /admin/access-requests/{id}/revoke`) → `REVOKED`. Both paths revoke the materialised permission — deleting the `datasource_user_permissions` or `api_connector_user_permissions` row by kind (tolerating an already-deleted row) — and publish events consumed by the notifications + realtime modules. Effective-permission resolution needs no special handling: `EffectiveApiConnectorPermissionResolver` already excludes rows past `expires_at`, so a connector JIT grant stops resolving the moment it expires even before the job deletes it.
 
-**Module boundaries.** `access → core.api`, `apigov.api` (AF-567 — bare UUIDs across the boundary, no JPA relation), `audit.api`; `notifications`/`realtime`/`audit` read access data through `access.api.AccessRequestLookupService` (and never reach into `access.internal`). `access` only *publishes* events to notifications/realtime, so there is no cycle. In-app + WebSocket notifications are delivered for access events (`AccessNotificationListener` + `RealtimeEventDispatcher`); payloads carry `resource_kind` plus the datasource or connector name. Per-channel email/Slack delivery for access events is a follow-up.
+**Module boundaries.** `access → core.api`, `apigov.api` (AF-567 — bare UUIDs across the boundary, no JPA relation), `audit.api`, `security.api`, plus `core.events` (`UserDeactivatedEvent`); `notifications`/`realtime` read access data through `access.api.AccessRequestLookupService` (and never reach into `access.internal`). `audit` does not depend on `access`: `access` writes its own audit rows through `audit.api.AuditLogService`, so the reverse dependency would be a cycle. `access` only *publishes* events to notifications/realtime, so there is no cycle. In-app + WebSocket notifications are delivered for access events (`AccessNotificationListener` + `RealtimeEventDispatcher`); payloads carry `resource_kind` plus the datasource or connector name. Per-channel email/Slack delivery for access events is a follow-up.
 
 ### Grant-covered query auto-approval (#582)
 
@@ -4695,7 +4696,7 @@ The `bootstrap` module ([com.bablsoft.accessflow.bootstrap](../backend/src/main/
 **When it runs.** `BootstrapRunner` listens for `ApplicationReadyEvent`. When `accessflow.bootstrap.enabled=false` (the default) it returns immediately. Otherwise it acquires the cluster-wide `bootstrapReconcile` lock via `scheduling.api.DistributedLockService` (Redis-backed, key `accessflow:shedlock:bootstrapReconcile`, `lockAtMostFor=10m`) and runs the reconcilers in this fixed topological order:
 
 1. **Organization** — looks up by slug, creates if missing. Slug is derived from `bootstrap.organization.name` when `bootstrap.organization.slug` is blank. The optional `governs-apis` / `governs-deployments` / `offers-access-requests` / `offers-erasure-requests` flags are applied on creation and, for an existing organization, only when the declared spec's fingerprint changed (see [Setup Progress](#setup-progress-1)).
-2. **Admin user** — looks up by email. Creates with role=ADMIN if missing. **Does NOT rotate** the password on existing users (operators rotate via the admin API).
+2. **Admin user** — looks up by email. Creates with role=ADMIN if missing. **Does NOT rotate** the password on existing users (operators rotate via the admin API) or rewrite any other field, except that an existing user who is not a platform admin is made one.
 3. **Service accounts (+ API keys)** — upsert by email; registers each as a `BOOTSTRAP`-managed service account through `serviceaccounts.api.ServiceAccountProvisioningService.ensureRegistered` and imports its declared key via `ApiKeyService.importOrUpdate`. Skipped per account when the spec fingerprint is unchanged; on a changed fingerprint the spec-owned `role` / `displayName` are re-applied to an existing account through `UserAdminService.updateUser` (audited as `changed_fields`), except that a custom role (null legacy `role`) is kept. `role` defaults to `ADMIN` when omitted — always declare a narrow one ([22-service-accounts.md](22-service-accounts.md) §3, §8).
 4. **Notification channels** — upsert by `(orgId, name)`.
 5. **AI configs** — upsert by `(orgId, name)`.
@@ -4706,7 +4707,7 @@ The `bootstrap` module ([com.bablsoft.accessflow.bootstrap](../backend/src/main/
 10. **Langfuse** — singleton per org.
 11. **System SMTP** — singleton per org. Only applied when `bootstrap.systemSmtp.enabled=true`.
 
-**Authoritative semantics.** Every restart re-applies the declared spec, overwriting matching rows in the DB. Rows that are NOT declared are left untouched (no destructive cleanup). Operators who edit a declared row through the admin UI will see their change reverted on the next restart.
+**Authoritative semantics.** Every start compares each declared spec with the fingerprint stored when that spec was last applied (see [No-op detection](#bootstrap-audit-semantics)) and writes the resource only when the two differ. An edit made to a declared row through the admin UI therefore survives restarts, and is overwritten once the declared spec itself changes: the whole spec is then re-applied, not only the value that changed. A notification channel, AI config, review plan or datasource is also created again when no row has the declared name. The organization and admin steps write less than that — see 1 and 2 above. Rows that are NOT declared are left untouched (no destructive cleanup).
 
 **Multi-replica safety.** In a Kubernetes Deployment with `replicas > 1`, every backend pod fires `ApplicationReadyEvent` independently. Bootstrap wraps the reconciliation body in a `bootstrapReconcile` Redis lock (`lockAtMostFor=10m`) so exactly one replica per startup wave performs the upserts. The losing replicas log `Bootstrap: another node holds the 'bootstrapReconcile' lock; skipping reconciliation on this replica` at INFO and complete their `ApplicationReadyEvent` without throwing — they stay ready to serve traffic. If the winning replica crashes mid-reconcile, the Redis key expires after `lockAtMostFor`, and the next pod to restart picks up where the previous left off (every reconciler is idempotent). If Redis is unreachable, the lock acquisition throws and the pod fails readiness — the same loud-failure model as `BootstrapException`.
 
@@ -6683,7 +6684,7 @@ User-managed API keys live alongside the rest of authentication in the **`securi
   ordinary key). `revoke` refuses a declared key with `ApiKeyBootstrapDeclaredException` — the guard
   lives here, at the chokepoint, and not only on the admin surface, because a service account can
   reach `/me/api-keys` with its own key: `importOrUpdate` clears `revoked_at` on every changed
-  reconcile, so a revoke would only appear to succeed until the next restart. `expireAt` (owner-scoped
+  reconcile, so a revoke would only appear to succeed until the declared spec next changes. `expireAt` (owner-scoped
   like `revoke`) is the primitive the admin rotation uses to close the old key after a grace window,
   and `listByUserIds` batches the per-account key listing for the admin list page. `expireAt`
   carries the same declared-key guard as `revoke`: a changed reconcile re-asserts `expires_at`

@@ -677,7 +677,7 @@ default 24 h, or a per-request `grace_period`), so a leaked key is handled by **
 (3) the one key bootstrap declares (`api_keys.bootstrap_declared`) can be neither revoked nor
 rotated, on the admin surface *or* through the account's own `/me/api-keys` — `importOrUpdate`
 clears `revoked_at` on every changed reconcile, so a revoke would only appear to work until the
-next restart; the 409 names the real remediation (rotate the secret at the bootstrap source, then
+declared spec next changes; the 409 names the real remediation (rotate the secret at the bootstrap source, then
 restart). The generic users API cannot reach around that boundary: `PUT` and `DELETE
 /admin/users/{id}` (`USER_MANAGE`) refuse a `SERVICE_ACCOUNT` target with `409
 USER_IS_SERVICE_ACCOUNT` (#1130, `service_account_path` names the right resource), so a service
