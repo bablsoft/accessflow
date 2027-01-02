@@ -9,8 +9,8 @@ import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Revokes every APPROVED JIT access grant of a user the moment they are deactivated, so standing
- * database/API access disappears together with login. Reuses the ordinary revocation path
+ * Revokes every APPROVED JIT access grant of a user the moment they are deactivated, so their
+ * temporary access ends together with login. A permission an admin granted or extended stays. Reuses the ordinary revocation path
  * ({@link AccessGrantRequestStateService#revoke}), system-attributed ({@code revokedByUserId=null}).
  *
  * <p>Per-row failures are swallowed so one broken grant cannot block the rest of the fan-out;

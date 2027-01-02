@@ -3,7 +3,7 @@
 **When to use:** Any new user-facing flow, or a change to a route/form/selector an existing spec
 touches.
 **Canonical example:** `e2e/tests/attestation-campaign.spec.ts:42` (`test.describe.serial`, API-seeded fixtures, two-user setup)
-**Helpers:** `e2e/helpers/datasources.ts` (1068 lines — the shared `*ViaApi` seeding layer), `e2e/helpers/ui.ts`, `e2e/helpers/apiConnectors.ts`, `e2e/helpers/nav.ts`
+**Helpers:** `e2e/helpers/datasources.ts` (the shared `*ViaApi` seeding layer), `e2e/helpers/ui.ts`, `e2e/helpers/apiConnectors.ts`, `e2e/helpers/nav.ts`, `e2e/helpers/a11y.ts` (axe scan, themes, `tabTo`)
 **CI:** `.github/workflows/ci.yml` — a 3-variant matrix (main / setup / sso)
 **Related:** [frontend-page.md](frontend-page.md), `e2e/README.md`
 

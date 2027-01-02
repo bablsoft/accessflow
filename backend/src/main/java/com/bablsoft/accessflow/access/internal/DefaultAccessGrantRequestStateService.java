@@ -12,10 +12,7 @@ import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantReq
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantDecisionRepository;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
-import com.bablsoft.accessflow.core.api.DatasourcePermissionNotFoundException;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -139,21 +136,30 @@ class DefaultAccessGrantRequestStateService implements AccessGrantRequestStateSe
         if (permissionId == null) {
             return;
         }
-        try {
-            if (entity.isConnectorRequest()) {
-                apiConnectorAdminService.revokePermission(entity.getConnectorId(),
-                        entity.getOrganizationId(), permissionId);
-            } else {
-                datasourceAdminService.revokePermission(entity.getDatasourceId(),
-                        entity.getOrganizationId(), permissionId);
-            }
-        } catch (DatasourcePermissionNotFoundException | ApiConnectorPermissionNotFoundException
-                 | ApiConnectorNotFoundException ex) {
-            // Permission already gone (admin revoked it directly, a prior partial run, or the
-            // connector itself was hard-deleted — cascading its permission rows away) — the grant
-            // is effectively revoked; proceed with the status transition.
-            log.warn("Granted permission {} for access request {} already absent during revoke",
+        // A connector keeps one row per user, so a newer approved request reuses the older one's
+        // row. From then on the row is the newer request's; the older one only changes status.
+        if (requestRepository.existsNewerRequestWithPermission(entity.getId(), permissionId)) {
+            log.info("Keeping permission {}: access request {} was superseded by a newer grant",
                     permissionId, entity.getId());
+            return;
+        }
+        // The approval gave the connector row this request's expiry. An admin's grant reuses the row
+        // too, so a row that lasts longer than the request is the admin's and stays. The other
+        // requests' expiries rule out that it is one of theirs: approvals that ran at the same moment,
+        // or on replicas with different clocks, may have written the row in another order than they
+        // were decided, and the row must not stay once all of them have ended.
+        var removed = entity.isConnectorRequest()
+                ? apiConnectorAdminService.revokePermissionGrantedUntil(entity.getConnectorId(),
+                        entity.getOrganizationId(), permissionId, entity.getExpiresAt(),
+                        requestRepository.findExpiriesByGrantedPermissionId(permissionId))
+                : datasourceAdminService.revokePermissionIfPresent(entity.getDatasourceId(),
+                        entity.getOrganizationId(), permissionId);
+        if (!removed) {
+            // Gone (an admin removed it, a newer datasource grant replaced it, or the connector was
+            // deleted) or an admin's by now, which apigov logs. The request's own access has ended
+            // either way.
+            log.info("Access request {} ended without removing permission {}", entity.getId(),
+                    permissionId);
         }
     }
 

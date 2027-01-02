@@ -359,6 +359,8 @@ grants under `/api-connectors/{id}/permissions`; non-admins only see connectors 
 existing grant is editable in place via `PUT /api-connectors/{id}/permissions/{permissionId}` (same
 fields, minus `user_id`) — capabilities, expiry, allowed operations, and masked fields can be changed
 without revoking and re-creating, preserving the grant's `created_by`/`created_at` provenance.
+When the grant came from an access request, its expiry decides what happens to it when the request
+ends (see below).
 
 **Self-service JIT grants (AF-567).** Besides admin grants, a user can *request* time-boxed
 connector access through the shared access-request flow (`POST /access-requests` with
@@ -375,6 +377,14 @@ grant is replaced in place by the `(connector_id, user_id)` upsert, and its
 `restricted_response_fields` carry over, as a replaced datasource grant's masks and denials do.
 Group grants are never considered or touched. `EffectiveApiConnectorPermissionResolver` treats JIT
 rows exactly like admin-granted expiring rows (excluded once past `expires_at`).
+
+There is one row per user and connector, so an admin `POST` or `PUT` during an active request
+changes the request's row. If the admin gives it no expiry, or a later one than the request's, it
+becomes an admin grant: it stays when the request expires or is revoked early, and ending the access
+takes `DELETE /api-connectors/{id}/permissions/{permissionId}` (or an access review). A request
+approved later still replaces an admin grant that has an expiry, never one without. With the same
+expiry or an earlier one it is still the request's, and an early revoke removes it together with the
+admin's changes. See [docs/05-backend.md → JIT time-bound access requests](05-backend.md).
 
 **Recertification (#1328).** Standing user grants are attestable: a `CONNECTOR` (one connector) or
 `ORGANIZATION_CONNECTORS` (every active connector) attestation campaign snapshots them into items

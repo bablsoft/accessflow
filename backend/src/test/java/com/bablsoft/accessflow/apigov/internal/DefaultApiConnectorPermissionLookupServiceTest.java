@@ -96,6 +96,25 @@ class DefaultApiConnectorPermissionLookupServiceTest {
     }
 
     @Test
+    void findDirectForUpdateReadsTheLockedRow() {
+        var connectorId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var row = new ApiConnectorUserPermissionEntity();
+        row.setId(UUID.randomUUID());
+        row.setConnectorId(connectorId);
+        row.setUserId(userId);
+        row.setRestrictedResponseFields(new String[]{"customer.ssn"});
+        when(userPermissionRepository.findByConnectorIdAndUserIdForUpdate(connectorId, userId))
+                .thenReturn(Optional.of(row));
+
+        var view = service.findDirectForUpdate(connectorId, userId).orElseThrow();
+
+        assertThat(view.id()).isEqualTo(row.getId());
+        assertThat(view.expiresAt()).isNull();
+        assertThat(view.restrictedResponseFields()).containsExactly("customer.ssn");
+    }
+
+    @Test
     void findDirectForEmptyWhenNoDirectRow() {
         var connectorId = UUID.randomUUID();
         var userId = UUID.randomUUID();
