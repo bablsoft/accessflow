@@ -449,9 +449,10 @@
                 It does not copy your database, but it stores what passes through. AccessFlow's own
                 PostgreSQL keeps the text of every query and API call, the rows a query returned, and
                 the response to an API call. Values you mask for the person who asked are stored
-                masked; everything else is stored as returned. An optional data change ledger, off by
-                default, also keeps the row values an <code>UPDATE</code> or <code>DELETE</code>
-                changed.
+                masked; everything else is stored as returned. An optional
+                <a href="/docs/configuration/audit-compliance/#cfg-change-ledger">data change ledger</a>,
+                off by default, also keeps the row values an <code>UPDATE</code> or
+                <code>DELETE</code> changed.
               </p>
             </div>
             <div class="qa-item">

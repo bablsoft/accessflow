@@ -460,8 +460,9 @@
             call text, the AI analysis, every review decision, the tamper-evident audit log, the rows a
             query returned, API responses, and the encrypted datasource credentials. Values you mask
             for the requester are stored masked; the rest of a result is stored as returned. Results,
-            responses and audit rows do not expire, and there is no setting for it. An optional data change ledger also keeps the row values an <code>UPDATE</code> or
-            <code>DELETE</code> changed, encrypted, for a period you set per datasource. See
+            responses and audit rows do not expire, and there is no setting for it. An optional
+            <a href="/docs/configuration/audit-compliance/#cfg-change-ledger">data change ledger</a>
+            also keeps the row values an <code>UPDATE</code> or <code>DELETE</code> changed, encrypted, for a period you set per datasource. See
             <a href="/security/#data-handling">what AccessFlow keeps of your data</a>.
           </p>
         </section>
