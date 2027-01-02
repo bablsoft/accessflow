@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.proxy.internal;
 
 import com.bablsoft.accessflow.core.api.DbType;
+import com.bablsoft.accessflow.proxy.api.DataChangeOperation;
 import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 
 import java.math.BigInteger;
@@ -20,7 +21,14 @@ import java.util.TreeMap;
 /** The reads a data change capture adds to a customer transaction, per engine (#1656). */
 final class DataChangeTableReader {
 
-    static final int FETCH_SIZE = 1_000;
+    private static final int POSTGRES_FETCH_SIZE = 1_000;
+    /** MySQL Connector/J keeps every row in memory for any other value. */
+    private static final int MYSQL_STREAMING = Integer.MIN_VALUE;
+    /**
+     * How many rows MariaDB Connector/J holds at a time. They arrive without being asked for, so a
+     * small number costs no round trip.
+     */
+    private static final int MARIADB_FETCH_SIZE = 1;
 
     private static final String POSTGRES_PRIMARY_KEY = """
             SELECT a.attname
@@ -126,20 +134,51 @@ final class DataChangeTableReader {
         }
     }
 
-    /** A statement whose values {@link #readRow} reads. */
+    /**
+     * Answers with the columns of the table and no row. It locks like the read that follows, which
+     * keeps the table's definition as it is from here to the end of the transaction.
+     */
+    PreparedStatement prepareDescribe(Connection connection, DataChangePlan.Recordable plan)
+            throws SQLException {
+        return prepare(connection, "SELECT * FROM " + plan.tableName() + " WHERE FALSE FOR UPDATE",
+                List.of());
+    }
+
+    /**
+     * A SELECT whose values {@link #readRow} reads, without the driver holding all of them in
+     * memory. Until its result is closed the connection must run nothing else. By the driver and not
+     * the engine, as an uploaded one may be either: MariaDB's refuses the value MySQL's needs.
+     */
     PreparedStatement prepareRead(Connection connection, String sql, List<Object> binds)
             throws SQLException {
-        var select = prepare(connection, sql, binds);
+        boolean postgres = dbType == DbType.POSTGRESQL;
+        var select = prepare(connection, postgres ? sql : withServerTimeout(sql), binds);
         try {
-            select.setFetchSize(FETCH_SIZE);
-            if (dbType == DbType.POSTGRESQL) {
+            if (postgres) {
+                select.setFetchSize(POSTGRES_FETCH_SIZE);
                 keepTextResults(select);
+            } else {
+                select.setQueryTimeout(0);
+                boolean mysqlDriver = connection.getMetaData().getDriverName().startsWith("MySQL");
+                select.setFetchSize(mysqlDriver ? MYSQL_STREAMING : MARIADB_FETCH_SIZE);
             }
             return select;
         } catch (SQLException | RuntimeException ex) {
             select.close();
             throw ex;
         }
+    }
+
+    /**
+     * The time limit, kept by the server alone: MariaDB runs what is in the first comment, MySQL
+     * follows the hint. A limit the driver keeps ends with the first row, and a later one can be
+     * locked by someone else. If it ends the read before that, MySQL's driver loses the open result
+     * and the connection cannot even roll back.
+     */
+    private String withServerTimeout(String select) {
+        return "/*M!100100 SET STATEMENT max_statement_time=" + timeoutSeconds + " FOR */ "
+                + "SELECT /*+ MAX_EXECUTION_TIME(" + timeoutSeconds * 1_000L + ") */"
+                + select.substring("SELECT".length());
     }
 
     /**
@@ -176,14 +215,25 @@ final class DataChangeTableReader {
         }
     }
 
-    /** The rows of {@code table} with one of {@code keys}. */
-    PreparedStatement prepareReadByKey(Connection connection, String table, List<String> primaryKey,
-                                       List<List<Object>> keys) throws SQLException {
+    /**
+     * The rows with one of {@code keys}, as the statement left them. Under REPEATABLE READ a plain
+     * read on MySQL and MariaDB shows the transaction's snapshot, which an earlier read or a catalog
+     * lookup may have taken before someone else's last change. A locking one does not. It has to go
+     * through the key, or the server may look at, and lock, every row of the table. A plain read does
+     * see that this transaction deleted a row, and a lock there would only hold what is next to it.
+     */
+    PreparedStatement prepareReadBack(Connection connection, DataChangePlan.Recordable plan,
+                                      List<String> primaryKey, List<List<Object>> keys)
+            throws SQLException {
         var predicate = "(" + String.join(" AND ", primaryKey.stream()
                 .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
         var binds = keys.stream().flatMap(List::stream).toList();
-        var select = prepareRead(connection, "SELECT * FROM " + table + " WHERE "
-                + String.join(" OR ", Collections.nCopies(keys.size(), predicate)), binds);
+        boolean locking = dbType != DbType.POSTGRESQL
+                && plan.operation() == DataChangeOperation.UPDATE;
+        var select = prepareRead(connection, "SELECT * FROM " + plan.tableName()
+                + (locking ? " FORCE INDEX (PRIMARY)" : "") + " WHERE "
+                + String.join(" OR ", Collections.nCopies(keys.size(), predicate))
+                + (locking ? " FOR UPDATE" : ""), binds);
         bindKeyText(select, binds);
         return select;
     }
@@ -359,7 +409,7 @@ final class DataChangeTableReader {
         };
     }
 
-    /** The values at these zero-based positions, as binds for {@link #prepareReadByKey}. */
+    /** The values at these zero-based positions, as binds for {@link #prepareReadBack}. */
     List<Object> readKey(ResultSet rs, ResultSetMetaData meta, List<Integer> indexes)
             throws SQLException {
         var key = new ArrayList<Object>(indexes.size());
