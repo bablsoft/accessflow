@@ -1436,7 +1436,9 @@ derived (`recurrence_next_run_at IS NULL`), a fail-closed halt additionally sets
 
 ## query_request_results
 
-JSONB snapshot of the **last** SELECT execution for a query request (migration `V15`); overwritten on re-execute, read by `GET /queries/{id}/results`. Values are post-mask — restricted columns are stored as `"***"`, never raw.
+JSONB snapshot of the **last** SELECT execution for a query request (migration `V15`), read by `GET /queries/{id}/results`. Values are post-mask — restricted columns are stored as `"***"`, never raw.
+
+An executed request cannot run again, so every run keeps its own row: running the same SQL again is a new request, and each occurrence of a recurring query has its own.
 
 The values are **not encrypted** by AccessFlow, and **nothing deletes them**: there is no retention setting or job, so a row lives as long as its query request. `api_requests.response_snapshot` and `request_group_items.result_snapshot` are the same in both respects. A `QUERY` member of a request group stores only its row count, not its rows.
 
@@ -4407,7 +4409,7 @@ is null.
 | `ai_risk_level` | `risk_level` | Per-item risk (nullable). |
 | `ai_risk_score` | INTEGER | Per-item risk score (nullable). |
 | `status` | `request_group_item_status` | `PENDING`/`EXECUTED`/`FAILED`/`SKIPPED`/`CANCELLED`. Default `PENDING`. |
-| `result_snapshot` | TEXT | Size-capped, field-masked result/response body (immutable). |
+| `result_snapshot` | TEXT | **API_CALL** — size-capped, field-masked response body (immutable). **QUERY** — the row count only (`rows=N`). |
 | `response_status_code` | INTEGER | API_CALL execution metadata (nullable). |
 | `response_truncated` | BOOLEAN | **API_CALL** — the stored response is incomplete: cut at the response size cap, or a paginated fetch that stopped early (V225). Default FALSE; always FALSE for a `QUERY` member. Rows that ran before V225 read FALSE because it was not recorded. |
 | `pages_fetched` | INTEGER | **API_CALL** — how many upstream pages were merged into the snapshot (V225); `NULL` = the member ran as a single call. |

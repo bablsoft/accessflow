@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "7e6122084c15",
-  "generatedAt": "2027-01-02T18:07:22.400Z",
-  "sourceCommit": "e9873a699088b81459c434d3e8c59a18cf055381",
+  "corpusVersion": "f51c476c02a5",
+  "generatedAt": "2027-01-02T18:13:16.933Z",
+  "sourceCommit": "fb4fe05ecdbb8f32faa0a1239711b9678b9212f0",
   "chunkCount": 741,
-  "sha256": "7e6122084c1524e82df6079ee9f918171ba33accea71f9972e6d01519a0c05ca",
+  "sha256": "f51c476c02a5f6ff522b17c35e5ca6a5772d24bb8865df7ed265428ca467d7b0",
   "quickReferenceSha256": "b529f924734c401c88924a06e9e5a9915e8009771412000c9cff737009b60c70",
   "sources": [
     {
@@ -13,7 +13,7 @@
       "url": "https://accessflow.io/ai-agents/",
       "section": "AI agents",
       "chunks": 21,
-      "sha256": "788def5b6a36c7adad1ea7463a490bbd574a8436b556f0cd7e117330153b81a5"
+      "sha256": "92908dc3cd24b9aa68b3e110602383de782973102cfb394b4855369365371d3f"
     },
     {
       "path": "website/connectors/bigquery/index.html",
@@ -373,7 +373,7 @@
       "url": "https://accessflow.io/docs/integrations/",
       "section": "Reference",
       "chunks": 12,
-      "sha256": "dea19aeab940e0562112c3356bff2141ae713b83cb5c9ebcad3b1798a8fca815"
+      "sha256": "93bae0e2dd7824f3136aa1f8a28a67ab6b7591b7cd3a7090b44e2057ae5f500d"
     },
     {
       "path": "website/docs/workflows/index.html",
@@ -413,7 +413,7 @@
       "url": "https://accessflow.io/features/",
       "section": "Features",
       "chunks": 17,
-      "sha256": "01158b1dd7aed4e0d8c78e574cf2c3748b5b9eae3ce472657b3cbc61eb5a694f"
+      "sha256": "7fef53ce2c44e4988e906a111710b4d259ce6e79629750fb9b3b66b5fe2dba7f"
     },
     {
       "path": "website/index.html",
@@ -429,7 +429,7 @@
       "url": "https://accessflow.io/security/",
       "section": "Security",
       "chunks": 12,
-      "sha256": "7de5daedb0f28638a99179ffc2af5e128a1aaa4d36af96a95f97fec5b24528b5"
+      "sha256": "b075e1a28c0cdbf14de35f9c0f6c1c1f48b6a3fec1c8d4ae430862470bc8b734"
     },
     {
       "path": "website/use-cases/index.html",

@@ -457,11 +457,10 @@
           <h2>What AccessFlow stores</h2>
           <p>
             Its own PostgreSQL holds the governance record, not a copy of your database: the query or
-            call text, the AI analysis, every review decision, the tamper-evident audit log, the last
-            result of each query that returned rows, API responses, and the encrypted datasource
-            credentials. Results and responses are masked before they are written. They and the audit
-            rows stay until you remove them from that database: AccessFlow has no expiry setting for
-            them. An optional data change ledger also keeps the row values an <code>UPDATE</code> or
+            call text, the AI analysis, every review decision, the tamper-evident audit log, the rows a
+            query returned, API responses, and the encrypted datasource credentials. Values you mask
+            for the requester are stored masked; the rest of a result is stored as returned. Results,
+            responses and audit rows do not expire, and there is no setting for it. An optional data change ledger also keeps the row values an <code>UPDATE</code> or
             <code>DELETE</code> changed, encrypted, for a period you set per datasource. See
             <a href="/security/#data-handling">what AccessFlow keeps of your data</a>.
           </p>

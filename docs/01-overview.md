@@ -45,7 +45,7 @@ There is no widely-adopted, self-hostable, open-source tool that provides a gove
 
 - NoSQL / Redis support (planned for v2.0)
 - Data masking / column-level encryption in proxy
-- Query result data storage — metadata-only audit trail (no actual row data stored)
+- A copy of the customer database. AccessFlow does store the result of a query and the response to an API call, after masking ([03-data-model.md](03-data-model.md#query_request_results)); the audit log holds metadata, not query results
 
 ---
 
