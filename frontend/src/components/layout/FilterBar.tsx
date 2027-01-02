@@ -17,13 +17,12 @@ interface FilterBarProps {
 
 /** The filter row under a page header. Filters wrap; `FilterBar.Count` sits at the far end. */
 export function FilterBar({ children, activeCount }: FilterBarProps) {
-  const phone = useMediaQuery('(max-width: 720px)');
   return (
     <div className="af-filter-bar" role="search">
-      {phone && activeCount !== undefined ? (
-        <FoldedFilters activeCount={activeCount}>{children}</FoldedFilters>
-      ) : (
+      {activeCount === undefined ? (
         children
+      ) : (
+        <FoldableFilters activeCount={activeCount}>{children}</FoldableFilters>
       )}
     </div>
   );
@@ -35,28 +34,52 @@ const isSearch = (child: ReactNode) =>
   (child.type === FilterBarSearch || child.props.search === true);
 const isCount = (child: ReactNode) => isValidElement(child) && child.type === FilterBarCount;
 
-function FoldedFilters({ children, activeCount }: Required<FilterBarProps>) {
+/**
+ * One flat, keyed list at every width: turning the phone only reorders and hides the items, so a
+ * saved view being changed or a text not committed yet survives it.
+ */
+function FoldableFilters({ children, activeCount }: Required<FilterBarProps>) {
   const { t } = useTranslation();
+  const phone = useMediaQuery('(max-width: 720px)');
   const [open, setOpen] = useState(false);
-  const regionId = useId();
-  const items = Children.toArray(children);
+  const id = useId();
+  const items = Children.toArray(children).map((child, index) => ({
+    child,
+    id: `${id}${index}`,
+    key: isValidElement(child) ? child.key : index,
+    folds: !isSearch(child) && !isCount(child),
+  }));
+  const row = (item: (typeof items)[number]) => (
+    <div
+      key={item.key}
+      id={item.id}
+      className={item.folds ? 'af-filter-bar-item af-filter-bar-item--folds' : 'af-filter-bar-item'}
+      hidden={phone && item.folds && !open}
+    >
+      {item.child}
+    </div>
+  );
+  if (!phone) return <>{items.map(row)}</>;
 
+  const folding = items.filter((item) => item.folds);
   return (
     <>
-      {items.filter(isSearch)}
-      <Button
-        icon={<FilterOutlined aria-hidden />}
-        aria-expanded={open}
-        aria-controls={regionId}
-        onClick={() => setOpen((shown) => !shown)}
-      >
-        {activeCount > 0 ? t('common.filters_active', { count: activeCount }) : t('common.filters')}
-      </Button>
-      {items.filter(isCount)}
-      {/* Stays mounted, so `aria-controls` has a target and no filter loses what is typed in it. */}
-      <div id={regionId} className="af-filter-bar-more" hidden={!open}>
-        {items.filter((child) => !isSearch(child) && !isCount(child))}
-      </div>
+      {[
+        ...items.filter((item) => isSearch(item.child)).map(row),
+        <Button
+          key="toggle"
+          icon={<FilterOutlined aria-hidden />}
+          aria-expanded={open}
+          aria-controls={folding.map((item) => item.id).join(' ')}
+          onClick={() => setOpen((shown) => !shown)}
+        >
+          {activeCount > 0
+            ? t('common.filters_active', { count: activeCount })
+            : t('common.filters')}
+        </Button>,
+        ...items.filter((item) => isCount(item.child)).map(row),
+        ...folding.map(row),
+      ]}
     </>
   );
 }

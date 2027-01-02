@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { useCompactTable } from '@/hooks/useCompactTable';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import {
@@ -52,6 +53,7 @@ export default function ApiRequestsListPage() {
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [page, setPage] = useState(0);
   const canSubmit = usePermission('QUERY_SUBMIT_DML');
+  const phone = useMediaQuery('(max-width: 720px)');
   const compact = useCompactTable();
   const activeCount =
     [traceId, spanId, range].filter(Boolean).length +
@@ -277,6 +279,11 @@ export default function ApiRequestsListPage() {
     },
   ];
 
+  const countLabel = t('apiGov.requests.countLabel', {
+    filtered: filtered.length,
+    total: requestsQuery.data?.total_elements ?? 0,
+  });
+
   return (
     <Page>
       <PageHeader title={t('apiGov.requests.title')} subtitle={t('apiGov.requests.subtitle')} />
@@ -286,6 +293,7 @@ export default function ApiRequestsListPage() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="u-w-lg"
+          allowClear={false}
         />
         <Select
           value={status}
@@ -344,12 +352,15 @@ export default function ApiRequestsListPage() {
             setPage(0);
           }}
         />
-        <FilterBar.Count>
-          {t('apiGov.requests.countLabel', {
-            filtered: filtered.length,
-            total: requestsQuery.data?.total_elements ?? 0,
-          })}
-        </FilterBar.Count>
+        {phone ? (
+          <FilterBar.Count>{countLabel}</FilterBar.Count>
+        ) : (
+          // Not `FilterBar.Count`: where the count wraps, that would move it to the other end.
+          <>
+            <div className="u-flex-1" />
+            <span className="mono muted u-text-2xs">{countLabel}</span>
+          </>
+        )}
       </FilterBar>
       <PageBody flush>
         <DataTable<ApiRequest>

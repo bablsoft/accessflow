@@ -87,7 +87,7 @@ describe('FilterBar with activeCount', () => {
   it('shows every filter and no button on a desktop', () => {
     render(bar(1));
     expect(toggle()).toBeNull();
-    expect(screen.getByLabelText('Status').parentElement).toBe(screen.getByRole('search'));
+    expect(screen.getByLabelText('Status')).toBeVisible();
     expect(screen.getByLabelText('Type')).toBeVisible();
   });
 
@@ -108,13 +108,28 @@ describe('FilterBar with activeCount', () => {
 
       fireEvent.click(button);
       expect(button).toHaveAttribute('aria-expanded', 'true');
-      const region = document.getElementById(button.getAttribute('aria-controls')!)!;
-      expect(within(region).getByLabelText('Status')).toBeVisible();
-      expect(within(region).getByLabelText('Type')).toBeVisible();
-      expect(within(region).queryByLabelText('Search')).toBeNull();
+      const controlled = button
+        .getAttribute('aria-controls')!
+        .split(' ')
+        .map((id) => document.getElementById(id)!.firstElementChild);
+      expect(controlled).toEqual([screen.getByLabelText('Status'), screen.getByLabelText('Type')]);
+      expect(screen.getByLabelText('Status')).toBeVisible();
+      expect(screen.getByLabelText('Type')).toBeVisible();
 
       fireEvent.click(button);
       expect(screen.getByLabelText('Status')).not.toBeVisible();
+    });
+
+    it('keeps every control, and what is typed in it, when the phone is turned', () => {
+      const { rerender } = render(bar(0));
+      const [status, search] = [screen.getByLabelText('Status'), screen.getByLabelText('Search')];
+      fireEvent.change(status, { target: { value: 'typed' } });
+      vi.mocked(window.matchMedia).mockImplementation(matchMediaAt(1280));
+      rerender(bar(1));
+      expect(toggle()).toBeNull();
+      expect(screen.getByLabelText('Status')).toBe(status);
+      expect(screen.getByLabelText('Search')).toBe(search);
+      expect(status).toHaveValue('typed');
     });
 
     it('says how many of the folded filters are active', () => {

@@ -1514,6 +1514,30 @@ describe('QueryDetailPage — notice placement', () => {
     }
   });
 
+  it('keeps a warning above the decision on a narrow screen (#1515)', async () => {
+    getQueryMock.mockResolvedValue({
+      ...pendingReviewQuery(),
+      decision_hook: {
+        decision_hook_id: 'dh-1',
+        decision_hook_name: 'OPA gate',
+        outcome: 'FAILED',
+        failure: 'TIMEOUT',
+        reason: null,
+      },
+    } as QueryDetail);
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      const { container } = render(wrap(<QueryDetailPage />));
+      const warning = await screen.findByText(/OPA gate/);
+      const decision = container.querySelector('.qd-decision')!;
+      expect(
+        warning.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    } finally {
+      media.mockRestore();
+    }
+  });
+
   it('shows no side card when there is nothing to explain', async () => {
     getQueryMock.mockResolvedValue(pendingReviewQuery());
     const { container } = render(wrap(<QueryDetailPage />));

@@ -85,7 +85,7 @@ Pages are assembled from `src/components/layout` — never from inline flex/padd
   for what `DataTable` reads from `skeleton` and `dataSource`. Do not write these branches in a page.
 - **Small screens** (`QueryListPage.tsx`; `docs/06-frontend.md` → Theming → Small screens): a list passes
   `activeCount` to `FilterBar`, which folds the filters on a phone, and gives the columns a phone can do
-  without `responsive: ['md']`. Check at 375px that the page does not scroll sideways.
+  without `responsive: ['md']`; `useCompactTable` frees the widths of the others. Check at 375px that the page does not scroll sideways.
 - Every table is a `DataTable` — never Ant Design's `Table` directly. It accepts every `Table`
   prop; `skeleton` replaces the table while the first page loads (`loading` stays Ant Design's
   overlay spinner, for refetches), `onRowActivate` makes rows open on click **and Enter**, and

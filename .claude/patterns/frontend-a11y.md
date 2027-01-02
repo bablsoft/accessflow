@@ -70,7 +70,7 @@ one from `antd` (ESLint refuses it). It moves the focus to Cancel, gives it back
 on when the trigger goes away with what it deleted.
 
 **Status that changes without navigation** — `role="status"` or `aria-live="polite"` for progress
-and counts (`frontend/src/components/layout/FilterBar.tsx:29`); `role="alert"` only for an error
+and counts (`frontend/src/components/layout/FilterBar.tsx:100`); `role="alert"` only for an error
 the user must act on (`frontend/src/components/dashboard/WidgetError.tsx:20`).
 
 ## Required (acceptance checklist)
@@ -105,7 +105,7 @@ the user must act on (`frontend/src/components/dashboard/WidgetError.tsx:20`).
       `aria-hidden`); an image that carries information has a translated `alt`.
 - [ ] New motion goes through `src/motion/` or CSS transitions, both of which already honour
       `prefers-reduced-motion` (`frontend/src/motion/useEnterAnimation.ts:13`,
-      `frontend/src/styles/globals.css:166`). A hand-written `element.animate` or `requestAnimationFrame`
+      `frontend/src/styles/globals.css:180`). A hand-written `element.animate` or `requestAnimationFrame`
       loop must check the media query itself.
 - [ ] A pointer target is at least 24×24 CSS px, or has enough spacing around it that the 24 px
       circles of neighbouring targets do not overlap (WCAG 2.2 SC 2.5.8).

@@ -91,6 +91,7 @@ test.describe('requester pages on a phone (#1515)', () => {
     await filters.click();
     await expect(filters).toHaveAttribute('aria-expanded', 'true');
     await expectNoSidewaysScroll(page);
+    await expectNoA11yViolations(page);
 
     // The date range fits the screen, with the month navigation at its top.
     await bar.getByPlaceholder('Start date').click();
@@ -120,9 +121,24 @@ test.describe('requester pages on a phone (#1515)', () => {
     await expect(approve).toBeVisible({ timeout: 15_000 });
     await waitForSettled(page);
     await expect(approve).toBeInViewport();
+    const sql = page.getByText('SQL (collaborative)', { exact: true });
+    expect((await approve.boundingBox())!.y).toBeLessThan((await sql.boundingBox())!.y);
     await expectNoSidewaysScroll(page);
     await expectNoA11yViolations(page);
   });
+
+  for (const path of ['/api-requests', '/deployments']) {
+    test(`${path} fits, with its filters folded and open`, async ({ page }) => {
+      await login(page);
+      await page.goto(path);
+      const filters = page.getByRole('search').getByRole('button', { name: /^Filters/ });
+      await expect(filters).toBeVisible({ timeout: 15_000 });
+      await waitForSettled(page);
+      await expectNoSidewaysScroll(page);
+      await filters.click();
+      await expectNoSidewaysScroll(page);
+    });
+  }
 
   test('access can be requested without scrolling past the table', async ({ page }) => {
     await login(page, analystEmail, A11Y_PASSWORD);

@@ -38,6 +38,10 @@
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
+/* A wrapper that only hides: its child stays a flex item of the bar. */
+.af-filter-bar-item:not([hidden]) {
+  display: contents;
+}
 .af-filter-bar-search {
   width: 260px;
   max-width: 100%;
@@ -207,20 +211,14 @@
   .af-filter-bar .af-filter-bar-search {
     width: 100% !important;
   }
-  .af-filter-bar-more:not([hidden]) {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-2);
-    width: 100%;
-  }
-  .af-filter-bar .af-filter-bar-more > * {
+  .af-filter-bar .af-filter-bar-item--folds > * {
     width: 100% !important;
   }
-  .af-filter-bar-more .af-saved-views > :first-child {
+  .af-filter-bar-item--folds .af-saved-views > :first-child {
     flex: 1;
     min-width: 0;
   }
-  .af-filter-bar-more .af-saved-views .ant-select {
+  .af-filter-bar-item--folds .af-saved-views .ant-select {
     width: 100% !important;
   }
   .af-route-fallback {

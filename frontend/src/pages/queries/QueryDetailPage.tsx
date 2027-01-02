@@ -555,6 +555,18 @@ export function QueryDetailPage() {
 
   // On a narrow screen the side column splits around the main one: the decision and the status come
   // before the SQL, the rest after the results. The markup moves, so the Tab order follows.
+  const bannerAlerts = banners.map((n) => (
+    <Alert
+      key={n.key}
+      type={n.severity}
+      showIcon
+      icon={n.icon}
+      data-testid={n.testId}
+      title={n.title}
+      description={n.description}
+      action={n.action}
+    />
+  ));
   const primary = (
     <>
       {canDecide && (
@@ -825,20 +837,14 @@ export function QueryDetailPage() {
           )}
           <ResubmissionLinks request={query} pathFor={(target) => `/queries/${target}`} />
         </div>
-        {stacked && <div className="qd-side">{primary}</div>}
+        {stacked && (
+          <div className="qd-side">
+            {bannerAlerts}
+            {primary}
+          </div>
+        )}
         <div className="qd-main">
-          {banners.map((n) => (
-            <Alert
-              key={n.key}
-              type={n.severity}
-              showIcon
-              icon={n.icon}
-              data-testid={n.testId}
-              title={n.title}
-              description={n.description}
-              action={n.action}
-            />
-          ))}
+          {!stacked && bannerAlerts}
           <DetailCard
             title={canCollaborate ? t('queries.detail.card_sql_collab') : t('queries.detail.card_sql')}
             icon={<FileTextOutlined />}

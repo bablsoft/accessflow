@@ -513,6 +513,18 @@ describe('RequestAccessPage — prefill from the URL (#1450)', () => {
     }
   });
 
+  it('moves the duration under the resource where its column is dropped (#1515)', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      listMyAccessRequests.mockResolvedValue({ ...emptyPage, content: [baseRequest({})] });
+      render(wrap(<RequestAccessPage />));
+      expect(await screen.findByText('PT4H')).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'Duration' })).toBeNull();
+    } finally {
+      media.mockRestore();
+    }
+  });
+
   it('links to the My access page (#1451)', () => {
     render(wrap(<RequestAccessPage />));
     expect(screen.getByRole('link', { name: 'See my access' })).toHaveAttribute(

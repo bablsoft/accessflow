@@ -385,10 +385,19 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
     {
       title: t('access.request.resource'),
       render: (_v, r) => (
-        <Space size={6} wrap>
-          {kindTag(r)}
-          <span>{resourceName(r)}</span>
-        </Space>
+        <>
+          <Space size={6} wrap>
+            {kindTag(r)}
+            <span>{resourceName(r)}</span>
+          </Space>
+          {/* There is no detail page to look these up on, so they move here with their columns. */}
+          {compact && (
+            <div className="muted u-text-xs">
+              {t('access.request.duration')}: <span className="mono">{r.requested_duration}</span>{' '}
+              {r.expires_at && expiresCell(r)}
+            </div>
+          )}
+        </>
       ),
     },
     { title: t('access.request.capabilities'), render: (_v, r) => capabilityTags(r) },
