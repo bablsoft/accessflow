@@ -656,8 +656,8 @@
             value; no implicit admin bypass). <em>Data-classification tags</em> (PII, PCI, PHI, GDPR,
             FINANCIAL, SENSITIVE) on a field auto-derive a masking policy and raise the AI risk score for
             calls to the operation, with a derivation preview of the suggested handling. Masking is
-            applied once, before storage, so raw values never persist, and the policy ids that applied
-            are recorded in the execution audit.
+            applied once, before storage, so a value masked for the requester is stored masked too, and
+            the policy ids that applied are recorded in the execution audit.
           </p>
           <p>
             <strong>Dynamic variables (request signing).</strong> Some APIs — common in banking, payments

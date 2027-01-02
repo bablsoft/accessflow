@@ -65,7 +65,7 @@
         "inLanguage": "en",
         "articleSection": "Security",
         "datePublished": "2026-08-29",
-        "dateModified": "2026-12-20",
+        "dateModified": "2027-01-02",
         "url": "https://accessflow.io/security/",
         "mainEntityOfPage": "https://accessflow.io/security/",
         "image": "https://accessflow.io/og-image.png",
@@ -429,32 +429,53 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5l-8-3z"/><path d="M9 12l2 2 4-4"/></svg>
               </div>
               <h3>Tamper-evident audit &amp; compliance reports</h3>
-              <p>Every decision is recorded in a log that can't be quietly edited after the fact — append-only, cryptographically chained, and searchable, with CSV export and no row data ever stored. Pre-built <strong>compliance reports</strong> — classified-data access (PII/PCI/PHI/GDPR) and a DDL/DELETE trail with approver names — export as <strong>digitally signed</strong> PDF/CSV that verify offline, surfaced to a dedicated read-only <strong>Auditor</strong> role. And once a permitted query returns, <strong>result-export governance</strong> decides what may leave: per-datasource policies allow, <strong>watermark</strong>, row-cap, or deny downloads of classified results — the watermark (who, when, which query) is baked into the signed bytes, every export is audited, and "who downloaded this data" always has an answer. Need it in your SIEM? <strong>External audit sinks</strong> stream every audit event to <strong>Splunk HEC</strong>, <strong>syslog/CEF</strong> (TCP/TLS), or an HMAC-<strong>signed HTTPS</strong> endpoint, and archive digitally-signed segments to <strong>S3 Object Lock</strong> for WORM retention — at-least-once off a durable per-sink cursor, a dead sink never blocks the log, and every exported event carries its chain links so the external copy verifies on its own. <a class="prose-link" href="/docs/configuration/audit-compliance/#cfg-audit-log">Audit log docs →</a></p>
+              <p>Every decision is recorded in a log that can't be quietly edited after the fact — append-only, cryptographically chained, and searchable, with CSV export and no query results in the log. Pre-built <strong>compliance reports</strong> — classified-data access (PII/PCI/PHI/GDPR) and a DDL/DELETE trail with approver names — export as <strong>digitally signed</strong> PDF/CSV that verify offline, surfaced to a dedicated read-only <strong>Auditor</strong> role. And once a permitted query returns, <strong>result-export governance</strong> decides what may leave: per-datasource policies allow, <strong>watermark</strong>, row-cap, or deny downloads of classified results — the watermark (who, when, which query) is baked into the signed bytes, every export is audited, and "who downloaded this data" always has an answer. Need it in your SIEM? <strong>External audit sinks</strong> stream every audit event to <strong>Splunk HEC</strong>, <strong>syslog/CEF</strong> (TCP/TLS), or an HMAC-<strong>signed HTTPS</strong> endpoint, and archive digitally-signed segments to <strong>S3 Object Lock</strong> for WORM retention — at-least-once off a durable per-sink cursor, a dead sink never blocks the log, and every exported event carries its chain links so the external copy verifies on its own. <a class="prose-link" href="/docs/configuration/audit-compliance/#cfg-audit-log">Audit log docs →</a></p>
               <span class="tag">HMAC-SHA256 chain · signed exports · SIEM streaming · WORM archival</span>
             </div>
           </div>
         </section>
 
         <section class="docs-section scroll-pad" id="data-handling">
-          <h2>What AccessFlow keeps, and what it never touches</h2>
+          <h2>What AccessFlow keeps of your data</h2>
           <p>
-            The last question is the simplest: sitting in the middle of every query, how much of
-            the data does the proxy keep? None of it. Results stream through; what is written down
-            is the request and the decision.
+            The last question is what stays behind: sitting in the middle of every query, how much
+            of the data does AccessFlow keep? The text of each request, the decision on it, and the
+            result it returned. AccessFlow is self-hosted, so it keeps them in systems you run.
           </p>
           <div class="qa-grid">
             <div class="qa-item">
               <h3>Does AccessFlow store or copy my data?</h3>
               <p>
-                No. AccessFlow proxies queries and streams results back without persisting them.
-                Its own database stores the query text, the approval decisions, and audit metadata —
-                row counts and timings, not rows. Datasource credentials are AES-256-GCM encrypted,
-                or held in Vault, AWS Secrets Manager, or Azure Key Vault.
+                It does not copy your database, but it stores what passes through. AccessFlow's own
+                PostgreSQL keeps the text of every query and API call, the rows a query returned, and
+                the response to an API call. Values you mask for the person who asked are stored
+                masked; everything else is stored as returned. An optional
+                <a href="/docs/configuration/audit-compliance/#cfg-change-ledger">data change ledger</a>,
+                off by default, also keeps the row values an <code>UPDATE</code> or
+                <code>DELETE</code> changed.
+              </p>
+            </div>
+            <div class="qa-item">
+              <h3>Is the stored data encrypted, and when is it deleted?</h3>
+              <p>
+                AccessFlow does not encrypt query text, results or API responses, and they do not
+                expire. Encrypt the disks and backups of its database, and limit who can connect to
+                it. Datasource credentials are AES-256-GCM encrypted, or held in Vault, AWS Secrets
+                Manager, or Azure Key Vault. Row values in the optional data change ledger are
+                encrypted too, and deleted after a period you set, one year by default.
               </p>
             </div>
           </div>
           <p>
-            Agents are held to the same line: a query arriving over the built-in MCP server takes
+            The audit log holds row counts and timings, not query results. When a query fails, it
+            also records the database's error message, which can quote a value. If you turn on result
+            caching for a datasource, Redis holds results as well, masked the same way, until the
+            cache time you set runs out (60 seconds by default).
+            <a class="prose-link" href="/docs/configuration/audit-compliance/">Audit &amp; compliance →</a>
+            <a class="prose-link" href="/docs/configuration/datasources/">Datasource settings →</a>
+          </p>
+          <p>
+            Agents get no exception: a query arriving over the built-in MCP server takes
             the same parse, risk analysis, approval and audit path as one a person submitted, and
             masking and row-level security apply to the samples it reads.
             <a class="prose-link" href="/ai-agents/">Governed access for AI agents →</a>

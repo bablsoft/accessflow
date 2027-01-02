@@ -903,8 +903,8 @@ Same body as the per-user grant with `group_id` in place of `user_id`:
 Admin-only, organization-scoped per-column dynamic data masking. A policy renders a column's value via
 a **strategy** for query submitters who are *not* revealed by it; a submitter whose role, group, or
 user id is listed in `reveal_to_*` sees the unmasked value. Masking is applied at result-read time in
-the proxy, before serialization and before the result snapshot is stored — unmasked values never
-persist. Applied policy ids are recorded in the `QUERY_EXECUTED` audit metadata
+the proxy, before serialization and before the result snapshot is stored — a value masked for the
+submitter is stored masked, a revealed one as it is. Applied policy ids are recorded in the `QUERY_EXECUTED` audit metadata
 (`applied_masking_policy_ids`); unmasked values are never logged.
 
 #### POST /datasources/{id}/masking-policies — Request Body
@@ -1961,7 +1961,7 @@ Synchronous.
 | `GET` | `/queries/{id}/occurrences` | List the executed occurrences of a recurring query series (#627), newest first, paginated |
 | `POST` | `/queries/{id}/execute` | Manually trigger execution of an approved query. `409 QUERY_NOT_EXECUTABLE` when the query is not `APPROVED` (carries `currentStatus`); `409 QUERY_EXECUTION_IN_PROGRESS` when another call is executing it right now, or when an earlier run already sent it to the target and its outcome was never recorded (#1398 — the query then moves to `FAILED` on its own) — the statement runs once, so do not retry, read the query's status instead |
 | `POST` | `/queries/{id}/replay` | Replay an executed query's immutable snapshot against a test datasource (`?targetDatasourceId=`), re-entering the full review workflow (AF-449) |
-| `GET` | `/queries/{id}/results` | Stream paginated query results (SELECT only) |
+| `GET` | `/queries/{id}/results` | Paginated query results, read from the stored snapshot (SELECT only) |
 | `GET` | `/queries/{id}/results/export` | Download the persisted result set as a signed, watermark-governed CSV or PDF file (#626) |
 | `GET` | `/queries/{id}/results/export-decision` | The caller's effective export-policy decision for this query's results — backs the export button state (#626) |
 | `GET` | `/queries/{id}/data-changes` | The `UPDATE` / `DELETE` statements the data change ledger recorded for this query, without row values (#1656) |
@@ -2969,7 +2969,7 @@ Each delta is `current - previous`. A positive value means the new run returned 
 
 - `rows_affected_delta` — difference of `query_requests.rows_affected`. `null` when either run did not record a row count (rare — should only happen for queries that failed before reporting one).
 - `execution_ms_delta` — difference of `query_requests.execution_duration_ms`. `null` under the same conditions as above.
-- `row_count_delta` — difference of `query_request_results.row_count`. Only populated when **both** runs are `SELECT` queries **and** both have a persisted result snapshot. `null` for non-SELECT diffs (UPDATE/INSERT/DELETE/DDL) and when either result row has been pruned.
+- `row_count_delta` — difference of `query_request_results.row_count`. Only populated when **both** runs are `SELECT` queries **and** both have a persisted result snapshot. `null` for non-SELECT diffs (UPDATE/INSERT/DELETE/DDL) and when either run has no stored result.
 
 **Errors:**
 - `401 UNAUTHORIZED` — missing or invalid JWT.

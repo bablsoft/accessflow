@@ -455,7 +455,7 @@
             submitter whose role, group, or user id is listed in <em>reveal to</em> sees the unmasked
             value; everyone else sees the strategy output. A live preview shows how a sample value will
             render. Masking is applied at result-read time before results are serialized or stored, so
-            unmasked values never persist, and the ids of the policies that applied are recorded in the
+            a value masked for the submitter is stored masked too, and the ids of the policies that applied are recorded in the
             execution's audit metadata. Reveal is explicit — there is no implicit admin bypass.
           </p>
           <figure class="docs-figure">

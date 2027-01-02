@@ -860,7 +860,8 @@ value — same precedence as the SQL path, resolved via `core.api.UserQueryServi
 the result with the legacy per-permission `restricted_response_fields` (FULL masks, back-compat), and
 `ApiResponseMasker.mask(body, contentType, masks)` applies them — JSON-tree masks to JSON bodies,
 XPath masks to XML bodies, regex over whatever remains — reusing `core.api.ColumnMasker.apply`. The
-body is masked **once**, before the snapshot is stored, so the raw value never persists. The ids
+body is masked **once**, before the snapshot is stored, so a value masked for the submitter is stored
+masked. The snapshot is not encrypted, and nothing deletes it. The ids
 of the policies that changed the body are recorded on the `API_REQUEST_EXECUTED` audit metadata; a
 policy that resolved for the caller but matched nothing in this response is not listed, so the row
 never claims a mask that did not happen (a whole-body redaction lists every policy).
