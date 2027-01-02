@@ -392,8 +392,13 @@ final class DataChangeCapture {
     private void requireKeysOfTheirOwn(Connection connection, DataChangePlan.Recordable plan,
                                        Before before) throws SQLException, NotRecordable {
         var target = before.target();
-        if (target.sharedKeys() && afterState(plan, target) == DataChangeAfterState.RECORDED) {
-            readBack(connection, plan, before, new HashMap<>());
+        if (!target.sharedKeys() || afterState(plan, target) != DataChangeAfterState.RECORDED) {
+            return;
+        }
+        for (var chunk : chunks(before.keys())) {
+            if (reader.anySharedKey(connection, plan, target.primaryKey(), chunk)) {
+                throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
+            }
         }
     }
 
@@ -462,9 +467,7 @@ final class DataChangeCapture {
                           Map<List<Object>, List<String>> after) throws SQLException, NotRecordable {
         var target = before.target();
         long bytes = before.bytes();
-        for (int from = 0; from < before.keys().size(); from += READ_BACK_CHUNK) {
-            var chunk = before.keys().subList(from,
-                    Math.min(before.keys().size(), from + READ_BACK_CHUNK));
+        for (var chunk : chunks(before.keys())) {
             try (PreparedStatement select = reader.prepareReadBack(connection, plan,
                     target.primaryKey(), target.exactKey(), chunk);
                  ResultSet rs = select.executeQuery()) {
@@ -484,6 +487,12 @@ final class DataChangeCapture {
             }
         }
         return bytes;
+    }
+
+    private static List<List<List<Object>>> chunks(List<List<Object>> keys) {
+        return IntStream.iterate(0, from -> from < keys.size(), from -> from + READ_BACK_CHUNK)
+                .mapToObj(from -> keys.subList(from, Math.min(keys.size(), from + READ_BACK_CHUNK)))
+                .toList();
     }
 
     /** From here on a masked column's real values are gone; what changed was told from them. */

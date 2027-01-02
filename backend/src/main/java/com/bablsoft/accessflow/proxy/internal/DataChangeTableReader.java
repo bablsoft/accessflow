@@ -292,17 +292,36 @@ final class DataChangeTableReader {
     PreparedStatement prepareReadBack(Connection connection, DataChangePlan.Recordable plan,
                                       List<String> primaryKey, String exactKey,
                                       List<List<Object>> keys) throws SQLException {
-        var predicate = "(" + String.join(" AND ", primaryKey.stream()
-                .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
         var binds = keys.stream().flatMap(List::stream).toList();
         boolean locking = dbType != DbType.POSTGRESQL
                 && plan.operation() == DataChangeOperation.UPDATE;
         var select = prepareRead(connection, "SELECT *" + exactKey + " FROM " + plan.tableName()
                 + (locking ? " FORCE INDEX (PRIMARY)" : "") + " WHERE "
-                + String.join(" OR ", Collections.nCopies(keys.size(), predicate))
+                + anyOfKeys(primaryKey, keys.size())
                 + (locking ? " FOR UPDATE" : ""), binds);
         bindKeyText(select, binds);
         return select;
+    }
+
+    private String anyOfKeys(List<String> primaryKey, int keys) {
+        var predicate = "(" + String.join(" AND ", primaryKey.stream()
+                .map(column -> IdentifierQuoter.quote(dbType, column) + " = ?").toList()) + ")";
+        return String.join(" OR ", Collections.nCopies(keys, predicate));
+    }
+
+    /** Whether one of {@code keys} stands for more than one row of a table with child tables. */
+    boolean anySharedKey(Connection connection, DataChangePlan.Recordable plan,
+                         List<String> primaryKey, List<List<Object>> keys) throws SQLException {
+        var binds = keys.stream().flatMap(List::stream).toList();
+        var columns = primaryKey.stream().map(column -> IdentifierQuoter.quote(dbType, column)).toList();
+        try (PreparedStatement select = prepare(connection, "SELECT 1 FROM " + plan.tableName()
+                + " WHERE " + anyOfKeys(primaryKey, keys.size()) + " GROUP BY "
+                + String.join(", ", columns) + " HAVING COUNT(*) > 1 LIMIT 1", binds)) {
+            bindKeyText(select, binds);
+            try (ResultSet rs = select.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /** The planned statement on exactly the rows with one of {@code keys}. */

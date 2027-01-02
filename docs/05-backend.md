@@ -4443,8 +4443,10 @@ does not cover those. A parent row and a child row, or two rows of one child, ca
   not allow. An equal row count does not rule that out: a trigger can skip the row that was read.
 - While no two rows share a key, any other statement is recorded as on a table without child tables.
 
-One thing is not noticed: updated rows that exchange their keys, which takes a trigger or a generated key.
-Each is then recorded with the other's values after.
+One thing is not noticed, and not only on a table with child tables: the key of an updated row moves, and
+another row has the old key by the time of the read after it. That row's values are then recorded as those
+after. It takes updated rows that exchange their keys, a trigger that inserts a row with the old one, or
+another session that commits such a row to a child table in between.
 
 The primary key of a partitioned table does cover its partitions. One added with `ALTER TABLE ONLY` is
 not valid until an index of every partition is attached to it (`ALTER INDEX … ATTACH PARTITION`). Until

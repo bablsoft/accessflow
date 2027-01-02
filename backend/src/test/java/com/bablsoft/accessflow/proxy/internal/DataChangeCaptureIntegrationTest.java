@@ -1207,6 +1207,36 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** Not there before the statement, so only the read after it can tell. */
+    @Test
+    void aRowATriggerAddsWithTheSameKeyIsNotTakenForTheUpdatedOne() throws SQLException {
+        try (var connection = connectWithInherited("INSERT INTO base VALUES (1, 10)",
+                """
+                CREATE OR REPLACE FUNCTION keep_old() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN INSERT INTO derived_base VALUES (OLD.id, OLD.n); RETURN NEW; END $$""",
+                "CREATE TRIGGER keep_old AFTER UPDATE ON base FOR EACH ROW EXECUTE FUNCTION keep_old()")) {
+            assertThatThrownBy(() -> capture(10, true).run(connection, sql("UPDATE base SET n = 11"), 0))
+                    .hasMessage("error.data_change.rows_differ");
+        }
+    }
+
+    @Test
+    void lookingForSharedKeysDoesNotCountTowardsTheByteCap() throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                    "CREATE TABLE base (id INT PRIMARY KEY, note TEXT)",
+                    "CREATE TABLE derived_base () INHERITS (base)",
+                    "INSERT INTO derived_base SELECT i, repeat('x', 1000) FROM generate_series(1, 300) i");
+            connection.setAutoCommit(false);
+            long bytes = ResultByteEstimator.estimateRow(List.of("300", "x".repeat(1000))) * 300;
+            var capture = capture(new DataChangePolicy(500, true), bytes * 3 / 2,
+                    DataChangeOrigin.Kind.QUERY_REQUEST, List.of(), List.of(), List.of());
+            assertThat(capture.run(connection, sql("UPDATE base SET note = NULL"), 0)).isEqualTo(300);
+            capture.commit(connection);
+            assertThat(recorded().afterState()).isEqualTo(DataChangeAfterState.RECORDED);
+        }
+    }
+
     /** On its keys it would change the child's row as well, which its own WHERE does not allow. */
     @Test
     void aStatementOnAnInheritedTableDoesNotRunOnItsKeys() throws SQLException {
