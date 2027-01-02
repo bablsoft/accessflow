@@ -52,8 +52,14 @@ test.describe.serial('data change ledger (#1656)', () => {
 
   test.afterAll(async ({ request }) => {
     if (!datasource) return;
-    await run(request, `DROP TABLE ${TABLE}`);
-    await deleteDatasource(request, adminToken, datasource.id);
+    // The timeout configured above does not cover hooks. Leave time for the delete after a slow drop.
+    test.setTimeout(90_000);
+    try {
+      // The setup may have failed before it created the table.
+      await run(request, `DROP TABLE IF EXISTS ${TABLE}`);
+    } finally {
+      await deleteDatasource(request, adminToken, datasource.id);
+    }
   });
 
   test('an admin turns the ledger on for a datasource', async ({ page }) => {
