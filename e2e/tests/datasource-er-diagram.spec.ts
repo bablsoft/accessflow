@@ -118,6 +118,10 @@ test.describe('datasource ER diagram tab', () => {
     await tables.first().focus();
     for (let i = 1; i < Math.min(await tables.count(), 6); i += 1) {
       await page.keyboard.press('Tab');
+      // A long list of columns scrolls, so it is a stop of its own after the table's name.
+      if (!(await tables.nth(i).evaluate((el) => el === document.activeElement))) {
+        await page.keyboard.press('Tab');
+      }
       await expect(tables.nth(i)).toBeFocused();
       await expect(tables.nth(i)).toBeInViewport();
     }
