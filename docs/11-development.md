@@ -29,11 +29,12 @@ accessflow/                         # Monorepo root
 ├── docker-compose.yml              # Zero-config demo stack (root, not docker/)
 ├── .github/
 │   ├── actions/                    # Composite actions (provision-datasource, run-query)
-│   ├── scripts/                    # check-engine-pins.mjs, validate-connectors.mjs
-│   │                                 and build-help-corpus.mjs
+│   ├── scripts/                    # check-engine-pins.mjs, validate-connectors.mjs,
+│   │                                 publish-engine-releases.mjs and build-help-corpus.mjs
 │   └── workflows/
 │       ├── ci.yml                  # Build + test on every PR (one required check: CI Gate)
 │       ├── release.yml             # Manual workflow_dispatch, semver input
+│       ├── pages.yml               # Deploys the GitHub Pages site
 │       └── release-terraform-provider.yml
 └── README.md
 ```
@@ -325,12 +326,13 @@ hotfix/AF-{n}-description    → critical fixes (from main, merge back to both)
 
 ## CI/CD Pipelines
 
-The repository ships two GitHub Actions workflows:
+The main GitHub Actions workflows:
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Push / PR to `main` | Single CI workflow with conditional area jobs (`backend`, `frontend`, `helm`) gated by `dorny/paths-filter@v4` and aggregated into one `CI Gate` check — see "Branch-protection-friendly CI" below |
-| [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `workflow_dispatch` (manual, with `version` input) | Tags `vX.Y.Z`, builds & pushes multi-arch Docker images to GHCR, publishes the Helm chart to `gh-pages`, and creates a GitHub Release with auto-generated notes |
+| [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `workflow_dispatch` (manual, with `version` input) | Tags `vX.Y.Z`, builds & pushes multi-arch Docker images to GHCR, publishes new engine plugin versions as GitHub Releases of their own, publishes the Helm chart to `gh-pages`, and creates a GitHub Release with auto-generated notes |
+| [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) | Called by `release.yml`, or `workflow_dispatch` | Deploys the GitHub Pages site: the `gh-pages` branch plus the engine JARs v2.11.0-beta.1 and older still download from it |
 
 ### Keeping the actions current
 
@@ -355,8 +357,8 @@ GitHub branch protection doesn't support "conditional required status checks" �
 | `helm` | `needs.changes.outputs.helm == 'true'` | `helm dependency update` + `helm lint charts/accessflow` + three `helm template` renders (defaults, external Postgres/Redis, bootstrap fixture). |
 | `help-corpus` | `needs.changes.outputs.help-corpus == 'true'` | Re-runs `node .github/scripts/build-help-corpus.mjs` and fails when `help-corpus/` no longer matches the documentation it is generated from. Its paths filter also watches `frontend/src/App.tsx`, `frontend/src/locales/en.json`, `frontend/src/components/common/Sidebar.tsx` and `frontend/src/utils/reviewHubTabs.ts`, because the bundle's menu labels and control names are derived from them (#925) — renaming a menu entry fails this job until the bundle is regenerated. |
 | `e2e` | `needs.changes.outputs.e2e == 'true'` | Playwright, across the three compose stacks (main, setup, SSO). |
-| `connectors` | `needs.changes.outputs.connectors == 'true'` | `node .github/scripts/validate-connectors.mjs` over the connector catalog. |
-| `engines` | `needs.changes.outputs.engines == 'true'` | Ten-engine matrix: builds each plugin and fails on connector SHA-256 pin drift or a shaded jar over 95 MiB (GitHub's 100 MiB per-file limit for the `gh-pages` push). |
+| `connectors` | `needs.changes.outputs.connectors == 'true'` | `node .github/scripts/validate-connectors.mjs` over the connector catalog, plus the tests of the engine release script. |
+| `engines` | `needs.changes.outputs.engines == 'true'` | Ten-engine matrix: builds each plugin and fails on connector SHA-256 pin drift. |
 | `engines-cache` | the engine Maven cache was missing | Merges the dependencies the engine jobs downloaded into one cache. Not part of the gate. |
 | `terraform` | `needs.changes.outputs.terraform == 'true'` | Go build/vet/test plus the provider acceptance stack. |
 | `actions` | `needs.changes.outputs.actions == 'true'` | `actionlint` over every workflow, plus the composite-action and CI-template smoke tests. |
@@ -379,20 +381,21 @@ The engine jobs print Maven's download lines. With a working cache there are nex
 
 Triggered manually from the Actions tab. The maintainer provides a semver `version` input (e.g. `1.2.3`, without the leading `v`).
 
-The workflow is split into four jobs — `prepare` → (`backend-image` ‖ `frontend-image`) → `publish` — so the two multi-arch image builds, which are the longest steps and independent of each other, run concurrently on separate runners instead of back to back. `prepare` pushes the `vX.Y.Z` tag, so the three downstream jobs simply check that tag out and see the bumped `pom.xml` / `package.json`; the engine plugin jars built (and pin-verified) in `prepare` travel to `publish` as an `engine-jars` upload/download artifact rather than being rebuilt. End to end the workflow:
+The workflow is split into jobs — `prepare` → `engine-releases` → (`backend-image` ‖ `frontend-image`) → `publish` → `pages` — so the two multi-arch image builds, which are the longest steps and independent of each other, run concurrently on separate runners instead of back to back. `prepare` pushes the `vX.Y.Z` tag, so the downstream jobs simply check that tag out and see the bumped `pom.xml` / `package.json`; the engine plugin jars built (and pin-verified) in `prepare` travel to `engine-releases` as an `engine-jars` upload/download artifact rather than being rebuilt. That job publishes each new engine version as its own GitHub Release before any image is built, because the backend image bundles the manifests that point at them. End to end the workflow:
 
 1. **Validates** the version against `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`.
 2. Checks out `main`.
 3. **Bumps the Maven version** in `backend/pom.xml` via `mvn versions:set -DnewVersion=${INPUT}`.
 4. **Bumps the frontend version** in `frontend/package.json` via `npm version ${INPUT} --no-git-tag-version`.
 5. **Detaches HEAD**, commits the two bumps as `chore(release): v${VERSION}`, and pushes the commit *as a tag* (`git push origin HEAD:refs/tags/v${VERSION}`) — `main` is **never modified**. Checking out the tag shows pom.xml / package.json at the bumped version; checking out `main` keeps the SNAPSHOT.
-6. Builds and pushes **multi-arch** (`linux/amd64`, `linux/arm64`) Docker images via `docker/build-push-action@v7`, in two parallel jobs:
+6. **Publishes the engine plugins** — each engine version that is not out yet becomes the asset of its own immutable GitHub Release, `engine-<engine>-<version>` (see [15-engine-sdk.md](15-engine-sdk.md)).
+7. Builds and pushes **multi-arch** (`linux/amd64`, `linux/arm64`) Docker images via `docker/build-push-action@v7`, in two parallel jobs:
    - `ghcr.io/<owner>/accessflow-backend:${VERSION}` + the moving tag
    - `ghcr.io/<owner>/accessflow-frontend:${VERSION}` + the moving tag
    The moving tag is computed by the `Classify release` step — `latest` for a GA `X.Y.Z`, `beta` for a `-suffix` pre-release — so a beta never moves `:latest`. The frontend image receives `APP_VERSION` as a `--build-arg`, which Vite injects as `__APP_VERSION__` into the bundle (see `frontend/vite.config.ts`).
-7. **Publishes a GitHub Release** via `softprops/action-gh-release@v3` with `generate_release_notes: true` and `prerelease:` set from the classify step (a `-suffix` version gets the "Pre-release" badge and is never marked "Latest"). The `Compute previous tag` step resolves the baseline handed to `previous_tag`, and the rule depends on what is being released: a GA `X.Y.Z` compares against the previous **stable** tag, so its changelog covers everything since the last GA rather than only what landed after the final beta, while a `-suffix` pre-release compares against the tag immediately before it, keeping per-beta notes incremental. Tags are listed with `git -c versionsort.suffix=- tag -l 'v*' --sort=-v:refname` — `versionsort.suffix=-` is what sorts `v2.4.0-beta.2` *below* `v2.4.0` instead of above it — and the baseline is the entry directly after `v${VERSION}` in that list, so a patch backport released after a newer minor also resolves correctly. When nothing qualifies (first release) the changelog covers every PR.
-8. **Publishes the Helm chart** — rewrites `charts/accessflow/Chart.yaml` so `version` and `appVersion` both equal `${VERSION}`, runs `helm dependency update` + `helm package`, then pushes the `.tgz`, a regenerated `index.yaml` and `artifacthub-repo.yml` (the Artifact Hub verified-publisher ID, from `charts/`) to the `gh-pages` branch (served at `https://<owner>.github.io/accessflow`). The push is a plain `helm repo index` + `git push` from a worktree rather than `helm/chart-releaser-action`, because chart-releaser couples the chart publish with a GitHub Release **asset** upload, which the repo's immutable-releases policy rejects. GitHub Pages must be enabled once in **Repo Settings → Pages → Source = `gh-pages`** before the chart repo is reachable; after that, every release adds a new version automatically.
-9. **Publishes the catalog artifacts on the same `gh-pages` commit** — the versioned connectors bundle (`connectors/connectors-bundle-${VERSION}.tar.gz`), the stable `connectors/connectors-index.json` (GA only — a pre-release leaves the pointer on the last GA), and every engine plugin `*-all.jar` under `engines/`, which is where each `connector.json` points fresh installs. The help-agent documentation bundle follows the identical split: `help-corpus/help-corpus-${VERSION}.tar.gz` every release, and `help-corpus/help-corpus-index.json` — `{version, corpusVersion, url, sha256}` — on GA only, so a pre-release never points a running install at a corpus describing an unreleased UI (#907). Same reason as the chart: release-asset uploads are blocked, so these ride the branch instead.
+8. **Publishes a GitHub Release** via `softprops/action-gh-release@v3` with `generate_release_notes: true` and `prerelease:` set from the classify step (a `-suffix` version gets the "Pre-release" badge and is never marked "Latest"). The `Compute previous tag` step resolves the baseline handed to `previous_tag`, and the rule depends on what is being released: a GA `X.Y.Z` compares against the previous **stable** tag, so its changelog covers everything since the last GA rather than only what landed after the final beta, while a `-suffix` pre-release compares against the tag immediately before it, keeping per-beta notes incremental. Tags are listed with `git -c versionsort.suffix=- tag -l 'v*' --sort=-v:refname` — `versionsort.suffix=-` is what sorts `v2.4.0-beta.2` *below* `v2.4.0` instead of above it — and the baseline is the entry directly after `v${VERSION}` in that list, so a patch backport released after a newer minor also resolves correctly. When nothing qualifies (first release) the changelog covers every PR.
+9. **Publishes the Helm chart** — rewrites `charts/accessflow/Chart.yaml` so `version` and `appVersion` both equal `${VERSION}`, runs `helm dependency update` + `helm package`, then pushes the `.tgz`, a regenerated `index.yaml` and `artifacthub-repo.yml` (the Artifact Hub verified-publisher ID, from `charts/`) to the `gh-pages` branch (served at `https://<owner>.github.io/accessflow`). The push is a plain `helm repo index` + `git push` from a worktree rather than `helm/chart-releaser-action`, because chart-releaser couples the chart publish with adding an **asset** to an already published GitHub Release, which the repo's immutable-releases policy rejects. The `pages` job then deploys the site; that needs **Repo Settings → Pages → Source = GitHub Actions** and `main` in place of `gh-pages` as the allowed branch of the `github-pages` environment, both set once.
+10. **Publishes the catalog artifacts on the same `gh-pages` commit** — the versioned connectors bundle (`connectors/connectors-bundle-${VERSION}.tar.gz`), and the stable `connectors/connectors-index.json` (GA only — a pre-release leaves the pointer on the last GA). The help-agent documentation bundle follows the identical split: `help-corpus/help-corpus-${VERSION}.tar.gz` every release, and `help-corpus/help-corpus-index.json` — `{version, corpusVersion, url, sha256}` — on GA only, so a pre-release never points a running install at a corpus describing an unreleased UI (#907). These stay on the branch because their index files are stable URLs that move with every GA release, which an immutable release asset cannot do. Engine plugin JARs never go on the branch: every clone would download them (#1880).
 
 ### Pre-release (beta) builds
 
@@ -400,7 +403,7 @@ To cut a beta for internal testing, trigger **Release** with a pre-release semve
 
 - The moving Docker tag is **`:beta`**, not `:latest` — so `:latest`, `docker compose up`, and the GA Helm chart all stay on the last stable release. Testers pull `ghcr.io/<owner>/accessflow-{backend,frontend}:beta` (newest beta) or pin the exact `:1.2.0-beta.1`.
 - The **GitHub Release is flagged pre-release** (badge shown, never "Latest").
-- The **stable connectors index** (`gh-pages` `connectors/connectors-index.json`) and the **stable help-corpus index** (`help-corpus/help-corpus-index.json`) are both left pointed at the last GA; only the versioned bundles and the reproducible engine jars upload.
+- The **stable connectors index** (`gh-pages` `connectors/connectors-index.json`) and the **stable help-corpus index** (`help-corpus/help-corpus-index.json`) are both left pointed at the last GA; only the versioned bundles upload. New engine plugin versions are published either way.
 
 Everything else is identical: the version is bumped, a detached `vX.Y.Z-beta.N` tag is pushed, `main` stays at SNAPSHOT, and the beta chart is added to the Helm index (Helm excludes pre-release versions from default resolution, so it surfaces only with `--devel`). Betas **bypass** the `prep-gh-release` skill's GA gates (all-roadmap-items-closed, screenshot refresh, etc.) — trigger the Release workflow directly from the Actions tab. See [docs/09-deployment.md → "Installing a pre-release / beta build"](09-deployment.md) for the consumer side.
 
