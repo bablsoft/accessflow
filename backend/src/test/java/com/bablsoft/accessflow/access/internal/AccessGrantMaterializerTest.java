@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -263,7 +264,7 @@ class AccessGrantMaterializerTest {
     @Test
     void materialiseConnectorGrantsPermissionAndAttaches() {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
-        when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
+        when(connectorPermissionLookupService.findDirectForUpdate(connectorId, requesterId))
                 .thenReturn(Optional.empty());
         when(apiConnectorAdminService.grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), any())).thenReturn(connectorGranted());
@@ -289,7 +290,7 @@ class AccessGrantMaterializerTest {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
         var standing = new ApiConnectorDirectPermissionView(UUID.randomUUID(), connectorId,
                 requesterId, List.of(), null /* no expiry = standing */);
-        when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
+        when(connectorPermissionLookupService.findDirectForUpdate(connectorId, requesterId))
                 .thenReturn(Optional.of(standing));
 
         assertThatThrownBy(() -> materializer.materialize(requestId, approverId))
@@ -303,17 +304,23 @@ class AccessGrantMaterializerTest {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
         var jit = new ApiConnectorDirectPermissionView(UUID.randomUUID(), connectorId, requesterId,
                 List.of("customer.ssn", "card.pan"), Instant.now().plusSeconds(60));
-        when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
+        when(connectorPermissionLookupService.findDirectForUpdate(connectorId, requesterId))
                 .thenReturn(Optional.of(jit));
         when(apiConnectorAdminService.grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), any())).thenReturn(connectorGranted());
 
         materializer.materialize(requestId, approverId);
 
-        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call — and writes
-        // every field of the command, so the admin's masked fields must be on it.
+        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call. The older
+        // grants are locked before the row is read, so none of them can delete it meanwhile.
+        var order = inOrder(requestRepository, connectorPermissionLookupService,
+                apiConnectorAdminService);
+        order.verify(requestRepository).findConnectorGrantsForUpdate(connectorId, requesterId,
+                AccessGrantStatus.APPROVED);
+        order.verify(connectorPermissionLookupService).findDirectForUpdate(connectorId, requesterId);
+        // The upsert writes every field of the command, so the admin's masked fields must be on it.
         var captor = ArgumentCaptor.forClass(GrantApiConnectorPermissionCommand.class);
-        verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
+        order.verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), captor.capture());
         assertThat(captor.getValue().restrictedResponseFields())
                 .containsExactly("customer.ssn", "card.pan");

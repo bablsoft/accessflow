@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.access.internal;
 
 import com.bablsoft.accessflow.access.api.AccessGrantAlreadyExistsException;
+import com.bablsoft.accessflow.access.api.AccessGrantStatus;
 import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
 import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantRequestEntity;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
@@ -85,6 +86,10 @@ class AccessGrantMaterializer {
 
     private void materializeConnectorGrant(AccessGrantRequestEntity entity, UUID approvedByUserId,
                                            Instant expiresAt) {
+        // Expiry and revoke lock the request they end. Holding the older grants here keeps one of
+        // them from deleting the row between this upsert and its commit.
+        requestRepository.findConnectorGrantsForUpdate(entity.getConnectorId(),
+                entity.getRequesterId(), AccessGrantStatus.APPROVED);
         var replaced = findReplaceableConnectorPermission(entity);
         // grantPermission upserts on (connector_id, user_id), so an existing time-boxed row is
         // replaced in place. Break-glass and variable overrides (AF-613) are never JIT-grantable —
@@ -110,7 +115,7 @@ class AccessGrantMaterializer {
         // Direct grant only — a standing group grant must never block (or be clobbered by) a JIT
         // materialisation; the upsert touches the user's own row exclusively.
         var existing = connectorPermissionLookupService
-                .findDirectFor(entity.getConnectorId(), entity.getRequesterId());
+                .findDirectForUpdate(entity.getConnectorId(), entity.getRequesterId());
         existing.ifPresent(permission -> {
             if (permission.expiresAt() == null) {
                 throw AccessGrantAlreadyExistsException.forConnector(

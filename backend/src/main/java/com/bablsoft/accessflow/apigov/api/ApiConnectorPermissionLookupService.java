@@ -15,12 +15,18 @@ public interface ApiConnectorPermissionLookupService {
     Optional<ApiConnectorPermissionLookupView> findFor(UUID connectorId, UUID userId);
 
     /**
-     * The user's <em>direct</em> permission row only — group grants excluded. Used by the access
-     * (JIT) module to decide whether a standing admin-granted row would be clobbered by a JIT
-     * materialisation ({@code expiresAt == null} = standing), and to carry that row's
-     * {@code restrictedResponseFields} onto the grant that replaces it (empty = none).
+     * The user's <em>direct</em> permission row only — group grants excluded.
      */
     Optional<ApiConnectorDirectPermissionView> findDirectFor(UUID connectorId, UUID userId);
+
+    /**
+     * Like {@link #findDirectFor}, but the row stays locked until the caller's transaction ends. Used
+     * by the access (JIT) module to decide whether a standing admin-granted row would be clobbered by
+     * a JIT materialisation ({@code expiresAt == null} = standing), and to carry that row's
+     * {@code restrictedResponseFields} onto the grant that replaces it (empty = none). Without the
+     * lock, an admin grant saved between this read and the upsert would be overwritten.
+     */
+    Optional<ApiConnectorDirectPermissionView> findDirectForUpdate(UUID connectorId, UUID userId);
 
     record ApiConnectorDirectPermissionView(
             UUID id,

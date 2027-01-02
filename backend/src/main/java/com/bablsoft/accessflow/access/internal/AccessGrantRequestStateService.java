@@ -28,14 +28,16 @@ interface AccessGrantRequestStateService {
     void cancel(UUID accessRequestId);
 
     /**
-     * Revokes the materialised permission and transitions {@code APPROVED → EXPIRED}. Idempotent:
-     * returns {@code false} when the row is no longer APPROVED.
+     * Revokes the materialised permission, unless a newer request or an admin has taken it over, and
+     * transitions {@code APPROVED → EXPIRED}. Idempotent: returns {@code false} when the row is no
+     * longer APPROVED.
      */
     boolean expire(UUID accessRequestId);
 
     /**
-     * Revokes the materialised permission and transitions {@code APPROVED → REVOKED}. Idempotent:
-     * returns {@code false} when the row is no longer APPROVED.
+     * Revokes the materialised permission, unless a newer request or an admin has taken it over, and
+     * transitions {@code APPROVED → REVOKED}. Idempotent: returns {@code false} when the row is no
+     * longer APPROVED.
      */
     boolean revoke(UUID accessRequestId, UUID revokedByUserId);
 }
