@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Grid } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import type { ListKey } from '@/types/api';
@@ -8,6 +9,8 @@ export interface ColumnOption {
   label: string;
   /** Always shown; the chooser lists it but does not let it go. */
   locked?: boolean;
+  /** Dropped at this screen width by the column's `responsive`, whatever the user chose. */
+  offScreen?: boolean;
 }
 
 const NONE: string[] = [];
@@ -23,17 +26,19 @@ export function useColumnVisibility<T>(
   locked: readonly string[],
 ): { visible: TableColumnsType<T>; options: ColumnOption[] } {
   const hidden = usePreferencesStore((s) => s.listColumns[list] ?? NONE);
+  const screens = Grid.useBreakpoint();
   return useMemo(
     () => ({
       visible: columns.filter(
         ({ key }) => locked.includes(String(key)) || !hidden.includes(String(key)),
       ),
-      options: columns.map(({ key, title }) => ({
+      options: columns.map(({ key, title, responsive }) => ({
         key: String(key),
         label: typeof title === 'string' ? title : String(key),
         locked: locked.includes(String(key)),
+        ...(responsive && !responsive.some((size) => screens[size]) && { offScreen: true }),
       })),
     }),
-    [columns, hidden, locked],
+    [columns, hidden, locked, screens],
   );
 }

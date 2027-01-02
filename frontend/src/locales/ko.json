@@ -36,6 +36,8 @@
     "no_match_title": "일치하는 항목 없음",
     "no_match_description": "현재 검색어나 필터와 일치하는 항목이 없습니다.",
     "clear_filters": "필터 지우기",
+    "filters": "필터",
+    "filters_active": "필터 ({{count}})",
     "language": "언어",
     "language_current": "언어: {{language}}",
     "close": "닫기",

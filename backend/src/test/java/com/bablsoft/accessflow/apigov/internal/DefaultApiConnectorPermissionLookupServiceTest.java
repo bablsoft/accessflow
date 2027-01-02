@@ -64,6 +64,7 @@ class DefaultApiConnectorPermissionLookupServiceTest {
         entity.setConnectorId(connectorId);
         entity.setUserId(userId);
         entity.setExpiresAt(expiry);
+        entity.setRestrictedResponseFields(new String[]{"customer.ssn"});
         when(userPermissionRepository.findByConnectorIdAndUserId(connectorId, userId))
                 .thenReturn(Optional.of(entity));
 
@@ -72,6 +73,7 @@ class DefaultApiConnectorPermissionLookupServiceTest {
         assertThat(view.id()).isEqualTo(permissionId);
         assertThat(view.connectorId()).isEqualTo(connectorId);
         assertThat(view.userId()).isEqualTo(userId);
+        assertThat(view.restrictedResponseFields()).containsExactly("customer.ssn");
         assertThat(view.expiresAt()).isEqualTo(expiry);
     }
 
@@ -87,7 +89,10 @@ class DefaultApiConnectorPermissionLookupServiceTest {
         when(userPermissionRepository.findByConnectorIdAndUserId(connectorId, userId))
                 .thenReturn(Optional.of(entity));
 
-        assertThat(service.findDirectFor(connectorId, userId).orElseThrow().expiresAt()).isNull();
+        var view = service.findDirectFor(connectorId, userId).orElseThrow();
+
+        assertThat(view.expiresAt()).isNull();
+        assertThat(view.restrictedResponseFields()).isEmpty();
     }
 
     @Test

@@ -34,6 +34,8 @@
     "no_match_title": "Aucun résultat",
     "no_match_description": "Rien ne correspond à la recherche ou aux filtres actuels.",
     "clear_filters": "Effacer les filtres",
+    "filters": "Filtres",
+    "filters_active": "Filtres ({{count}})",
     "language": "Langue",
     "language_current": "Langue : {{language}}",
     "close": "Fermer",

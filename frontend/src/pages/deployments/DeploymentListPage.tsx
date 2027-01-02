@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Button, Input, Select, Tag, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { DeploymentUnitOutlined, FundOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeploymentUnitOutlined, FundOutlined } from '@ant-design/icons';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useCompactTable } from '@/hooks/useCompactTable';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { docsUrl } from '@/config/docs';
@@ -54,7 +56,10 @@ export default function DeploymentListPage() {
   const [environment, setEnvironment] = useState('');
   const [version, setVersion] = useState('');
   const [page, setPage] = useState(0);
-  const isFiltered = status !== 'all' || pipeline !== 'all' || !!environment || !!version;
+  const phone = useMediaQuery('(max-width: 720px)');
+  const compact = useCompactTable();
+  const activeCount = [status !== 'all', pipeline !== 'all', !!version].filter(Boolean).length;
+  const isFiltered = activeCount > 0 || !!environment;
   const clearFilters = () => {
     setStatus('all');
     setPipeline('all');
@@ -128,13 +133,27 @@ export default function DeploymentListPage() {
     {
       title: t('deploygov.deployments.pipeline'),
       dataIndex: 'pipeline_name',
-      width: 180,
-      render: (v: string | null, r) => v ?? r.pipeline_id,
+      width: compact ? undefined : 180,
+      render: (v: string | null, r) => {
+        const name = v ?? r.pipeline_id;
+        if (!compact) return name;
+        return (
+          <div className="u-break-word">
+            {name}
+            <div className="muted u-text-2xs">{timeAgo(r.created_at)}</div>
+          </div>
+        );
+      },
     },
-    { title: t('deploygov.deployments.environment'), dataIndex: 'environment_name', width: 140 },
+    {
+      title: t('deploygov.deployments.environment'),
+      dataIndex: 'environment_name',
+      width: compact ? undefined : 140,
+    },
     {
       title: t('deploygov.deployments.version'),
       dataIndex: 'version',
+      responsive: ['md'],
       width: 140,
       render: (v: string) => (
         <span className="mono u-text-xs">
@@ -145,11 +164,12 @@ export default function DeploymentListPage() {
     {
       title: t('deploygov.deployments.status'),
       dataIndex: 'status',
-      width: 140,
+      width: compact ? undefined : 140,
       render: (s: QueryStatus) => <StatusPill status={s} />,
     },
     {
       title: t('deploygov.deployments.risk'),
+      responsive: ['md'],
       width: 120,
       render: (_v, r) =>
         r.ai_risk_level != null && r.ai_risk_score != null ? (
@@ -163,6 +183,7 @@ export default function DeploymentListPage() {
     {
       title: t('deploygov.deployments.outcome'),
       dataIndex: 'outcome',
+      responsive: ['md'],
       width: 130,
       render: (outcome: DeploymentRequest['outcome'], row) => {
         // SKIPPED is left out: it would tag every deploy to an environment with no checks.
@@ -199,6 +220,7 @@ export default function DeploymentListPage() {
     {
       title: t('deploygov.deployments.ticket'),
       key: 'change_ticket',
+      responsive: ['md'],
       width: 160,
       render: (_v, r) =>
         r.change_ticket ? (
@@ -210,6 +232,7 @@ export default function DeploymentListPage() {
     {
       title: t('deploygov.versions.drift'),
       key: 'drift',
+      responsive: ['md'],
       width: 180,
       // Only the request that is actually live on the environment gets a chip — drift describes
       // the environment now, so badging a superseded historical request would be misleading.
@@ -224,6 +247,7 @@ export default function DeploymentListPage() {
     {
       title: t('deploygov.deployments.created'),
       dataIndex: 'created_at',
+      responsive: ['md'],
       width: 110,
       render: (v: string) => (
         <span className="muted u-text-xs">
@@ -233,13 +257,17 @@ export default function DeploymentListPage() {
     },
   ];
 
+  const countLabel = t('deploygov.deployments.countLabel', {
+    total: listQuery.data?.total_elements ?? 0,
+  });
+
   return (
     <Page>
       <PageHeader
         title={t('deploygov.deployments.title')}
         subtitle={t('deploygov.deployments.subtitle')}
       />
-      <FilterBar>
+      <FilterBar activeCount={activeCount}>
         <Select
           value={status}
           aria-label={t('deploygov.deployments.status')}
@@ -266,8 +294,7 @@ export default function DeploymentListPage() {
           ]}
           className="u-w-md"
         />
-        <Input
-          prefix={<SearchOutlined className="u-fg-faint" />}
+        <FilterBar.Search
           placeholder={t('deploygov.deployments.environmentFilterPlaceholder')}
           aria-label={t('deploygov.deployments.environment')}
           value={environment}
@@ -276,7 +303,6 @@ export default function DeploymentListPage() {
             setPage(0);
           }}
           className="u-w-sm"
-          allowClear
         />
         <Input
           placeholder={t('deploygov.deployments.versionFilterPlaceholder')}
@@ -306,12 +332,15 @@ export default function DeploymentListPage() {
         >
           {t('deploygov.metrics.viewMetrics')}
         </Button>
-        <div className="u-flex-1" />
-        <span className="mono muted u-text-2xs">
-          {t('deploygov.deployments.countLabel', {
-            total: listQuery.data?.total_elements ?? 0,
-          })}
-        </span>
+        {phone ? (
+          <FilterBar.Count>{countLabel}</FilterBar.Count>
+        ) : (
+          // Not `FilterBar.Count`: where the count wraps, that would move it to the other end.
+          <>
+            <div className="u-flex-1" />
+            <span className="mono muted u-text-2xs">{countLabel}</span>
+          </>
+        )}
       </FilterBar>
       <PageBody flush>
         <DataTable<DeploymentRequest>
@@ -334,7 +363,7 @@ export default function DeploymentListPage() {
           }
           dataSource={rows}
           columns={columns}
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: compact || 'max-content' }}
           onRowActivate={(row) => navigate(`/deployments/${row.id}`)}
           pagination={{
             current: page + 1,
