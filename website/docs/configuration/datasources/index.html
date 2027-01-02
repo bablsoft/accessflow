@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/configuration/datasources/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/datasources/",
       "image": "https://accessflow.io/og-image.png",
@@ -274,7 +274,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Datasources.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -330,7 +330,7 @@
           <p>
             Some things are not copied: read replicas, access grants, reviewers, masking, row
             security, classification tags, discovery settings, export policies, the policies on the
-            <em>Row limits</em> tab and data budgets. The same goes for routing policies, decision
+            <em>Row limits</em> tab, data budgets and the change ledger settings. The same goes for routing policies, decision
             hooks and retention policies that apply only to the original. If the copy needs these
             protections, finish the wizard without granting access, set them up, and then grant
             access on the settings page's <em>Permissions</em> tab.
@@ -588,7 +588,8 @@
             <li><strong>What counts.</strong> Everything a person actually receives from a read: rows
               after row-level rules and every other cap (masked rows still count), and the size of
               the result. That includes their own queries, scheduled and recurring runs, grouped
-              requests, table previews and emergency (break-glass) runs. Writes never count. Usage is
+              requests, table previews and emergency (break-glass) runs, and the values they open in the
+              <a href="/docs/configuration/audit-compliance/#cfg-change-ledger">change ledger</a>. Writes never count. Usage is
               counted from the moment a budget exists.</li>
             <li><strong>A rolling window.</strong> The budget looks back over the last hour, day or
               week you chose, measured from now, so older reads drop out gradually. There is no
@@ -633,6 +634,13 @@
             text cell that a spreadsheet would read as a formula arrives with a single quote in
             front. See <a href="/docs/configuration/audit-compliance/#cfg-csv-spreadsheets">Opening
             a CSV export in a spreadsheet</a>.
+          </p>
+          <p>
+            <strong>Change ledger.</strong> On PostgreSQL, MySQL and MariaDB, the datasource <em>Change
+            ledger</em> tab can keep the values of the rows an <code>UPDATE</code> or
+            <code>DELETE</code> changed, from before and after the change. It is off by default, and it may
+            need extra privileges for the database user. See
+            <a href="/docs/configuration/audit-compliance/#cfg-change-ledger">Data change ledger</a>.
           </p>
           <h3 id="cfg-data-classifications">Data classification</h3>
           <p>

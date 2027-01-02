@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Configuration",
       "datePublished": "2026-08-03",
-      "dateModified": "2027-01-01",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/configuration/audit-compliance/",
       "mainEntityOfPage": "https://accessflow.io/docs/configuration/audit-compliance/",
       "image": "https://accessflow.io/og-image.png",
@@ -228,6 +228,7 @@
             <a href="#cfg-audit-log">Audit log</a>
             <a href="#cfg-audit-sinks">Audit sinks (SIEM &amp; WORM)</a>
             <a href="#compliance-reports">Compliance reports & signed exports</a>
+            <a href="#cfg-change-ledger">Data change ledger</a>
             <a href="#cfg-lifecycle">Data lifecycle & right-to-erasure</a>
             <a href="#cfg-dashboard">Personalized dashboard & weekly digest</a>
             <p class="docs-toc-label">Documentation</p>
@@ -276,7 +277,7 @@
           </nav>
           <span class="eyebrow">Documentation</span>
           <h1>Audit & compliance.</h1>
-          <p class="docs-updated">Last updated <time datetime="2027-01-01">1 January 2027</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -286,7 +287,7 @@
             logins, query submissions and decisions, datasource changes, channel edits. It's your
             answer to "who did what, when" for security reviews and compliance. Records are
             append-only and cryptographically chained, so a deleted or altered entry is detectable
-            after the fact (query result data is never stored).
+            after the fact. It never holds the data a query returned or changed.
           </p>
           <h3>What makes the AccessFlow audit log tamper-evident?</h3>
           <p>
@@ -465,6 +466,136 @@
         </section>
 
 <section class="docs-section">
+<h2 id="cfg-change-ledger">Data change ledger</h2>
+          <p>
+            <strong>What it is.</strong> A record of what an <code>UPDATE</code> or <code>DELETE</code>
+            did to your data. For every row the query changed, AccessFlow keeps the values from before
+            and, for an <code>UPDATE</code>, the values after, together with the query, who ran it and
+            who approved it. Use it to answer "what did this row say before?" after a wrong update. It
+            is a record to read: AccessFlow does not put the old values back for you.
+          </p>
+          <p>
+            It works on <strong>PostgreSQL, MySQL and MariaDB</strong>, for queries run through
+            AccessFlow, including scheduled, recurring and emergency (break-glass) runs. It is
+            <strong>off by default</strong>, because turning it on makes AccessFlow store data from your
+            database that it otherwise does not keep.
+          </p>
+          <p>
+            <strong>Configure it.</strong> Open the datasource's settings and choose the
+            <em>Change ledger</em> tab. You need two permissions: <em>Manage datasources</em>
+            (<code>DATASOURCE_MANAGE</code>) to open the settings page, and <em>Manage retention
+            policies</em> (<code>RETENTION_POLICY_MANAGE</code>) to see the tab. Of the built-in roles,
+            only <code>ADMIN</code> has them. There are four settings:
+          </p>
+          <div class="docs-table-wrap">
+            <table class="docs-table">
+              <thead>
+                <tr><th>Setting</th><th>Default</th><th>What it does</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><em>Record changed values</em></td><td>Off</td><td>Turns the ledger on for queries run from now on. Turning it off later keeps what is already recorded.</td></tr>
+                <tr><td><em>Refuse changes that cannot be recorded</em></td><td>On</td><td>Decides what happens to a change the ledger cannot record; see <a href="#cfg-change-ledger-limits">below</a>.</td></tr>
+                <tr><td><em>Row limit per query</em></td><td>10,000</td><td>The most rows one query may change while it is recorded, from 1 to 100,000.</td></tr>
+                <tr><td><em>Keep records for (days)</em></td><td>365</td><td>How long a record is kept, from 1 to 3,650 days. It applies to changes recorded from now on; older records keep the end date they were given.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            <strong>Check the database user first.</strong> AccessFlow reads the affected rows before and
+            after the change, so the user it connects with needs <code>SELECT</code> on every table it
+            changes. On PostgreSQL it also needs <code>UPDATE</code>, even if it only ever runs a
+            <code>DELETE</code>, because PostgreSQL asks for that privilege to lock the rows while they
+            are read. Without these privileges the change counts as one that cannot be recorded.
+          </p>
+          <h3 id="cfg-change-ledger-limits">What cannot be recorded, and what happens then</h3>
+          <p>The ledger cannot record a change when:</p>
+          <ul>
+            <li><strong>It is not clear from the query which rows change.</strong> That covers a query that
+              uses more than one table (a join, <code>FROM</code> or <code>USING</code>), <code>WITH</code> or
+              <code>LIMIT</code>, and on MySQL and MariaDB a change made through a view.</li>
+            <li><strong>It may insert or update.</strong> <code>INSERT … ON CONFLICT DO UPDATE</code>,
+              <code>INSERT … ON DUPLICATE KEY UPDATE</code>, <code>REPLACE</code> and <code>MERGE</code>.</li>
+            <li><strong>It is too big.</strong> More rows than the row limit, or more data than
+              AccessFlow reads for one result (50 MiB by default).</li>
+            <li><strong>The table cannot undo a change,</strong> such as a MyISAM table on MySQL.</li>
+            <li><strong>It is part of a <a href="/docs/workflows/#flow-request-groups">grouped
+              request</a>,</strong> which includes promoting a schema change set.</li>
+            <li><strong>The rows cannot be read or matched.</strong> For example, a trigger changed them
+              again, or the <code>WHERE</code> can pick different rows each time and the table has no
+              primary key.</li>
+          </ul>
+          <p>
+            With <em>Refuse changes that cannot be recorded</em> <strong>on</strong>, such a change does
+            not happen. If the wording of the query already shows the problem, it is refused when it is
+            submitted, so nobody reviews it for nothing. Otherwise it fails when it runs, and the
+            database is left as it was. This can stop queries that work today, so try the ledger on a
+            test datasource first. With the setting <strong>off</strong>, the change runs, and the query
+            page lists it with the reason but without values.
+          </p>
+          <p>
+            <strong>Some changes are never recorded or listed,</strong> whatever the settings: a plain
+            <code>INSERT</code>, stored procedure calls, <code>TRUNCATE</code> and other schema changes,
+            rows changed by a trigger or a foreign-key cascade, the deletions of
+            <a href="#cfg-lifecycle">retention rules and right-to-erasure requests</a>, and anything done
+            to the database outside AccessFlow.
+          </p>
+          <p>
+            <strong>Values after an update need a primary key.</strong> If the table has none, or the
+            query changed it, only the values from before are kept.
+          </p>
+          <h3 id="cfg-change-ledger-access">Who can see the values</h3>
+          <p>
+            Recorded changes appear under <em>Changed data</em> on the query's page. Everyone who can open
+            the query sees which table changed, how and in how many rows. The values themselves are for two
+            groups:
+          </p>
+          <ul>
+            <li><strong>The person who submitted the query,</strong> as long as they can read the
+              datasource. They get no more than a query would give them: their
+              <a href="/docs/configuration/datasources/#cfg-datasources">row limit</a> applies, and what
+              they open counts towards their
+              <a href="/docs/configuration/datasources/#cfg-data-budgets">data budget</a>.</li>
+            <li><strong>Query administrators</strong> (the <code>QUERY_ADMIN</code> permission). Every page
+              of values that someone other than the submitter opens is written to the
+              <a href="#cfg-audit-log">audit log</a>.</li>
+          </ul>
+          <p>
+            <strong>Masked columns stay masked.</strong> A column that is masked for the person who
+            submitted the query is masked before it is stored, so nobody can look up its real value in the
+            ledger later, administrators included. A
+            <a href="/docs/configuration/datasources/#cfg-datasources">denied column</a> is left out of
+            the record completely. Stored values are encrypted with your <code>ENCRYPTION_KEY</code>; the
+            table name, column names and row count are not.
+          </p>
+          <p>
+            The ledger is not <a href="#cfg-audit-log">tamper-evident</a> like the audit log. As proof of
+            who ran what, use the audit log.
+          </p>
+          <h3 id="cfg-change-ledger-purge">Retention, and deleting values early</h3>
+          <p>
+            When its retention ends, a record disappears from the query's page and is then deleted, even if
+            the ledger has been turned off since. <code>ACCESSFLOW_CHANGELEDGER_RETENTION_POLL_INTERVAL</code>
+            sets how often AccessFlow deletes expired records (default <code>PT6H</code>, every six hours).
+          </p>
+          <p>
+            To remove values sooner, for example after a right-to-erasure request, use <strong>Delete
+            recorded values early</strong> at the bottom of the same tab:
+          </p>
+          <ul>
+            <li><strong>Choose what to delete.</strong> Narrow it by table, period and query, in any
+              combination. With no filter it covers everything recorded for the datasource. AccessFlow shows
+              how many changes and rows match before you confirm.</li>
+            <li><strong>There is no filter for one person.</strong> This deletes the recorded values of
+              <em>everyone</em> in the changes you chose, and it cannot be undone.</li>
+            <li><strong>Give a reason.</strong> The audit log keeps who deleted the values, when and why.
+              That entry cannot be edited, so do not write personal data in the reason.</li>
+            <li><strong>The change stays listed,</strong> with the date its values were deleted.</li>
+            <li><strong>Other copies are not touched.</strong> Backups of the AccessFlow database, the SQL
+              text of past queries and their stored results can hold the same data.</li>
+          </ul>
+        </section>
+
+<section class="docs-section">
 <h2 id="cfg-lifecycle">Data lifecycle &amp; right-to-erasure</h2>
           <p>
             <strong>Admin.</strong> Define <strong>retention/erasure rules</strong> at
@@ -498,22 +629,17 @@
             <code>ACCESSFLOW_LIFECYCLE_ERASURE_EXECUTION_INTERVAL</code> (default <code>PT1M</code>).
           </p>
           <p>
-            An erasure deletes from your database. If the datasource has a <strong>data change
-            ledger</strong> (an opt-in copy of the rows that <code>UPDATE</code> and
+            An erasure deletes from your database. If the datasource has a <a href="#cfg-change-ledger">data
+            change ledger</a> (an opt-in copy of the rows that <code>UPDATE</code> and
             <code>DELETE</code> queries changed), earlier values of the same rows can still be in
             AccessFlow. The erasure&rsquo;s audit record lists the tables for which values are still kept.
             Check related tables too: a change made through a database view is recorded under the
             view&rsquo;s name and is not in that list, and the record says so when the check itself failed.
           </p>
           <p>
-            An admin can remove those values before their retention ends: open <strong>Datasource
-            settings &rarr; Change ledger</strong> and use <strong>Delete recorded values early</strong>.
-            Narrow it by table, period and query, in any combination, and give a reason. There is no filter
-            for one person, so this deletes the recorded values of <em>everyone</em> in the chosen tables,
-            and it cannot be undone. The changes stay listed without their values, and the audit log
-            records who deleted them and why. Backups of the AccessFlow database are not touched, and
-            neither are the SQL text and the stored results of past queries, which can hold the same
-            data.
+            An admin can remove those values before their retention ends: see
+            <a href="#cfg-change-ledger-purge">deleting values early</a>. There is no filter for one
+            person, so this deletes the recorded values of <em>everyone</em> in the chosen tables.
           </p>
         </section>
 
