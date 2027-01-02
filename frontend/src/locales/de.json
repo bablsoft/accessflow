@@ -1983,7 +1983,7 @@
         "load_error": "Die Einstellungen des Änderungsprotokolls konnten nicht geladen werden",
         "unsupported": "Das Änderungsprotokoll zeichnet nur Änderungen an PostgreSQL-, MySQL- und MariaDB-Datenquellen auf.",
         "label_enabled": "Geänderte Werte aufzeichnen",
-        "help_enabled": "Gilt für ab jetzt ausgeführte Abfragen. Der Datenbankbenutzer benötigt SELECT auf den geänderten Tabellen.",
+        "help_enabled": "Gilt für ab jetzt ausgeführte Abfragen. Der Datenbankbenutzer benötigt SELECT auf den geänderten Tabellen. Unter PostgreSQL benötigt er auch UPDATE, selbst für ein DELETE.",
         "label_reject_unrecordable": "Nicht aufzeichenbare Änderungen ablehnen",
         "help_reject_unrecordable": "Joins, WITH, LIMIT, Upserts, Änderungen über dem Zeilenlimit und Änderungen durch Anfragegruppen können nicht aufgezeichnet werden. Ein: Eine solche Anweisung wird beim Einreichen abgelehnt, wenn ihr Text das schon zeigt; sonst schlägt sie bei der Ausführung fehl und wird zurückgerollt. Aus: Sie wird ausgeführt, und nur der Grund wird festgehalten.",
         "label_max_rows": "Zeilenlimit pro Abfrage",
