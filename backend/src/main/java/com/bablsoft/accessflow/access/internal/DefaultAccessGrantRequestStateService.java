@@ -143,16 +143,23 @@ class DefaultAccessGrantRequestStateService implements AccessGrantRequestStateSe
                     permissionId, entity.getId());
             return;
         }
+        // The approval gave the connector row this request's expiry. An admin's grant reuses the row
+        // too, so a row that lasts longer than the request is the admin's and stays. The other
+        // requests' expiries rule out that it is one of theirs: approvals that ran at the same moment,
+        // or on replicas with different clocks, may have written the row in another order than they
+        // were decided, and the row must not stay once all of them have ended.
         var removed = entity.isConnectorRequest()
-                ? apiConnectorAdminService.revokePermissionIfPresent(entity.getConnectorId(),
-                        entity.getOrganizationId(), permissionId)
+                ? apiConnectorAdminService.revokePermissionGrantedUntil(entity.getConnectorId(),
+                        entity.getOrganizationId(), permissionId, entity.getExpiresAt(),
+                        requestRepository.findExpiriesByGrantedPermissionId(permissionId))
                 : datasourceAdminService.revokePermissionIfPresent(entity.getDatasourceId(),
                         entity.getOrganizationId(), permissionId);
         if (!removed) {
-            // Already gone: an admin removed it, a newer datasource grant replaced it, or the
-            // connector was deleted. The access has ended, so the status still moves on.
-            log.warn("Granted permission {} for access request {} already absent during revoke",
-                    permissionId, entity.getId());
+            // Gone (an admin removed it, a newer datasource grant replaced it, or the connector was
+            // deleted) or an admin's by now, which apigov logs. The request's own access has ended
+            // either way.
+            log.info("Access request {} ended without removing permission {}", entity.getId(),
+                    permissionId);
         }
     }
 

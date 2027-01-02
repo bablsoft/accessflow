@@ -44,6 +44,10 @@ class DefaultAccessGrantRequestStateServiceTest {
     @Mock ApplicationEventPublisher eventPublisher;
     @InjectMocks DefaultAccessGrantRequestStateService service;
 
+    private static final Instant GRANTED_UNTIL = Instant.parse("2026-06-01T12:00:00Z");
+    private static final List<Instant> REQUEST_ENDS =
+            List.of(GRANTED_UNTIL, GRANTED_UNTIL.plusSeconds(3600));
+
     private final UUID requestId = UUID.randomUUID();
     private final UUID reviewerId = UUID.randomUUID();
     private final UUID requesterId = UUID.randomUUID();
@@ -258,6 +262,7 @@ class DefaultAccessGrantRequestStateServiceTest {
         e.setRequesterId(requesterId);
         e.setConnectorId(connectorId);
         e.setStatus(status);
+        e.setExpiresAt(GRANTED_UNTIL);
         e.setRequestedDuration("PT4H");
         return e;
     }
@@ -267,23 +272,28 @@ class DefaultAccessGrantRequestStateServiceTest {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
+        when(requestRepository.findExpiriesByGrantedPermissionId(permissionId))
+                .thenReturn(REQUEST_ENDS);
 
         assertThat(service.expire(requestId)).isTrue();
 
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.EXPIRED);
-        verify(apiConnectorAdminService).revokePermissionIfPresent(connectorId, organizationId, permissionId);
+        verify(apiConnectorAdminService).revokePermissionGrantedUntil(connectorId, organizationId,
+                permissionId, GRANTED_UNTIL, REQUEST_ENDS);
         verify(datasourceAdminService, never()).revokePermissionIfPresent(any(), any(), any());
         verify(eventPublisher).publishEvent(any(AccessGrantExpiredEvent.class));
         verify(eventPublisher).publishEvent(any(AccessRequestStatusChangedEvent.class));
     }
 
     @Test
-    void expireToleratesMissingConnectorPermission() {
+    void expireToleratesAMissingOrAdminOwnedConnectorPermission() {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
-        when(apiConnectorAdminService.revokePermissionIfPresent(connectorId, organizationId,
-                permissionId)).thenReturn(false);
+        when(requestRepository.findExpiriesByGrantedPermissionId(permissionId))
+                .thenReturn(REQUEST_ENDS);
+        when(apiConnectorAdminService.revokePermissionGrantedUntil(connectorId, organizationId,
+                permissionId, GRANTED_UNTIL, REQUEST_ENDS)).thenReturn(false);
 
         assertThat(service.expire(requestId)).isTrue();
 
@@ -328,23 +338,28 @@ class DefaultAccessGrantRequestStateServiceTest {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
+        when(requestRepository.findExpiriesByGrantedPermissionId(permissionId))
+                .thenReturn(REQUEST_ENDS);
         var actor = UUID.randomUUID();
 
         assertThat(service.revoke(requestId, actor)).isTrue();
 
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.REVOKED);
-        verify(apiConnectorAdminService).revokePermissionIfPresent(connectorId, organizationId, permissionId);
+        verify(apiConnectorAdminService).revokePermissionGrantedUntil(connectorId, organizationId,
+                permissionId, GRANTED_UNTIL, REQUEST_ENDS);
         verify(datasourceAdminService, never()).revokePermissionIfPresent(any(), any(), any());
         verify(eventPublisher).publishEvent(any(AccessGrantRevokedEvent.class));
     }
 
     @Test
-    void revokeToleratesMissingConnectorPermission() {
+    void revokeToleratesAMissingOrAdminOwnedConnectorPermission() {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
-        when(apiConnectorAdminService.revokePermissionIfPresent(connectorId, organizationId,
-                permissionId)).thenReturn(false);
+        when(requestRepository.findExpiriesByGrantedPermissionId(permissionId))
+                .thenReturn(REQUEST_ENDS);
+        when(apiConnectorAdminService.revokePermissionGrantedUntil(connectorId, organizationId,
+                permissionId, GRANTED_UNTIL, REQUEST_ENDS)).thenReturn(false);
 
         assertThat(service.revoke(requestId, UUID.randomUUID())).isTrue();
 

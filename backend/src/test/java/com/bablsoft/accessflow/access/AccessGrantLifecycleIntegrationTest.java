@@ -2,6 +2,7 @@ package com.bablsoft.accessflow.access;
 
 import com.bablsoft.accessflow.core.api.SystemRolePermissions;
 import com.bablsoft.accessflow.TestcontainersConfig;
+import com.bablsoft.accessflow.access.api.AccessGrantAlreadyExistsException;
 import com.bablsoft.accessflow.access.api.AccessGrantExpiryService;
 import com.bablsoft.accessflow.access.api.AccessGrantStatus;
 import com.bablsoft.accessflow.access.api.AccessRequestService;
@@ -10,7 +11,10 @@ import com.bablsoft.accessflow.access.api.AccessReviewService;
 import com.bablsoft.accessflow.access.api.AccessReviewService.ReviewerContext;
 import com.bablsoft.accessflow.access.api.AccessResourceKind;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
+import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
+import com.bablsoft.accessflow.apigov.api.GrantApiConnectorPermissionCommand;
+import com.bablsoft.accessflow.apigov.api.UpdateApiConnectorPermissionCommand;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
@@ -35,6 +39,8 @@ import com.bablsoft.accessflow.core.internal.persistence.repo.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.context.ImportTestcontainers;
@@ -42,8 +48,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -69,6 +77,7 @@ class AccessGrantLifecycleIntegrationTest {
     @Autowired AccessRequestService accessRequestService;
     @Autowired AccessReviewService accessReviewService;
     @Autowired AccessGrantExpiryService accessGrantExpiryService;
+    @Autowired ApiConnectorAdminService apiConnectorAdminService;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired PlatformTransactionManager transactionManager;
 
@@ -236,11 +245,7 @@ class AccessGrantLifecycleIntegrationTest {
         assertThat(stored.getStatus()).isEqualTo(AccessGrantStatus.APPROVED);
         assertThat(stored.getGrantedPermissionId()).isEqualTo(permission.getId());
 
-        // Force expiry: backdate expires_at, then run the expiry service
-        jdbcTemplate.update("UPDATE access_grant_request SET expires_at = now() - interval '1 hour' "
-                + "WHERE id = ?", view.id());
-        assertThat(accessGrantExpiryService.findExpiredGrantedIds(Instant.now())).contains(view.id());
-        assertThat(accessGrantExpiryService.expireAndRevoke(view.id())).isTrue();
+        expireNow(view.id());
 
         // Permission revoked + request EXPIRED + audit row written with connector metadata
         assertThat(connectorPermissionRepository
@@ -317,10 +322,25 @@ class AccessGrantLifecycleIntegrationTest {
     }
 
     @Test
+    void revokingASupersededConnectorGrantKeepsAShorterNewerGrant() {
+        // The row now ends before the older request, so its expiry alone would say it is the older's.
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = approve(submitConnectorRequest(connector, true, "PT1H"));
+
+        accessReviewService.revoke(older, adminContext(), "no longer needed");
+
+        assertThat(status(older)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.APPROVED);
+        assertThat(connectorPermission(connector))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+    }
+
+    @Test
     void anExpiryRacingTheNewerApprovalKeepsTheNewerGrant() throws Exception {
         var connector = saveConnector();
         var older = approve(submitConnectorRequest(connector, false));
-        var newer = submitConnectorRequest(connector, true);
+        var newer = submitConnectorRequest(connector, true, "PT1H");
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var expiry = new TransactionTemplate(transactionManager).execute(tx -> {
@@ -383,10 +403,201 @@ class AccessGrantLifecycleIntegrationTest {
                 .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId())).isEmpty();
     }
 
+    /** What an admin can do to the row of an active request so that it outlives the request. */
+    enum AdminTakeover {
+        GRANT_STANDING, GRANT_LONGER, EDIT_REMOVES_EXPIRY, EDIT_EXTENDS_EXPIRY
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminTakeover.class)
+    void anAdminGrantOutlivesTheExpiryOfTheRequestWhoseRowItReuses(AdminTakeover takeover) {
+        var connector = saveConnector();
+        var request = approve(submitConnectorRequest(connector, false));
+        takeOver(connector, request, takeover);
+
+        expireNow(request);
+
+        assertThat(status(request)).isEqualTo(AccessGrantStatus.EXPIRED);
+        assertThat(auditRows("ACCESS_GRANT_EXPIRED", request)).isEqualTo(1);
+        assertThat(connectorPermission(connector))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+    }
+
+    @ParameterizedTest
+    @EnumSource(AdminTakeover.class)
+    void anAdminGrantOutlivesTheEarlyRevokeOfTheRequestWhoseRowItReuses(AdminTakeover takeover) {
+        var connector = saveConnector();
+        var request = approve(submitConnectorRequest(connector, false));
+        takeOver(connector, request, takeover);
+
+        accessReviewService.revoke(request, adminContext(), "no longer needed");
+
+        assertThat(status(request)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(connectorPermission(connector))
+                .hasValueSatisfying(permission -> assertThat(permission.isCanWrite()).isTrue());
+    }
+
+    @Test
+    void revokingARequestRemovesItsRowWhenAnAdminEditedItWithoutExtendingIt() {
+        var connector = saveConnector();
+        var request = approve(submitConnectorRequest(connector, false));
+        var permission = connectorPermission(connector).orElseThrow();
+        apiConnectorAdminService.updatePermission(connector.getId(), organization.getId(),
+                permission.getId(), new UpdateApiConnectorPermissionCommand(true, true, false, false,
+                        permission.getExpiresAt(), null, List.of("customer.ssn")));
+
+        accessReviewService.revoke(request, adminContext(), "incident");
+
+        assertThat(status(request)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(connectorPermission(connector)).isEmpty();
+    }
+
+    @Test
+    void revokingARequestRemovesItsRowWhenAnAdminShortenedIt() {
+        var connector = saveConnector();
+        var request = approve(submitConnectorRequest(connector, false));
+        apiConnectorAdminService.grantPermission(connector.getId(), organization.getId(),
+                reviewer.getId(), new GrantApiConnectorPermissionCommand(requester.getId(), true,
+                        false, false, false, Instant.now().plus(Duration.ofHours(1)), null, null));
+
+        accessReviewService.revoke(request, adminContext(), "incident");
+
+        assertThat(status(request)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(connectorPermission(connector)).isEmpty();
+    }
+
+    @Test
+    void aRequestApprovedOverALongerAdminGrantOwnsTheRow() {
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        takeOver(connector, older, AdminTakeover.GRANT_LONGER);
+        var newer = approve(submitConnectorRequest(connector, false));
+
+        accessReviewService.revoke(older, adminContext(), "no longer needed");
+        assertThat(connectorPermission(connector)).isPresent();
+
+        accessReviewService.revoke(newer, adminContext(), "incident");
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(connectorPermission(connector)).isEmpty();
+    }
+
+    @Test
+    void aRevokeRacingAnAdminGrantKeepsTheAdminGrant() throws Exception {
+        var connector = saveConnector();
+        var request = approve(submitConnectorRequest(connector, false));
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var revoke = new TransactionTemplate(transactionManager).execute(tx -> {
+                takeOver(connector, request, AdminTakeover.GRANT_STANDING);
+                connectorPermissionRepository.flush();
+                var running = executor.submit(() -> accessReviewService.revoke(request,
+                        adminContext(), "no longer needed"));
+                // It waits for the admin's grant to commit instead of deciding on what it sees now.
+                assertThatThrownBy(() -> running.get(1, TimeUnit.SECONDS))
+                        .isInstanceOf(TimeoutException.class);
+                return running;
+            });
+            assertThat(revoke.get(10, TimeUnit.SECONDS).resultingStatus())
+                    .isEqualTo(AccessGrantStatus.REVOKED);
+        }
+
+        assertThat(connectorPermission(connector))
+                .hasValueSatisfying(permission -> assertThat(permission.getExpiresAt()).isNull());
+    }
+
+    @Test
+    void noAccessIsLeftWhenTwoApprovalsWroteTheRowInAnotherOrderThanTheyWereDecided() {
+        // Two approvals at the same moment, or on replicas whose clocks differ: the row carries the
+        // longer request's expiry although the other one counts as decided later.
+        var connector = saveConnector();
+        var decidedLater = approve(submitConnectorRequest(connector, false, "PT1H"));
+        var wroteLast = approve(submitConnectorRequest(connector, true));
+        jdbcTemplate.update("UPDATE access_grant_decision SET decided_at = decided_at + interval '1 minute' "
+                + "WHERE access_grant_request_id = ?", decidedLater);
+
+        accessReviewService.revoke(wroteLast, adminContext(), "incident");
+        accessReviewService.revoke(decidedLater, adminContext(), "incident");
+
+        assertThat(status(wroteLast)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(status(decidedLater)).isEqualTo(AccessGrantStatus.REVOKED);
+        assertThat(connectorPermission(connector)).isEmpty();
+    }
+
+    @Test
+    void anAdminExtensionShorterThanAnOlderRequestOutlivesTheNewerOne() {
+        var connector = saveConnector();
+        approve(submitConnectorRequest(connector, false));
+        var newer = approve(submitConnectorRequest(connector, false, "PT1H"));
+        var permission = connectorPermission(connector).orElseThrow();
+        apiConnectorAdminService.updatePermission(connector.getId(), organization.getId(),
+                permission.getId(), new UpdateApiConnectorPermissionCommand(true, true, false, false,
+                        permission.getExpiresAt().plus(Duration.ofHours(1)), null, null));
+
+        expireNow(newer);
+
+        assertThat(connectorPermission(connector)).isPresent();
+    }
+
+    @Test
+    void anApprovalRacingAnAdminGrantIsRefusedInsteadOfReplacingIt() throws Exception {
+        var connector = saveConnector();
+        var older = approve(submitConnectorRequest(connector, false));
+        var newer = submitConnectorRequest(connector, false);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var approval = new TransactionTemplate(transactionManager).execute(tx -> {
+                takeOver(connector, older, AdminTakeover.GRANT_STANDING);
+                connectorPermissionRepository.flush();
+                var running = executor.submit(() -> approve(newer));
+                assertThatThrownBy(() -> running.get(1, TimeUnit.SECONDS))
+                        .isInstanceOf(TimeoutException.class);
+                return running;
+            });
+            assertThatThrownBy(() -> approval.get(10, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(AccessGrantAlreadyExistsException.class);
+        }
+
+        assertThat(status(newer)).isEqualTo(AccessGrantStatus.PENDING);
+        assertThat(connectorPermission(connector))
+                .hasValueSatisfying(permission -> assertThat(permission.getExpiresAt()).isNull());
+    }
+
+    private void takeOver(ApiConnectorEntity connector, UUID requestId, AdminTakeover takeover) {
+        var requestEnd = requestRepository.findById(requestId).orElseThrow().getExpiresAt();
+        var permissionId = connectorPermission(connector).orElseThrow().getId();
+        var expiresAt = switch (takeover) {
+            case GRANT_STANDING, EDIT_REMOVES_EXPIRY -> null;
+            case GRANT_LONGER, EDIT_EXTENDS_EXPIRY -> requestEnd.plus(Duration.ofDays(7));
+        };
+        var view = switch (takeover) {
+            case GRANT_STANDING, GRANT_LONGER -> apiConnectorAdminService.grantPermission(
+                    connector.getId(), organization.getId(), reviewer.getId(),
+                    new GrantApiConnectorPermissionCommand(requester.getId(), true, true, false,
+                            false, expiresAt, null, null));
+            case EDIT_REMOVES_EXPIRY, EDIT_EXTENDS_EXPIRY -> apiConnectorAdminService.updatePermission(
+                    connector.getId(), organization.getId(), permissionId,
+                    new UpdateApiConnectorPermissionCommand(true, true, false, false, expiresAt,
+                            null, null));
+        };
+        // The row keeps its id, which the request still stores.
+        assertThat(view.id()).isEqualTo(permissionId);
+    }
+
+    private Optional<ApiConnectorUserPermissionEntity> connectorPermission(
+            ApiConnectorEntity connector) {
+        return connectorPermissionRepository.findByConnectorIdAndUserId(connector.getId(),
+                requester.getId());
+    }
+
     private UUID submitConnectorRequest(ApiConnectorEntity connector, boolean canWrite) {
+        return submitConnectorRequest(connector, canWrite, "PT4H");
+    }
+
+    private UUID submitConnectorRequest(ApiConnectorEntity connector, boolean canWrite,
+                                        String duration) {
         return accessRequestService.submit(new SubmitCommand(organization.getId(),
                 requester.getId(), null, connector.getId(), true, canWrite, false, null, null, null,
-                "PT4H", "call billing API", false)).id();
+                duration, "call billing API", false)).id();
     }
 
     private UUID submitDatasourceRequest(boolean canWrite) {
@@ -407,7 +618,13 @@ class AccessGrantLifecycleIntegrationTest {
     }
 
     private void expireNow(UUID requestId) {
-        jdbcTemplate.update("UPDATE access_grant_request SET expires_at = now() - interval '1 hour' "
+        // The approval gave the connector row the same expiry, so time passes for both of them. A row
+        // an admin or a newer request has changed since keeps its own.
+        jdbcTemplate.update("UPDATE api_connector_user_permissions p "
+                + "SET expires_at = p.expires_at - interval '1 day' FROM access_grant_request r "
+                + "WHERE r.id = ? AND p.id = r.granted_permission_id "
+                + "AND p.expires_at = r.expires_at", requestId);
+        jdbcTemplate.update("UPDATE access_grant_request SET expires_at = expires_at - interval '1 day' "
                 + "WHERE id = ?", requestId);
         assertThat(accessGrantExpiryService.findExpiredGrantedIds(Instant.now())).contains(requestId);
         assertThat(accessGrantExpiryService.expireAndRevoke(requestId)).isTrue();

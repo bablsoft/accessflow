@@ -55,6 +55,7 @@ import com.bablsoft.accessflow.core.api.UserNotFoundException;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Page;
@@ -67,6 +68,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -75,6 +77,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class DefaultApiConnectorAdminService implements ApiConnectorAdminService {
 
     private static final Set<String> SORTABLE_PROPERTIES = Set.of("name", "createdAt", "id");
@@ -543,13 +546,34 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
 
     @Override
     @Transactional
-    public boolean revokePermissionIfPresent(UUID connectorId, UUID organizationId,
-                                             UUID permissionId) {
+    public boolean revokePermissionGrantedUntil(UUID connectorId, UUID organizationId,
+                                                UUID permissionId, Instant grantedUntil,
+                                                Collection<Instant> requestEnds) {
+        // Locked, so an admin's grant that is committing right now is seen instead of deleted.
         var permission = connectorRepository.findByIdAndOrganizationId(connectorId, organizationId)
-                .flatMap(connector -> permissionRepository.findById(permissionId))
-                .filter(p -> p.getConnectorId().equals(connectorId));
-        permission.ifPresent(permissionRepository::delete);
-        return permission.isPresent();
+                .flatMap(connector -> permissionRepository.findByIdForUpdate(permissionId))
+                .filter(p -> p.getConnectorId().equals(connectorId))
+                .orElse(null);
+        if (permission == null) {
+            return false;
+        }
+        if (isAdminGrant(permission.getExpiresAt(), grantedUntil, requestEnds)) {
+            log.info("Keeping permission {} on API connector {}: an admin has let it outlast the "
+                            + "access request that granted it until {} (expiry now: {})",
+                    permissionId, connectorId, grantedUntil, permission.getExpiresAt());
+            return false;
+        }
+        permissionRepository.delete(permission);
+        return true;
+    }
+
+    private static boolean isAdminGrant(Instant expiresAt, Instant grantedUntil,
+                                        Collection<Instant> requestEnds) {
+        if (grantedUntil == null) {
+            return false;
+        }
+        return expiresAt == null
+                || (expiresAt.isAfter(grantedUntil) && !requestEnds.contains(expiresAt));
     }
 
     @Override

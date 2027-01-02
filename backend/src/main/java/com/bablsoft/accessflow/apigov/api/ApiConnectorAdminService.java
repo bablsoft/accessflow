@@ -4,6 +4,8 @@ import com.bablsoft.accessflow.core.api.PageRequest;
 import com.bablsoft.accessflow.core.api.PageResponse;
 import com.bablsoft.accessflow.core.api.TextSearch;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -61,12 +63,18 @@ public interface ApiConnectorAdminService {
     void revokePermission(UUID connectorId, UUID organizationId, UUID permissionId);
 
     /**
-     * Like {@link #revokePermission}, for a caller whose own transaction must survive a permission
-     * or connector that is already gone: it answers {@code false} instead of throwing, because an
-     * exception that leaves this method marks the caller's transaction rollback-only even when it
-     * is caught.
+     * Ends a permission that an access request was granted until {@code grantedUntil}. A permission
+     * that now lasts longer, or has no expiry, was granted or extended by an admin since then, and
+     * stays. {@code requestEnds} are the expiries of every request that was given this permission:
+     * one that ends exactly then is a request's, never an admin's. A {@code null}
+     * {@code grantedUntil} removes the permission whatever its expiry.
+     *
+     * <p>Unlike {@link #revokePermission} it answers {@code false} when it removed nothing, also for
+     * a permission or connector that is already gone: an exception that leaves this method would
+     * mark the caller's transaction rollback-only even when it is caught.
      */
-    boolean revokePermissionIfPresent(UUID connectorId, UUID organizationId, UUID permissionId);
+    boolean revokePermissionGrantedUntil(UUID connectorId, UUID organizationId, UUID permissionId,
+                                         Instant grantedUntil, Collection<Instant> requestEnds);
 
     List<ApiConnectorGroupPermissionView> listGroupPermissions(UUID connectorId, UUID organizationId);
 

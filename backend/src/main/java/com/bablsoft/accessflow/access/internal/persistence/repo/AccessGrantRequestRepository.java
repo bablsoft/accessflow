@@ -46,6 +46,11 @@ public interface AccessGrantRequestRepository
     boolean existsNewerRequestWithPermission(@Param("requestId") UUID requestId,
                                              @Param("permissionId") UUID permissionId);
 
+    /** The expiry of every request that was given the permission row, whatever its status. */
+    @Query("select a.expiresAt from AccessGrantRequestEntity a "
+            + "where a.grantedPermissionId = :permissionId and a.expiresAt is not null")
+    List<Instant> findExpiriesByGrantedPermissionId(@Param("permissionId") UUID permissionId);
+
     Page<AccessGrantRequestEntity> findAllByRequesterIdAndOrganizationId(
             UUID requesterId, UUID organizationId, Pageable pageable);
 

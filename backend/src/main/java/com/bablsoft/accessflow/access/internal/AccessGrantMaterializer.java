@@ -115,7 +115,7 @@ class AccessGrantMaterializer {
         // Direct grant only — a standing group grant must never block (or be clobbered by) a JIT
         // materialisation; the upsert touches the user's own row exclusively.
         var existing = connectorPermissionLookupService
-                .findDirectFor(entity.getConnectorId(), entity.getRequesterId());
+                .findDirectForUpdate(entity.getConnectorId(), entity.getRequesterId());
         existing.ifPresent(permission -> {
             if (permission.expiresAt() == null) {
                 throw AccessGrantAlreadyExistsException.forConnector(

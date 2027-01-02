@@ -3940,7 +3940,7 @@ Paginated queue of access requests the caller can currently act on, self-request
 
 ### POST /admin/access-requests/{id}/revoke — Request Body *(ADMIN only)*
 
-`{ "comment": "offboarded" }` (optional). Early-revokes an active grant before its natural expiry — revokes the materialised permission and transitions the request to `REVOKED`. If a newer approved request for the same resource has replaced this one, the permission belongs to the newer request and stays; revoke that one to end the access. Idempotent (`no_op: true` when already inactive). **Response 200** → `{ access_request_id, resulting_status, no_op }`.
+`{ "comment": "offboarded" }` (optional). Early-revokes an active grant before its natural expiry — revokes the materialised permission and transitions the request to `REVOKED`. If a newer approved request for the same resource has replaced this one, the permission belongs to the newer request and stays; revoke that one to end the access. An API connector permission that an admin has since granted or extended to last longer than the request stays too; remove it with `DELETE /api-connectors/{id}/permissions/{permissionId}`. Idempotent (`no_op: true` when already inactive). **Response 200** → `{ access_request_id, resulting_status, no_op }`.
 
 ### Access Request Error Codes
 
@@ -10955,8 +10955,8 @@ collection link is a natural `source_url`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api-connectors/{id}/permissions` | **Admin.** List per-user grants on the connector. |
-| `POST` | `/api-connectors/{id}/permissions` | **Admin.** Grant/update a user's access (`201`): `user_id`, `can_read`, `can_write`, `can_break_glass`, `expires_at` (JIT), `allowed_operations` (subset), `restricted_response_fields` (dot-paths masked in responses). |
-| `PUT` | `/api-connectors/{id}/permissions/{permissionId}` | **Admin.** Update an existing grant in place (`200`): same body as `POST` **minus** `user_id` (the target user is fixed by the permission id, so `created_by`/`created_at` provenance is preserved). `404 API_CONNECTOR_PERMISSION_NOT_FOUND` when the permission is missing or belongs to a different connector. |
+| `POST` | `/api-connectors/{id}/permissions` | **Admin.** Grant/update a user's access (`201`): `user_id`, `can_read`, `can_write`, `can_break_glass`, `expires_at` (JIT), `allowed_operations` (subset), `restricted_response_fields` (dot-paths masked in responses). Over the permission of an active access request, a grant with no `expires_at` or a later one than the request's stays when the request ends; one that ends no later is removed when the request is revoked. |
+| `PUT` | `/api-connectors/{id}/permissions/{permissionId}` | **Admin.** Update an existing grant in place (`200`): same body as `POST` **minus** `user_id` (the target user is fixed by the permission id, so `created_by`/`created_at` provenance is preserved). Removing or extending `expires_at` keeps the permission when the access request it came from ends, as for `POST`. `404 API_CONNECTOR_PERMISSION_NOT_FOUND` when the permission is missing or belongs to a different connector. |
 | `DELETE` | `/api-connectors/{id}/permissions/{permissionId}` | **Admin.** Revoke a grant (`204`). |
 | `GET` | `/api-connectors/{id}/permissions/groups` | **Admin.** List group-based access grants on the connector (AF-530). Each row carries `group_id`, `group_name`, `member_count`. |
 | `POST` | `/api-connectors/{id}/permissions/groups` | **Admin.** Grant/update a user group's access (`201`, upsert by `(connector, group)`): same body as the per-user grant with `group_id` in place of `user_id`. `404 USER_GROUP_NOT_FOUND` when the group is missing or in another org. Members inherit the grant; effective access is the most-permissive union of a user's direct grant and every unexpired group grant (`allowed_operations` unioned, `restricted_response_fields` intersected). |

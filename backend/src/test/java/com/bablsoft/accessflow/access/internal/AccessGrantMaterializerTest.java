@@ -264,7 +264,7 @@ class AccessGrantMaterializerTest {
     @Test
     void materialiseConnectorGrantsPermissionAndAttaches() {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
-        when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
+        when(connectorPermissionLookupService.findDirectForUpdate(connectorId, requesterId))
                 .thenReturn(Optional.empty());
         when(apiConnectorAdminService.grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), any())).thenReturn(connectorGranted());
@@ -290,7 +290,7 @@ class AccessGrantMaterializerTest {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
         var standing = new ApiConnectorDirectPermissionView(UUID.randomUUID(), connectorId,
                 requesterId, List.of(), null /* no expiry = standing */);
-        when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
+        when(connectorPermissionLookupService.findDirectForUpdate(connectorId, requesterId))
                 .thenReturn(Optional.of(standing));
 
         assertThatThrownBy(() -> materializer.materialize(requestId, approverId))
@@ -304,7 +304,7 @@ class AccessGrantMaterializerTest {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
         var jit = new ApiConnectorDirectPermissionView(UUID.randomUUID(), connectorId, requesterId,
                 List.of("customer.ssn", "card.pan"), Instant.now().plusSeconds(60));
-        when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
+        when(connectorPermissionLookupService.findDirectForUpdate(connectorId, requesterId))
                 .thenReturn(Optional.of(jit));
         when(apiConnectorAdminService.grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), any())).thenReturn(connectorGranted());
@@ -317,7 +317,7 @@ class AccessGrantMaterializerTest {
                 apiConnectorAdminService);
         order.verify(requestRepository).findConnectorGrantsForUpdate(connectorId, requesterId,
                 AccessGrantStatus.APPROVED);
-        order.verify(connectorPermissionLookupService).findDirectFor(connectorId, requesterId);
+        order.verify(connectorPermissionLookupService).findDirectForUpdate(connectorId, requesterId);
         // The upsert writes every field of the command, so the admin's masked fields must be on it.
         var captor = ArgumentCaptor.forClass(GrantApiConnectorPermissionCommand.class);
         order.verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
