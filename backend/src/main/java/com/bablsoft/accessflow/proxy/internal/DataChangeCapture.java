@@ -76,12 +76,13 @@ final class DataChangeCapture {
     /**
      * What is known before a row is read. {@code kept} are the positions of the columns that are
      * recorded, {@code exactKey} is what both reads select beside the table's columns,
-     * {@code pinned} says that the statement has to run on the keys that are read, and
-     * {@code readAgain} that the rows are looked for after it.
+     * {@code pinned} says that the statement has to run on the keys that are read,
+     * {@code sharedKeys} that other rows can have the same ones, and {@code readAgain} that the rows
+     * are looked for after it.
      */
     private record Target(List<String> columns, List<ColumnMaskResolver.AppliedMask> masks,
                           List<Integer> kept, List<String> primaryKey, List<Integer> keyIndexes,
-                          String exactKey, boolean pinned, boolean readAgain) {
+                          String exactKey, boolean pinned, boolean sharedKeys, boolean readAgain) {
     }
 
     /** What was read before the statement ran; {@code keys} is empty without a primary key. */
@@ -176,8 +177,11 @@ final class DataChangeCapture {
         Before before;
         long affected;
         try {
-            before = attempt(connection,
-                    () -> readRows(connection, rewrite, plan, describe(connection, plan)));
+            before = attempt(connection, () -> {
+                var read = readRows(connection, rewrite, plan, describe(connection, plan));
+                requireKeysOfTheirOwn(connection, plan, read);
+                return read;
+            });
             affected = before.target().pinned() ? executePinned(connection, plan, before)
                     : execute(connection, rewrite);
         } catch (NotRecordable cause) {
@@ -326,13 +330,16 @@ final class DataChangeCapture {
             }
             var columns = columnNames(meta);
             var primaryKey = usableKey(columns, reader.primaryKey(connection, plan, meta));
-            if (pinned && (primaryKey.isEmpty() || reader.hasChildTables(connection, plan))) {
+            boolean sharedKeys = !primaryKey.isEmpty()
+                    && (pinned || plan.operation() == DataChangeOperation.UPDATE)
+                    && reader.hasChildTables(connection, plan);
+            if (pinned && (primaryKey.isEmpty() || sharedKeys)) {
                 throw new NotRecordable(DataChangeUnrecordedReason.UNSTABLE_ROWS);
             }
             var keyIndexes = indexesOf(columns, primaryKey);
             return new Target(columns, masks(meta), keptColumns(meta), primaryKey, keyIndexes,
                     reader.exactKey(meta, primaryKey, keyIndexes,
-                            pinned || plan.operation() == DataChangeOperation.UPDATE), pinned,
+                            pinned || plan.operation() == DataChangeOperation.UPDATE), pinned, sharedKeys,
                     plan.operation() != DataChangeOperation.DELETE
                             || reader.looksForDeletedRows(connection, plan, meta));
         }
@@ -375,6 +382,18 @@ final class DataChangeCapture {
                 throw new NotRecordable(DataChangeUnrecordedReason.TOO_LARGE);
             }
             return new Before(target, rows, keys, bytes);
+        }
+    }
+
+    /**
+     * Looks for rows that share a key with one that was read, while each still has it: if the
+     * statement moved the key, the read after it would find only the other row.
+     */
+    private void requireKeysOfTheirOwn(Connection connection, DataChangePlan.Recordable plan,
+                                       Before before) throws SQLException, NotRecordable {
+        var target = before.target();
+        if (target.sharedKeys() && afterState(plan, target) == DataChangeAfterState.RECORDED) {
+            readBack(connection, plan, before, new HashMap<>());
         }
     }
 
@@ -437,7 +456,7 @@ final class DataChangeCapture {
 
     /**
      * Reads the captured rows again into {@code after}, by primary key, and returns the bytes of
-     * both reads.
+     * both reads. Two rows with one key cannot be told apart.
      */
     private long readBack(Connection connection, DataChangePlan.Recordable plan, Before before,
                           Map<List<Object>, List<String>> after) throws SQLException, NotRecordable {
@@ -459,7 +478,6 @@ final class DataChangeCapture {
                     var key = comparable(reader.readKey(rs, meta, target.keyIndexes(),
                             target.columns().size()));
                     if (after.put(key, row) != null) {
-                        // The key of an inherited table does not cover its child tables.
                         throw new NotRecordable(DataChangeUnrecordedReason.ROWS_DIFFER);
                     }
                 }

@@ -5234,7 +5234,7 @@
       "REQUEST_GROUP": "Änderungen durch Anfragegruppen werden noch nicht aufgezeichnet",
       "TOO_MANY_ROWS": "Es wurden mehr Zeilen geändert, als das Zeilenlimit erlaubt",
       "TOO_LARGE": "Die geänderten Werte waren zu groß",
-      "ROWS_DIFFER": "Die geänderten Zeilen stimmten nicht mit den vorher gelesenen Zeilen überein",
+      "ROWS_DIFFER": "Die geänderten Zeilen ließen sich den vorher gelesenen Zeilen nicht zuordnen",
       "READ_FAILED": "Die Datenbank hat das Lesen der Zeilen verweigert"
     },
     "configuration_severity": {

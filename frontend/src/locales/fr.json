@@ -5234,7 +5234,7 @@
       "REQUEST_GROUP": "Les modifications des groupes de requêtes ne sont pas encore enregistrées",
       "TOO_MANY_ROWS": "Elle a modifié plus de lignes que la limite ne l'autorise",
       "TOO_LARGE": "Les valeurs modifiées étaient trop volumineuses",
-      "ROWS_DIFFER": "Les lignes modifiées ne correspondaient pas aux lignes lues avant la modification",
+      "ROWS_DIFFER": "Les lignes modifiées n'ont pas pu être associées aux lignes lues avant la modification",
       "READ_FAILED": "La base de données a refusé la lecture des lignes"
     },
     "configuration_severity": {

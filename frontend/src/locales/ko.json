@@ -5272,7 +5272,7 @@
       "REQUEST_GROUP": "요청 그룹의 변경은 아직 기록되지 않습니다",
       "TOO_MANY_ROWS": "행 제한보다 많은 행을 변경했습니다",
       "TOO_LARGE": "변경된 값이 너무 큽니다",
-      "ROWS_DIFFER": "변경된 행이 변경 전에 읽은 행과 일치하지 않습니다",
+      "ROWS_DIFFER": "변경된 행을 변경 전에 읽은 행과 대응시킬 수 없습니다",
       "READ_FAILED": "데이터베이스가 행 읽기를 거부했습니다"
     },
     "configuration_severity": {

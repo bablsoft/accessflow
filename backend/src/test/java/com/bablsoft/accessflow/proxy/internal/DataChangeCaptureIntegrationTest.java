@@ -1176,6 +1176,37 @@ class DataChangeCaptureIntegrationTest {
         }
     }
 
+    /** Once its key has moved, only the other row with the old one is left to be found by it. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aRowWhoseKeyMovesIsNotRecordedWithTheValuesOfAnotherThatHadIt(boolean generated) throws SQLException {
+        try (var connection = connect(DbType.POSTGRESQL)) {
+            execute(connection, "DROP TABLE IF EXISTS base CASCADE",
+                    "CREATE TABLE base (a INT, note TEXT, id INT "
+                            + (generated ? "GENERATED ALWAYS AS (a * 10) STORED " : "DEFAULT 10 ") + "PRIMARY KEY)",
+                    "CREATE TABLE derived_base () INHERITS (base)",
+                    "INSERT INTO base (a, note) VALUES (1, 'parent')",
+                    "INSERT INTO derived_base (a, note) VALUES (1, 'child')");
+            if (!generated) {
+                execute(connection, """
+                        CREATE OR REPLACE FUNCTION move_key() RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN NEW.id = NEW.a * 10; RETURN NEW; END $$""",
+                        "CREATE TRIGGER move_key BEFORE UPDATE ON base FOR EACH ROW EXECUTE FUNCTION move_key()");
+            }
+            connection.setAutoCommit(false);
+            var update = sql("UPDATE base SET a = 2 WHERE note = 'parent'");
+            assertThatThrownBy(() -> capture(10, true).run(connection, update, 0))
+                    .hasMessage("error.data_change.rows_differ");
+            connection.rollback();
+
+            var capture = capture(10, false);
+            assertThat(capture.run(connection, update, 0)).isEqualTo(1);
+            capture.commit(connection);
+            assertThat(unrecorded().reason()).isEqualTo(DataChangeUnrecordedReason.ROWS_DIFFER);
+            assertThat(count(connection, "ONLY base WHERE id = 20")).isEqualTo(1);
+        }
+    }
+
     /** On its keys it would change the child's row as well, which its own WHERE does not allow. */
     @Test
     void aStatementOnAnInheritedTableDoesNotRunOnItsKeys() throws SQLException {
