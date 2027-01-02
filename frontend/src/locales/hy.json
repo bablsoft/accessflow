@@ -34,6 +34,8 @@
     "no_match_title": "Համընկնումներ չկան",
     "no_match_description": "Ոչինչ չի համապատասխանում ընթացիկ որոնմանը կամ զտիչներին։",
     "clear_filters": "Մաքրել զտիչները",
+    "filters": "Զտիչներ",
+    "filters_active": "Զտիչներ ({{count}})",
     "language": "Լեզու",
     "language_current": "Լեզու՝ {{language}}",
     "close": "Փակել",
