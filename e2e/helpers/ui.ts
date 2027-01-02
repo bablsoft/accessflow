@@ -58,8 +58,9 @@ export async function pickSelectOption(
     // An option defined without a label carries its value as text instead.
     return (await active.getAttribute('aria-label')) ?? (await active.textContent());
   };
-  // 100 is the largest page any of these option lists is loaded with.
-  for (let i = 0; i < 100 && (await activeLabel()) !== option; i += 1) {
+  // Only a stop for an option that is not there. The longest list, the audit log's actions, grows
+  // with the backend enum and has about 270.
+  for (let i = 0; i < 500 && (await activeLabel()) !== option; i += 1) {
     await combobox.press('ArrowDown');
   }
   expect(await activeLabel()).toBe(option);
