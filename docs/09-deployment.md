@@ -958,7 +958,6 @@ kubectl logs -l app.kubernetes.io/component=backend --tail=200 | grep Bootstrap
 
 - **CUSTOM JDBC driver upload** — driver JARs must be uploaded through the admin API.
 - **Deletion of un-declared rows** — bootstrap never deletes; remove rows through the admin API.
-- **Audit-log entries for bootstrap writes** — bootstrap is a system actor; entries are silent today. Tracked in [#196](https://github.com/bablsoft/accessflow/issues/196).
 
 ---
 
