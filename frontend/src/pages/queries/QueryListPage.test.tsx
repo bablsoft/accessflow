@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { AxiosError, AxiosHeaders } from 'axios';
 import '@/i18n';
+import { matchMediaAt } from '@/mocks/matchMedia';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import type { QueryListItem, SavedView } from '@/types/api';
 
@@ -183,6 +184,23 @@ describe('QueryListPage (#1506)', () => {
     act(() => usePreferencesStore.getState().setHiddenColumns('queries', ['submitter', 'id']));
     expect(headers(view)).not.toContain('Submitter');
     expect(headers(view)).toContain('ID');
+  });
+
+  it('keeps ID, status and datasource with the age on a phone, and counts the folded filters (#1515)', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      const view = await renderPage('?status=EXECUTED&from=2026-05-01T00:00:00.000Z&q=aaaa');
+      expect(headers(view)).toBe('IDStatusDatasource');
+      const cells = screen.getByText('aaaaaaaa').closest('tr')!.querySelectorAll('td');
+      expect(cells[2]).toHaveTextContent(/^Row DBMay 1$/);
+      // The search stays visible, so it is not counted.
+      fireEvent.click(filterBar().getByRole('button', { name: /Filters \(2\)/ }));
+      fireEvent.click(filterBar().getByRole('button', { name: /Columns/ }));
+      expect(filterBar().getByRole('checkbox', { name: 'Datasource' })).toBeInTheDocument();
+      expect(filterBar().queryByRole('checkbox', { name: 'Submitter' })).toBeNull();
+    } finally {
+      media.mockRestore();
+    }
   });
 
   describe('when the list cannot be loaded (#1511)', () => {

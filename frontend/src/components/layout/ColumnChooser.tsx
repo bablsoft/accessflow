@@ -15,7 +15,7 @@ interface ColumnChooserProps {
 /**
  * Hides and shows the columns of one list (#1506). A `Popover`, not a `Dropdown`: that one keeps Tab
  * for its menu and would close before the keyboard reached a checkbox. The panel is rendered next to
- * the button, so Tab leads into it.
+ * the button, so Tab leads into it. A column the screen has no room for is not offered.
  */
 export function ColumnChooser({ listKey, columns }: ColumnChooserProps) {
   const { t } = useTranslation();
@@ -57,7 +57,7 @@ export function ColumnChooser({ listKey, columns }: ColumnChooserProps) {
             aria-label={t('lists.columns.aria')}
             className="af-column-chooser-panel"
           >
-            {columns.map(({ key, label, locked }) => (
+            {columns.filter(({ offScreen }) => !offScreen).map(({ key, label, locked }) => (
               <Checkbox
                 key={key}
                 checked={locked || !hidden.includes(key)}

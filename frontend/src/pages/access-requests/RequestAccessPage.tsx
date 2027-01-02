@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Alert, App, Button, Card, Checkbox, Form, Input, Segmented, Select, Skeleton, Space, Tag } from 'antd';
 import type { TableColumnsType } from 'antd';
@@ -8,7 +8,9 @@ import { useTranslation } from 'react-i18next';
 import { CheckboxGroup } from '@/components/common/CheckboxGroup';
 import { DataTable, Page, PageBody, StatusTag, UnsavedChangesGuard, useDirtyState } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useCompactTable } from '@/hooks/useCompactTable';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { AccessStatusPill } from '@/components/common/AccessStatusPill';
 import { Popconfirm } from '@/components/common/Popconfirm';
 import { usePresetKey } from '@/hooks/usePresetKey';
@@ -86,6 +88,8 @@ export function RequestAccessPage() {
 
 function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean }) {
   const { t } = useTranslation();
+  const phone = useMediaQuery('(max-width: 720px)');
+  const compact = useCompactTable();
   const { dirty, markDirty, markClean } = useDirtyState();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -391,6 +395,7 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
     {
       title: t('access.request.duration'),
       dataIndex: 'requested_duration',
+      responsive: ['md'],
       render: (v: string) => <span className="mono">{v}</span>,
     },
     {
@@ -398,7 +403,7 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
       dataIndex: 'status',
       render: (_v, r) => <AccessStatusPill status={r.status} size="sm" />,
     },
-    { title: t('access.columns.expires'), render: (_v, r) => expiresCell(r) },
+    { title: t('access.columns.expires'), responsive: ['md'], render: (_v, r) => expiresCell(r) },
     {
       title: '',
       key: 'actions',
@@ -418,6 +423,249 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
         ) : null,
     },
   ];
+
+  // Keyed, so that turning the phone moves the form instead of starting it again.
+  const myRequests = (
+    <Fragment key="mine">
+      <h2 className="u-text-lg" style={{ margin: phone ? '32px 0 12px' : '0 0 12px' }}>{t('access.request.my_requests')}</h2>
+      <DataTable
+        rowKey="id"
+        skeleton={mine.isPending}
+        failure={mineFailure}
+        errorTitle={t('access.request.load_error')}
+        emptyTitle={t('access.request.empty')}
+        emptyDescription={t('access.request.empty_description')}
+        columns={columns}
+        dataSource={mine.data?.content ?? []}
+        pagination={false}
+        scroll={compact ? { x: true } : undefined}
+      />
+    </Fragment>
+  );
+  const newRequest = (
+    <Fragment key="new">
+      <h2 className="u-text-lg" style={{ margin: phone ? '0 0 12px' : '32px 0 12px' }}>{t('access.request.new_heading')}</h2>
+      <Card className="u-mb-6 u-max-w-text">
+        {!showForm ? (
+          <Skeleton active />
+        ) : (
+        <Form<RequestFormValues>
+          form={form}
+          name="access-request"
+          onValuesChange={markDirty}
+          layout="vertical"
+          onFinish={(values) => submit.mutate(values)}
+          initialValues={initialValues}
+        >
+          <UnsavedChangesGuard when={dirty} replacedBy={replacedBy} />
+          <Form.Item name="resource_kind" label={t('access.request.resource_type')}>
+            <Segmented
+              options={[
+                { value: 'DATASOURCE', label: t('access.kind.datasource') },
+                { value: 'API_CONNECTOR', label: t('access.kind.api_connector') },
+              ]}
+              onChange={() => {
+                carried.current = [];
+                form.setFieldsValue({
+                  datasource_id: undefined,
+                  connector_id: undefined,
+                  capabilities: ['read'],
+                  allowed_schemas: undefined,
+                  allowed_tables: undefined,
+                  allowed_operations: undefined,
+                  pre_approve_queries: undefined,
+                });
+              }}
+            />
+          </Form.Item>
+
+          {resourceList.isError && (
+            <Alert
+              type="error"
+              showIcon
+              className="u-mb-4"
+              data-testid="access-resources-error"
+              title={t('access.request.resources_load_failed')}
+              action={
+                <Button size="small" onClick={() => void resourceList.refetch()}>
+                  {t('common.retry')}
+                </Button>
+              }
+            />
+          )}
+          {isConnector ? (
+            <Form.Item
+              name="connector_id"
+              label={t('access.request.connector')}
+              rules={[{ required: true, message: t('access.request.validation.connector_required') }]}
+            >
+              <Select
+                placeholder={t('access.request.connector_placeholder')}
+                loading={connectors.isLoading}
+                options={(connectors.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: `${c.name} (${c.protocol})`,
+                }))}
+                showSearch={{ optionFilterProp: 'label' }}
+                onChange={() => form.setFieldsValue({ allowed_operations: undefined })}
+              />
+            </Form.Item>
+          ) : (
+            <Form.Item
+              name="datasource_id"
+              label={t('access.request.datasource')}
+              rules={[{ required: true, message: t('access.request.validation.datasource_required') }]}
+            >
+              <Select
+                placeholder={t('access.request.datasource_placeholder')}
+                loading={datasources.isLoading}
+                options={(datasources.data ?? []).map((d) => ({ value: d.id, label: d.name }))}
+                showSearch={{ optionFilterProp: 'label' }}
+                onChange={(id?: string) => {
+                  leaveDatasource();
+                  if (id) void carryCurrentGrant(id);
+                }}
+              />
+            </Form.Item>
+          )}
+
+          {!isConnector && standingGrant && (
+            <Alert
+              type="warning"
+              showIcon
+              className="u-mb-4"
+              data-testid="access-standing-grant"
+              title={t('access.request.standing_grant')}
+            />
+          )}
+          {!isConnector && currentGrant.replacesCurrent && (
+            <Alert
+              type="info"
+              showIcon
+              // Advice, not an error: it must not interrupt a screen reader on every pick.
+              role="status"
+              className="u-mb-4"
+              data-testid="access-replaces-current"
+              title={
+                currentGrant.currentUnrestricted
+                  ? t('access.request.replaces_current_all_tables')
+                  : t('access.request.replaces_current')
+              }
+            />
+          )}
+          {!isConnector && currentAccessUnknown && (
+            <Alert
+              type="warning"
+              showIcon
+              className="u-mb-4"
+              data-testid="access-current-unknown"
+              title={t('access.request.current_access_unknown')}
+            />
+          )}
+
+          <Form.Item
+            name="capabilities"
+            label={t('access.request.capabilities')}
+            rules={[{ required: true, message: t('access.request.validation.capability_required') }]}
+          >
+            <CheckboxGroup
+              options={
+                isConnector
+                  ? [
+                      { value: 'read', label: t('access.request.can_read') },
+                      { value: 'write', label: t('access.request.can_write') },
+                    ]
+                  : [
+                      { value: 'read', label: t('access.request.can_read') },
+                      { value: 'write', label: t('access.request.can_write') },
+                      { value: 'ddl', label: t('access.request.can_ddl') },
+                    ]
+              }
+            />
+          </Form.Item>
+
+          {isConnector ? (
+            <Form.Item
+              name="allowed_operations"
+              label={t('access.request.operations')}
+              extra={t('access.request.operations_hint')}
+            >
+              <Select
+                mode="multiple"
+                placeholder={t('access.request.operations_placeholder')}
+                options={operationOptions}
+                loading={operations.isLoading}
+                showSearch={{ optionFilterProp: 'label' }}
+              />
+            </Form.Item>
+          ) : (
+            <>
+              <Form.Item name="allowed_schemas" label={t('access.request.schemas')}>
+                <Select
+                  mode="tags"
+                  placeholder={t('access.request.schemas_placeholder')}
+                  tokenSeparators={[',']}
+                  options={schemaOptions}
+                  loading={schema.isLoading}
+                  showSearch={{ optionFilterProp: 'label' }}
+                />
+              </Form.Item>
+
+              <Form.Item name="allowed_tables" label={t('access.request.tables')}>
+                <Select
+                  mode="tags"
+                  placeholder={t('access.request.tables_placeholder')}
+                  tokenSeparators={[',']}
+                  options={tableOptions}
+                  loading={schema.isLoading}
+                  showSearch={{ optionFilterProp: 'label' }}
+                />
+              </Form.Item>
+
+              <Form.Item
+                name="pre_approve_queries"
+                valuePropName="checked"
+                extra={t('access.request.pre_approve_hint')}
+                className="u-mb-3"
+              >
+                <Checkbox>{t('access.request.pre_approve_label')}</Checkbox>
+              </Form.Item>
+            </>
+          )}
+
+          <Form.Item
+            name="requested_duration"
+            label={t('access.request.duration')}
+            rules={[{ required: true, message: t('access.request.validation.duration_required') }]}
+          >
+            <Select
+              options={ACCESS_DURATIONS.map((d) => ({ value: d, label: t(`access.request.durations.${d}` as const) }))}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="justification"
+            label={t('access.request.justification')}
+            rules={[
+              { required: true, message: t('access.request.validation.justification_required') },
+              { max: 4000, message: t('access.request.validation.justification_max') },
+            ]}
+          >
+            <Input.TextArea
+              rows={3}
+              maxLength={4000}
+              placeholder={t('access.request.justification_placeholder')}
+            />
+          </Form.Item>
+
+          <Button type="primary" htmlType="submit" loading={submit.isPending}>
+            {t('access.request.submit')}
+          </Button>
+        </Form>
+        )}
+      </Card>
+    </Fragment>
+  );
 
   return (
     <Page>
@@ -449,239 +697,7 @@ function RequestAccess({ replacedBy }: { replacedBy: (next: Location) => boolean
           </Card>
         )}
 
-        <h2 className="u-text-lg" style={{ margin: '0 0 12px' }}>{t('access.request.my_requests')}</h2>
-        <DataTable
-          rowKey="id"
-          skeleton={mine.isPending}
-          failure={mineFailure}
-          errorTitle={t('access.request.load_error')}
-          emptyTitle={t('access.request.empty')}
-          emptyDescription={t('access.request.empty_description')}
-          columns={columns}
-          dataSource={mine.data?.content ?? []}
-          pagination={false}
-        />
-
-        <h2 className="u-text-lg" style={{ margin: '32px 0 12px' }}>{t('access.request.new_heading')}</h2>
-        <Card className="u-mb-6 u-max-w-text">
-          {!showForm ? (
-            <Skeleton active />
-          ) : (
-          <Form<RequestFormValues>
-            form={form}
-            name="access-request"
-            onValuesChange={markDirty}
-            layout="vertical"
-            onFinish={(values) => submit.mutate(values)}
-            initialValues={initialValues}
-          >
-            <UnsavedChangesGuard when={dirty} replacedBy={replacedBy} />
-            <Form.Item name="resource_kind" label={t('access.request.resource_type')}>
-              <Segmented
-                options={[
-                  { value: 'DATASOURCE', label: t('access.kind.datasource') },
-                  { value: 'API_CONNECTOR', label: t('access.kind.api_connector') },
-                ]}
-                onChange={() => {
-                  carried.current = [];
-                  form.setFieldsValue({
-                    datasource_id: undefined,
-                    connector_id: undefined,
-                    capabilities: ['read'],
-                    allowed_schemas: undefined,
-                    allowed_tables: undefined,
-                    allowed_operations: undefined,
-                    pre_approve_queries: undefined,
-                  });
-                }}
-              />
-            </Form.Item>
-
-            {resourceList.isError && (
-              <Alert
-                type="error"
-                showIcon
-                className="u-mb-4"
-                data-testid="access-resources-error"
-                title={t('access.request.resources_load_failed')}
-                action={
-                  <Button size="small" onClick={() => void resourceList.refetch()}>
-                    {t('common.retry')}
-                  </Button>
-                }
-              />
-            )}
-            {isConnector ? (
-              <Form.Item
-                name="connector_id"
-                label={t('access.request.connector')}
-                rules={[{ required: true, message: t('access.request.validation.connector_required') }]}
-              >
-                <Select
-                  placeholder={t('access.request.connector_placeholder')}
-                  loading={connectors.isLoading}
-                  options={(connectors.data ?? []).map((c) => ({
-                    value: c.id,
-                    label: `${c.name} (${c.protocol})`,
-                  }))}
-                  showSearch={{ optionFilterProp: 'label' }}
-                  onChange={() => form.setFieldsValue({ allowed_operations: undefined })}
-                />
-              </Form.Item>
-            ) : (
-              <Form.Item
-                name="datasource_id"
-                label={t('access.request.datasource')}
-                rules={[{ required: true, message: t('access.request.validation.datasource_required') }]}
-              >
-                <Select
-                  placeholder={t('access.request.datasource_placeholder')}
-                  loading={datasources.isLoading}
-                  options={(datasources.data ?? []).map((d) => ({ value: d.id, label: d.name }))}
-                  showSearch={{ optionFilterProp: 'label' }}
-                  onChange={(id?: string) => {
-                    leaveDatasource();
-                    if (id) void carryCurrentGrant(id);
-                  }}
-                />
-              </Form.Item>
-            )}
-
-            {!isConnector && standingGrant && (
-              <Alert
-                type="warning"
-                showIcon
-                className="u-mb-4"
-                data-testid="access-standing-grant"
-                title={t('access.request.standing_grant')}
-              />
-            )}
-            {!isConnector && currentGrant.replacesCurrent && (
-              <Alert
-                type="info"
-                showIcon
-                // Advice, not an error: it must not interrupt a screen reader on every pick.
-                role="status"
-                className="u-mb-4"
-                data-testid="access-replaces-current"
-                title={
-                  currentGrant.currentUnrestricted
-                    ? t('access.request.replaces_current_all_tables')
-                    : t('access.request.replaces_current')
-                }
-              />
-            )}
-            {!isConnector && currentAccessUnknown && (
-              <Alert
-                type="warning"
-                showIcon
-                className="u-mb-4"
-                data-testid="access-current-unknown"
-                title={t('access.request.current_access_unknown')}
-              />
-            )}
-
-            <Form.Item
-              name="capabilities"
-              label={t('access.request.capabilities')}
-              rules={[{ required: true, message: t('access.request.validation.capability_required') }]}
-            >
-              <CheckboxGroup
-                options={
-                  isConnector
-                    ? [
-                        { value: 'read', label: t('access.request.can_read') },
-                        { value: 'write', label: t('access.request.can_write') },
-                      ]
-                    : [
-                        { value: 'read', label: t('access.request.can_read') },
-                        { value: 'write', label: t('access.request.can_write') },
-                        { value: 'ddl', label: t('access.request.can_ddl') },
-                      ]
-                }
-              />
-            </Form.Item>
-
-            {isConnector ? (
-              <Form.Item
-                name="allowed_operations"
-                label={t('access.request.operations')}
-                extra={t('access.request.operations_hint')}
-              >
-                <Select
-                  mode="multiple"
-                  placeholder={t('access.request.operations_placeholder')}
-                  options={operationOptions}
-                  loading={operations.isLoading}
-                  showSearch={{ optionFilterProp: 'label' }}
-                />
-              </Form.Item>
-            ) : (
-              <>
-                <Form.Item name="allowed_schemas" label={t('access.request.schemas')}>
-                  <Select
-                    mode="tags"
-                    placeholder={t('access.request.schemas_placeholder')}
-                    tokenSeparators={[',']}
-                    options={schemaOptions}
-                    loading={schema.isLoading}
-                    showSearch={{ optionFilterProp: 'label' }}
-                  />
-                </Form.Item>
-
-                <Form.Item name="allowed_tables" label={t('access.request.tables')}>
-                  <Select
-                    mode="tags"
-                    placeholder={t('access.request.tables_placeholder')}
-                    tokenSeparators={[',']}
-                    options={tableOptions}
-                    loading={schema.isLoading}
-                    showSearch={{ optionFilterProp: 'label' }}
-                  />
-                </Form.Item>
-
-                <Form.Item
-                  name="pre_approve_queries"
-                  valuePropName="checked"
-                  extra={t('access.request.pre_approve_hint')}
-                  className="u-mb-3"
-                >
-                  <Checkbox>{t('access.request.pre_approve_label')}</Checkbox>
-                </Form.Item>
-              </>
-            )}
-
-            <Form.Item
-              name="requested_duration"
-              label={t('access.request.duration')}
-              rules={[{ required: true, message: t('access.request.validation.duration_required') }]}
-            >
-              <Select
-                options={ACCESS_DURATIONS.map((d) => ({ value: d, label: t(`access.request.durations.${d}` as const) }))}
-              />
-            </Form.Item>
-
-            <Form.Item
-              name="justification"
-              label={t('access.request.justification')}
-              rules={[
-                { required: true, message: t('access.request.validation.justification_required') },
-                { max: 4000, message: t('access.request.validation.justification_max') },
-              ]}
-            >
-              <Input.TextArea
-                rows={3}
-                maxLength={4000}
-                placeholder={t('access.request.justification_placeholder')}
-              />
-            </Form.Item>
-
-            <Button type="primary" htmlType="submit" loading={submit.isPending}>
-              {t('access.request.submit')}
-            </Button>
-          </Form>
-          )}
-        </Card>
+        {phone ? [newRequest, myRequests] : [myRequests, newRequest]}
       </PageBody>
     </Page>
   );

@@ -34,6 +34,8 @@
     "no_match_title": "Ничего не найдено",
     "no_match_description": "Ничего не соответствует текущему поиску или фильтрам.",
     "clear_filters": "Сбросить фильтры",
+    "filters": "Фильтры",
+    "filters_active": "Фильтры ({{count}})",
     "language": "Язык",
     "language_current": "Язык: {{language}}",
     "close": "Закрыть",

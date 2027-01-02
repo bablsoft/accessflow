@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { QueryDetail } from '@/types/api';
 import { SYSTEM_ROLE_PERMISSIONS } from '@/mocks/systemRolePermissions';
 import '@/i18n';
+import { matchMediaAt } from '@/mocks/matchMedia';
 import { useAuthStore } from '@/store/authStore';
 
 function buildAxiosError(status: number, data: unknown): AxiosError {
@@ -1487,6 +1488,30 @@ describe('QueryDetailPage — notice placement', () => {
     expect(card).toHaveTextContent('outside business hours');
     expect(card.querySelector('.ant-alert')).toBeNull();
     expect(screen.getByText('How this request was handled')).toBeInTheDocument();
+  });
+
+  it('puts the decision before the SQL and the context after it where the columns stack (#1515)', async () => {
+    const q = pendingReviewQuery();
+    getQueryMock.mockResolvedValue({ ...q, matched_policy: policy } as QueryDetail);
+    const columns = (view: HTMLElement) =>
+      [...view.querySelectorAll('.qd-main, .qd-decision, .qd-notices')].map(
+        (el) => el.className.split(' ')[0],
+      );
+
+    const desktop = render(wrap(<QueryDetailPage />));
+    await screen.findByText('How this request was handled');
+    expect(columns(desktop.container)).toEqual(['qd-main', 'qd-decision', 'qd-notices']);
+    expect(desktop.container.querySelectorAll('.qd-side')).toHaveLength(1);
+    desktop.unmount();
+
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      const phone = render(wrap(<QueryDetailPage />));
+      await screen.findByText('How this request was handled');
+      expect(columns(phone.container)).toEqual(['qd-decision', 'qd-main', 'qd-notices']);
+    } finally {
+      media.mockRestore();
+    }
   });
 
   it('shows no side card when there is nothing to explain', async () => {

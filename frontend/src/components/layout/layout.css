@@ -203,8 +203,25 @@
   .af-filter-bar {
     padding: var(--sp-3) var(--sp-4);
   }
-  .af-filter-bar-search {
+  /* `!important` and the extra class beat the width utilities the controls carry on a desktop. */
+  .af-filter-bar .af-filter-bar-search {
+    width: 100% !important;
+  }
+  .af-filter-bar-more:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
     width: 100%;
+  }
+  .af-filter-bar .af-filter-bar-more > * {
+    width: 100% !important;
+  }
+  .af-filter-bar-more .af-saved-views > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .af-filter-bar-more .af-saved-views .ant-select {
+    width: 100% !important;
   }
   .af-route-fallback {
     padding: var(--sp-4);

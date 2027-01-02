@@ -28,6 +28,7 @@ import { DataTable, Page } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DetailLoadErrorPage, DetailRefreshError } from '@/components/common/DetailLoadError';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import { QueryTypePill } from '@/components/common/QueryTypePill';
@@ -139,6 +140,7 @@ export function QueryDetailPage() {
   });
   const query = detailQuery.data;
   const loadFailure = useLoadFailure(detailQuery);
+  const stacked = useMediaQuery('(max-width: 900px)');
 
   const cancelMutation = useMutation({
     mutationFn: () => cancelQuery(id!),
@@ -551,6 +553,100 @@ export function QueryDetailPage() {
   const banners = notices.filter(isBanner);
   const contextNotices = notices.filter((n) => !isBanner(n));
 
+  // On a narrow screen the side column splits around the main one: the decision and the status come
+  // before the SQL, the rest after the results. The markup moves, so the Tab order follows.
+  const primary = (
+    <>
+      {canDecide && (
+        <div className="qd-decision">
+          <div className="u-fw-600 u-text-sm u-mb-1">
+            {t('queries.detail.review_required_title')}
+          </div>
+          <div className="muted u-text-xs u-mb-3">
+            {t('queries.detail.review_required_subtitle')}
+          </div>
+          <Input.TextArea
+            rows={3}
+            placeholder={t('queries.detail.review_comment_placeholder')}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            className="u-mb-3"
+          />
+          <div className="qd-decision-actions">
+            <Button
+              type="primary"
+              icon={<CheckOutlined />}
+              loading={approveMutation.isPending}
+              onClick={() => approveMutation.mutate()}
+            >
+              {t('common.approve')}
+            </Button>
+            <Button
+              danger
+              icon={<CloseOutlined />}
+              loading={rejectMutation.isPending}
+              disabled={!comment.trim()}
+              title={
+                comment.trim()
+                  ? undefined
+                  : t('queries.detail.review_reject_required')
+              }
+              onClick={() => {
+                if (!comment.trim()) {
+                  message.error(t('queries.detail.review_reject_required'));
+                  return;
+                }
+                rejectMutation.mutate();
+              }}
+            >
+              {t('common.reject')}
+            </Button>
+            <Button
+              icon={<EditOutlined />}
+              loading={requestChangesMutation.isPending}
+              disabled={!comment.trim()}
+              title={
+                comment.trim()
+                  ? undefined
+                  : t('queries.detail.review_request_changes_required')
+              }
+              onClick={() => {
+                if (!comment.trim()) {
+                  message.error(t('queries.detail.review_request_changes_required'));
+                  return;
+                }
+                requestChangesMutation.mutate();
+              }}
+            >
+              {t('queries.detail.review_request_changes')}
+            </Button>
+          </div>
+        </div>
+      )}
+      <QueryOutcomeCard query={query} onShowSqlReview={showSqlReview} />
+      <ApprovalTimeline stages={stages} />
+    </>
+  );
+  const secondary = (
+    <>
+      {contextNotices.length > 0 && (
+        <DetailCard title={t('queries.detail.handling_title')} icon={<InfoCircleOutlined />}>
+          <ul className="qd-notices">
+            {contextNotices.map((n) => (
+              <li key={n.key} className="qd-notice" data-testid={n.testId}>
+                <div className="qd-notice-title">{n.title}</div>
+                {n.description && <div className="qd-notice-body">{n.description}</div>}
+                {n.action && <div className="qd-notice-action">{n.action}</div>}
+              </li>
+            ))}
+          </ul>
+        </DetailCard>
+      )}
+      {query.linked_tickets?.length > 0 && <LinkedTickets tickets={query.linked_tickets} />}
+      <Metadata query={query} />
+    </>
+  );
+
   return (
     <Page>
       <PageHeader
@@ -729,6 +825,7 @@ export function QueryDetailPage() {
           )}
           <ResubmissionLinks request={query} pathFor={(target) => `/queries/${target}`} />
         </div>
+        {stacked && <div className="qd-side">{primary}</div>}
         <div className="qd-main">
           {banners.map((n) => (
             <Alert
@@ -1030,92 +1127,14 @@ export function QueryDetailPage() {
           )}
 
         </div>
-
-        <div className="qd-side">
-          {canDecide && (
-            <div className="qd-decision">
-              <div className="u-fw-600 u-text-sm u-mb-1">
-                {t('queries.detail.review_required_title')}
-              </div>
-              <div className="muted u-text-xs u-mb-3">
-                {t('queries.detail.review_required_subtitle')}
-              </div>
-              <Input.TextArea
-                rows={3}
-                placeholder={t('queries.detail.review_comment_placeholder')}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                className="u-mb-3"
-              />
-              <div className="qd-decision-actions">
-                <Button
-                  type="primary"
-                  icon={<CheckOutlined />}
-                  loading={approveMutation.isPending}
-                  onClick={() => approveMutation.mutate()}
-                >
-                  {t('common.approve')}
-                </Button>
-                <Button
-                  danger
-                  icon={<CloseOutlined />}
-                  loading={rejectMutation.isPending}
-                  disabled={!comment.trim()}
-                  title={
-                    comment.trim()
-                      ? undefined
-                      : t('queries.detail.review_reject_required')
-                  }
-                  onClick={() => {
-                    if (!comment.trim()) {
-                      message.error(t('queries.detail.review_reject_required'));
-                      return;
-                    }
-                    rejectMutation.mutate();
-                  }}
-                >
-                  {t('common.reject')}
-                </Button>
-                <Button
-                  icon={<EditOutlined />}
-                  loading={requestChangesMutation.isPending}
-                  disabled={!comment.trim()}
-                  title={
-                    comment.trim()
-                      ? undefined
-                      : t('queries.detail.review_request_changes_required')
-                  }
-                  onClick={() => {
-                    if (!comment.trim()) {
-                      message.error(t('queries.detail.review_request_changes_required'));
-                      return;
-                    }
-                    requestChangesMutation.mutate();
-                  }}
-                >
-                  {t('queries.detail.review_request_changes')}
-                </Button>
-              </div>
-            </div>
-          )}
-          <QueryOutcomeCard query={query} onShowSqlReview={showSqlReview} />
-          <ApprovalTimeline stages={stages} />
-          {contextNotices.length > 0 && (
-            <DetailCard title={t('queries.detail.handling_title')} icon={<InfoCircleOutlined />}>
-              <ul className="qd-notices">
-                {contextNotices.map((n) => (
-                  <li key={n.key} className="qd-notice" data-testid={n.testId}>
-                    <div className="qd-notice-title">{n.title}</div>
-                    {n.description && <div className="qd-notice-body">{n.description}</div>}
-                    {n.action && <div className="qd-notice-action">{n.action}</div>}
-                  </li>
-                ))}
-              </ul>
-            </DetailCard>
-          )}
-          {query.linked_tickets?.length > 0 && <LinkedTickets tickets={query.linked_tickets} />}
-          <Metadata query={query} />
-        </div>
+        {stacked ? (
+          <div className="qd-side">{secondary}</div>
+        ) : (
+          <div className="qd-side">
+            {primary}
+            {secondary}
+          </div>
+        )}
       </div>
     </Page>
   );

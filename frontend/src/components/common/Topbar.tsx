@@ -111,6 +111,8 @@ export function Topbar({ onOpenMobileNav, onOpenCommandPalette }: TopbarProps) {
         {...tourAnchor('topbar-search')}
         type="button"
         className="af-topbar-search"
+        // The label is hidden on a narrow screen and would leave the button without a name.
+        aria-label={t('command.open')}
         onClick={onOpenCommandPalette}
       >
         <SearchOutlined aria-hidden />

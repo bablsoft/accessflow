@@ -36,6 +36,8 @@
     "no_match_title": "No matches",
     "no_match_description": "Nothing matches the current search or filters.",
     "clear_filters": "Clear filters",
+    "filters": "Filters",
+    "filters_active": "Filters ({{count}})",
     "language": "Language",
     "language_current": "Language: {{language}}",
     "close": "Close",

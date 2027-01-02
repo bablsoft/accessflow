@@ -5,6 +5,7 @@ import { Link, MemoryRouter, RouterProvider, createMemoryRouter } from 'react-ro
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import '@/i18n';
+import { matchMediaAt } from '@/mocks/matchMedia';
 import { AxiosError, type AxiosResponse } from 'axios';
 import type { AccessRequest, MyDatasourceAccessDetail } from '@/types/api';
 
@@ -480,6 +481,36 @@ describe('RequestAccessPage — prefill from the URL (#1450)', () => {
     expect(form()).not.toHaveTextContent('public.orders');
     expect(screen.getByRole('checkbox', { name: 'Write' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'DDL' })).not.toBeChecked();
+  });
+
+  it('puts the form first on a phone, and keeps what was typed when it is turned (#1515)', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/access-requests']}>
+          <AntdApp>
+            <RequestAccessPage />
+          </AntdApp>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const sections = () =>
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+
+    const { rerender } = render(tree());
+    expect(sections()).toEqual(['My access requests', 'New access request']);
+    const reason = await screen.findByPlaceholderText('Why do you need this access?');
+    fireEvent.change(reason, { target: { value: 'on call' } });
+
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    try {
+      rerender(tree());
+      expect(sections()).toEqual(['New access request', 'My access requests']);
+      expect(screen.getByPlaceholderText('Why do you need this access?')).toBe(reason);
+      expect(reason).toHaveValue('on call');
+    } finally {
+      media.mockRestore();
+    }
   });
 
   it('links to the My access page (#1451)', () => {

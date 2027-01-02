@@ -1,11 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from 'antd';
 import '@/i18n';
+import { matchMediaAt } from '@/mocks/matchMedia';
 import {
   DataTable,
   ErrorBoundary,
   FilterBar,
+  FilterInput,
   Page,
   PageBody,
   RouteFallback,
@@ -68,6 +70,63 @@ describe('FilterBar', () => {
     expect(onChange).toHaveBeenCalled();
     expect(bar.querySelector('.af-filter-bar-search')).toHaveClass('extra');
     expect(screen.getByText('2 of 9')).toBeInTheDocument();
+  });
+});
+
+describe('FilterBar with activeCount', () => {
+  const bar = (activeCount?: number) => (
+    <FilterBar activeCount={activeCount}>
+      <input aria-label="Status" />
+      <FilterInput search aria-label="Search" value="" onCommit={vi.fn()} />
+      <FilterBar.Count>2 of 9</FilterBar.Count>
+      <input aria-label="Type" />
+    </FilterBar>
+  );
+  const toggle = () => screen.queryByRole('button', { name: /^Filters/ });
+
+  it('shows every filter and no button on a desktop', () => {
+    render(bar(1));
+    expect(toggle()).toBeNull();
+    expect(screen.getByLabelText('Status').parentElement).toBe(screen.getByRole('search'));
+    expect(screen.getByLabelText('Type')).toBeVisible();
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(matchMediaAt(375));
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('keeps the search and the count, and folds the other filters behind a button', () => {
+      render(bar(0));
+      const button = toggle()!;
+      expect(button).toHaveTextContent(/^Filters$/);
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByLabelText('Search')).toBeVisible();
+      expect(screen.getByText('2 of 9')).toBeVisible();
+      expect(screen.getByLabelText('Status')).not.toBeVisible();
+
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      const region = document.getElementById(button.getAttribute('aria-controls')!)!;
+      expect(within(region).getByLabelText('Status')).toBeVisible();
+      expect(within(region).getByLabelText('Type')).toBeVisible();
+      expect(within(region).queryByLabelText('Search')).toBeNull();
+
+      fireEvent.click(button);
+      expect(screen.getByLabelText('Status')).not.toBeVisible();
+    });
+
+    it('says how many of the folded filters are active', () => {
+      render(bar(2));
+      expect(toggle()).toHaveTextContent('Filters (2)');
+    });
+
+    it('folds nothing for a page that does not count its filters', () => {
+      render(bar());
+      expect(toggle()).toBeNull();
+      expect(screen.getByLabelText('Status')).toBeVisible();
+    });
   });
 });
 
