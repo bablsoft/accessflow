@@ -5474,7 +5474,13 @@
       "load_error": "No se pudieron cargar las solicitudes de acceso",
       "empty_description": "Aquí aparecen las solicitudes de acceso temporal que requieren tu decisión.",
       "pre_approve_tooltip": "Aprobar esta solicitud permite que las consultas cubiertas se ejecuten sin más revisión mientras la concesión esté activa.",
-      "resource": "Recurso"
+      "resource": "Recurso",
+      "scope_all": "Todas las tablas",
+      "scope_schemas": "Esquemas (todas las tablas)",
+      "scope_tables": "Tablas",
+      "scope_operations": "Operaciones",
+      "scope_more": "+{{count}} más",
+      "scope_less": "Mostrar menos"
     },
     "ttl": {
       "remaining": "quedan {{value}}",

@@ -5474,7 +5474,13 @@
       "load_error": "Zugriffsanfragen konnten nicht geladen werden",
       "empty_description": "Anfragen für temporären Zugriff, die Ihre Entscheidung benötigen, erscheinen hier.",
       "pre_approve_tooltip": "Mit der Genehmigung dieser Anfrage laufen abgedeckte Abfragen ohne weitere Prüfung, solange die Gewährung aktiv ist.",
-      "resource": "Ressource"
+      "resource": "Ressource",
+      "scope_all": "Alle Tabellen",
+      "scope_schemas": "Schemas (alle Tabellen)",
+      "scope_tables": "Tabellen",
+      "scope_operations": "Operationen",
+      "scope_more": "+{{count}} weitere",
+      "scope_less": "Weniger anzeigen"
     },
     "ttl": {
       "remaining": "noch {{value}}",

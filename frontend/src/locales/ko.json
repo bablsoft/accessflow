@@ -5512,7 +5512,13 @@
       "load_error": "액세스 요청을 불러오지 못했습니다",
       "empty_description": "결정이 필요한 임시 액세스 요청이 여기에 표시됩니다.",
       "pre_approve_tooltip": "이 요청을 승인하면 권한이 활성 상태인 동안 해당 쿼리가 추가 검토 없이 실행됩니다.",
-      "resource": "리소스"
+      "resource": "리소스",
+      "scope_all": "모든 테이블",
+      "scope_schemas": "스키마(모든 테이블)",
+      "scope_tables": "테이블",
+      "scope_operations": "작업",
+      "scope_more": "+{{count}}개 더 보기",
+      "scope_less": "간략히 보기"
     },
     "ttl": {
       "remaining": "{{value}} 남음",

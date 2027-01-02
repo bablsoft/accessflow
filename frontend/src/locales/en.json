@@ -5512,7 +5512,13 @@
       "load_error": "Could not load the access requests",
       "empty_description": "Requests for temporary access that need your decision appear here.",
       "pre_approve_tooltip": "Approving this request lets covered queries run without further review while the grant is active.",
-      "resource": "Resource"
+      "resource": "Resource",
+      "scope_all": "All tables",
+      "scope_schemas": "Schemas (all tables)",
+      "scope_tables": "Tables",
+      "scope_operations": "Operations",
+      "scope_more": "+{{count}} more",
+      "scope_less": "Show less"
     },
     "ttl": {
       "remaining": "{{value}} left",

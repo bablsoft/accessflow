@@ -415,6 +415,7 @@ async function seedData() {
         can_read: true,
         can_write: false,
         can_ddl: false,
+        allowed_tables: ['public.orders', 'public.payments', 'public.shipments'],
         requested_duration: 'PT4H',
         justification: 'Temporary read access to analytics for incident triage',
       },

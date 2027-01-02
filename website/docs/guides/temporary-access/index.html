@@ -67,7 +67,7 @@
       "inLanguage": "en",
       "articleSection": "Guides",
       "datePublished": "2026-12-31",
-      "dateModified": "2026-12-31",
+      "dateModified": "2027-01-02",
       "url": "https://accessflow.io/docs/guides/temporary-access/",
       "mainEntityOfPage": "https://accessflow.io/docs/guides/temporary-access/",
       "image": "https://accessflow.io/og-image.png",
@@ -287,7 +287,7 @@
           </nav>
           <span class="eyebrow">Guides</span>
           <h1>Give temporary database access with approval.</h1>
-          <p class="docs-updated">Last updated <time datetime="2026-12-31">31 December 2026</time></p>
+          <p class="docs-updated">Last updated <time datetime="2027-01-02">2 January 2027</time></p>
         </header>
 
 <section class="docs-section">
@@ -354,7 +354,7 @@
               structure of tables). Ask only for what the task needs.</li>
             <li><strong>Tables</strong>: pick the tables, and <strong>leave Schemas empty</strong>.</li>
             <li><strong>Duration</strong>: from one hour to seven days.</li>
-            <li><strong>Justification</strong>: the reason, a ticket number, and the names of the tables.</li>
+            <li><strong>Justification</strong>: the reason and a ticket number.</li>
           </ul>
           <div class="docs-callout warn">
             <strong>Do not pick a schema and a table together.</strong> The two lists add up. Choosing the
@@ -362,8 +362,7 @@
             <code>public</code>, not only to <code>orders</code>.
           </div>
           <p>
-            Naming the tables in the justification matters because the approver's list does not show
-            which tables or schemas were picked.
+            The approver's list shows the tables and schemas that were picked, under the datasource name.
           </p>
         </section>
 
@@ -375,7 +374,8 @@
             to do, for how long and why. Before approving, check three things:
           </p>
           <ul>
-            <li>The justification names the tables. If it does not, reject the request and say so.</li>
+            <li>The tables listed under the datasource name are the ones the task needs. If the row shows
+              <strong>All tables</strong>, or more than the task needs, reject the request and say so.</li>
             <li>The duration fits the task. The clock starts when the last approval is given, not when the
               request was made.</li>
             <li>The row does not carry a <strong>Pre-approves queries</strong> tag you did not expect. Step 5

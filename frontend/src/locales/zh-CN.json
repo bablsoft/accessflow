@@ -5474,7 +5474,13 @@
       "load_error": "无法加载访问申请",
       "empty_description": "需要您决定的临时访问申请会显示在这里。",
       "pre_approve_tooltip": "批准此申请后，在授权有效期内，覆盖范围内的查询无需进一步审核即可运行。",
-      "resource": "资源"
+      "resource": "资源",
+      "scope_all": "所有表",
+      "scope_schemas": "模式（所有表）",
+      "scope_tables": "表",
+      "scope_operations": "操作",
+      "scope_more": "另外 {{count}} 项",
+      "scope_less": "收起"
     },
     "ttl": {
       "remaining": "剩余 {{value}}",
