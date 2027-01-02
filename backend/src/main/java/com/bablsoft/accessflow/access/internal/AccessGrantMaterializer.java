@@ -1,6 +1,7 @@
 package com.bablsoft.accessflow.access.internal;
 
 import com.bablsoft.accessflow.access.api.AccessGrantAlreadyExistsException;
+import com.bablsoft.accessflow.access.api.AccessGrantStatus;
 import com.bablsoft.accessflow.access.api.AccessRequestNotFoundException;
 import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantRequestEntity;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
@@ -81,6 +82,10 @@ class AccessGrantMaterializer {
 
     private void materializeConnectorGrant(AccessGrantRequestEntity entity, UUID approvedByUserId,
                                            Instant expiresAt) {
+        // Expiry and revoke lock the request they end. Holding the older grants here keeps one of
+        // them from deleting the row between this upsert and its commit.
+        requestRepository.findConnectorGrantsForUpdate(entity.getConnectorId(),
+                entity.getRequesterId(), AccessGrantStatus.APPROVED);
         requireNoStandingConnectorPermission(entity);
         // grantPermission upserts on (connector_id, user_id), so an existing time-boxed row is
         // replaced in place. Break-glass, variable overrides (AF-613) and response-field

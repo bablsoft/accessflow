@@ -3940,7 +3940,7 @@ Paginated queue of access requests the caller can currently act on, self-request
 
 ### POST /admin/access-requests/{id}/revoke — Request Body *(ADMIN only)*
 
-`{ "comment": "offboarded" }` (optional). Early-revokes an active grant before its natural expiry — revokes the materialised permission and transitions the request to `REVOKED`. Idempotent (`no_op: true` when already inactive). **Response 200** → `{ access_request_id, resulting_status, no_op }`.
+`{ "comment": "offboarded" }` (optional). Early-revokes an active grant before its natural expiry — revokes the materialised permission and transitions the request to `REVOKED`. If a newer approved request for the same resource has replaced this one, the permission belongs to the newer request and stays; revoke that one to end the access. Idempotent (`no_op: true` when already inactive). **Response 200** → `{ access_request_id, resulting_status, no_op }`.
 
 ### Access Request Error Codes
 

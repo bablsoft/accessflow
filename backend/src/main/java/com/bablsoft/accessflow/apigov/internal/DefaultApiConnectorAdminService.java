@@ -542,6 +542,17 @@ public class DefaultApiConnectorAdminService implements ApiConnectorAdminService
     }
 
     @Override
+    @Transactional
+    public boolean revokePermissionIfPresent(UUID connectorId, UUID organizationId,
+                                             UUID permissionId) {
+        var permission = connectorRepository.findByIdAndOrganizationId(connectorId, organizationId)
+                .flatMap(connector -> permissionRepository.findById(permissionId))
+                .filter(p -> p.getConnectorId().equals(connectorId));
+        permission.ifPresent(permissionRepository::delete);
+        return permission.isPresent();
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<ApiConnectorGroupPermissionView> listGroupPermissions(UUID connectorId,
                                                                       UUID organizationId) {

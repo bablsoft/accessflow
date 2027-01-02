@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -265,8 +266,14 @@ class AccessGrantMaterializerTest {
 
         materializer.materialize(requestId, approverId);
 
-        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call.
-        verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
+        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call. The older
+        // grants are locked before the row is read, so none of them can delete it meanwhile.
+        var order = inOrder(requestRepository, connectorPermissionLookupService,
+                apiConnectorAdminService);
+        order.verify(requestRepository).findConnectorGrantsForUpdate(connectorId, requesterId,
+                AccessGrantStatus.APPROVED);
+        order.verify(connectorPermissionLookupService).findDirectFor(connectorId, requesterId);
+        order.verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
                 eq(approverId), any());
         verify(apiConnectorAdminService, never()).revokePermission(any(), any(), any());
         verify(stateService).attachGrant(eq(requestId), eq(newPermissionId), any(Instant.class));

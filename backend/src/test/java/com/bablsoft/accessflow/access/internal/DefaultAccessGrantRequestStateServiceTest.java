@@ -12,10 +12,7 @@ import com.bablsoft.accessflow.access.internal.persistence.entity.AccessGrantReq
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantDecisionRepository;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.apigov.api.ApiConnectorAdminService;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorNotFoundException;
-import com.bablsoft.accessflow.apigov.api.ApiConnectorPermissionNotFoundException;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
-import com.bablsoft.accessflow.core.api.DatasourcePermissionNotFoundException;
 import com.bablsoft.accessflow.core.api.DecisionType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -188,7 +186,7 @@ class DefaultAccessGrantRequestStateServiceTest {
         when(requestRepository.findByIdForUpdate(requestId))
                 .thenReturn(java.util.Optional.of(entity(AccessGrantStatus.PENDING)));
         assertThat(service.expire(requestId)).isFalse();
-        verify(datasourceAdminService, never()).revokePermission(any(), any(), any());
+        verify(datasourceAdminService, never()).revokePermissionIfPresent(any(), any(), any());
     }
 
     @Test
@@ -200,7 +198,7 @@ class DefaultAccessGrantRequestStateServiceTest {
         assertThat(service.expire(requestId)).isTrue();
 
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.EXPIRED);
-        verify(datasourceAdminService).revokePermission(datasourceId, organizationId, permissionId);
+        verify(datasourceAdminService).revokePermissionIfPresent(datasourceId, organizationId, permissionId);
         verify(eventPublisher).publishEvent(any(AccessGrantExpiredEvent.class));
         verify(eventPublisher).publishEvent(any(AccessRequestStatusChangedEvent.class));
     }
@@ -210,8 +208,8 @@ class DefaultAccessGrantRequestStateServiceTest {
         var e = entity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
-        org.mockito.Mockito.doThrow(new DatasourcePermissionNotFoundException(permissionId))
-                .when(datasourceAdminService).revokePermission(datasourceId, organizationId, permissionId);
+        when(datasourceAdminService.revokePermissionIfPresent(datasourceId, organizationId,
+                permissionId)).thenReturn(false);
 
         assertThat(service.expire(requestId)).isTrue();
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.EXPIRED);
@@ -273,8 +271,8 @@ class DefaultAccessGrantRequestStateServiceTest {
         assertThat(service.expire(requestId)).isTrue();
 
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.EXPIRED);
-        verify(apiConnectorAdminService).revokePermission(connectorId, organizationId, permissionId);
-        verify(datasourceAdminService, never()).revokePermission(any(), any(), any());
+        verify(apiConnectorAdminService).revokePermissionIfPresent(connectorId, organizationId, permissionId);
+        verify(datasourceAdminService, never()).revokePermissionIfPresent(any(), any(), any());
         verify(eventPublisher).publishEvent(any(AccessGrantExpiredEvent.class));
         verify(eventPublisher).publishEvent(any(AccessRequestStatusChangedEvent.class));
     }
@@ -284,9 +282,8 @@ class DefaultAccessGrantRequestStateServiceTest {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
-        org.mockito.Mockito.doThrow(new ApiConnectorPermissionNotFoundException(permissionId))
-                .when(apiConnectorAdminService)
-                .revokePermission(connectorId, organizationId, permissionId);
+        when(apiConnectorAdminService.revokePermissionIfPresent(connectorId, organizationId,
+                permissionId)).thenReturn(false);
 
         assertThat(service.expire(requestId)).isTrue();
 
@@ -295,20 +292,35 @@ class DefaultAccessGrantRequestStateServiceTest {
     }
 
     @Test
-    void expireToleratesHardDeletedConnector() {
-        // Connectors are hard-deleted (permission rows cascade away) — the grant is effectively
-        // revoked, so expiry must still transition instead of retrying forever.
+    void expiringASupersededConnectorGrantLeavesThePermissionAlone() {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
-        org.mockito.Mockito.doThrow(new ApiConnectorNotFoundException(connectorId))
-                .when(apiConnectorAdminService)
-                .revokePermission(connectorId, organizationId, permissionId);
+        when(requestRepository.existsNewerRequestWithPermission(requestId, permissionId))
+                .thenReturn(true);
 
         assertThat(service.expire(requestId)).isTrue();
 
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.EXPIRED);
+        verifyNoInteractions(apiConnectorAdminService);
         verify(eventPublisher).publishEvent(any(AccessGrantExpiredEvent.class));
+        verify(eventPublisher).publishEvent(any(AccessRequestStatusChangedEvent.class));
+    }
+
+    @Test
+    void revokingASupersededConnectorGrantLeavesThePermissionAlone() {
+        var e = connectorEntity(AccessGrantStatus.APPROVED);
+        e.setGrantedPermissionId(permissionId);
+        when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
+        when(requestRepository.existsNewerRequestWithPermission(requestId, permissionId))
+                .thenReturn(true);
+
+        assertThat(service.revoke(requestId, UUID.randomUUID())).isTrue();
+
+        assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.REVOKED);
+        verifyNoInteractions(apiConnectorAdminService);
+        verify(eventPublisher).publishEvent(any(AccessGrantRevokedEvent.class));
+        verify(eventPublisher).publishEvent(any(AccessRequestStatusChangedEvent.class));
     }
 
     @Test
@@ -321,8 +333,8 @@ class DefaultAccessGrantRequestStateServiceTest {
         assertThat(service.revoke(requestId, actor)).isTrue();
 
         assertThat(e.getStatus()).isEqualTo(AccessGrantStatus.REVOKED);
-        verify(apiConnectorAdminService).revokePermission(connectorId, organizationId, permissionId);
-        verify(datasourceAdminService, never()).revokePermission(any(), any(), any());
+        verify(apiConnectorAdminService).revokePermissionIfPresent(connectorId, organizationId, permissionId);
+        verify(datasourceAdminService, never()).revokePermissionIfPresent(any(), any(), any());
         verify(eventPublisher).publishEvent(any(AccessGrantRevokedEvent.class));
     }
 
@@ -331,9 +343,8 @@ class DefaultAccessGrantRequestStateServiceTest {
         var e = connectorEntity(AccessGrantStatus.APPROVED);
         e.setGrantedPermissionId(permissionId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(e));
-        org.mockito.Mockito.doThrow(new ApiConnectorPermissionNotFoundException(permissionId))
-                .when(apiConnectorAdminService)
-                .revokePermission(connectorId, organizationId, permissionId);
+        when(apiConnectorAdminService.revokePermissionIfPresent(connectorId, organizationId,
+                permissionId)).thenReturn(false);
 
         assertThat(service.revoke(requestId, UUID.randomUUID())).isTrue();
 
