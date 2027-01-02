@@ -1,23 +1,15 @@
 import '@testing-library/jest-dom/vitest';
+import { matchMediaAt } from './src/mocks/matchMedia';
 import './src/i18n';
 
-// Always stub window.matchMedia to "no query matches" (the desktop layout).
-// jsdom 31.2+ ships a real one that evaluates against its 1024px viewport, so
-// leaving it in place would render every responsive page in its tablet layout.
+// Always stub window.matchMedia to a 1280px desktop. jsdom 31.2+ ships a real one that evaluates
+// against its 1024px viewport, which would render every responsive page in its tablet layout.
+// A test for another width spies on it with `matchMediaAt(375)`.
 if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }),
+    value: matchMediaAt(1280),
   });
 }
 
