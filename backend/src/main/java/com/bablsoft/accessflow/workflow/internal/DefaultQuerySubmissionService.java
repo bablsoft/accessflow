@@ -1,5 +1,6 @@
 package com.bablsoft.accessflow.workflow.internal;
 
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DatasourceAdminService;
 import com.bablsoft.accessflow.core.api.DatasourceView;
 import com.bablsoft.accessflow.core.api.QueryRequestLookupService;
@@ -13,6 +14,7 @@ import com.bablsoft.accessflow.core.api.ResubmissionSourceNotFoundException;
 import com.bablsoft.accessflow.core.api.SubmissionReason;
 import com.bablsoft.accessflow.core.api.SubmitQueryCommand;
 import com.bablsoft.accessflow.core.events.QuerySubmittedEvent;
+import com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.core.api.InvalidSqlException;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
@@ -38,6 +40,7 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
     private final QueryParser queryParser;
     private final DatasourceAdminService datasourceAdminService;
     private final DatasourcePermissionVerifier permissionVerifier;
+    private final DataChangeSubmissionGuard dataChangeSubmissionGuard;
     private final QueryRequestPersistenceService queryRequestPersistenceService;
     private final QueryRequestLookupService queryRequestLookupService;
     private final QuotaService quotaService;
@@ -83,6 +86,9 @@ class DefaultQuerySubmissionService implements QuerySubmissionService {
             permissionVerifier.verify(input.submitterUserId(), datasource.id(), parsed.type(),
                     parsed);
         }
+        // Before a reviewer is asked to approve what the executor is bound to refuse (#1683).
+        dataChangeSubmissionGuard.requireRecordable(input.organizationId(), datasource.id(),
+                DataChangeOrigin.Kind.QUERY_REQUEST, () -> parsed);
         var submissionReason = input.submissionReason() != null
                 ? input.submissionReason()
                 : SubmissionReason.USER_SUBMITTED;

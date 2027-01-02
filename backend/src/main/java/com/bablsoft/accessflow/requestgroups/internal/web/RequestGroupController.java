@@ -113,6 +113,8 @@ class RequestGroupController {
     @Operation(summary = "Submit a DRAFT group for AI + review (or break-glass force-approve)")
     @ApiResponse(responseCode = "202", description = "Accepted for governance")
     @ApiResponse(responseCode = "403", description = "Break-glass requires can_break_glass on every target")
+    @ApiResponse(responseCode = "422", description = "A member changes rows that the target's data change ledger "
+            + "cannot record, and the target refuses that (DATA_CHANGE_UNRECORDABLE)")
     RequestGroupResponse submit(@PathVariable UUID id, @Valid @RequestBody SubmitRequestGroupRequest body,
                                 Authentication authentication, RequestAuditContext auditContext) {
         var caller = claims(authentication);

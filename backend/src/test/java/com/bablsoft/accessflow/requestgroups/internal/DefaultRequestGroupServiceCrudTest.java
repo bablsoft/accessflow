@@ -23,6 +23,10 @@ import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewFinding;
 import com.bablsoft.accessflow.sqlreview.api.SqlReviewFindingService;
@@ -61,6 +65,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -77,6 +82,7 @@ class DefaultRequestGroupServiceCrudTest {
     @Mock private RequestGroupStateService stateService;
     @Mock private GroupExecutionService executionService;
     @Mock private QueryParser queryParser;
+    @Mock private DataChangeSubmissionGuard dataChangeSubmissionGuard;
     @Mock private DatasourceLookupService datasourceLookupService;
     @Mock private AiAnalysisLookupService aiAnalysisLookupService;
     @Mock private DatasourceUserPermissionLookupService datasourcePermissionLookupService;
@@ -101,7 +107,7 @@ class DefaultRequestGroupServiceCrudTest {
     void setUp() {
         service = new DefaultRequestGroupService(groupRepository, itemRepository, decisionRepository,
                 groupReviewService, reviewProgressService, stateService,
-                executionService, queryParser, datasourceLookupService, aiAnalysisLookupService,
+                executionService, queryParser, dataChangeSubmissionGuard, datasourceLookupService, aiAnalysisLookupService,
                 datasourcePermissionLookupService, apiCallAccessPolicy,
                 apiRequestPathPolicy, apiConnectorLookupService, userQueryService, sqlReviewService,
                 sqlReviewFindingService, auditLogService, eventPublisher, objectMapper);
@@ -282,6 +288,71 @@ class DefaultRequestGroupServiceCrudTest {
         assertThat(result.id()).isEqualTo(group.getId());
         verify(stateService).apply(group, RequestGroupStatus.PENDING_AI);
         verify(eventPublisher).publishEvent(any(RequestGroupSubmittedEvent.class));
+    }
+
+    @Test
+    void submitRefusesAMemberTheLedgerCannotRecordBeforeAnythingChanges() {
+        var group = draftGroup();
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(List.of(queryItem(QueryType.SELECT), queryItem(QueryType.UPDATE)));
+        when(datasourcePermissionLookupService.findFor(userId, datasourceId))
+                .thenReturn(Optional.of(dsPerm(true, true, false)));
+        when(queryParser.parse(any(), any()))
+                .thenAnswer(inv -> new SqlParseResult(QueryType.valueOf(inv.getArgument(0)), inv.getArgument(0)));
+        var refusal = new DataChangeUnrecordableException(DataChangeUnrecordedReason.REQUEST_GROUP, "no");
+        var asked = new java.util.ArrayList<QueryType>();
+        org.mockito.Mockito.doAnswer(inv -> {
+            asked.add(inv.<java.util.function.Supplier<SqlParseResult>>getArgument(3).get().type());
+            if (asked.getLast() == QueryType.UPDATE) {
+                throw refusal;
+            }
+            return null;
+        }).when(dataChangeSubmissionGuard).requireRecordable(eq(orgId), eq(datasourceId),
+                eq(DataChangeOrigin.Kind.REQUEST_GROUP_ITEM), any());
+
+        assertThatThrownBy(() -> submit(group, false)).isSameAs(refusal);
+
+        assertThat(asked).containsExactly(QueryType.SELECT, QueryType.UPDATE);
+        org.mockito.Mockito.verifyNoInteractions(stateService, sqlReviewFindingService, eventPublisher);
+    }
+
+    /** It runs at once, so the executor answers and the attempt stays on record. */
+    @Test
+    void breakGlassSubmitLeavesTheLedgerToTheExecutor() {
+        var group = draftGroup();
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(groupRepository.findById(group.getId())).thenReturn(Optional.of(group));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(List.of(queryItem(QueryType.UPDATE)));
+        when(datasourcePermissionLookupService.findFor(userId, datasourceId))
+                .thenReturn(Optional.of(dsPerm(true, true, true)));
+
+        submit(group, true);
+
+        org.mockito.Mockito.verifyNoInteractions(dataChangeSubmissionGuard);
+        verify(executionService).execute(group.getId(), userId, "break_glass");
+    }
+
+    @Test
+    void submitAsksTheLedgerOnlyAboutQueryMembers() {
+        var group = draftGroup();
+        when(groupRepository.findByIdAndOrganizationIdForUpdate(group.getId(), orgId)).thenReturn(Optional.of(group));
+        when(itemRepository.findByGroupIdOrderBySequenceOrderAsc(group.getId()))
+                .thenReturn(List.of(persistedApiItem()));
+
+        submit(group, false);
+
+        org.mockito.Mockito.verifyNoInteractions(dataChangeSubmissionGuard);
+    }
+
+    private RequestGroupItemEntity queryItem(QueryType type) {
+        var item = new RequestGroupItemEntity();
+        item.setTargetKind(com.bablsoft.accessflow.requestgroups.api.RequestGroupTargetKind.QUERY);
+        item.setDatasourceId(datasourceId);
+        item.setQueryType(type);
+        item.setSqlText(type.name());
+        return item;
     }
 
     @Test

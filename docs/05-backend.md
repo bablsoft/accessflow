@@ -432,6 +432,7 @@ Exception → HTTP mapping is in `security/internal/web/GlobalExceptionHandler.j
 | `QueryExecutionTimeoutException` | 504 Gateway Timeout | `QUERY_EXECUTION_TIMEOUT` |
 | `QueryExecutionFailedException` | 422 Unprocessable Entity | `QUERY_EXECUTION_FAILED` (also exposes `sqlState`, `vendorCode`) |
 | `DatasourceUnavailableException` | 422 Unprocessable Entity | `DATASOURCE_UNAVAILABLE` |
+| `DataChangeUnrecordableException` | 422 Unprocessable Entity | `DATA_CHANGE_UNRECORDABLE` (also exposes `reason`), [at submission](#change-ledger-submission) |
 | `PoolInitializationException` | 503 Service Unavailable | `POOL_INITIALIZATION_FAILED` |
 | `QueryConcurrencyLimitExceededException` | 503 Service Unavailable | `QUERY_CONCURRENCY_LIMIT` |
 
@@ -2467,15 +2468,15 @@ not evaluated on a failed analysis, and neither is the grant fast path or the re
 verdict cannot resurrect a fast path that production would never reach on that branch.
 
 **Why the trace is not opt-in.** Because the split is already structural: the evaluator records only
-the three stages it was going to compute anyway, and the eight expensive ones live in the simulator,
+the stages it was going to compute anyway, and the nine expensive ones live in the simulator,
 which no listener touches.
 
-Those three cost three immutable records per query. Set against the three database round-trips and the
+Those cost one immutable record each per query. Set against the three database round-trips and the
 transactional event publish the same listener already performs, that is not a measurable saving to
 reclaim — and a flag to reclaim it would mean two code paths through the decision chain, which is the
 drift the whole refactor exists to prevent.
 
-The other eight are the expensive ones, and the live path never runs them: the first four already ran
+The other nine are the expensive ones, and the live path never runs them: the first five already ran
 synchronously in the submission gate, row security and masking belong to execution, reviewer resolution
 to notification fan-out, and break-glass to a separate submission mode.
 
@@ -2487,7 +2488,7 @@ caller's language.
 #### The simulation
 
 `workflow.internal.DefaultAccessSimulationService` reconstructs the whole journey of a hypothetical
-request as fifteen ordered steps, delegating stages 5–11 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
+request as sixteen ordered steps, delegating stages 6–12 (`SQL_REVIEW` through `REVIEW_PLAN`, with the
 decision hook named but never called — #945) to the
 evaluator wholesale and owning the rest.
 A stage that did not apply is reported as `SKIP`, never omitted, so a client renders a stable checklist
@@ -3159,8 +3160,8 @@ simulator lie, since its synthetic request has a random id. With a non-empty blo
 | Plan `requires_human_approval=false` / `auto_approve_reads` | `APPROVED` | **`PENDING_REVIEW`** (`workflow.decision.plan.suppressed_sql_review`) |
 | Plan requires review / no plan / AI failed | `PENDING_REVIEW` | `PENDING_REVIEW` — nothing to suppress |
 
-The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `EFFECTIVE_PERMISSION` and
-`ROUTING_POLICIES`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
+The trace gains a `SQL_REVIEW` step (`QueryDecisionStepKind`, between `CHANGE_LEDGER` and
+`BYTES_SCANNED_CAP`): `MATCH` with `blocking_rule_ids` / `blocking_count`, else `NO_MATCH`; the
 suppressed stages report it in their reason keys and a `sql_review_suppressed` detail. When — and
 only when — the block actually changed the outcome, the decision carries a
 `SqlReviewSuppression` (rule ids + the suppressed paths, in evaluation order) and the state machine
@@ -4395,7 +4396,27 @@ server, a deadlock for example, and the savepoint with it. Then the execution fa
 | `TOO_MANY_ROWS`, `TOO_LARGE` | more rows than `max_rows` over the whole batch, or more than `max-result-bytes` of values; also more than 32,767 key values for a statement that has to run on its keys |
 | `ROWS_DIFFER` | the affected-row count differs from the rows read, a deleted row is still there, or an updated one is not found again by its key: a row that appeared in between, or a trigger that skipped some, restored some or changed a key. Also an `UPDATE` of a row with a `TIMESTAMP` key [that looks like another](#change-ledger-keys) |
 | `READ_FAILED` | the database refused one of the reads, or one took longer than the statement timeout |
-| `REQUEST_GROUP` | a request-group member. Members carry their own origin kind already; recording them is a follow-up |
+| `REQUEST_GROUP` | an `UPDATE` or `DELETE` in a request group whose text would be recordable outside one. Members carry their own origin kind already; recording them is a follow-up |
+
+<a id="change-ledger-submission"></a>**Refused at submission (#1683).** What the text already shows is
+refused before a reviewer is asked. `proxy.api.DataChangeSubmissionGuard` reads the datasource's
+settings and asks the same `DataChangePlan` as the capture, so both answer alike, with the same
+message (`DataChangeRefusalMessages`); `DefaultDataChangeSubmissionGuardTest` runs one list of
+statements through both.
+
+- It can answer `UNSUPPORTED_STATEMENT` (except a view), `UPSERT` and `REQUEST_GROUP`. The other
+  reasons need the database and stay with the execution, which checks everything again, because the
+  settings can change in between.
+- It judges the statement that will run. The soft-delete rewrite is applied first: MySQL's
+  `DELETE t FROM t WHERE …` cannot be recorded, but on a soft-delete table it runs as a plain
+  `UPDATE`. Row security only extends the `WHERE` and is left out.
+- `DefaultQuerySubmissionService.submit` (replay, scheduled and recurring queries and MCP included) and
+  `DefaultRequestGroupService.submit` (schema-change promotions included) call it after their
+  permission checks and before they save anything: `422 DATA_CHANGE_UNRECORDABLE`. The access
+  simulator reports it as the `CHANGE_LEDGER` step.
+- Break-glass does not: it runs at once, so the execution answers, and the attempt stays on record.
+- An occurrence of a recurring series is not asked again. It fails when it runs if the settings have
+  changed since.
 
 Whether a function can change its result is asked of the database (`DataChangeTableReader`):
 `pg_proc.provolatile` on PostgreSQL, and on MySQL and MariaDB the built-in functions known to vary

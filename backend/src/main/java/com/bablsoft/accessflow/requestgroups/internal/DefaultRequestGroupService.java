@@ -13,6 +13,7 @@ import com.bablsoft.accessflow.audit.api.AuditLogService;
 import com.bablsoft.accessflow.audit.api.AuditResourceType;
 import com.bablsoft.accessflow.core.api.AiAnalysisLookupService;
 import com.bablsoft.accessflow.core.api.AllowedTables;
+import com.bablsoft.accessflow.core.api.DataChangeOrigin;
 import com.bablsoft.accessflow.core.api.DatasourceLookupService;
 import com.bablsoft.accessflow.core.api.DatasourceRef;
 import com.bablsoft.accessflow.core.api.DatasourceUserPermissionLookupService;
@@ -28,6 +29,7 @@ import com.bablsoft.accessflow.core.api.QueryType;
 import com.bablsoft.accessflow.core.api.SqlParseResult;
 import com.bablsoft.accessflow.core.api.UserQueryService;
 import com.bablsoft.accessflow.core.api.UserView;
+import com.bablsoft.accessflow.proxy.api.DataChangeSubmissionGuard;
 import com.bablsoft.accessflow.proxy.api.QueryParser;
 import com.bablsoft.accessflow.requestgroups.api.CreateRequestGroupCommand;
 import com.bablsoft.accessflow.requestgroups.api.GroupReviewDecisionView;
@@ -90,6 +92,7 @@ public class DefaultRequestGroupService implements RequestGroupService {
     private final RequestGroupStateService stateService;
     private final GroupExecutionService executionService;
     private final QueryParser queryParser;
+    private final DataChangeSubmissionGuard dataChangeSubmissionGuard;
     private final DatasourceLookupService datasourceLookupService;
     private final AiAnalysisLookupService aiAnalysisLookupService;
     private final DatasourceUserPermissionLookupService datasourcePermissionLookupService;
@@ -157,6 +160,9 @@ public class DefaultRequestGroupService implements RequestGroupService {
             validatePermission(item, group.getOrganizationId(), group.getSubmittedBy(), command.admin(),
                     command.breakGlass());
         }
+        if (!command.breakGlass()) {
+            requireRecordableMembers(group, items);
+        }
         // Deterministic SQL review per QUERY member, on both branches (#864): a member's BLOCK forces
         // the whole group to human review in GroupAiAnalysisListener; break-glass records the
         // findings for the retro-review but is never gated by them.
@@ -194,6 +200,21 @@ public class DefaultRequestGroupService implements RequestGroupService {
                 Map.of("member_count", items.size()));
         eventPublisher.publishEvent(new RequestGroupSubmittedEvent(group.getId()));
         return new RequestGroupSubmissionResult(group.getId(), group.getStatus());
+    }
+
+    /**
+     * Refuses a member the executor would refuse after the whole group was approved (#1683). A
+     * break-glass group runs at once, so there the executor is the one to answer.
+     */
+    private void requireRecordableMembers(RequestGroupEntity group,
+                                          List<RequestGroupItemEntity> items) {
+        for (RequestGroupItemEntity item : items) {
+            if (item.getTargetKind() == RequestGroupTargetKind.QUERY) {
+                dataChangeSubmissionGuard.requireRecordable(group.getOrganizationId(),
+                        item.getDatasourceId(), DataChangeOrigin.Kind.REQUEST_GROUP_ITEM,
+                        () -> parseQuery(item.getDatasourceId(), item.getSqlText()));
+            }
+        }
     }
 
     @Override

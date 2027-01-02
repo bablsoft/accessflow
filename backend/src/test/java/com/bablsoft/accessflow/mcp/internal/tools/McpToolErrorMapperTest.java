@@ -19,6 +19,8 @@ import com.bablsoft.accessflow.core.api.SecretResolutionException;
 import com.bablsoft.accessflow.core.api.TableNotFoundException;
 import com.bablsoft.accessflow.core.api.UnrewritableRowSecurityException;
 import com.bablsoft.accessflow.netzone.api.NetworkZoneIncompleteScopeException;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordableException;
+import com.bablsoft.accessflow.proxy.api.DataChangeUnrecordedReason;
 import com.bablsoft.accessflow.proxy.api.DatasourceUnavailableException;
 import com.bablsoft.accessflow.proxy.api.QueryConcurrencyLimitExceededException;
 import com.bablsoft.accessflow.workflow.api.QueryExecutionInProgressException;
@@ -124,6 +126,9 @@ class McpToolErrorMapperTest {
                 Arguments.of(new DataBudgetExhaustedException("Budget used up", null),
                         "invalid_state", "Budget used up"),
                 Arguments.of(new InvalidSqlException("Cannot parse"), "validation_failed", "Cannot parse"),
+                Arguments.of(new DataChangeUnrecordableException(
+                        DataChangeUnrecordedReason.UNSUPPORTED_STATEMENT, "Cannot record"),
+                        "validation_failed", "Cannot record"),
                 Arguments.of(new UnrewritableRowSecurityException("Cannot filter"),
                         "validation_failed", "Cannot filter"));
     }
