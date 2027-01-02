@@ -1065,7 +1065,9 @@ APPROVED → FAILED (execution error)</pre>
             hypothetical request (a user, a datasource, the SQL) and AccessFlow replays it through
             the very evaluators that decide real ones: the datasource and quota gates, the merged
             effective permission with each contributing grant named, whether the
-            statement is one that the data change ledger (an opt-in copy of changed rows) refuses by
+            statement is one that the <a
+            href="/docs/configuration/audit-compliance/#cfg-change-ledger">data change ledger</a> (an
+            opt-in copy of changed rows) refuses by
             its wording alone, every routing policy in
             priority order including the ones that nearly matched, the grant-covered fast path, the
             review plan, who could review it, and the row-security and masking policies that would
