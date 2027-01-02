@@ -176,7 +176,49 @@ class AccessGrantMaterializerTest {
     }
 
     @Test
-    void materialiseWithoutAnExistingRowCarriesNoDenials() {
+    void materialiseCarriesTheReplacedRowsMaskedColumnsAndRowCap() {
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(approved()));
+        var existing = new DatasourceUserPermissionView(UUID.randomUUID(), requesterId,
+                datasourceId, true, false, false, false, null, null,
+                List.of("crm.customer.email"), null, null, null, null,
+                50, Instant.now().plusSeconds(60));
+        when(permissionLookupService.findDirectFor(requesterId, datasourceId))
+                .thenReturn(Optional.of(existing));
+        when(datasourceAdminService.grantPermission(any(), any(), any(), any()))
+                .thenReturn(granted());
+
+        materializer.materialize(requestId, approverId);
+
+        var captor = ArgumentCaptor.forClass(CreatePermissionCommand.class);
+        verify(datasourceAdminService).grantPermission(eq(datasourceId), eq(organizationId),
+                eq(approverId), captor.capture());
+        assertThat(captor.getValue().restrictedColumns()).containsExactly("crm.customer.email");
+        assertThat(captor.getValue().rowLimitOverride()).isEqualTo(50);
+    }
+
+    @Test
+    void materialiseCarriesTheRestrictionsOfALapsedRowThatIsStillStored() {
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(approved()));
+        var lapsed = new DatasourceUserPermissionView(UUID.randomUUID(), requesterId,
+                datasourceId, true, false, false, false, null, null,
+                List.of("crm.customer.email"), null, null, null, null,
+                50, Instant.now().minusSeconds(60));
+        when(permissionLookupService.findDirectFor(requesterId, datasourceId))
+                .thenReturn(Optional.of(lapsed));
+        when(datasourceAdminService.grantPermission(any(), any(), any(), any()))
+                .thenReturn(granted());
+
+        materializer.materialize(requestId, approverId);
+
+        var captor = ArgumentCaptor.forClass(CreatePermissionCommand.class);
+        verify(datasourceAdminService).grantPermission(eq(datasourceId), eq(organizationId),
+                eq(approverId), captor.capture());
+        assertThat(captor.getValue().restrictedColumns()).containsExactly("crm.customer.email");
+        assertThat(captor.getValue().rowLimitOverride()).isEqualTo(50);
+    }
+
+    @Test
+    void materialiseWithoutAnExistingRowCarriesNoRestrictions() {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approved()));
         when(permissionLookupService.findDirectFor(requesterId, datasourceId))
                 .thenReturn(Optional.empty());
@@ -192,6 +234,9 @@ class AccessGrantMaterializerTest {
         assertThat(captor.getValue().deniedTables()).isNull();
         assertThat(captor.getValue().deniedColumns()).isNull();
         assertThat(captor.getValue().deniedShapes()).isNull();
+        assertThat(captor.getValue().restrictedColumns()).isNull();
+        assertThat(captor.getValue().rowLimitOverride()).isNull();
+        assertThat(captor.getValue().bytesScannedLimitOverride()).isNull();
     }
 
     // --- AF-567: connector-targeted requests ----------------------------------------------------
@@ -244,7 +289,7 @@ class AccessGrantMaterializerTest {
     void materialiseConnectorThrowsWhenStandingPermissionExists() {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
         var standing = new ApiConnectorDirectPermissionView(UUID.randomUUID(), connectorId,
-                requesterId, null /* no expiry = standing */);
+                requesterId, List.of(), null /* no expiry = standing */);
         when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
                 .thenReturn(Optional.of(standing));
 
@@ -258,7 +303,7 @@ class AccessGrantMaterializerTest {
     void materialiseConnectorReplacesExistingTimeBoxedPermissionViaUpsert() {
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(approvedConnector()));
         var jit = new ApiConnectorDirectPermissionView(UUID.randomUUID(), connectorId, requesterId,
-                Instant.now().plusSeconds(60));
+                List.of("customer.ssn", "card.pan"), Instant.now().plusSeconds(60));
         when(connectorPermissionLookupService.findDirectFor(connectorId, requesterId))
                 .thenReturn(Optional.of(jit));
         when(apiConnectorAdminService.grantPermission(eq(connectorId), eq(organizationId),
@@ -266,15 +311,20 @@ class AccessGrantMaterializerTest {
 
         materializer.materialize(requestId, approverId);
 
-        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call. The older
-        // grants are locked before the row is read, so none of them can delete it meanwhile.
+        // The older grants are locked before the row is read, so none of them can delete it meanwhile.
         var order = inOrder(requestRepository, connectorPermissionLookupService,
                 apiConnectorAdminService);
         order.verify(requestRepository).findConnectorGrantsForUpdate(connectorId, requesterId,
                 AccessGrantStatus.APPROVED);
         order.verify(connectorPermissionLookupService).findDirectFor(connectorId, requesterId);
+        // grantPermission upserts on (connector_id, user_id) — no explicit revoke call — and writes
+        // every field of the command, so the admin's masked fields must be on it.
+        var captor = ArgumentCaptor.forClass(GrantApiConnectorPermissionCommand.class);
         order.verify(apiConnectorAdminService).grantPermission(eq(connectorId), eq(organizationId),
-                eq(approverId), any());
+                eq(approverId), captor.capture());
+        assertThat(captor.getValue().restrictedResponseFields())
+                .containsExactly("customer.ssn", "card.pan");
+        assertThat(captor.getValue().allowedOperations()).containsExactly("listCharges");
         verify(apiConnectorAdminService, never()).revokePermission(any(), any(), any());
         verify(stateService).attachGrant(eq(requestId), eq(newPermissionId), any(Instant.class));
     }

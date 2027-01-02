@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@/i18n';
+import type { ColumnOption } from '@/hooks/useColumnVisibility';
 import { usePreferencesStore } from '@/store/preferencesStore';
 import { ColumnChooser } from '../ColumnChooser';
 
@@ -12,10 +13,10 @@ const COLUMNS = [
 
 const hidden = () => usePreferencesStore.getState().listColumns.queries;
 
-function open() {
+function open(columns: ColumnOption[] = COLUMNS) {
   render(
     <>
-      <ColumnChooser listKey="queries" columns={COLUMNS} />
+      <ColumnChooser listKey="queries" columns={columns} />
       <button type="button">elsewhere</button>
     </>,
   );
@@ -59,6 +60,12 @@ describe('ColumnChooser', () => {
     // Disabling it here would drop the keyboard focus.
     expect(reset).toHaveFocus();
     expect(reset).toBeEnabled();
+  });
+
+  it('does not offer a column the screen has no room for', () => {
+    open([...COLUMNS, { key: 'submitter', label: 'Submitter', offScreen: true }]);
+    expect(screen.getByLabelText('Risk')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Submitter')).toBeNull();
   });
 
   it('closes on Escape and gives the focus back to the button', async () => {

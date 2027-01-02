@@ -5,6 +5,7 @@ import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUser
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +37,8 @@ class DefaultApiConnectorPermissionLookupService implements ApiConnectorPermissi
                         p.getId(),
                         p.getConnectorId(),
                         p.getUserId(),
+                        p.getRestrictedResponseFields() == null
+                                ? List.of() : List.of(p.getRestrictedResponseFields()),
                         p.getExpiresAt()));
     }
 }

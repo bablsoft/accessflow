@@ -12,11 +12,13 @@ import com.bablsoft.accessflow.access.api.AccessResourceKind;
 import com.bablsoft.accessflow.access.internal.persistence.repo.AccessGrantRequestRepository;
 import com.bablsoft.accessflow.apigov.api.ApiProtocol;
 import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorEntity;
+import com.bablsoft.accessflow.apigov.internal.persistence.entity.ApiConnectorUserPermissionEntity;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorRepository;
 import com.bablsoft.accessflow.apigov.internal.persistence.repo.ApiConnectorUserPermissionRepository;
 import com.bablsoft.accessflow.core.api.CredentialEncryptionService;
 import com.bablsoft.accessflow.core.api.UserRoleType;
 import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceEntity;
+import com.bablsoft.accessflow.core.internal.persistence.entity.DatasourceUserPermissionEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.OrganizationEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanApproverEntity;
 import com.bablsoft.accessflow.core.internal.persistence.entity.ReviewPlanEntity;
@@ -419,6 +421,63 @@ class AccessGrantLifecycleIntegrationTest {
         return jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM audit_log WHERE action = ? AND resource_id = ?",
                 Integer.class, action, requestId);
+    }
+
+    @Test
+    void approvalKeepsTheMasksAndRowCapOfTheTimeBoxedDatasourceRowItReplaces() {
+        var replaced = new DatasourceUserPermissionEntity();
+        replaced.setId(UUID.randomUUID());
+        replaced.setUser(requester);
+        replaced.setDatasource(datasource);
+        replaced.setCanRead(true);
+        replaced.setRestrictedColumns(new String[]{"public.customer.email"});
+        replaced.setRowLimitOverride(50);
+        replaced.setExpiresAt(Instant.now().plusSeconds(600));
+        replaced.setCreatedBy(reviewer);
+        permissionRepository.save(replaced);
+
+        var view = accessRequestService.submit(new SubmitCommand(organization.getId(),
+                requester.getId(), datasource.getId(), null, true, true, false, null, null, null,
+                "PT4H", "extend my access", false));
+        accessReviewService.approve(view.id(),
+                new ReviewerContext(reviewer.getId(), organization.getId(), "REVIEWER",
+                        SystemRolePermissions.of(UserRoleType.REVIEWER)), "ok");
+
+        var permission = permissionRepository
+                .findByUser_IdAndDatasource_Id(requester.getId(), datasource.getId())
+                .orElseThrow();
+        assertThat(permission.getId()).isNotEqualTo(replaced.getId());
+        assertThat(permission.isCanWrite()).isTrue();
+        assertThat(permission.getRestrictedColumns()).containsExactly("public.customer.email");
+        assertThat(permission.getRowLimitOverride()).isEqualTo(50);
+    }
+
+    @Test
+    void approvalKeepsTheMaskedResponseFieldsOfTheTimeBoxedConnectorRowItReplaces() {
+        var admin = user("admin", UserRoleType.ADMIN);
+        var connector = saveConnector();
+        var replaced = new ApiConnectorUserPermissionEntity();
+        replaced.setId(UUID.randomUUID());
+        replaced.setConnectorId(connector.getId());
+        replaced.setUserId(requester.getId());
+        replaced.setCanRead(true);
+        replaced.setRestrictedResponseFields(new String[]{"customer.ssn"});
+        replaced.setExpiresAt(Instant.now().plusSeconds(600));
+        replaced.setCreatedBy(admin.getId());
+        connectorPermissionRepository.save(replaced);
+
+        var view = accessRequestService.submit(new SubmitCommand(organization.getId(),
+                requester.getId(), null, connector.getId(), true, true, false, null, null, null,
+                "PT4H", "extend my access", false));
+        accessReviewService.approve(view.id(),
+                new ReviewerContext(admin.getId(), organization.getId(), "ADMIN",
+                        SystemRolePermissions.of(UserRoleType.ADMIN)), "ok");
+
+        var permission = connectorPermissionRepository
+                .findByConnectorIdAndUserId(connector.getId(), requester.getId())
+                .orElseThrow();
+        assertThat(permission.isCanWrite()).isTrue();
+        assertThat(permission.getRestrictedResponseFields()).containsExactly("customer.ssn");
     }
 
     private ApiConnectorEntity saveConnector() {

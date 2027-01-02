@@ -2,14 +2,16 @@ import { useMemo, useState } from 'react';
 import { App, Button, DatePicker, Input, Select, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { ClockCircleOutlined, HourglassOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, HourglassOutlined, SyncOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DataTable, FilterBar, Page, PageBody } from '@/components/layout';
 import { PageHeader } from '@/components/common/PageHeader';
+import { useCompactTable } from '@/hooks/useCompactTable';
 import { useLastPageFallback } from '@/hooks/useLastPageFallback';
 import { useLoadFailure } from '@/hooks/useLoadFailure';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { StatusPill } from '@/components/common/StatusPill';
 import { RiskPill } from '@/components/common/RiskPill';
 import {
@@ -51,9 +53,12 @@ export default function ApiRequestsListPage() {
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [page, setPage] = useState(0);
   const canSubmit = usePermission('QUERY_SUBMIT_DML');
-  const isFiltered =
-    !!(q || traceId || spanId || range) ||
-    [status, connector, verb, risk].some((value) => value !== 'all');
+  const phone = useMediaQuery('(max-width: 720px)');
+  const compact = useCompactTable();
+  const activeCount =
+    [traceId, spanId, range].filter(Boolean).length +
+    [status, connector, verb, risk].filter((value) => value !== 'all').length;
+  const isFiltered = activeCount > 0 || !!q;
   const clearFilters = () => {
     setQ('');
     setStatus('all');
@@ -150,59 +155,70 @@ export default function ApiRequestsListPage() {
     {
       title: t('apiGov.requests.id'),
       dataIndex: 'id',
-      width: 90,
+      width: compact ? undefined : 90,
       render: (v: string) => <span className="mono muted u-text-xs">{v.slice(0, 8)}</span>,
     },
     {
       title: t('apiGov.requests.connector'),
-      width: 160,
-      render: (_v, r) => (
-        <span className="u-inline-flex u-items-center u-gap-2">
-          <span className="u-text-sm">{r.connector_name ?? r.connector_id.slice(0, 8)}</span>
-          {r.scheduled_for && (
-            <Tooltip title={t('apiGov.requests.scheduledFor', { when: fmtDate(r.scheduled_for) })}>
-              <ClockCircleOutlined
-                aria-label={t('apiGov.requests.scheduledForAria')}
-                className="u-fg-accent u-text-xs"
-              />
-            </Tooltip>
-          )}
-          {r.recurrence_rule && (
-            <Tooltip
-              title={t('apiGov.recurrence.tooltip', { rule: recurrenceRuleLabel(t, r.recurrence_rule) })}
-            >
-              <SyncOutlined
-                aria-label={t('apiGov.recurrence.recurring')}
-                className="u-fg-accent u-text-xs"
-              />
-            </Tooltip>
-          )}
-          {r.status === 'APPROVED' && r.throttled_until && (
-            <Tooltip title={t('apiGov.requests.throttledTooltip', { when: fmtDate(r.throttled_until) })}>
-              <HourglassOutlined
-                aria-label={t('apiGov.requests.throttledAria')}
-                className="u-fg-warning u-text-xs"
-              />
-            </Tooltip>
-          )}
-        </span>
-      ),
+      width: compact ? undefined : 160,
+      render: (_v, r) => {
+        const connectorCell = (
+          <span className="u-inline-flex u-items-center u-gap-2">
+            <span className="u-text-sm">{r.connector_name ?? r.connector_id.slice(0, 8)}</span>
+            {r.scheduled_for && (
+              <Tooltip title={t('apiGov.requests.scheduledFor', { when: fmtDate(r.scheduled_for) })}>
+                <ClockCircleOutlined
+                  aria-label={t('apiGov.requests.scheduledForAria')}
+                  className="u-fg-accent u-text-xs"
+                />
+              </Tooltip>
+            )}
+            {r.recurrence_rule && (
+              <Tooltip
+                title={t('apiGov.recurrence.tooltip', { rule: recurrenceRuleLabel(t, r.recurrence_rule) })}
+              >
+                <SyncOutlined
+                  aria-label={t('apiGov.recurrence.recurring')}
+                  className="u-fg-accent u-text-xs"
+                />
+              </Tooltip>
+            )}
+            {r.status === 'APPROVED' && r.throttled_until && (
+              <Tooltip title={t('apiGov.requests.throttledTooltip', { when: fmtDate(r.throttled_until) })}>
+                <HourglassOutlined
+                  aria-label={t('apiGov.requests.throttledAria')}
+                  className="u-fg-warning u-text-xs"
+                />
+              </Tooltip>
+            )}
+          </span>
+        );
+        if (!compact) return connectorCell;
+        return (
+          <div className="u-break-word">
+            {connectorCell}
+            <div className="muted u-text-2xs">{timeAgo(r.created_at)}</div>
+          </div>
+        );
+      },
     },
-    { title: t('apiGov.requests.verb'), dataIndex: 'verb', width: 80, render: (v: string) => <span className="mono u-text-xs">{v}</span> },
+    { title: t('apiGov.requests.verb'), dataIndex: 'verb', responsive: ['md'], width: 80, render: (v: string) => <span className="mono u-text-xs">{v}</span> },
     {
       title: t('apiGov.requests.path'),
       dataIndex: 'request_path',
+      responsive: ['md'],
       ellipsis: true,
       render: (v: string) => <span className="mono u-text-xs">{v}</span>,
     },
     {
       title: t('apiGov.requests.status'),
       dataIndex: 'status',
-      width: 130,
+      width: compact ? undefined : 130,
       render: (v: QueryStatus) => <StatusPill status={v} />,
     },
     {
       title: t('apiGov.requests.risk'),
+      responsive: ['md'],
       width: 120,
       render: (_v, r) =>
         r.ai_risk_level != null && r.ai_risk_score != null ? (
@@ -213,6 +229,7 @@ export default function ApiRequestsListPage() {
     },
     {
       title: t('apiGov.requests.submitter'),
+      responsive: ['md'],
       width: 160,
       ellipsis: true,
       render: (_v, r) => (
@@ -222,12 +239,15 @@ export default function ApiRequestsListPage() {
     {
       title: t('apiGov.requests.created'),
       dataIndex: 'created_at',
+      responsive: ['md'],
       width: 110,
       render: (v: string) => <span className="muted u-text-xs">{timeAgo(v)}</span>,
     },
     {
       title: t('apiGov.requests.actions'),
       key: 'actions',
+      // The detail page, one tap away, has the same actions.
+      responsive: ['md'],
       width: 160,
       render: (_v, r) => (
         <span role="presentation" className="u-flex u-gap-2" onClick={(e) => e.stopPropagation()}>
@@ -259,16 +279,21 @@ export default function ApiRequestsListPage() {
     },
   ];
 
+  const countLabel = t('apiGov.requests.countLabel', {
+    filtered: filtered.length,
+    total: requestsQuery.data?.total_elements ?? 0,
+  });
+
   return (
     <Page>
       <PageHeader title={t('apiGov.requests.title')} subtitle={t('apiGov.requests.subtitle')} />
-      <FilterBar>
-        <Input
-          prefix={<SearchOutlined className="u-fg-faint" />}
+      <FilterBar activeCount={activeCount}>
+        <FilterBar.Search
           placeholder={t('apiGov.requests.searchPlaceholder')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="u-w-lg"
+          allowClear={false}
         />
         <Select
           value={status}
@@ -327,13 +352,15 @@ export default function ApiRequestsListPage() {
             setPage(0);
           }}
         />
-        <div className="u-flex-1" />
-        <span className="mono muted u-text-2xs">
-          {t('apiGov.requests.countLabel', {
-            filtered: filtered.length,
-            total: requestsQuery.data?.total_elements ?? 0,
-          })}
-        </span>
+        {phone ? (
+          <FilterBar.Count>{countLabel}</FilterBar.Count>
+        ) : (
+          // Not `FilterBar.Count`: where the count wraps, that would move it to the other end.
+          <>
+            <div className="u-flex-1" />
+            <span className="mono muted u-text-2xs">{countLabel}</span>
+          </>
+        )}
       </FilterBar>
       <PageBody flush>
         <DataTable<ApiRequest>
@@ -354,7 +381,7 @@ export default function ApiRequestsListPage() {
           }
           dataSource={filtered}
           columns={cols}
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: compact || 'max-content' }}
           pagination={{
             current: page + 1,
             pageSize: PAGE_SIZE,
